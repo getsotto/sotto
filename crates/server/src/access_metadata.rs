@@ -213,12 +213,9 @@ mod tests {
 
     #[tokio::test]
     async fn readiness_keeps_its_snapshot_when_grants_and_roles_change() {
-        let Ok(url) = std::env::var("DATABASE_URL") else {
-            assert_ne!(std::env::var("SOTTO_RUN_DB_TESTS").as_deref(), Ok("1"));
+        let Some(pool) = crate::db::local_test_pool().await else {
             return;
         };
-        let pool = crate::db::connect(&url).await.unwrap();
-        crate::db::migrate(&pool).await.unwrap();
         let org_id = Uuid::new_v4().to_string();
         let env_id = Uuid::new_v4().to_string();
         let requester = Uuid::new_v4().to_string();

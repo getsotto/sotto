@@ -582,11 +582,9 @@ mod tests {
 
     #[tokio::test]
     async fn waiting_attempt_observes_the_committed_revocation() {
-        let Ok(url) = std::env::var("DATABASE_URL") else {
+        let Some(pool) = crate::db::local_test_pool().await else {
             return;
         };
-        let pool = crate::db::connect(&url).await.unwrap();
-        crate::db::migrate(&pool).await.unwrap();
         let org_id = Uuid::new_v4().to_string();
         let attempt_id = Uuid::new_v4().to_string();
         sqlx::query("INSERT INTO organizations(id, enc_name) VALUES ($1, decode('00', 'hex'))")
