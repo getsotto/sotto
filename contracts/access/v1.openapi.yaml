@@ -3,7 +3,7 @@ info:
   title: Sotto Access integration
   version: 0.1.0
   description: >
-    Self-hosted owner-managed Access connections. Configure a setup callback to enable these routes.
+    Self-hosted Access connections and read-only workflow metadata. Configure a setup callback to enable these routes.
     Sotto issues identity through its separate OpenID Connect issuer.
 servers:
   - url: /integrations/access/v1
@@ -129,6 +129,88 @@ paths:
               schema: { $ref: '#/components/schemas/Receipt' }
         default: { $ref: '#/components/responses/Failure' }
 
+  /orgs/{org_id}/members/{user_id}:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+      - $ref: '#/components/parameters/User'
+    get:
+      operationId: getAccessMembership
+      security:
+        - accessCredential: []
+      responses:
+        '200':
+          description: Current organisation role, or null if membership is absent.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Membership' }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        default: { $ref: '#/components/responses/MetadataFailure' }
+  /orgs/{org_id}/environments/{env_id}:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+      - $ref: '#/components/parameters/Environment'
+    get:
+      operationId: getAccessEnvironmentOwnership
+      security:
+        - accessCredential: []
+      responses:
+        '200':
+          description: The environment belongs to this organisation.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnvironmentOwnership' }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        '404': { $ref: '#/components/responses/MetadataOutOfScope' }
+        default: { $ref: '#/components/responses/MetadataFailure' }
+  /orgs/{org_id}/environments/{env_id}/members/{user_id}/readiness:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+      - $ref: '#/components/parameters/Environment'
+      - $ref: '#/components/parameters/User'
+    get:
+      operationId: getAccessReadiness
+      security:
+        - accessCredential: []
+      responses:
+        '200':
+          description: Current workflow facts from one database snapshot.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Readiness' }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        '404': { $ref: '#/components/responses/MetadataOutOfScope' }
+        default: { $ref: '#/components/responses/MetadataFailure' }
+  /orgs/{org_id}/environments/{env_id}/members/{user_id}/grant-status:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+      - $ref: '#/components/parameters/Environment'
+      - $ref: '#/components/parameters/User'
+    get:
+      operationId: getAccessGrantStatus
+      security:
+        - accessCredential: []
+      responses:
+        '200':
+          description: Current membership and grant presence for reconciliation.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GrantStatus' }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        '404': { $ref: '#/components/responses/MetadataOutOfScope' }
+        default: { $ref: '#/components/responses/MetadataFailure' }
+
 components:
   securitySchemes:
     sottoSession:
@@ -140,6 +222,10 @@ components:
       in: cookie
       name: sotto_session
       description: The actor must be a current organisation owner.
+    accessCredential:
+      type: http
+      scheme: bearer
+      description: Active read-only credential for the path organisation and the current Access registration.
     deploymentProof:
       type: apiKey
       in: header
@@ -151,6 +237,16 @@ components:
   parameters:
     Organisation:
       name: org_id
+      in: path
+      required: true
+      schema: { type: string }
+    Environment:
+      name: env_id
+      in: path
+      required: true
+      schema: { type: string }
+    User:
+      name: user_id
       in: path
       required: true
       schema: { type: string }
@@ -171,6 +267,57 @@ components:
       description: RFC 9530 SHA-256 digest of the exact JSON bytes.
       schema: { type: string }
   schemas:
+    Membership:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role:
+          type: [string, 'null']
+          enum: [owner, admin, member, null]
+          description: Null confirms the user has no membership in this organisation.
+      examples:
+        - { role: admin }
+        - { role: null }
+    EnvironmentOwnership:
+      type: object
+      additionalProperties: false
+      required: [environment_belongs]
+      properties:
+        environment_belongs: { type: boolean, const: true }
+      examples:
+        - { environment_belongs: true }
+    Readiness:
+      type: object
+      additionalProperties: false
+      required: [member, environment_belongs, grant_present, reviewer_available]
+      properties:
+        member: { type: boolean }
+        environment_belongs: { type: boolean, const: true }
+        grant_present:
+          type: boolean
+          description: True when the current member has a stored environment grant.
+        reviewer_available:
+          type: boolean
+          description: >-
+            True when another current admin or owner can review. The requested user is
+            excluded and the reviewer's possession of a vault key is irrelevant.
+      examples:
+        - { member: true, environment_belongs: true, grant_present: false, reviewer_available: true }
+        - { member: false, environment_belongs: true, grant_present: false, reviewer_available: true }
+    GrantStatus:
+      type: object
+      additionalProperties: false
+      required: [member, grant_present]
+      properties:
+        member: { type: boolean }
+        grant_present:
+          type: boolean
+          description: True when the current member has a stored environment grant.
+      examples:
+        - { member: true, grant_present: true }
+        - { member: true, grant_present: false }
+        - { member: false, grant_present: false }
     ConnectionStatus:
       type: object
       required: [connection, pending]
@@ -212,6 +359,46 @@ components:
               attempt_id: { type: string, format: uuid }
               handoff_url: { type: string, format: uri }
               expires_in: { type: integer, const: 600 }
+    MetadataUnauthorised:
+      description: >-
+        The credential is missing, invalid or no longer active, including after disconnect.
+        Use the signed connection status operation, when supported, to confirm a disconnect.
+      headers:
+        Cache-Control:
+          schema: { type: string, const: no-store }
+        WWW-Authenticate:
+          schema: { type: string, const: Bearer }
+        X-Sotto-Error-Code:
+          schema: { type: string, const: unauthorized }
+      content:
+        text/plain:
+          schema: { type: string }
+          example: unauthorised
+    MetadataOutOfScope:
+      description: >-
+        With the not_found code, the target environment is outside this organisation's scope.
+        Missing, personal and foreign environments give the same response. A 404 without
+        that code may indicate that the routes are unconfigured.
+      headers:
+        Cache-Control:
+          schema: { type: string, const: no-store }
+        X-Sotto-Error-Code:
+          schema: { type: string, const: not_found }
+      content:
+        text/plain:
+          schema: { type: string }
+          example: environment not found
+    MetadataFailure:
+      description: Lookup unavailable. An upstream or server failure supplies no workflow facts.
+      headers:
+        Cache-Control:
+          schema: { type: string, const: no-store }
+        X-Sotto-Error-Code:
+          schema: { type: string, examples: [internal_error] }
+      content:
+        text/plain:
+          schema: { type: string }
+          example: internal error
     Failure:
       description: >
         400 malformed request, 401 invalid proof or credential, 403 actor is no longer an owner,
