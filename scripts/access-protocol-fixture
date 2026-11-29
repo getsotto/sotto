@@ -357,8 +357,8 @@ def check_connections(client, container):
         VALUES (:'org', :'owner', 'owner'), (:'org', :'admin', 'admin');
     """, org=org_id, owner=owner_id, admin=admin_id)
 
-    def handoff(kind):
-        headers, content = client.request(connection + "/" + kind, 200, "POST", owner)
+    def handoff(kind, path=connection, session=owner):
+        headers, content = client.request(path + "/" + kind, 200, "POST", session)
         assert headers["Cache-Control"] == "no-store"
         data = json.loads(content)
         url = urllib.parse.urlsplit(data["handoff_url"])
@@ -377,7 +377,7 @@ def check_connections(client, container):
         return None
 
     def check_credential(credential, expected, scope=org_id):
-        client.request(f"{base}/orgs/{scope}/fixture-active-credential", expected, headers={
+        client.request(f"{base}/orgs/{scope}/members/{owner_id}", expected, headers={
             "Authorization": f"Bearer {credential}",
         })
 
@@ -438,24 +438,35 @@ def check_connections(client, container):
     set_owner_role("admin")
     assert receipt == signed(confirm_path, {"credential": token}, 200)
     set_owner_role("owner")
-    check_credential(token, 204)
+    check_credential(token, 200)
     check_credential(token, 401, str(uuid.uuid4()))
+
+    other_org = str(uuid.uuid4())
+    db("""
+        INSERT INTO organizations (id, enc_name) VALUES (:'org', decode('11', 'hex'));
+        INSERT INTO organization_memberships (org_id, user_id, role) VALUES (:'org', :'admin', 'owner');
+    """, org=other_org, admin=admin_id)
+    other_id, other_code = handoff("enable", f"{base}/orgs/{other_org}/connection", admin)
+    other_token = signed(path, {"code": other_code}, 200)["credential"]
+    verify(other_id, other_token)
+    signed(f"{attempts}/{other_id}/confirm", {"credential": other_token}, 200)
+    check_workflow_metadata(client, db, org_id, other_org, owner, owner_id, admin_id, token, other_token)
 
     rotation, rotation_code = handoff("rotate")
     replacement = signed(path, {"code": rotation_code}, 200)["credential"]
     verify(rotation, replacement)
-    check_credential(token, 204)
+    check_credential(token, 200)
     check_credential(replacement, 401)
     db("UPDATE access_connection_attempts SET expires_at = clock_timestamp() WHERE id = :'id';", id=rotation)
     signed(f"{attempts}/{rotation}/confirm", {"credential": replacement}, 409)
-    check_credential(token, 204)
+    check_credential(token, 200)
 
     rotation, rotation_code = handoff("rotate")
     replacement = signed(path, {"code": rotation_code}, 200)["credential"]
     verify(rotation, replacement)
     rotated = signed(f"{attempts}/{rotation}/confirm", {"credential": replacement}, 200)
     assert rotated["connection_id"] == receipt["connection_id"]
-    check_credential(replacement, 204)
+    check_credential(replacement, 200)
     check_credential(token, 401)
     signed(confirm_path, {"credential": token}, 409, "access_attempt_superseded")
 
@@ -478,8 +489,93 @@ def check_connections(client, container):
     db("DELETE FROM organizations WHERE id = :'org';", org=org_id)
     assert db("SELECT outcome FROM access_prior_links WHERE org_id = :'org';", org=org_id) == "disconnected"
     logs = (client.directory / "server.log").read_text() + (client.directory / "caddy.log").read_text()
-    assert all(value not in logs for value in (code, rotation_code, token, replacement, pending))
+    assert all(value not in logs for value in (code, other_code, rotation_code, token, other_token, replacement, pending))
     print("passed: owner-managed setup, expiry, confirmation retry, rotation, and concurrent disconnect through Caddy")
+
+
+def check_workflow_metadata(client, db, org, other_org, owner, owner_id, member_id, credential, other_credential):
+    environment, foreign, personal = (str(uuid.uuid4()) for _ in range(3))
+    db("""
+        INSERT INTO projects (id, org_id, owner_id, enc_name)
+        VALUES (:'org', :'org', :'owner', decode('cafe', 'hex')),
+               (:'other', :'other', :'member', decode('cafe', 'hex')),
+               (:'personal', NULL, :'owner', decode('cafe', 'hex'));
+        INSERT INTO environments (id, project_id, enc_name)
+        VALUES (:'env', :'org', decode('cafe', 'hex')),
+               (:'foreign', :'other', decode('cafe', 'hex')),
+               (:'personal', :'personal', decode('cafe', 'hex'));
+    """, org=org, other=other_org, owner=owner_id, member=member_id, env=environment,
+           foreign=foreign, personal=personal)
+
+    org_path = f"/integrations/access/v1/orgs/{org}"
+    other_path = f"/integrations/access/v1/orgs/{other_org}"
+    env_path = f"{org_path}/environments/{environment}"
+    member_path = f"{org_path}/members/{member_id}"
+    grant_path = f"{env_path}/members/{member_id}/grant-status"
+    owner_readiness = f"{env_path}/members/{owner_id}/readiness"
+    member_readiness = f"{env_path}/members/{member_id}/readiness"
+
+    def get(path, status=200, token=credential, error=None):
+        headers, body = client.request(path, status, headers={"Authorization": f"Bearer {token}"})
+        assert headers["Cache-Control"] == "no-store"
+        if status == 200:
+            assert headers["Content-Type"] == "application/json"
+            return json.loads(body)
+        assert headers["X-Sotto-Error-Code"] == error
+        if status == 401:
+            assert headers["WWW-Authenticate"] == "Bearer"
+        assert headers["Content-Type"].startswith("text/plain")
+
+    headers, _ = client.request(member_path, 401, headers=owner)
+    assert headers["X-Sotto-Error-Code"] == "unauthorized"
+    assert get(member_path) == {"role": "admin"}
+    assert get(env_path) == {"environment_belongs": True}
+    assert get(f"{other_path}/environments/{foreign}", token=other_credential) == {"environment_belongs": True}
+    assert get(f"{other_path}/members/{owner_id}", token=other_credential) == {"role": None}
+    for route in (member_path, env_path, owner_readiness, grant_path):
+        get(route, 401, other_credential, "unauthorized")
+    missing = str(uuid.uuid4())
+    for out_of_scope in (foreign, personal, missing):
+        target = f"{org_path}/environments/{out_of_scope}"
+        get(target, 404, error="not_found")
+        get(f"{target}/members/{member_id}/readiness", 404, error="not_found")
+        get(f"{target}/members/{member_id}/grant-status", 404, error="not_found")
+
+    pending = {"member": True, "environment_belongs": True, "grant_present": False, "reviewer_available": True}
+    # The other admin has no grant and can still review. The owner cannot review their own request.
+    assert get(owner_readiness) == pending
+    assert get(grant_path) == {"member": True, "grant_present": False}
+    db("UPDATE organization_memberships SET role = 'member' WHERE org_id = :'org' AND user_id = :'member';",
+       org=org, member=member_id)
+    assert get(member_path) == {"role": "member"}
+    assert get(owner_readiness) == {**pending, "reviewer_available": False}
+
+    # An ordinary Sotto grant must become visible without any Access request being involved.
+    grant = json.dumps({"user_id": member_id, "enc_vault_key": "AQID"}).encode()
+    client.request(f"/environments/{environment}/grants", 200, "POST",
+                   {**owner, "Content-Type": "application/json"}, grant)
+    assert get(grant_path) == {"member": True, "grant_present": True}
+    assert get(member_readiness) == {**pending, "grant_present": True}
+    db("DELETE FROM environment_grants WHERE env_id = :'env' AND user_id = :'member';",
+       env=environment, member=member_id)
+    assert get(grant_path) == {"member": True, "grant_present": False}
+
+    # A backend query failure must never be reported as confirmed absence.
+    db("ALTER TABLE environment_grants RENAME TO fixture_unavailable_grants;")
+    try:
+        get(grant_path, 500, error="internal_error")
+    finally:
+        db("ALTER TABLE fixture_unavailable_grants RENAME TO environment_grants;")
+
+    client.request(f"/environments/{environment}/grants", 200, "POST",
+                   {**owner, "Content-Type": "application/json"}, grant)
+    # A stale grant row still cannot establish access after membership is gone.
+    db("DELETE FROM organization_memberships WHERE org_id = :'org' AND user_id = :'member';",
+       org=org, member=member_id)
+    assert get(member_path) == {"role": None}
+    assert get(grant_path) == {"member": False, "grant_present": False}
+    assert get(member_readiness) == {**pending, "member": False}
+    print("passed: scoped membership, ownership, readiness and grant status through Caddy")
 
 
 def terminate(signum, _frame):
