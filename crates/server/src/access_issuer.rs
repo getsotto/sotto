@@ -36,24 +36,24 @@ const SETUP_CALLBACK: &str = "SOTTO_ACCESS_SETUP_CALLBACK_URL";
 const PREVIOUS_KEY: &str = "SOTTO_ACCESS_ISSUER_PREVIOUS_PUBLIC_KEY_FILE";
 
 pub struct AccessIssuer {
-    pub(crate) origin: Url,
+    origin: Url,
     issuer: Url,
-    pub(crate) client_id: String,
+    client_id: String,
     callback: Url,
-    pub(crate) client_key: VerifyingKey,
+    client_key: VerifyingKey,
     signing_key: SigningKey,
     previous_key: Option<VerifyingKey>,
     key_id: String,
     registration: Vec<u8>,
-    pub(crate) setup_callback: Option<Url>,
+    setup_callback: Option<Url>,
 }
 
 impl AccessIssuer {
     pub fn from_env(mode: DeploymentMode, oauth: Option<&OAuthConfig>) -> Result<Option<Self>> {
         let previous_path = std::env::var_os(PREVIOUS_KEY).filter(|path| !path.is_empty());
-        let setup_path = std::env::var_os(SETUP_CALLBACK).filter(|value| !value.is_empty());
+        let setup_url = std::env::var_os(SETUP_CALLBACK).filter(|value| !value.is_empty());
         if previous_path.is_none()
-            && setup_path.is_none()
+            && setup_url.is_none()
             && [CLIENT_ID, CALLBACK, DEPLOYMENT_KEY, ISSUER_KEY]
                 .iter()
                 .all(|name| std::env::var_os(name).is_none())
@@ -81,7 +81,7 @@ impl AccessIssuer {
         }
         let issuer = origin.join(PREFIX).expect("static issuer path");
         let callback = configured_url(CALLBACK)?;
-        let setup_callback = setup_path
+        let setup_callback = setup_url
             .map(|_| configured_url(SETUP_CALLBACK))
             .transpose()?;
         if setup_callback
@@ -153,6 +153,18 @@ impl AccessIssuer {
             .layer(DefaultBodyLimit::max(8192))
             .layer(Extension(Arc::new(self)))
             .with_state(state)
+    }
+
+    pub(crate) fn deployment_proof_key(&self) -> crate::access_proof::DeploymentProofKey<'_> {
+        crate::access_proof::DeploymentProofKey {
+            origin: self.origin.as_str().trim_end_matches('/'),
+            id: &self.client_id,
+            key: &self.client_key,
+        }
+    }
+
+    pub(crate) fn setup_callback(&self) -> Option<&Url> {
+        self.setup_callback.as_ref()
     }
 
     pub(crate) fn connection_registration(&self) -> Vec<u8> {

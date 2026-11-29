@@ -1,3 +1,5 @@
+//! Verify the registered deployment HTTP message signature profile.
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::body::{to_bytes, Bytes};
@@ -23,7 +25,7 @@ pub(crate) struct Proof {
     pub expires: u64,
 }
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock after epoch")

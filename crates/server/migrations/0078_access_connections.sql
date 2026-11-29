@@ -8,6 +8,10 @@ CREATE TABLE access_connection_attempts (
     staged_hash BYTEA,
     verified BOOLEAN NOT NULL DEFAULT FALSE,
     expires_at TIMESTAMPTZ NOT NULL,
+    ended_at TIMESTAMPTZ,
+    outcome TEXT CHECK (outcome IN ('expired', 'superseded', 'revoked')),
+    CHECK ((ended_at IS NULL) = (outcome IS NULL)),
+    CHECK (outcome IS NULL OR (code_hash IS NULL AND staged_hash IS NULL)),
     CHECK (code_hash IS NULL OR staged_hash IS NULL),
     CHECK (NOT verified OR code_hash IS NULL)
 );
@@ -30,6 +34,8 @@ CREATE TABLE access_prior_links (
     org_id TEXT NOT NULL,
     registration BYTEA NOT NULL,
     first_connected_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    outcome TEXT NOT NULL CHECK (outcome IN ('active', 'disconnected', 'superseded')),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (org_id, registration)
 );
 

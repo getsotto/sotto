@@ -85,7 +85,19 @@ paths:
     post:
       operationId: verifyStagedAccessCredential
       security:
-        - stagedBearer: []
+        - deploymentProof: []
+      parameters:
+        - $ref: '#/components/parameters/SignatureInput'
+        - $ref: '#/components/parameters/ContentDigest'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [credential]
+              properties:
+                credential: { type: string, writeOnly: true }
       responses:
         '204':
           description: Sotto verified possession of the staged credential.
@@ -136,10 +148,6 @@ components:
         RFC 9421 proof using ecdsa-p256-sha256 with the registered client ID as keyid.
         Covers @method, @target-uri and content-digest in order. Sign the external HTTPS URL.
         Include created, expires and a unique nonce. The maximum lifetime is 120 seconds.
-    stagedBearer:
-      type: http
-      scheme: bearer
-      description: The exact staged credential issued for this attempt.
   parameters:
     Organisation:
       name: org_id
@@ -180,10 +188,10 @@ components:
                 state: { enum: [issued, staged, verified, expired] }
     StagedCredential:
       type: object
-      required: [attempt_id, organisation_id, credential, expires_in]
+      required: [attempt_id, org_id, credential, expires_in]
       properties:
         attempt_id: { type: string, format: uuid }
-        organisation_id: { type: string }
+        org_id: { type: string }
         credential: { type: string }
         expires_in: { type: integer, const: 600 }
     Receipt:
@@ -207,8 +215,14 @@ components:
     Failure:
       description: >
         400 malformed request, 401 invalid proof or credential, 403 actor is no longer an owner,
-        404 unavailable route or organisation, 409 expired, superseded or incompatible attempt.
-        A 409 requires a fresh owner handoff before retrying setup.
+        404 unavailable route or organisation, 409 expired, revoked, superseded or incompatible attempt.
+        An identified attempt may return access_attempt_expired, access_attempt_revoked,
+        access_attempt_superseded or access_attempt_unavailable in X-Sotto-Error-Code.
+        An unavailable handoff requires a fresh owner action.
+      headers:
+        X-Sotto-Error-Code:
+          description: Stable error code. Attempt-specific codes are returned on conflict.
+          schema: { type: string }
       content:
         text/plain:
           schema: { type: string }

@@ -12,7 +12,7 @@ use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::access_issuer::AccessIssuer;
-use crate::access_proof::{self, DeploymentProofKey};
+use crate::access_proof;
 use crate::auth::{session::hash_token, AuthUser};
 use crate::error::{Error, Result};
 use crate::org::{self, OrgAccess, Role};
@@ -52,6 +52,7 @@ struct Attempt {
     staged_hash: Option<Vec<u8>>,
     verified: bool,
     live: bool,
+    outcome: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -71,7 +72,7 @@ struct Handoff {
 #[derive(Serialize)]
 struct Staged {
     attempt_id: String,
-    organisation_id: String,
+    org_id: String,
     credential: String,
     expires_in: i32,
 }
@@ -102,7 +103,42 @@ fn secret(prefix: &str) -> String {
 }
 
 fn invalid_attempt() -> Error {
-    Error::Conflict("Access connection attempt is unavailable; start a new attempt".into())
+    Error::AccessAttempt("access_attempt_unavailable")
+}
+
+// Keep recent terminal outcomes without retaining any code or credential hashes.
+async fn end_attempts(
+    tx: &mut Tx<'_>,
+    org_id: &str,
+    except: Option<&str>,
+    outcome: &str,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE access_connection_attempts SET code_hash = NULL, staged_hash = NULL,
+                 outcome = CASE WHEN (code_hash IS NOT NULL OR staged_hash IS NOT NULL)
+                                   AND expires_at <= clock_timestamp() THEN 'expired' ELSE $3 END,
+                 ended_at = clock_timestamp()
+                 WHERE org_id = $1 AND outcome IS NULL AND id IS DISTINCT FROM $2",
+    )
+    .bind(org_id)
+    .bind(except)
+    .bind(outcome)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+impl Attempt {
+    fn require_live(&self) -> Result<()> {
+        match self.outcome.as_deref() {
+            Some("superseded") => Err(Error::AccessAttempt("access_attempt_superseded")),
+            Some("revoked") => Err(Error::AccessAttempt("access_attempt_revoked")),
+            Some("expired") => Err(Error::AccessAttempt("access_attempt_expired")),
+            None if self.live => Ok(()),
+            None => Err(Error::AccessAttempt("access_attempt_expired")),
+            _ => Err(invalid_attempt()),
+        }
+    }
 }
 
 async fn owner(tx: &mut Tx<'_>, org_id: &str, user: &str) -> Result<OrgAccess> {
@@ -133,9 +169,11 @@ async fn begin(
     owner(&mut tx, &org_id, &who.user_id)
         .await?
         .require_write()?;
-    let active = connection(&mut tx, &org_id)
-        .await?
-        .is_some_and(|row| row.active_attempt_id.is_some());
+    let current = connection(&mut tx, &org_id).await?;
+    let current_attempt = current
+        .as_ref()
+        .and_then(|row| row.active_attempt_id.as_deref());
+    let active = current_attempt.is_some();
     if active != rotating {
         return Err(Error::Conflict(if active {
             "Access is already connected; rotate or disconnect it".into()
@@ -145,22 +183,29 @@ async fn begin(
     }
     sqlx::query(
         "DELETE FROM access_connection_attempts WHERE org_id = $1
-                 AND id NOT IN (SELECT active_attempt_id FROM access_org_connections
-                                WHERE org_id = $1 AND active_attempt_id IS NOT NULL)",
+                 AND ended_at < clock_timestamp() - interval '24 hours'",
     )
     .bind(&org_id)
     .execute(&mut *tx)
     .await?;
+    end_attempts(&mut tx, &org_id, current_attempt, "superseded").await?;
     let id = Uuid::new_v4().to_string();
     let code = secret("sacode_");
     sqlx::query("INSERT INTO access_connection_attempts
                  (id, org_id, owner_id, registration, rotating, code_hash, expires_at)
                  VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp() + $7::integer * interval '1 second')")
-        .bind(&id).bind(&org_id).bind(&who.user_id).bind(issuer.connection_registration())
-        .bind(rotating).bind(hash_token(&code)).bind(ATTEMPT_SECONDS).execute(&mut *tx).await?;
+        .bind(&id)
+        .bind(&org_id)
+        .bind(&who.user_id)
+        .bind(issuer.connection_registration())
+        .bind(rotating)
+        .bind(hash_token(&code))
+        .bind(ATTEMPT_SECONDS)
+        .execute(&mut *tx)
+        .await?;
     let mut handoff_url = issuer
-        .setup_callback
-        .clone()
+        .setup_callback()
+        .cloned()
         .ok_or_else(|| Error::NotConfigured("Access setup callback missing".into()))?;
     // A fragment keeps the handoff code out of HTTP requests and referrers. Access posts it back
     // to its own backend before redeeming it over the signed channel.
@@ -261,19 +306,25 @@ async fn disconnect(
     sqlx::query("UPDATE access_org_connections SET active_attempt_id = NULL, credential_hash = NULL,
                  updated_at = clock_timestamp() WHERE org_id = $1 AND active_attempt_id IS NOT NULL")
         .bind(&org_id).execute(&mut *tx).await?;
-    sqlx::query("DELETE FROM access_connection_attempts WHERE org_id = $1")
-        .bind(&org_id)
-        .execute(&mut *tx)
-        .await?;
+    end_attempts(&mut tx, &org_id, None, "revoked").await?;
+    sqlx::query(
+        "UPDATE access_prior_links SET outcome = 'disconnected', updated_at = clock_timestamp()
+                 WHERE org_id = $1 AND outcome = 'active'",
+    )
+    .bind(&org_id)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 fn require_same_origin(issuer: &AccessIssuer, headers: &HeaderMap) -> Result<()> {
-    // A browser can submit some cross-origin requests with a same-site session cookie.
-    if headers.get(header::ORIGIN).is_some_and(|origin| {
-        origin.to_str().ok() != Some(issuer.origin.as_str().trim_end_matches('/'))
-    }) {
+    // Reject browser requests from another origin, even if a same-site cookie was sent.
+    // CLI clients do not send Origin and must still authenticate as an owner.
+    if headers
+        .get(header::ORIGIN)
+        .is_some_and(|origin| origin.to_str().ok() != Some(issuer.deployment_proof_key().origin))
+    {
         return Err(Error::Forbidden(
             "Access owner changes require the Sotto origin".into(),
         ));
@@ -287,11 +338,7 @@ async fn signed_body<T: serde::de::DeserializeOwned>(
     request: Request,
     target: Uri,
 ) -> Result<T> {
-    let key = DeploymentProofKey {
-        origin: issuer.origin.as_str().trim_end_matches('/'),
-        id: &issuer.client_id,
-        key: &issuer.client_key,
-    };
+    let key = issuer.deployment_proof_key();
     let (proof, body) = access_proof::verify(&key, request, target, true).await?;
     let mut tx = app.pool.begin().await?;
     sqlx::query("DELETE FROM access_deployment_proofs WHERE expires_at <= clock_timestamp()")
@@ -302,10 +349,7 @@ async fn signed_body<T: serde::de::DeserializeOwned>(
                  SELECT $1, to_timestamp($2) WHERE to_timestamp($2) > clock_timestamp()
                  ON CONFLICT DO NOTHING",
     )
-    .bind(hash_token(&format!(
-        "{}\n{}",
-        issuer.client_id, proof.nonce
-    )))
+    .bind(hash_token(&format!("{}\n{}", key.id, proof.nonce)))
     .bind(proof.expires as f64)
     .execute(&mut *tx)
     .await?;
@@ -331,10 +375,10 @@ async fn locked_attempt(tx: &mut Tx<'_>, registration: &[u8], attempt_id: &str) 
         .fetch_optional(&mut **tx)
         .await?
         .ok_or_else(invalid_attempt)?;
-    // A disconnect or restart of setup may have removed this row while we waited for the org lock.
+    // A disconnect or restart of setup may have ended this attempt while we waited for the org lock.
     sqlx::query_as(
         "SELECT id, org_id, owner_id, rotating, code_hash, staged_hash, verified,
-                    expires_at > clock_timestamp() AS live
+                    expires_at > clock_timestamp() AS live, outcome
                     FROM access_connection_attempts WHERE id = $1 AND registration = $2",
     )
     .bind(attempt_id)
@@ -374,7 +418,8 @@ async fn redeem(
     .await?
     .ok_or_else(invalid_attempt)?;
     let attempt = locked_attempt(&mut tx, &registration, &id).await?;
-    if !attempt.live || attempt.code_hash.as_ref() != Some(&code_hash) {
+    attempt.require_live()?;
+    if attempt.code_hash.as_ref() != Some(&code_hash) {
         return Err(invalid_attempt());
     }
     require_attempt_owner(&mut tx, &attempt).await?;
@@ -393,13 +438,14 @@ async fn redeem(
         NO_STORE,
         Json(Staged {
             attempt_id: attempt.id,
-            organisation_id: attempt.org_id,
+            org_id: attempt.org_id,
             credential,
             expires_in: ATTEMPT_SECONDS,
         }),
     ))
 }
 
+#[cfg(feature = "e2e-mock-oauth")]
 fn bearer(headers: &HeaderMap) -> Result<&str> {
     headers
         .get(header::AUTHORIZATION)
@@ -413,12 +459,15 @@ async fn verify(
     State(app): State<AppState>,
     Extension(issuer): Issuer,
     Path(id): Path<String>,
-    headers: HeaderMap,
+    OriginalUri(target): OriginalUri,
+    request: Request,
 ) -> Result<StatusCode> {
-    let hash = hash_token(bearer(&headers)?);
+    let input: CredentialProof = signed_body(&app, &issuer, request, target).await?;
+    let hash = hash_token(&input.credential);
     let mut tx = app.pool.begin().await?;
     let attempt = locked_attempt(&mut tx, &issuer.connection_registration(), &id).await?;
-    if !attempt.live || attempt.staged_hash.as_ref() != Some(&hash) {
+    attempt.require_live()?;
+    if attempt.staged_hash.as_ref() != Some(&hash) {
         return Err(Error::Unauthorized);
     }
     require_attempt_owner(&mut tx, &attempt).await?;
@@ -442,8 +491,11 @@ pub async fn active_credential(
         "SELECT EXISTS (SELECT 1 FROM access_org_connections c JOIN organizations o ON o.id = c.org_id
          WHERE c.org_id = $1 AND c.registration = $2 AND c.credential_hash = $3
          AND c.active_attempt_id IS NOT NULL AND o.lifecycle_state = 'active')")
-        .bind(org_id).bind(issuer.connection_registration()).bind(hash_token(credential))
-        .fetch_one(connection).await?)
+        .bind(org_id)
+        .bind(issuer.connection_registration())
+        .bind(hash_token(credential))
+        .fetch_one(connection)
+        .await?)
 }
 
 #[cfg(feature = "e2e-mock-oauth")]
@@ -462,7 +514,7 @@ async fn fixture_active_credential(
 }
 
 #[derive(Deserialize)]
-struct Confirm {
+struct CredentialProof {
     credential: String,
 }
 
@@ -473,7 +525,7 @@ async fn confirm(
     OriginalUri(target): OriginalUri,
     request: Request,
 ) -> Result<JsonResponse<Receipt>> {
-    let input: Confirm = signed_body(&app, &issuer, request, target).await?;
+    let input: CredentialProof = signed_body(&app, &issuer, request, target).await?;
     let registration = issuer.connection_registration();
     let mut tx = app.pool.begin().await?;
     let attempt = locked_attempt(&mut tx, &registration, &id).await?;
@@ -494,7 +546,8 @@ async fn confirm(
             }),
         ));
     }
-    if !attempt.live || !attempt.verified {
+    attempt.require_live()?;
+    if !attempt.verified {
         return Err(invalid_attempt());
     }
     let hash = hash_token(&input.credential);
@@ -513,19 +566,35 @@ async fn confirm(
                  ON CONFLICT (org_id) DO UPDATE SET id = EXCLUDED.id, registration = EXCLUDED.registration,
                  active_attempt_id = EXCLUDED.active_attempt_id, credential_hash = EXCLUDED.credential_hash,
                  updated_at = clock_timestamp()")
-        .bind(&attempt.org_id).bind(&connection_id).bind(&registration).bind(&id).bind(hash)
-        .execute(&mut *tx).await?;
+        .bind(&attempt.org_id)
+        .bind(&connection_id)
+        .bind(&registration)
+        .bind(&id)
+        .bind(hash)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("UPDATE access_connection_attempts SET staged_hash = NULL WHERE id = $1")
         .bind(&id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM access_connection_attempts WHERE org_id = $1 AND id <> $2")
-        .bind(&attempt.org_id)
-        .bind(&id)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("INSERT INTO access_prior_links (org_id, registration) VALUES ($1, $2) ON CONFLICT DO NOTHING")
-        .bind(&attempt.org_id).bind(&registration).execute(&mut *tx).await?;
+    end_attempts(&mut tx, &attempt.org_id, Some(&id), "superseded").await?;
+    sqlx::query(
+        "UPDATE access_prior_links SET outcome = 'superseded', updated_at = clock_timestamp()
+                 WHERE org_id = $1 AND registration <> $2 AND outcome = 'active'",
+    )
+    .bind(&attempt.org_id)
+    .bind(&registration)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO access_prior_links (org_id, registration, outcome) VALUES ($1, $2, 'active')
+                 ON CONFLICT (org_id, registration) DO UPDATE
+                 SET outcome = 'active', updated_at = clock_timestamp()",
+    )
+    .bind(&attempt.org_id)
+    .bind(&registration)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok((
         NO_STORE,
@@ -534,4 +603,87 @@ async fn confirm(
             connection_id,
         }),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn waiting_attempt_observes_the_committed_revocation() {
+        let Ok(url) = std::env::var("DATABASE_URL") else {
+            return;
+        };
+        let pool = crate::db::connect(&url).await.unwrap();
+        crate::db::migrate(&pool).await.unwrap();
+        let org_id = Uuid::new_v4().to_string();
+        let attempt_id = Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO organizations(id, enc_name) VALUES ($1, decode('00', 'hex'))")
+            .bind(&org_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO access_connection_attempts
+                     (id, org_id, owner_id, registration, rotating, code_hash, expires_at)
+                     VALUES ($1, $2, 'fixture', decode('01','hex'), false, decode('02','hex'),
+                             clock_timestamp() + interval '1 hour')",
+        )
+        .bind(&attempt_id)
+        .bind(&org_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let mut revoker = pool.begin().await.unwrap();
+        let revoker_pid: i32 = sqlx::query_scalar(
+            "SELECT pg_backend_pid() FROM organizations WHERE id = $1 FOR UPDATE",
+        )
+        .bind(&org_id)
+        .fetch_one(&mut *revoker)
+        .await
+        .unwrap();
+
+        let mut reader = pool.begin().await.unwrap();
+        let reader_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *reader)
+            .await
+            .unwrap();
+        let waiting = tokio::spawn(async move {
+            let attempt = locked_attempt(&mut reader, &[1], &attempt_id)
+                .await
+                .unwrap();
+            let reason = attempt.require_live().unwrap_err().code();
+            reader.commit().await.unwrap();
+            reason
+        });
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let blocked: bool = sqlx::query_scalar("SELECT $1 = ANY(pg_blocking_pids($2))")
+                    .bind(revoker_pid)
+                    .bind(reader_pid)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+                if blocked {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the attempt waits on the organisation lock");
+        end_attempts(&mut revoker, &org_id, None, "revoked")
+            .await
+            .unwrap();
+        revoker.commit().await.unwrap();
+        assert_eq!(waiting.await.unwrap(), "access_attempt_revoked");
+        sqlx::query("DELETE FROM organizations WHERE id = $1")
+            .bind(&org_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
 }

@@ -365,10 +365,12 @@ def check_connections(client, container):
         assert url.path == "/access/setup" and not url.query and data["expires_in"] == 600
         return data["attempt_id"], urllib.parse.parse_qs(url.fragment)["code"][0]
 
-    def signed(path, payload, status, **proof_options):
+    def signed(path, payload, status, outcome=None, **proof_options):
         body = json.dumps(payload).encode()
         signature = client.proof("POST", path, body, **proof_options)
         headers, content = client.request(path, status, "POST", signature, body)
+        if outcome is not None:
+            assert headers["X-Sotto-Error-Code"] == outcome
         if status == 200:
             assert headers["Cache-Control"] == "no-store"
             return json.loads(content)
@@ -380,8 +382,7 @@ def check_connections(client, container):
         })
 
     def verify(id, credential, expected=204):
-        client.request(f"{attempts}/{id}/verify", expected, "POST",
-                       {"Authorization": f"Bearer {credential}"})
+        signed(f"{attempts}/{id}/verify", {"credential": credential}, expected)
 
     client.request(connection + "/enable", 401, "POST")
     client.request(connection + "/enable", 403, "POST", {**owner, "Origin": "https://other.invalid"})
@@ -390,7 +391,7 @@ def check_connections(client, container):
     client.request(connection, 403, "DELETE", admin)
     expired, expired_code = handoff("enable")
     db("UPDATE access_connection_attempts SET expires_at = clock_timestamp() WHERE id = :'id';", id=expired)
-    signed(attempts + "/redeem", {"code": expired_code}, 409)
+    signed(attempts + "/redeem", {"code": expired_code}, 409, "access_attempt_expired")
     _, content = client.request(connection, 200, headers=owner)
     assert json.loads(content)["pending"]["state"] == "expired"
 
@@ -398,34 +399,45 @@ def check_connections(client, container):
     path = attempts + "/redeem"
     signed(path, {"code": code}, 401, key="issuer.pem")
     signed(path, {"code": code}, 401, stale=True)
+    db("UPDATE access_connection_attempts SET registration = registration || decode('00', 'hex') WHERE id = :'id';", id=id)
+    signed(path, {"code": code}, 409)
+    db("UPDATE access_connection_attempts SET registration = substring(registration from 1 for 32) WHERE id = :'id';", id=id)
+
+    def set_owner_role(role):
+        db("""UPDATE organization_memberships SET role = :'role'
+              WHERE org_id = :'org' AND user_id = :'owner';""", role=role, org=org_id, owner=owner_id)
+
+    set_owner_role("admin")
+    signed(path, {"code": code}, 403)
+    set_owner_role("owner")
     payload = json.dumps({"code": code}).encode()
     signature = client.proof("POST", path, payload)
     client.request(path, 401, "POST", signature, payload + b" ")
     _, content = client.request(path, 200, "POST", signature, payload)
     staged = json.loads(content)
     token = staged["credential"]
-    assert staged["attempt_id"] == id and staged["organisation_id"] == org_id
+    assert staged["attempt_id"] == id and staged["org_id"] == org_id
     client.request(path, 401, "POST", signature, payload)
     signed(path, {"code": code}, 409)
     confirm_path = f"{attempts}/{id}/confirm"
     check_credential(token, 401)
     signed(confirm_path, {"credential": token}, 409)
+    client.request(f"{attempts}/{id}/verify", 401, "POST", {"Authorization": f"Bearer {token}"})
     verify(id, "sac_wrong", 401)
+    set_owner_role("admin")
+    verify(id, token, 403)
+    set_owner_role("owner")
     verify(id, token)
 
-    db("""UPDATE organization_memberships SET role = 'admin'
-          WHERE org_id = :'org' AND user_id = :'owner';""", org=org_id, owner=owner_id)
+    set_owner_role("admin")
     signed(confirm_path, {"credential": token}, 403)
-    db("""UPDATE organization_memberships SET role = 'owner'
-          WHERE org_id = :'org' AND user_id = :'owner';""", org=org_id, owner=owner_id)
+    set_owner_role("owner")
     signed(confirm_path, {"credential": "sac_wrong"}, 401)
     receipt = signed(confirm_path, {"credential": token}, 200)
     assert receipt == signed(confirm_path, {"credential": token}, 200)
-    db("""UPDATE organization_memberships SET role = 'admin'
-          WHERE org_id = :'org' AND user_id = :'owner';""", org=org_id, owner=owner_id)
+    set_owner_role("admin")
     assert receipt == signed(confirm_path, {"credential": token}, 200)
-    db("""UPDATE organization_memberships SET role = 'owner'
-          WHERE org_id = :'org' AND user_id = :'owner';""", org=org_id, owner=owner_id)
+    set_owner_role("owner")
     check_credential(token, 204)
     check_credential(token, 401, str(uuid.uuid4()))
 
@@ -445,7 +457,7 @@ def check_connections(client, container):
     assert rotated["connection_id"] == receipt["connection_id"]
     check_credential(replacement, 204)
     check_credential(token, 401)
-    signed(confirm_path, {"credential": token}, 409)
+    signed(confirm_path, {"credential": token}, 409, "access_attempt_superseded")
 
     rotation, rotation_code = handoff("rotate")
     pending = signed(path, {"code": rotation_code}, 200)["credential"]
@@ -455,12 +467,16 @@ def check_connections(client, container):
         disconnection = workers.submit(client.request, connection, 204, "DELETE", owner)
         confirmation.result()
         disconnection.result()
-    signed(f"{attempts}/{rotation}/confirm", {"credential": pending}, 409)
+    signed(f"{attempts}/{rotation}/confirm", {"credential": pending}, 409, "access_attempt_revoked")
     check_credential(replacement, 401)
     check_credential(pending, 401)
     _, content = client.request(connection, 200, headers=owner)
     assert json.loads(content) == {"connection": "disconnected", "pending": None}
-    assert db("SELECT count(*) FROM access_prior_links WHERE org_id = :'org';", org=org_id) == "1"
+    assert db("SELECT outcome FROM access_prior_links WHERE org_id = :'org';", org=org_id) == "disconnected"
+    assert db("SELECT outcome FROM access_connection_attempts WHERE id = :'id';", id=rotation) == "revoked"
+    assert db("SELECT outcome FROM access_connection_attempts WHERE id = :'id';", id=id) == "superseded"
+    db("DELETE FROM organizations WHERE id = :'org';", org=org_id)
+    assert db("SELECT outcome FROM access_prior_links WHERE org_id = :'org';", org=org_id) == "disconnected"
     logs = (client.directory / "server.log").read_text() + (client.directory / "caddy.log").read_text()
     assert all(value not in logs for value in (code, rotation_code, token, replacement, pending))
     print("passed: owner-managed setup, expiry, confirmation retry, rotation, and concurrent disconnect through Caddy")

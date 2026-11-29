@@ -2,10 +2,10 @@
 
 mod deployment;
 
+use crate::access_proof::now;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::Query;
 use axum::http::header::CACHE_CONTROL;
@@ -142,13 +142,6 @@ fn loopback_url(name: &str) -> Result<Url> {
 fn key_file(name: &str) -> Result<String> {
     std::fs::read_to_string(env(name)?)
         .map_err(|_| Error::Config(format!("could not read the key for {name}")))
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("fixture clock after epoch")
-        .as_secs()
 }
 
 async fn discovery(Extension(fixture): Extension<Fixture>) -> Json<Value> {
