@@ -20,6 +20,7 @@ import {
   type SponsoredQuote,
 } from "./api";
 import { decryptOrgName, openOrgKey, sealGrantTo } from "./vault";
+import { AccessConnectionPanel } from "./AccessConnectionPanel";
 import { OrganisationDeletionPanel } from "./OrganisationDeletionPanel";
 import { SponsoredTransferStart } from "./PayerTransferStart";
 
@@ -442,6 +443,9 @@ export function TeamPanel({
               orgName={openOrg.name}
               onActiveChange={setDeletionActive}
             />
+          )}
+          {openOrg.org.role === "owner" && (
+            <AccessConnectionPanel key={openOrg.org.id} orgId={openOrg.org.id} deleting={deletionActive} />
           )}
           <h3>Members of {openOrg.name}</h3>
           {membersLoading && (
