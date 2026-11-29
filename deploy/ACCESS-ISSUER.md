@@ -44,6 +44,10 @@ After storing the credential, Access signs both verification and confirmation re
 
 Routine rotation leaves the existing credential active until the new credential is confirmed. Owners can start, rotate, refresh status and disconnect from the organisation team panel. Disconnect revokes active and staged credentials directly in Sotto. Sotto records the outcome against the prior deployment registration independently of the organisation row. The owner status reports an expired pending attempt so the owner can restart setup or rotation. A change to the registered deployment key or callback invalidates credentials bound to the previous registration. An owner can rotate or disconnect that connection.
 
-## Contract
+## Read workflow metadata
 
-The [version 1 OpenAPI document](../contracts/access/v1.openapi.yaml) specifies the implemented owner and setup operations. Organisation metadata and deletion status are separate slices.
+Send the active organisation credential as a bearer token. It authorises read-only checks of membership and role, environment ownership, request readiness and grant presence for that organisation. The readiness lookup reads all four facts from one database snapshot. A current admin or owner can review another person's request even if they have no grant for the environment.
+
+A successful response can confirm absent membership or an absent grant. An out-of-scope environment returns `404` with `not_found`. A revoked or invalid credential returns `401`, and a failed server lookup returns a server error. Treat both errors as unavailable workflow facts until Access can verify the current state.
+
+The [version 1 OpenAPI document](../contracts/access/v1.openapi.yaml) specifies the connection and workflow metadata operations and includes example responses.

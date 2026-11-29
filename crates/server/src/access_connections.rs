@@ -24,7 +24,7 @@ const NO_STORE: [(header::HeaderName, &str); 1] = [(header::CACHE_CONTROL, "no-s
 
 type Tx<'a> = Transaction<'a, Postgres>;
 type JsonResponse<T> = ([(header::HeaderName, &'static str); 1], Json<T>);
-type Issuer = Extension<Arc<AccessIssuer>>;
+pub(crate) type Issuer = Extension<Arc<AccessIssuer>>;
 
 pub(crate) fn router() -> Router<AppState> {
     let routes = Router::new()
@@ -34,12 +34,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/connection-attempts/redeem", post(redeem))
         .route("/connection-attempts/{attempt_id}/verify", post(verify))
         .route("/connection-attempts/{attempt_id}/confirm", post(confirm));
-    #[cfg(feature = "e2e-mock-oauth")]
-    let routes = routes.route(
-        "/orgs/{org_id}/fixture-active-credential",
-        get(fixture_active_credential),
-    );
-    Router::new().nest(PREFIX, routes)
+    Router::new().nest(PREFIX, routes.merge(crate::access_metadata::routes()))
 }
 
 #[derive(sqlx::FromRow)]
@@ -445,16 +440,6 @@ async fn redeem(
     ))
 }
 
-#[cfg(feature = "e2e-mock-oauth")]
-fn bearer(headers: &HeaderMap) -> Result<&str> {
-    headers
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .filter(|value| value.starts_with("sac_"))
-        .ok_or(Error::Unauthorized)
-}
-
 async fn verify(
     State(app): State<AppState>,
     Extension(issuer): Issuer,
@@ -496,21 +481,6 @@ pub async fn active_credential(
         .bind(hash_token(credential))
         .fetch_one(connection)
         .await?)
-}
-
-#[cfg(feature = "e2e-mock-oauth")]
-async fn fixture_active_credential(
-    State(app): State<AppState>,
-    Extension(issuer): Issuer,
-    Path(org_id): Path<String>,
-    headers: HeaderMap,
-) -> Result<StatusCode> {
-    let credential = bearer(&headers)?;
-    let mut connection = app.pool.acquire().await?;
-    if !active_credential(&mut connection, &issuer, &org_id, credential).await? {
-        return Err(Error::Unauthorized);
-    }
-    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
@@ -612,11 +582,9 @@ mod tests {
 
     #[tokio::test]
     async fn waiting_attempt_observes_the_committed_revocation() {
-        let Ok(url) = std::env::var("DATABASE_URL") else {
+        let Some(pool) = crate::db::local_test_pool().await else {
             return;
         };
-        let pool = crate::db::connect(&url).await.unwrap();
-        crate::db::migrate(&pool).await.unwrap();
         let org_id = Uuid::new_v4().to_string();
         let attempt_id = Uuid::new_v4().to_string();
         sqlx::query("INSERT INTO organizations(id, enc_name) VALUES ($1, decode('00', 'hex'))")
