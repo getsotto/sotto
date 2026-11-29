@@ -41,3 +41,14 @@ docker compose -f docker-compose.prod.yml exec -T postgres \
       'recorded_at', recorded_at\
     )::text FROM cloud_retention_tombstone_journal ORDER BY recorded_at, journal_id" \
     > "$output"
+
+# A newer database can carry proof of completed Access organisation purges even when the
+# corresponding organisation never existed in the restored dump.
+access_table="$(docker compose -f docker-compose.prod.yml exec -T postgres \
+    psql -U sotto -d sotto -At -v ON_ERROR_STOP=1 \
+    -c "SELECT to_regclass('public.access_purge_evidence')")"
+if [ -n "$access_table" ]; then
+    docker compose -f docker-compose.prod.yml exec -T postgres \
+        psql -U sotto -d sotto -At -v ON_ERROR_STOP=1 -f - \
+        < "$(dirname "$0")/export-access-purge-evidence.sql" >> "$output"
+fi
