@@ -52,6 +52,31 @@ A successful response can confirm absent membership or an absent grant. An out-o
 
 The [version 1 OpenAPI document](../contracts/access/v1.openapi.yaml) specifies the connection and workflow metadata operations and includes example responses.
 
+## Send someone to Sotto
+
+Build these links on the configured public Sotto web origin. Substitute the opaque organisation
+and environment IDs from the workflow. Each ID accepts 1 to 128 ASCII letters, digits, underscores
+or hyphens. The links carry no request details, credentials, key material or return address.
+
+| Action in Access | Sotto browser path |
+| --- | --- |
+| Appoint a reviewer | `/app/orgs/{org_id}/members` |
+| Open in Sotto or issue a grant | `/app/orgs/{org_id}/environments/{env_id}` |
+
+When nobody else can review a request, an owner or admin opens the members link, signs in and
+unlocks their vault. They select **Make admin** beside a trusted member's user ID and confirm.
+If the person has yet to join, use **Invite by email** first. That person needs a Sotto account.
+Appointment gives the member organisation admin permissions and makes them eligible to review
+another person's request, including one for an environment they cannot decrypt.
+
+A grant issuer opens the environment link, unlocks with their own account, selects the recipient's
+user ID under **Share this environment with** and chooses **Share**. The issuer must be an admin or owner with the
+environment key and the recipient must have published their account key. From the synced project
+directory, the equivalent command is `sotto --env <environment-name> grant <user-id>`.
+The requester can then use **Open in Sotto**, sign in and unlock to view the environment.
+Opening the link leaves secret values concealed until the user chooses one. A stale link or an
+environment belonging to another organisation displays an unavailable message.
+
 ## Check connection and purge status
 
 Use a fresh registered deployment signature for each bodyless
