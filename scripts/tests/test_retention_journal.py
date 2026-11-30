@@ -182,6 +182,16 @@ class Journal(unittest.TestCase):
         self.assertEqual(parsed[1], replay.AccessPurge("organisation-1", "ab" * 32, "2026-10-06T00:00:00+00:00"))
         self.assertEqual(parsed[2].registration, "cd" * 32)
 
+    def test_replay_counts_retention_tombstones_separately_from_access_receipts(self):
+        parsed = replay.parse_journal(self.write([entry(), access_purge()]))
+        with patch.object(
+            replay.subprocess,
+            "run",
+            return_value=type("Result", (), {"stdout": "INSERT 0 1\nDELETE 1\n1\n"})(),
+        ) as run:
+            self.assertEqual(replay.replay("postgres://localhost/restored", parsed), (1, 1))
+        self.assertIn("INSERT INTO access_purge_evidence", run.call_args.kwargs["input"])
+
     def test_access_purge_receipts_require_a_registration_and_zoned_timestamp(self):
         for invalid in (
             access_purge(registration="ab"),

@@ -225,6 +225,9 @@ ON CONFLICT (org_id, registration) DO NOTHING;
 
 
 def replay(database_url: str, entries: list[Entry | AccessPurge]) -> tuple[int, int]:
+    """Replay both record types and return the retention-only evidence counts."""
+    retention_entries = [entry for entry in entries if isinstance(entry, Entry)]
+    access_purges = [entry for entry in entries if isinstance(entry, AccessPurge)]
     sql = """\
 BEGIN;
 {access_purges}
@@ -284,8 +287,8 @@ WHERE r.resource_kind = 'share'
 SELECT count(*) FROM retention_replay;
 COMMIT;
 """.format(
-        rows=copy_csv([entry for entry in entries if isinstance(entry, Entry)]),
-        access_purges=replay_access_purges([entry for entry in entries if isinstance(entry, AccessPurge)]),
+        rows=copy_csv(retention_entries),
+        access_purges=replay_access_purges(access_purges),
     )
     try:
         result = subprocess.run(
@@ -310,7 +313,7 @@ COMMIT;
         for line in rows
         if (match := re.fullmatch(r"DELETE (\d+)", line)) is not None
     )
-    return len(entries), deleted
+    return len(retention_entries), deleted
 
 
 def main() -> int:
@@ -323,11 +326,16 @@ def main() -> int:
         parser.error("--database-url is required unless --validate-only is used")
     try:
         entries = parse_journal(args.journal)
+        access_count = sum(isinstance(entry, AccessPurge) for entry in entries)
         if args.validate_only:
-            print(f"retention tombstones validated: {len(entries)}")
+            print(f"retention tombstones validated: {len(entries) - access_count}")
+            if access_count:
+                print(f"Access purge receipts validated: {access_count}")
             return 0
         total, deleted = replay(args.database_url, entries)
         print(f"retention tombstones replayed: {total}; deletions applied: {deleted}")
+        if access_count:
+            print(f"Access purge receipts replayed: {access_count}")
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"retention tombstone replay failed: {error}", file=sys.stderr)
