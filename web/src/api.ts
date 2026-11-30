@@ -893,6 +893,14 @@ export async function fetchProjects(): Promise<Project[]> {
   }));
 }
 
+export async function fetchEnvironmentProject(orgId: string, envId: string): Promise<string> {
+  const path = `/orgs/${encodeURIComponent(orgId)}/environments/${encodeURIComponent(envId)}/project`;
+  const response = await request(path);
+  if (response.status === 404) throw new Error("Environment unavailable for this account.");
+  if (!response.ok) throw new Error(`Could not open the environment (${response.status}).`);
+  return readBody(() => response.json());
+}
+
 export interface Environment {
   id: string;
   encName: Uint8Array;
@@ -1195,6 +1203,19 @@ export async function fetchMembers(orgId: string): Promise<Member[]> {
     role: r.role,
     publicKey: r.public_key ? standardB64ToBytes(r.public_key) : null,
   }));
+}
+
+export async function promoteMember(orgId: string, userId: string): Promise<void> {
+  const resp = await request(`/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ role: "admin", expected_role: "member" }),
+    ...CREDS,
+  });
+  if (resp.status === 409) {
+    throw new Error("The organisation or role has changed. Reload the member list before trying again.");
+  }
+  if (!resp.ok) throw new Error(`Could not change the member’s role (${resp.status}).`);
 }
 
 export interface InvitedMember {
