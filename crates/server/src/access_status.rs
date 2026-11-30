@@ -59,6 +59,7 @@ async fn lookup(pool: &PgPool, org_id: &str, registration: &[u8]) -> Result<Conn
            WHEN o.lifecycle_state = 'active' AND l.outcome = 'active'
                 AND c.active_attempt_id IS NOT NULL AND c.registration = $2 THEN 'connected'
            WHEN o.lifecycle_state = 'active' AND l.outcome IN ('disconnected', 'superseded')
+                AND c.org_id IS NOT NULL
                 AND (c.active_attempt_id IS NULL OR c.registration <> $2) THEN 'disconnected'
          END
          FROM (SELECT $1::text AS org_id) scope

@@ -537,6 +537,8 @@ def check_deletion_status(client, db, org, other_org, owner, reconnect):
         SELECT :'orphan', registration, 'disconnected' FROM access_prior_links WHERE org_id = :'org';
     """, orphan=orphan, org=org)
     check_status(client, orphan, "unavailable", 503)
+    db("INSERT INTO organizations (id, enc_name) VALUES (:'org', decode('01', 'hex'));", org=orphan)
+    check_status(client, orphan, "unavailable", 503)
 
     deletion = f"/orgs/{org}/deletion"
     request = json.dumps({"confirm_org_id": org, "acknowledge_subscription_cancellation": True}).encode()
