@@ -1,26 +1,18 @@
 import { useEffect, useState } from "react";
 
 import { fetchAccount, logout, me } from "./api";
+import { startLogin } from "./login";
 import { Shell } from "./Shell";
-import { deriveMasterKey } from "./vault";
+import { deriveMasterKey, verifyAccountKeys } from "./vault";
 import { VaultView } from "./VaultView";
 
 type Phase =
   | { kind: "checking" }
   | { kind: "error"; message: string }
   | { kind: "loggedOut" }
+  | { kind: "setupRequired"; checking: boolean; error: string | null }
   | { kind: "locked"; salt: Uint8Array; encPrivateKeys: Uint8Array }
   | { kind: "unlocked"; master: Uint8Array; encPrivateKeys: Uint8Array };
-
-// Begin the OAuth flow: the server sets an httpOnly cookie and redirects back to /auth/callback.
-function startLogin() {
-  const state = crypto.randomUUID();
-  sessionStorage.setItem("sotto_oauth_state", state);
-  const redirect = `${window.location.origin}/auth/callback`;
-  window.location.assign(
-    `/auth/github/login?redirect_uri=${encodeURIComponent(redirect)}&state=${state}`,
-  );
-}
 
 export function VaultApp() {
   const [phase, setPhase] = useState<Phase>({ kind: "checking" });
@@ -35,10 +27,7 @@ export function VaultApp() {
         }
         const account = await fetchAccount();
         if (account === null) {
-          setPhase({
-            kind: "error",
-            message: "No account found - set up Sotto with the CLI first.",
-          });
+          setPhase({ kind: "setupRequired", checking: false, error: null });
           return;
         }
         setPhase({ kind: "locked", salt: account.salt, encPrivateKeys: account.encPrivateKeys });
@@ -47,6 +36,26 @@ export function VaultApp() {
       }
     })();
   }, []);
+
+  function checkSetupAgain() {
+    setPhase({ kind: "setupRequired", checking: true, error: null });
+    void (async () => {
+      try {
+        const account = await fetchAccount();
+        if (account === null) {
+          setPhase({ kind: "setupRequired", checking: false, error: "Account setup is not published yet." });
+          return;
+        }
+        setPhase({ kind: "locked", salt: account.salt, encPrivateKeys: account.encPrivateKeys });
+      } catch (e) {
+        setPhase({
+          kind: "setupRequired",
+          checking: false,
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+    })();
+  }
 
   function doLogout() {
     void (async () => {
@@ -71,6 +80,26 @@ export function VaultApp() {
       return (
         <Shell>
           <p role="alert">{phase.message}</p>
+          <button className="primary" type="button" onClick={() => window.location.reload()}>
+            Reload
+          </button>
+        </Shell>
+      );
+    case "setupRequired":
+      return (
+        <Shell onLogout={doLogout}>
+          <h1>Finish setting up Sotto</h1>
+          <p className="muted">
+            Your GitHub session is active, but this account has not published its encrypted account bundle yet.
+          </p>
+          <p>On the device where you keep your Emergency Kit, run:</p>
+          <pre><code>sotto init{"\n"}sotto login{"\n"}sotto push</code></pre>
+          <p className="muted">If you already initialized Sotto, do not create another identity; log in and push the existing account.</p>
+          <button className="primary" type="button" onClick={checkSetupAgain} disabled={phase.checking}>
+            {phase.checking ? "Checking…" : "Check setup again"}
+          </button>
+          <p><a href="/cloud">Manage Cloud billing and recovery</a></p>
+          {phase.error !== null && <p role="alert">{phase.error}</p>}
         </Shell>
       );
     case "loggedOut":
@@ -81,7 +110,7 @@ export function VaultApp() {
             The web client runs the same crypto core as the CLI, via WebAssembly. Your keys never
             leave this browser.
           </p>
-          <button className="primary" onClick={startLogin}>
+          <button className="primary" onClick={() => startLogin()}>
             Log in with GitHub
           </button>
         </Shell>
@@ -90,6 +119,7 @@ export function VaultApp() {
       return (
         <UnlockForm
           salt={phase.salt}
+          encPrivateKeys={phase.encPrivateKeys}
           onUnlock={(master) =>
             setPhase({ kind: "unlocked", master, encPrivateKeys: phase.encPrivateKeys })
           }
@@ -109,24 +139,34 @@ export function VaultApp() {
 
 function UnlockForm({
   salt,
+  encPrivateKeys,
   onUnlock,
   onLogout,
 }: {
   salt: Uint8Array;
+  encPrivateKeys: Uint8Array;
   onUnlock: (master: Uint8Array) => void;
   onLogout: () => void;
 }) {
   const [password, setPassword] = useState("");
   const [secretKey, setSecretKey] = useState("");
+  const [secretKeyVisible, setSecretKeyVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function unlock() {
     setBusy(true);
     setError(null);
+    setSecretKeyVisible(false);
+    let master: Uint8Array | null = null;
     try {
-      onUnlock(await deriveMasterKey(password, secretKey, salt));
+      master = await deriveMasterKey(password, secretKey, salt);
+      // Any password and secret key derive *some* key; only opening the account's sealed private
+      // keys proves they were the right ones, so check that before showing the vault.
+      verifyAccountKeys(master, encPrivateKeys);
+      onUnlock(master);
     } catch {
+      master?.fill(0);
       setError("Couldn't unlock - check your master password and secret key.");
       setBusy(false);
     }
@@ -149,15 +189,33 @@ function UnlockForm({
           Master password
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </label>
-        <label>
-          Secret key (SK1-…)
-          <input type="password" value={secretKey} onChange={(e) => setSecretKey(e.target.value)} />
-        </label>
+        <div className="secret-key-field">
+          <label htmlFor="unlock-secret-key">Secret key (SK1-…)</label>
+          <div className="secret-key-controls">
+            <input
+              id="unlock-secret-key"
+              className="secret-key"
+              type={secretKeyVisible ? "text" : "password"}
+              value={secretKey}
+              onChange={(e) => setSecretKey(e.target.value)}
+              autoComplete="off"
+            />
+            <button
+              type="button"
+              className="ghost sm"
+              disabled={busy}
+              onClick={() => setSecretKeyVisible((visible) => !visible)}
+            >
+              {secretKeyVisible ? "Hide secret key" : "Show secret key"}
+            </button>
+          </div>
+        </div>
         <button className="primary" type="submit" disabled={busy}>
           {busy ? "Deriving key…" : "Unlock"}
         </button>
       </form>
       {error !== null && <p role="alert">{error}</p>}
+      <p><a href="/cloud">Manage Cloud billing and recovery</a></p>
     </Shell>
   );
 }

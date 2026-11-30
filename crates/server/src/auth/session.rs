@@ -7,7 +7,7 @@ use axum::extract::FromRequestParts;
 use axum::http::header::{AUTHORIZATION, COOKIE};
 use axum::http::request::Parts;
 use axum::http::HeaderMap;
-use dryoc::generichash::{GenericHash, Key as GhKey};
+use dryoc::generichash::{DefaultGenericHash, Key as GhKey};
 use sqlx::PgPool;
 
 use crate::error::{Error, Result};
@@ -25,22 +25,34 @@ const SESSION_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
 pub const SESSION_COOKIE: &str = "sotto_session";
 
 /// The authenticated principal, produced by extracting and validating the bearer token.
+#[derive(Clone)]
 pub struct AuthUser {
     pub user_id: String,
 }
 
 /// Issue a fresh session for `user_id` and return the raw bearer token (shown to the client once).
 pub async fn issue(pool: &PgPool, user_id: &str) -> Result<String> {
+    issue_inner(pool, user_id, false).await
+}
+
+/// Issue a session through the legacy CLI branch (token in the redirect URL) and mark it so,
+/// so the branch's remaining use is one query away when planning its removal.
+pub async fn issue_legacy_cli(pool: &PgPool, user_id: &str) -> Result<String> {
+    issue_inner(pool, user_id, true).await
+}
+
+async fn issue_inner(pool: &PgPool, user_id: &str, via_legacy_cli: bool) -> Result<String> {
     let mut raw = [0u8; TOKEN_BYTES];
     dryoc::rng::copy_randombytes(&mut raw);
     let token = format!("{TOKEN_PREFIX}{}", to_hex(&raw));
 
     sqlx::query(&format!(
-        "INSERT INTO sessions (token_hash, user_id, expires_at) \
-         VALUES ($1, $2, now() + interval '{SESSION_TTL}')"
+        "INSERT INTO sessions (token_hash, user_id, expires_at, via_legacy_cli) \
+         VALUES ($1, $2, now() + interval '{SESSION_TTL}', $3)"
     ))
     .bind(hash_token(&token))
     .bind(user_id)
+    .bind(via_legacy_cli)
     .execute(pool)
     .await?;
 
@@ -114,7 +126,7 @@ pub fn clear_cookie(secure: bool) -> String {
 /// BLAKE2b hash of the token string; this is what we persist and compare against. Shared with
 /// machine tokens (`crate::machine`), which follow the same hash-only storage scheme.
 pub(crate) fn hash_token(token: &str) -> Vec<u8> {
-    GenericHash::hash_with_defaults_to_vec::<_, GhKey>(token.as_bytes(), None)
+    DefaultGenericHash::hash_to_vec::<_, GhKey>(token.as_bytes(), None)
         .expect("BLAKE2b over a small input cannot fail")
 }
 
@@ -130,6 +142,9 @@ impl FromRequestParts<AppState> for AuthUser {
     type Rejection = Error;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self> {
+        if let Some(user) = parts.extensions.get::<AuthUser>() {
+            return Ok(user.clone());
+        }
         let token = token_from_headers(&parts.headers).ok_or(Error::Unauthorized)?;
         let user_id = resolve(&state.pool, &token)
             .await?

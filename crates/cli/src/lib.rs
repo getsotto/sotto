@@ -13,14 +13,23 @@
 //! - [`error`] - CLI errors with documented exit codes
 
 pub mod account;
+pub mod agent_approvals;
+pub mod agent_mcp;
+pub mod agent_runner;
+pub mod agent_tasks;
+pub mod clipboard;
 pub mod commands;
 pub mod config;
 pub mod dotenv;
 pub mod error;
 pub mod export;
+pub mod feedback;
 pub mod keychain;
 pub mod paths;
+pub mod prompts;
 pub mod remote;
 pub mod session;
 pub mod store;
+pub mod theme;
+pub mod tui;
 pub mod vault;

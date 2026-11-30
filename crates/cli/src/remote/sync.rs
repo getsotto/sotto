@@ -519,9 +519,13 @@ mod tests {
 
     struct MachineTokenRec {
         env_id: String,
+        name: String,
+        created_by: String,
         public_key: Vec<u8>,
         enc_vault_key: String,
         revoked: bool,
+        /// Past its end date. The mock has no clock, so tests set this directly.
+        expired: bool,
     }
 
     #[derive(Default)]
@@ -537,7 +541,11 @@ mod tests {
         users_by_email: HashMap<String, (String, Option<Vec<u8>>)>,
         /// token_id → machine token record.
         machine_tokens: HashMap<String, MachineTokenRec>,
+        /// A token that expires straight after the next listing, the race between a client
+        /// listing the tokens to re-seal and the server checking coverage.
+        expire_after_list: Option<String>,
         fail_writes: u32,
+        write_attempts: usize,
     }
 
     #[derive(Default)]
@@ -554,6 +562,15 @@ mod tests {
         }
         fn fail_next_write(&self) {
             self.state.borrow_mut().fail_writes += 1;
+        }
+        fn write_attempts(&self) -> usize {
+            self.state.borrow().write_attempts
+        }
+        fn clear_write_failures(&self) {
+            self.state.borrow_mut().fail_writes = 0;
+        }
+        fn expire_after_next_list(&self, token_id: &str) {
+            self.state.borrow_mut().expire_after_list = Some(token_id.to_string());
         }
         fn has_account(&self) -> bool {
             self.state.borrow().account.is_some()
@@ -623,6 +640,22 @@ mod tests {
 
         fn get_account(&self) -> Result<Option<AccountBundle>> {
             Ok(self.state.borrow().account.clone())
+        }
+
+        fn start_export(&self) -> Result<super::super::api::ExportManifest> {
+            Err(Error::Server(
+                "export is not modelled by this sync mock".into(),
+            ))
+        }
+
+        fn export_chunk(
+            &self,
+            _export_id: &str,
+            _index: usize,
+        ) -> Result<super::super::api::ExportChunk> {
+            Err(Error::Server(
+                "export is not modelled by this sync mock".into(),
+            ))
         }
 
         fn create_project(&self, project: &NewProject) -> Result<()> {
@@ -707,6 +740,7 @@ mod tests {
             batch: &BatchRequest,
         ) -> Result<super::super::api::BatchResponse> {
             let mut s = self.state.borrow_mut();
+            s.write_attempts += 1;
             if s.fail_writes > 0 {
                 s.fail_writes -= 1;
                 return Err(Error::Conflict("injected conflict".into()));
@@ -768,6 +802,42 @@ mod tests {
                 token,
                 expires_at: None,
             })
+        }
+
+        fn list_shares(&self) -> Result<super::super::api::ShareList> {
+            let state = self.state.borrow();
+            let mut links: Vec<_> = state
+                .shares
+                .iter()
+                .map(|(token, share)| super::super::api::ShareSummary {
+                    token: token.clone(),
+                    // The mock models the local free-link path; the real server derives this
+                    // from the caller's entitlement rather than from NewShare.
+                    share_class: "free".into(),
+                    max_views: share.max_views,
+                    view_count: 0,
+                    expires_at: None,
+                    revoked_at: None,
+                    created_at: String::new(),
+                })
+                .collect();
+            links.sort_by(|a, b| a.token.cmp(&b.token));
+            Ok(super::super::api::ShareList {
+                active_free_count: links
+                    .iter()
+                    .filter(|link| link.share_class == "free")
+                    .count() as i64,
+                links,
+            })
+        }
+
+        fn revoke_share(&self, token: &str) -> Result<()> {
+            let mut state = self.state.borrow_mut();
+            if state.shares.remove(token).is_some() {
+                Ok(())
+            } else {
+                Err(Error::NotFound(format!("share `{token}`")))
+            }
         }
 
         fn create_org(&self, org: &super::super::api::NewOrg) -> Result<()> {
@@ -1007,22 +1077,27 @@ mod tests {
                     g.enc_vault_key.clone(),
                 );
             }
-            // Machine grants must cover exactly the env's active tokens (as the server enforces),
-            // and each covered token's stored grant is re-sealed.
-            let active: HashSet<String> = s
-                .machine_tokens
-                .iter()
-                .filter(|(_, t)| t.env_id == env_id && !t.revoked)
-                .map(|(id, _)| id.clone())
-                .collect();
+            // Machine grants must cover every active token in the env and may also cover one that
+            // has since expired, but nothing else (as the server enforces); each covered token's
+            // stored grant is re-sealed.
             let provided: HashSet<String> = req
                 .machine_grants
                 .iter()
                 .map(|m| m.token_id.clone())
                 .collect();
-            if provided != active {
+            let unrevoked = || {
+                s.machine_tokens
+                    .iter()
+                    .filter(|(_, t)| t.env_id == env_id && !t.revoked)
+            };
+            let covers_active = unrevoked()
+                .filter(|(_, t)| !t.expired)
+                .all(|(id, _)| provided.contains(id));
+            let allowed: HashSet<String> = unrevoked().map(|(id, _)| id.clone()).collect();
+            if !covers_active || !provided.is_subset(&allowed) {
                 return Err(Error::Server(
-                    "rotation must re-grant exactly the environment's active machine tokens".into(),
+                    "rotation must re-grant every active machine token in the environment, and no others"
+                        .into(),
                 ));
             }
             for m in &req.machine_grants {
@@ -1033,34 +1108,65 @@ mod tests {
             Ok(super::super::api::RotateResponse { revision: new_rev })
         }
 
-        fn remove_member(&self, org_id: &str, user_id: &str) -> Result<()> {
+        fn remove_member(
+            &self,
+            org_id: &str,
+            user_id: &str,
+        ) -> Result<super::super::api::RemovalReceipt> {
+            // Mirror the server: the grants die with the membership, and so does every token the
+            // target created. (The mock doesn't link projects to orgs, so this is user-global
+            // rather than org-scoped; close enough for client-flow tests. The 409 re-key
+            // precondition lives server-side and is covered by the server's own tests.)
             let mut s = self.state.borrow_mut();
             if let Some(org) = s.orgs.get_mut(org_id) {
                 org.members.remove(user_id);
             }
-            Ok(())
+            let before = s.grants.len();
+            s.grants.retain(|(_, uid), _| uid != user_id);
+            let grants_deleted = (before - s.grants.len()) as i64;
+            let mut revoked_tokens = Vec::new();
+            for (token_id, token) in s.machine_tokens.iter_mut() {
+                if token.created_by == user_id && !token.revoked {
+                    token.revoked = true;
+                    revoked_tokens.push(super::super::api::RevokedTokenInfo {
+                        token_id: token_id.clone(),
+                        name: token.name.clone(),
+                        env_id: token.env_id.clone(),
+                    });
+                }
+            }
+            Ok(super::super::api::RemovalReceipt {
+                revoked_tokens,
+                grants_deleted,
+            })
         }
 
         fn create_machine_token(
             &self,
             env_id: &str,
-            _name: &str,
+            name: &str,
             public_key: &str,
             enc_vault_key: &str,
+            _expires_in_days: Option<u32>,
         ) -> Result<super::super::api::CreatedMachineToken> {
+            let me = self.current_user();
             let token_id = uuid::Uuid::new_v4().to_string();
             self.state.borrow_mut().machine_tokens.insert(
                 token_id.clone(),
                 MachineTokenRec {
                     env_id: env_id.to_string(),
+                    name: name.to_string(),
+                    created_by: me,
                     public_key: b64decode(public_key)?,
                     enc_vault_key: enc_vault_key.to_string(),
                     revoked: false,
+                    expired: false,
                 },
             );
             Ok(super::super::api::CreatedMachineToken {
                 token_id,
                 token: format!("smt_mock_{}", uuid::Uuid::new_v4()),
+                expires_at: None,
             })
         }
 
@@ -1068,18 +1174,29 @@ mod tests {
             &self,
             env_id: &str,
         ) -> Result<Vec<super::super::api::MachineTokenInfo>> {
-            let s = self.state.borrow();
+            let mut s = self.state.borrow_mut();
             let mut tokens: Vec<_> = s
                 .machine_tokens
                 .iter()
-                .filter(|(_, t)| t.env_id == env_id && !t.revoked)
+                .filter(|(_, t)| t.env_id == env_id && !t.revoked && !t.expired)
                 .map(|(id, t)| super::super::api::MachineTokenInfo {
                     token_id: id.clone(),
-                    name: "ci".into(),
+                    name: t.name.clone(),
                     public_key: b64encode(&t.public_key),
+                    created_by: Some(t.created_by.clone()),
+                    beneficiary_id: Some(t.created_by.clone()),
+                    beneficiary_status: Some("verified".into()),
+                    expires_at: None,
+                    expires_in_days: None,
                 })
                 .collect();
             tokens.sort_by(|a, b| a.token_id.cmp(&b.token_id));
+            if let Some(id) = s.expire_after_list.take() {
+                s.machine_tokens
+                    .get_mut(&id)
+                    .expect("token to expire")
+                    .expired = true;
+            }
             Ok(tokens)
         }
 
@@ -1244,6 +1361,93 @@ mod tests {
         api.fail_next_write(); // first write_secrets returns 412
                                // The engine re-pulls and retries, succeeding on the second attempt.
         assert_eq!(push(&api, &store, &MASTER, &config).unwrap(), 1);
+    }
+    #[test]
+    fn push_succeeds_on_final_allowed_attempt() {
+        let api = MockApi::default();
+        let (store, project, config) = device();
+
+        Vault::open(&store, &test_keypair(), &project.id, "dev")
+            .unwrap()
+            .set("K", b"retry-boundary")
+            .unwrap();
+
+        // All attempts except the final permitted attempt conflict.
+        for _ in 0..(MAX_SYNC_ATTEMPTS - 1) {
+            api.fail_next_write();
+        }
+
+        assert_eq!(push(&api, &store, &MASTER, &config).unwrap(), 1);
+        assert_eq!(api.write_attempts(), MAX_SYNC_ATTEMPTS);
+
+        // Verify the successful write reached the server and can be read
+        // by another device, rather than relying only on push's return value.
+        let mirror = mirror(&store, &project);
+        assert_eq!(pull(&api, &mirror, &config).unwrap(), 1);
+        assert_eq!(
+            Vault::open(&mirror, &test_keypair(), &project.id, "dev")
+                .unwrap()
+                .get("K")
+                .unwrap(),
+            b"retry-boundary"
+        );
+    }
+
+    #[test]
+    fn push_exhaustion_preserves_local_change_and_can_recover() {
+        let api = MockApi::default();
+        let (store, project, config) = device();
+
+        Vault::open(&store, &test_keypair(), &project.id, "dev")
+            .unwrap()
+            .set("K", b"retry-exhaustion")
+            .unwrap();
+
+        // Leave additional conflicts queued to prove the retry limit is
+        // enforced even when the mock would keep rejecting writes.
+        for _ in 0..(MAX_SYNC_ATTEMPTS + 2) {
+            api.fail_next_write();
+        }
+
+        let result = push(&api, &store, &MASTER, &config);
+
+        assert!(matches!(
+            result,
+            Err(Error::Conflict(ref message))
+                if message == "sync: too many concurrent updates; try again"
+        ));
+        assert_eq!(api.write_attempts(), MAX_SYNC_ATTEMPTS);
+
+        // Exhaustion must not discard the user's pending local change.
+        assert_eq!(
+            Vault::open(&store, &test_keypair(), &project.id, "dev")
+                .unwrap()
+                .get("K")
+                .unwrap(),
+            b"retry-exhaustion"
+        );
+
+        // None of the failed writes should have stored the secret remotely.
+        let env = store.get_environment(&project.id, "dev").unwrap().unwrap();
+        let snapshot = api.snapshot(&env.id, None).unwrap().unwrap();
+        assert!(snapshot.secrets.is_empty());
+
+        // Remove the injected failures and retry without changing the local
+        // value. The same pending change should now reach the server.
+        api.clear_write_failures();
+
+        assert_eq!(push(&api, &store, &MASTER, &config).unwrap(), 1);
+        assert_eq!(api.write_attempts(), MAX_SYNC_ATTEMPTS + 1);
+
+        let mirror = mirror(&store, &project);
+        assert_eq!(pull(&api, &mirror, &config).unwrap(), 1);
+        assert_eq!(
+            Vault::open(&mirror, &test_keypair(), &project.id, "dev")
+                .unwrap()
+                .get("K")
+                .unwrap(),
+            b"retry-exhaustion"
+        );
     }
 
     /// A real device whose vault uses the *derived* master key (not the `MASTER` constant), so the
@@ -1561,6 +1765,391 @@ mod tests {
     }
 
     #[test]
+    fn removal_fails_when_the_caller_cannot_rekey_an_env() {
+        use crate::remote::team;
+        let api = MockApi::default();
+
+        let (store_a, master_a, _kit, project, config0) = real_device();
+        let alice = device_keypair(&store_a, &master_a);
+        let bob = sotto_core::wrap::generate_keypair();
+        let carol = sotto_core::wrap::generate_keypair();
+        api.register_user("alice@example.test", "test-user", &alice.public);
+        api.register_user("bob@example.test", "bob-user", &bob.public);
+        api.register_user("carol@example.test", "carol-user", &carol.public);
+
+        let org_id = team::create_org(&api, &alice, "acme").unwrap();
+        team::invite(&api, &alice, &org_id, "bob@example.test").unwrap();
+        team::invite(&api, &alice, &org_id, "carol@example.test").unwrap();
+        let config = Config {
+            org_id: Some(org_id.clone()),
+            ..config0
+        };
+        Vault::open(&store_a, &alice, &project.id, "dev")
+            .unwrap()
+            .set("API_KEY", b"s3cr3t")
+            .unwrap();
+        push(&api, &store_a, &master_a, &config).unwrap();
+        let env_id = team::share_env(&api, &store_a, &alice, &org_id, "bob-user", &config).unwrap();
+
+        // Alice loses her own grant (another rotation dropped her): she can no longer open the env.
+        // Carol is a member and still holds it, so it is not Bob's alone and someone could
+        // still re-key it.
+        api.state
+            .borrow_mut()
+            .grants
+            .remove(&(env_id.clone(), "test-user".to_string()));
+        api.state.borrow_mut().grants.insert(
+            (env_id.clone(), "carol-user".to_string()),
+            "opaque".to_string(),
+        );
+
+        // Removal is a hard failure naming the env - and Bob's membership survives it, so the
+        // admin knows the offboarding did not happen rather than believing it succeeded.
+        let err = team::remove_member(&api, &alice, &org_id, "bob-user").unwrap_err();
+        assert!(
+            matches!(&err, Error::Input(_)),
+            "expected Error::Input, got {err:?}"
+        );
+        assert!(
+            err.to_string().contains(&env_id),
+            "the error names the un-rotatable env: {err}"
+        );
+        // The recovery it prescribes must actually unblock a retry. Rotating would not: it
+        // preserves every holder and grants the remover nothing, so the retry would fail the
+        // same way forever. Being shared the env (or handing the removal over) does.
+        assert!(
+            err.to_string().contains("sotto grant"),
+            "the error points at sharing: {err}"
+        );
+        assert!(
+            !err.to_string().contains("rotate"),
+            "the error must not prescribe a futile rotation: {err}"
+        );
+        assert!(
+            api.list_members(&org_id)
+                .unwrap()
+                .iter()
+                .any(|m| m.user_id == "bob-user"),
+            "a failed removal must retain the membership"
+        );
+        assert_eq!(
+            api.member_env_grants(&org_id, "bob-user").unwrap(),
+            vec![env_id],
+            "a failed removal must retain the grants"
+        );
+    }
+
+    #[test]
+    fn removal_report_carries_the_tokens_it_revoked() {
+        use crate::remote::team;
+        let api = MockApi::default();
+
+        let (store_a, master_a, _kit, project, config0) = real_device();
+        let alice = device_keypair(&store_a, &master_a);
+        let bob = sotto_core::wrap::generate_keypair();
+        api.register_user("alice@example.test", "test-user", &alice.public);
+        api.register_user("bob@example.test", "bob-user", &bob.public);
+
+        let org_id = team::create_org(&api, &alice, "acme").unwrap();
+        team::invite(&api, &alice, &org_id, "bob@example.test").unwrap();
+        let config = Config {
+            org_id: Some(org_id.clone()),
+            ..config0
+        };
+        Vault::open(&store_a, &alice, &project.id, "dev")
+            .unwrap()
+            .set("API_KEY", b"s3cr3t")
+            .unwrap();
+        push(&api, &store_a, &master_a, &config).unwrap();
+        let env_id = team::share_env(&api, &store_a, &alice, &org_id, "bob-user", &config).unwrap();
+
+        // Bob clones the env, then creates a machine token the team might share.
+        api.as_user("bob-user");
+        let store_b = Store::open_in_memory().unwrap();
+        let bob_config = team::clone_env(
+            &api,
+            &store_b,
+            &bob,
+            &project.id,
+            &env_id,
+            Some("acme"),
+            Some("dev"),
+            Some(&org_id),
+        )
+        .unwrap();
+        team::create_machine_token(&api, &store_b, &bob, &bob_config, "bob-ci", None).unwrap();
+
+        // Alice removes Bob: the rotation re-seals the token, then the removal revokes it and
+        // reports it, so the team knows what to recreate.
+        api.as_user("test-user");
+        let report = team::remove_member(&api, &alice, &org_id, "bob-user").unwrap();
+        assert_eq!(report.rotated, vec![env_id.clone()]);
+        assert_eq!(report.revoked_tokens.len(), 1);
+        assert_eq!(report.revoked_tokens[0].name, "bob-ci");
+        assert_eq!(report.revoked_tokens[0].env_id, env_id);
+        assert!(
+            api.list_machine_tokens(&env_id).unwrap().is_empty(),
+            "the removed member's token is revoked, not re-sealed and live"
+        );
+    }
+
+    #[test]
+    fn rotation_survives_a_token_expiring_mid_flight() {
+        use crate::remote::team;
+        let api = MockApi::default();
+
+        let (store, master, _kit, project, config0) = real_device();
+        let alice = device_keypair(&store, &master);
+        api.register_user("alice@example.test", "test-user", &alice.public);
+        let org_id = team::create_org(&api, &alice, "acme").unwrap();
+        let config = Config {
+            org_id: Some(org_id.clone()),
+            ..config0
+        };
+        Vault::open(&store, &alice, &project.id, "dev")
+            .unwrap()
+            .set("API_KEY", b"s3cr3t")
+            .unwrap();
+        push(&api, &store, &master, &config).unwrap();
+        team::create_machine_token(&api, &store, &alice, &config, "deploy", None).unwrap();
+        team::create_machine_token(&api, &store, &alice, &config, "nightly", None).unwrap();
+        let env_id = store
+            .get_environment(&project.id, "dev")
+            .unwrap()
+            .unwrap()
+            .id;
+        let tokens = api.list_machine_tokens(&env_id).unwrap();
+        let nightly = &tokens
+            .iter()
+            .find(|t| t.name == "nightly")
+            .unwrap()
+            .token_id;
+
+        // "nightly" is listed as active, then lapses before the rotation lands. The rotation
+        // re-seals it anyway and must be accepted, not fail on a token nobody can use.
+        api.expire_after_next_list(nightly);
+        assert!(team::rotate_env(&api, &alice, &org_id, &env_id, None)
+            .unwrap()
+            .is_some());
+
+        // Once expired it leaves the listing, and a rotation without it is accepted too.
+        let names: Vec<String> = api
+            .list_machine_tokens(&env_id)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(names, vec!["deploy".to_string()]);
+        assert!(team::rotate_env(&api, &alice, &org_id, &env_id, None)
+            .unwrap()
+            .is_some());
+    }
+
+    #[test]
+    fn removal_completes_when_the_member_alone_holds_an_env() {
+        use crate::remote::team;
+        let api = MockApi::default();
+
+        let (store_a, master_a, _kit, project, config0) = real_device();
+        let alice = device_keypair(&store_a, &master_a);
+        let bob = sotto_core::wrap::generate_keypair();
+        api.register_user("alice@example.test", "test-user", &alice.public);
+        api.register_user("bob@example.test", "bob-user", &bob.public);
+
+        let org_id = team::create_org(&api, &alice, "acme").unwrap();
+        team::invite(&api, &alice, &org_id, "bob@example.test").unwrap();
+        let config = Config {
+            org_id: Some(org_id.clone()),
+            ..config0
+        };
+        Vault::open(&store_a, &alice, &project.id, "dev")
+            .unwrap()
+            .set("API_KEY", b"s3cr3t")
+            .unwrap();
+        push(&api, &store_a, &master_a, &config).unwrap();
+        let env_id = team::share_env(&api, &store_a, &alice, &org_id, "bob-user", &config).unwrap();
+
+        // An env only Bob holds: nobody else could re-key it, and nobody else can write to it.
+        api.state.borrow_mut().grants.insert(
+            ("zz-bob-alone".to_string(), "bob-user".to_string()),
+            "opaque".to_string(),
+        );
+
+        // The removal completes rather than leaving Bob impossible to remove: the shared env is
+        // rotated, his own env is reported, and his grant to it goes with the membership.
+        let report = team::remove_member(&api, &alice, &org_id, "bob-user").unwrap();
+        assert_eq!(report.rotated, vec![env_id]);
+        assert_eq!(report.orphaned, vec!["zz-bob-alone".to_string()]);
+        assert!(api
+            .member_env_grants(&org_id, "bob-user")
+            .unwrap()
+            .is_empty());
+        assert!(!api
+            .list_members(&org_id)
+            .unwrap()
+            .iter()
+            .any(|m| m.user_id == "bob-user"));
+    }
+
+    #[test]
+    fn a_departed_holders_stale_grant_does_not_block_orphan_removal() {
+        use crate::remote::team;
+        let api = MockApi::default();
+
+        let (store_a, master_a, _kit, project, config0) = real_device();
+        let alice = device_keypair(&store_a, &master_a);
+        let bob = sotto_core::wrap::generate_keypair();
+        api.register_user("alice@example.test", "test-user", &alice.public);
+        api.register_user("bob@example.test", "bob-user", &bob.public);
+
+        let org_id = team::create_org(&api, &alice, "acme").unwrap();
+        team::invite(&api, &alice, &org_id, "bob@example.test").unwrap();
+        let config = Config {
+            org_id: Some(org_id.clone()),
+            ..config0
+        };
+        Vault::open(&store_a, &alice, &project.id, "dev")
+            .unwrap()
+            .set("API_KEY", b"s3cr3t")
+            .unwrap();
+        push(&api, &store_a, &master_a, &config).unwrap();
+        let env_id = team::share_env(&api, &store_a, &alice, &org_id, "bob-user", &config).unwrap();
+
+        // Bob's own env, plus a stale grant row for a departed non-member: nobody remaining but
+        // Bob holds it, so it is still his alone.
+        api.state.borrow_mut().grants.insert(
+            ("zz-bob-alone".to_string(), "bob-user".to_string()),
+            "opaque".to_string(),
+        );
+        api.state.borrow_mut().grants.insert(
+            ("zz-bob-alone".to_string(), "ghost-user".to_string()),
+            "opaque".to_string(),
+        );
+
+        let report = team::remove_member(&api, &alice, &org_id, "bob-user").unwrap();
+        assert_eq!(report.rotated, vec![env_id]);
+        assert_eq!(report.orphaned, vec!["zz-bob-alone".to_string()]);
+    }
+
+    #[test]
+    fn rotation_drops_a_departed_holders_stale_grant() {
+        use crate::remote::team;
+        let api = MockApi::default();
+
+        let (store_a, master_a, _kit, project, config0) = real_device();
+        let alice = device_keypair(&store_a, &master_a);
+        let bob = sotto_core::wrap::generate_keypair();
+        api.register_user("alice@example.test", "test-user", &alice.public);
+        api.register_user("bob@example.test", "bob-user", &bob.public);
+
+        let org_id = team::create_org(&api, &alice, "acme").unwrap();
+        team::invite(&api, &alice, &org_id, "bob@example.test").unwrap();
+        let config = Config {
+            org_id: Some(org_id.clone()),
+            ..config0
+        };
+        Vault::open(&store_a, &alice, &project.id, "dev")
+            .unwrap()
+            .set("API_KEY", b"s3cr3t")
+            .unwrap();
+        push(&api, &store_a, &master_a, &config).unwrap();
+        let env_id = team::share_env(&api, &store_a, &alice, &org_id, "bob-user", &config).unwrap();
+
+        // A stale grant row for a departed non-member on the shared env: rotation must drop it
+        // rather than abort on the missing public key, or no removal touching this env could
+        // complete.
+        api.state.borrow_mut().grants.insert(
+            (env_id.clone(), "ghost-user".to_string()),
+            "opaque".to_string(),
+        );
+
+        let report = team::remove_member(&api, &alice, &org_id, "bob-user").unwrap();
+        assert_eq!(report.rotated, vec![env_id.clone()]);
+        assert!(
+            !api.state
+                .borrow()
+                .grants
+                .contains_key(&(env_id, "ghost-user".to_string())),
+            "rotation drops the stale grant instead of failing on it"
+        );
+    }
+
+    #[test]
+    fn a_refused_removal_rotates_nothing() {
+        use crate::remote::team;
+        let api = MockApi::default();
+
+        let (store_a, master_a, _kit, project, config0) = real_device();
+        let alice = device_keypair(&store_a, &master_a);
+        let bob = sotto_core::wrap::generate_keypair();
+        let carol = sotto_core::wrap::generate_keypair();
+        api.register_user("alice@example.test", "test-user", &alice.public);
+        api.register_user("bob@example.test", "bob-user", &bob.public);
+        api.register_user("carol@example.test", "carol-user", &carol.public);
+
+        let org_id = team::create_org(&api, &alice, "acme").unwrap();
+        team::invite(&api, &alice, &org_id, "bob@example.test").unwrap();
+        team::invite(&api, &alice, &org_id, "carol@example.test").unwrap();
+        let config = Config {
+            org_id: Some(org_id.clone()),
+            ..config0
+        };
+        Vault::open(&store_a, &alice, &project.id, "dev")
+            .unwrap()
+            .set("API_KEY", b"s3cr3t")
+            .unwrap();
+        push(&api, &store_a, &master_a, &config).unwrap();
+        let env_id = team::share_env(&api, &store_a, &alice, &org_id, "bob-user", &config).unwrap();
+
+        // Bob clones the env Alice can open, and creates a machine token on it.
+        api.as_user("bob-user");
+        let store_b = Store::open_in_memory().unwrap();
+        let bob_config = team::clone_env(
+            &api,
+            &store_b,
+            &bob,
+            &project.id,
+            &env_id,
+            Some("acme"),
+            Some("dev"),
+            Some(&org_id),
+        )
+        .unwrap();
+        team::create_machine_token(&api, &store_b, &bob, &bob_config, "bob-ci", None).unwrap();
+        api.as_user("test-user");
+
+        // A second env, shared between Bob and Carol, that Alice cannot open.
+        for holder in ["bob-user", "carol-user"] {
+            api.state.borrow_mut().grants.insert(
+                ("zz-alice-cannot-open".to_string(), holder.to_string()),
+                "opaque".to_string(),
+            );
+        }
+        let bob_token = |api: &MockApi| {
+            let s = api.state.borrow();
+            let t = s.machine_tokens.values().find(|t| t.name == "bob-ci");
+            t.map(|t| (t.revoked, t.enc_vault_key.clone())).unwrap()
+        };
+        let before = bob_token(&api);
+
+        // The refusal comes before any rotation. Rotating the env Alice can open would re-seal the
+        // new key onto Bob's still-live token, which he would keep until someone finished the job.
+        let err = team::remove_member(&api, &alice, &org_id, "bob-user").unwrap_err();
+        assert!(err.to_string().contains("zz-alice-cannot-open"), "{err}");
+        assert_eq!(
+            bob_token(&api),
+            before,
+            "no rotation re-sealed the member's token"
+        );
+        assert!(
+            api.member_env_grants(&org_id, "bob-user")
+                .unwrap()
+                .contains(&env_id),
+            "the env Alice could open was not rotated either"
+        );
+    }
+
+    #[test]
     fn machine_token_survives_rotation() {
         use crate::remote::{machine, team};
         let api = MockApi::default();
@@ -1585,7 +2174,9 @@ mod tests {
             .unwrap();
 
         // Create a machine token; its grant opens to the same vault key the env uses.
-        let token_str = team::create_machine_token(&api, &store_a, &alice, &config, "ci").unwrap();
+        let token_str = team::create_machine_token(&api, &store_a, &alice, &config, "ci", None)
+            .unwrap()
+            .token;
         let machine_token = machine::parse_token(&token_str).unwrap();
         let read_machine_grant = |api: &MockApi| -> Vec<u8> {
             let s = api.state.borrow();

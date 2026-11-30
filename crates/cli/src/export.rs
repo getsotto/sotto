@@ -110,6 +110,79 @@ mod tests {
     }
 
     #[test]
+    fn dotenv_round_trips_through_parser() {
+        let scenarios = [
+            vec![],
+            vec![
+                ("EMPTY".into(), "".into()),
+                ("LEADING_SPACE".into(), " leading".into()),
+                ("TRAILING_SPACE".into(), "trailing ".into()),
+                ("SINGLE_QUOTE".into(), "it's literal".into()),
+                ("DOUBLE_QUOTE".into(), "say \"hello\"".into()),
+                ("BACKSLASH".into(), r"C:\path\file".into()),
+                ("DOLLAR".into(), "$HOME".into()),
+                ("HASH".into(), "value#not-a-comment".into()),
+                ("EQUALS".into(), "left=right==".into()),
+                ("NEWLINE".into(), "line1\nline2".into()),
+                ("CARRIAGE_RETURN".into(), "left\rright".into()),
+                ("TAB".into(), "left\tright".into()),
+                ("LITERAL_BACKSLASH_N".into(), r"line1\nline2".into()),
+                ("UNICODE".into(), "café 東京".into()),
+            ],
+        ];
+
+        for entries in scenarios {
+            let rendered = render(ExportFormat::Dotenv, &entries);
+            let parsed = crate::dotenv::parse(&rendered).expect("rendered dotenv should parse");
+            assert_eq!(parsed, entries);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shell_exports_round_trip_through_child_environment() {
+        use std::process::Command;
+
+        let entries = vec![
+            ("PWF_EMPTY".into(), "".into()),
+            ("PWF_SPACES".into(), " leading and trailing ".into()),
+            (
+                "PWF_QUOTES".into(),
+                "single ' double \" backslash \\".into(),
+            ),
+            (
+                "PWF_DOLLAR".into(),
+                "$HOME $(printf expanded) \x60printf expanded\x60".into(),
+            ),
+            ("PWF_LINES".into(), "line1\nline2\rcarriage\ttab".into()),
+            ("PWF_UNICODE".into(), "café 東京".into()),
+            ("PWF_EQUALS_HASH".into(), "left=right#literal".into()),
+        ];
+        let mut script = render(ExportFormat::Shell, &entries);
+        script.push_str(
+            "sh -c 'printf \"%s\\0\" \"$PWF_EMPTY\" \"$PWF_SPACES\" \"$PWF_QUOTES\" \"$PWF_DOLLAR\" \"$PWF_LINES\" \"$PWF_UNICODE\" \"$PWF_EQUALS_HASH\"'\n",
+        );
+
+        let output = Command::new("/bin/sh")
+            .arg("-c")
+            .arg(script)
+            .env("PWF_EMPTY", "inherited-value")
+            .output()
+            .expect("POSIX shell should run");
+        assert!(
+            output.status.success(),
+            "shell failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        let expected = entries
+            .iter()
+            .flat_map(|(_, value)| value.as_bytes().iter().copied().chain(std::iter::once(0)))
+            .collect::<Vec<_>>();
+        assert_eq!(output.stdout, expected);
+    }
+
+    #[test]
     fn shell_uses_posix_single_quoting() {
         let out = render(ExportFormat::Shell, &[("Q".into(), "a'b".into())]);
         // a'b  ->  'a'\''b'

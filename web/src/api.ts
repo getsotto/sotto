@@ -9,34 +9,843 @@ import type { SecretEntry } from "./vault";
 // Authed requests send the httpOnly session cookie. Same-origin (dev proxy) keeps CSP tight.
 const CREDS: RequestInit = { credentials: "include" };
 
+/**
+ * The server could not be reached at all: the request never got an answer, as opposed to getting
+ * an unwelcome one.
+ *
+ * Worth its own type because in a secrets manager the difference between those two is the whole
+ * question a worried person is asking. The browser's own wording for this is "Failed to fetch",
+ * which reads like the data failed rather than the connection, and someone looking at it has no
+ * way to tell whether the service is down or their vault is broken. Only one of those is
+ * frightening, and it is not the one that is happening.
+ *
+ * The reassurance is about the design, not about their machine. An earlier wording promised
+ * secrets were "still encrypted on your device", which is a claim about a local copy that need
+ * not exist: this fires on a fresh browser before anything has been downloaded. What is always
+ * true is that the server never held anything readable, so that is what it says.
+ */
+export class ServerUnreachableError extends Error {
+  constructor(cause: unknown) {
+    super(
+      "Could not reach the server. This is a connection problem and says nothing about your " +
+        "data: Sotto encrypts secrets before they leave your device, so nothing readable is " +
+        "stored anywhere else.",
+    );
+    this.name = "ServerUnreachableError";
+    this.cause = cause;
+  }
+}
+
+/**
+ * `fetch`, with an unreachable server reported as one.
+ *
+ * `fetch` rejects only for network-level failures: an HTTP error, however unwelcome, resolves
+ * normally. So every rejection caught here means no answer arrived rather than a bad one, and
+ * the distinction needs no guessing.
+ *
+ * Deliberately not matched on the message, which is browser-specific and would rot: Chrome says
+ * "Failed to fetch", Firefox "NetworkError when attempting to fetch resource", Node "fetch
+ * failed". The type is the contract; the wording is not.
+ */
+/**
+ * Read a response body, reporting a connection that died mid-answer as unreachable too.
+ *
+ * `request` below only covers the part up to the headers. A connection dropped after them
+ * rejects here instead, in `json()` or `text()`, and would otherwise reach the user as the same
+ * raw browser wording the wrapper exists to replace. The failure is identical from where they
+ * are sitting, so the message should be as well.
+ */
+async function readBody<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (cause) {
+    if (cause instanceof Error && cause.name === "AbortError") {
+      throw cause;
+    }
+    // A body that is present but malformed is the server misbehaving rather than the network,
+    // and mislabelling it would send somebody to check their wifi over a server bug.
+    if (cause instanceof SyntaxError) {
+      throw new Error("The server sent a response this app could not read.");
+    }
+    throw new ServerUnreachableError(cause);
+  }
+}
+
+async function request(path: string, init: RequestInit = CREDS): Promise<Response> {
+  try {
+    return await fetch(path, init);
+  } catch (cause) {
+    // An abort is the caller's own doing and already means something to them; only a genuine
+    // network failure gets rewritten. Matched on the name alone: browsers reject with a
+    // DOMException, but a polyfilled or cross-realm signal need not, and narrowing to that type
+    // would relabel a deliberate cancellation as the server being unreachable.
+    if (cause instanceof Error && cause.name === "AbortError") {
+      throw cause;
+    }
+    throw new ServerUnreachableError(cause);
+  }
+}
+
 async function authedJson<T>(path: string): Promise<T> {
-  const resp = await fetch(path, CREDS);
+  const resp = await request(path, CREDS);
   if (!resp.ok) {
     throw new Error(`server error (${resp.status})`);
   }
-  return (await resp.json()) as T;
+  return (await readBody(() => resp.json())) as T;
 }
 
 /// The current session's user, or `null` if not logged in.
 export async function me(): Promise<{ userId: string } | null> {
-  const resp = await fetch("/auth/me", CREDS);
+  const resp = await request("/auth/me", CREDS);
   if (resp.status === 401) {
     return null;
   }
   if (!resp.ok) {
     throw new Error(`server error (${resp.status})`);
   }
-  const body = (await resp.json()) as { user_id: string };
+  const body = (await readBody(() => resp.json())) as { user_id: string };
   return { userId: body.user_id };
 }
 
 export async function logout(): Promise<void> {
-  const resp = await fetch("/auth/logout", { method: "POST", ...CREDS });
+  const resp = await request("/auth/logout", { method: "POST", ...CREDS });
   if (!resp.ok) {
     // The session cookie is httpOnly, so only the server can clear it; report failure rather than
     // letting callers assume the session is gone.
     throw new Error(`server error (${resp.status})`);
   }
+}
+
+export type EligibilityState =
+  | "free"
+  | "pending_initial_payment"
+  | "paid"
+  | "renewal_recovery"
+  | "export_only"
+  | "expired"
+  | "unavailable";
+
+export interface EligibilityView {
+  state: EligibilityState;
+  accountInitialized: boolean;
+  billingAvailable: boolean;
+  paidThroughEpoch: number | null;
+  recoveryUntilEpoch: number | null;
+  exportUntilEpoch: number | null;
+  actions: { setup: boolean; billing: boolean; export: boolean; revoke: boolean };
+  payer: "personal" | null;
+  deploymentMode: "cloud" | "self_hosted";
+}
+
+export async function fetchEligibility(): Promise<EligibilityView> {
+  const body = await authedJson<{
+    state: EligibilityState;
+    account_initialized: boolean;
+    billing_available: boolean;
+    paid_through_epoch: number | null;
+    recovery_until_epoch: number | null;
+    export_until_epoch: number | null;
+    actions: { setup: boolean; billing: boolean; export: boolean; revoke: boolean };
+    payer: "personal" | null;
+    deployment_mode: "cloud" | "self_hosted";
+  }>("/account/eligibility");
+  return {
+    state: body.state,
+    accountInitialized: body.account_initialized,
+    billingAvailable: body.billing_available,
+    paidThroughEpoch: body.paid_through_epoch,
+    recoveryUntilEpoch: body.recovery_until_epoch,
+    exportUntilEpoch: body.export_until_epoch,
+    actions: body.actions,
+    payer: body.payer,
+    deploymentMode: body.deployment_mode,
+  };
+}
+
+export interface CloudNotice {
+  noticeId: string;
+  kind: string;
+  channel: string;
+  content: {
+    title: string;
+    detail: string;
+    effectiveAtEpoch: number | null;
+    deadlineEpoch: number | null;
+    amountPence: number | null;
+    priceInterval?: string | null;
+  };
+  dueAtEpoch: number;
+  status: string;
+  lastErrorCode: string | null;
+  deliveredAtEpoch: number | null;
+  createdAtEpoch: number;
+}
+
+export interface PayerTransferCapabilities {
+  available: boolean;
+  setupAvailable: boolean;
+}
+
+export async function fetchPayerTransferCapabilities(): Promise<PayerTransferCapabilities> {
+  const body = await authedJson<{
+    payer_transfers_available?: unknown;
+    payer_transfer_setup_available?: unknown;
+  }>("/server/info");
+  // Older servers do not advertise transfer journeys. Missing or malformed flags fail closed.
+  return {
+    available: body.payer_transfers_available === true,
+    setupAvailable: body.payer_transfer_setup_available === true,
+  };
+}
+
+export interface PayerTransferQuote {
+  quoteId: string;
+  quoteVersion: number;
+  quoteExpiresAtEpoch: number;
+  beneficiaryId: string;
+  counterpartyUserId: string;
+  sourceKind: "personal" | "sponsor";
+  sourceOrganizationId: string | null;
+  destinationKind: "personal" | "sponsor";
+  destinationOrganizationId: string | null;
+  offer: BillingOffer;
+  amountPence: number;
+  currency: string;
+  interval: string;
+  effectiveFrom: number;
+  creditPence: number;
+  founding: boolean;
+}
+
+export interface PayerTransfer {
+  transferId: string;
+  beneficiaryId: string;
+  participantRole: "initiator" | "counterparty";
+  sourceKind: "personal" | "sponsor";
+  sourceOrganizationId: string | null;
+  destinationKind: "personal" | "sponsor";
+  destinationOrganizationId: string | null;
+  offer: BillingOffer;
+  amountPence: number;
+  currency: string;
+  interval: string;
+  effectiveFrom: number;
+  quoteExpiresAtEpoch: number;
+  consentExpiresAtEpoch: number;
+  personalPaymentSetupNeeded: boolean;
+  state: string;
+  resultCode: string | null;
+}
+
+function parsePayerTransfer(body: {
+  transfer_id: string;
+  beneficiary_id: string;
+  participant_role: "initiator" | "counterparty";
+  source_kind: "personal" | "sponsor";
+  source_organization_id: string | null;
+  destination_kind: "personal" | "sponsor";
+  destination_organization_id: string | null;
+  offer: BillingOffer;
+  amount_pence: number;
+  currency: string;
+  interval: string;
+  effective_from: number;
+  quote_expires_at_epoch: number;
+  consent_expires_at_epoch: number;
+  personal_payment_setup_needed: boolean;
+  state: string;
+  result_code: string | null;
+}): PayerTransfer {
+  return {
+    transferId: body.transfer_id,
+    beneficiaryId: body.beneficiary_id,
+    participantRole: body.participant_role,
+    sourceKind: body.source_kind,
+    sourceOrganizationId: body.source_organization_id,
+    destinationKind: body.destination_kind,
+    destinationOrganizationId: body.destination_organization_id,
+    offer: body.offer,
+    amountPence: body.amount_pence,
+    currency: body.currency,
+    interval: body.interval,
+    effectiveFrom: body.effective_from,
+    quoteExpiresAtEpoch: body.quote_expires_at_epoch,
+    consentExpiresAtEpoch: body.consent_expires_at_epoch,
+    personalPaymentSetupNeeded: body.personal_payment_setup_needed,
+    state: body.state,
+    resultCode: body.result_code,
+  };
+}
+
+export async function fetchPayerTransfers(before?: string): Promise<{
+  transfers: PayerTransfer[];
+  nextCursor: string | null;
+}> {
+  const query = new URLSearchParams({ limit: "50" });
+  if (before !== undefined) query.set("before", before);
+  const body = await authedJson<{
+    transfers: Parameters<typeof parsePayerTransfer>[0][];
+    next_cursor: string | null;
+  }>(`/billing/transfers?${query.toString()}`);
+  return {
+    transfers: body.transfers.map(parsePayerTransfer),
+    nextCursor: body.next_cursor,
+  };
+}
+
+export async function fetchPayerTransfer(transferId: string): Promise<PayerTransfer> {
+  return parsePayerTransfer(
+    await authedJson<Parameters<typeof parsePayerTransfer>[0]>(
+      `/billing/transfers/${encodeURIComponent(transferId)}`,
+    ),
+  );
+}
+
+export async function quotePayerTransfer(input: {
+  beneficiaryId: string;
+  counterpartyUserId: string;
+  destinationKind: "personal" | "sponsor";
+  destinationOrganizationId?: string;
+}): Promise<PayerTransferQuote> {
+  const body = await postJson<{
+    quote_id: string;
+    quote_version: number;
+    quote_expires_at_epoch: number;
+    beneficiary_id: string;
+    source_kind: "personal" | "sponsor";
+    source_organization_id: string | null;
+    destination_kind: "personal" | "sponsor";
+    destination_organization_id: string | null;
+    offer: BillingOffer;
+    amount_pence: number;
+    currency: string;
+    interval: string;
+    effective_from: number;
+    credit_pence: number;
+    founding: boolean;
+  }>("/billing/transfers/quote", {
+    beneficiary_id: input.beneficiaryId,
+    counterparty_user_id: input.counterpartyUserId,
+    destination_kind: input.destinationKind,
+    destination_organization_id: input.destinationOrganizationId ?? null,
+  });
+  return {
+    quoteId: body.quote_id,
+    quoteVersion: body.quote_version,
+    quoteExpiresAtEpoch: body.quote_expires_at_epoch,
+    beneficiaryId: body.beneficiary_id,
+    counterpartyUserId: input.counterpartyUserId,
+    sourceKind: body.source_kind,
+    sourceOrganizationId: body.source_organization_id,
+    destinationKind: body.destination_kind,
+    destinationOrganizationId: body.destination_organization_id,
+    offer: body.offer,
+    amountPence: body.amount_pence,
+    currency: body.currency,
+    interval: body.interval,
+    effectiveFrom: body.effective_from,
+    creditPence: body.credit_pence,
+    founding: body.founding,
+  };
+}
+
+export async function beginPayerTransfer(input: {
+  quote: PayerTransferQuote;
+  idempotencyKey: string;
+}): Promise<PayerTransfer> {
+  const quote = input.quote;
+  const body = await postJson<Parameters<typeof parsePayerTransfer>[0]>("/billing/transfers", {
+    beneficiary_id: quote.beneficiaryId,
+    counterparty_user_id: quote.counterpartyUserId,
+    destination_kind: quote.destinationKind,
+    destination_organization_id: quote.destinationOrganizationId,
+    quote_id: quote.quoteId,
+    quote_version: quote.quoteVersion,
+    quote_expires_at_epoch: quote.quoteExpiresAtEpoch,
+    idempotency_key: input.idempotencyKey,
+  });
+  return parsePayerTransfer(body);
+}
+
+export async function acceptPayerTransfer(transferId: string): Promise<PayerTransfer> {
+  return parsePayerTransfer(
+    await postJson<Parameters<typeof parsePayerTransfer>[0]>(
+      `/billing/transfers/${encodeURIComponent(transferId)}/accept`,
+      {},
+    ),
+  );
+}
+
+export async function withdrawPayerTransfer(transferId: string): Promise<PayerTransfer> {
+  return parsePayerTransfer(
+    await postJson<Parameters<typeof parsePayerTransfer>[0]>(
+      `/billing/transfers/${encodeURIComponent(transferId)}/withdraw`,
+      {},
+    ),
+  );
+}
+
+export async function createPayerTransferPaymentSetup(
+  transferId: string,
+): Promise<{ checkoutUrl: string | null }> {
+  const body = await postJson<{ checkout_url: string | null }>(
+    `/billing/transfers/${encodeURIComponent(transferId)}/payment-method`,
+    {},
+  );
+  return { checkoutUrl: body.checkout_url };
+}
+
+export async function fetchCloudNotices(): Promise<CloudNotice[]> {
+  const body = await authedJson<Array<{
+    notice_id: string;
+    kind: string;
+    channel: string;
+    content: {
+      title: string;
+      detail: string;
+      effective_at_epoch: number | null;
+      deadline_epoch: number | null;
+      amount_pence: number | null;
+      price_interval?: string | null;
+    };
+    due_at_epoch: number;
+    status: string;
+    last_error_code: string | null;
+    delivered_at_epoch: number | null;
+    created_at_epoch: number;
+  }>>(
+    "/account/notices",
+  );
+  return body.map((notice) => ({
+    noticeId: notice.notice_id,
+    kind: notice.kind,
+    channel: notice.channel,
+    content: {
+      title: notice.content.title,
+      detail: notice.content.detail,
+      effectiveAtEpoch: notice.content.effective_at_epoch,
+      deadlineEpoch: notice.content.deadline_epoch,
+      amountPence: notice.content.amount_pence,
+      priceInterval: notice.content.price_interval ?? null,
+    },
+    dueAtEpoch: notice.due_at_epoch,
+    status: notice.status,
+    lastErrorCode: notice.last_error_code,
+    deliveredAtEpoch: notice.delivered_at_epoch,
+    createdAtEpoch: notice.created_at_epoch,
+  }));
+}
+
+export interface VerifiedContactStatus {
+  contactId: string;
+  maskedDestination: string;
+  verifiedAtEpoch: number;
+}
+
+export interface CloudContactStatus {
+  email: VerifiedContactStatus | null;
+  latestDelivery?: {
+    state: CloudEmailDeliveryState;
+    updatedAtEpoch: number;
+  } | null;
+  pendingExpiresAtEpoch: number | null;
+  enrolmentAvailable: boolean;
+}
+
+export type CloudEmailDeliveryState =
+  | "queued"
+  | "accepted"
+  | "delivery_unknown"
+  | "delivered"
+  | "failed"
+  | "bounced"
+  | "suppressed";
+
+export class UnsupportedCloudContactError extends Error {
+  constructor() {
+    super("Email contact settings require a newer Sotto server version.");
+    this.name = "UnsupportedCloudContactError";
+  }
+}
+
+export async function fetchCloudContactStatus(): Promise<CloudContactStatus> {
+  const response = await request("/account/contacts", CREDS);
+  if (response.status === 404) throw new UnsupportedCloudContactError();
+  if (!response.ok) throw new Error(`server error (${response.status})`);
+  const body = await readBody(() => response.json()) as {
+    email: {
+      contact_id: string;
+      masked_destination: string;
+      verified_at_epoch: number;
+    } | null;
+    latest_delivery?: {
+      state: CloudEmailDeliveryState;
+      updated_at_epoch: number;
+    } | null;
+    pending_expires_at_epoch: number | null;
+    enrolment_available: boolean;
+  };
+  return {
+    email: body.email === null ? null : {
+      contactId: body.email.contact_id,
+      maskedDestination: body.email.masked_destination,
+      verifiedAtEpoch: body.email.verified_at_epoch,
+    },
+    latestDelivery: body.latest_delivery == null ? null : {
+      state: body.latest_delivery.state,
+      updatedAtEpoch: body.latest_delivery.updated_at_epoch,
+    },
+    pendingExpiresAtEpoch: body.pending_expires_at_epoch,
+    enrolmentAvailable: body.enrolment_available === true,
+  };
+}
+
+export async function startCloudContactVerification(email: string, idempotencyKey: string): Promise<void> {
+  await postJson<{ accepted: boolean }>("/account/contacts/verification", {
+    email,
+    idempotency_key: idempotencyKey,
+  }, true);
+}
+
+export async function confirmCloudContactVerification(token: string): Promise<boolean> {
+  const result = await postJson<{ verified: boolean }>(
+    "/account/contacts/verification/confirm",
+    { token },
+    true,
+  );
+  return result.verified;
+}
+
+export async function revokeCloudContact(): Promise<void> {
+  const resp = await request("/account/contacts", { method: "DELETE", ...CREDS });
+  if (resp.status === 404) throw new UnsupportedCloudContactError();
+  if (!resp.ok) throw new Error(`server error (${resp.status})`);
+}
+
+export type PersonalBillingTerm = "monthly" | "annual";
+export type BillingOffer =
+  | "standard_monthly"
+  | "standard_annual"
+  | "founding_monthly"
+  | "founding_annual";
+export type PersonalBillingOffer = BillingOffer;
+
+export interface PersonalQuote {
+  offer: BillingOffer;
+  amountPence: number;
+  currency: string;
+  interval: string;
+  taxTreatment: string;
+  quoteVersion: number;
+  quoteExpiresAtEpoch: number;
+  founding: boolean;
+  foundingRemainingPlaces: number | null;
+  foundingTerm: string | null;
+  nextRenewalAmountPence: number;
+}
+
+export async function fetchPersonalQuote(term: PersonalBillingTerm): Promise<PersonalQuote> {
+  const offer = term === "monthly" ? "standard_monthly" : "standard_annual";
+  const body = await authedJson<{
+    offer: BillingOffer;
+    amount_pence: number;
+    currency: string;
+    interval: string;
+    tax_treatment: string;
+    quote_version: number;
+    quote_expires_at_epoch: number;
+    founding: boolean;
+    founding_remaining_places: number | null;
+    founding_term: string | null;
+    next_renewal_amount_pence: number;
+  }>(`/billing/personal/quote?offer=${encodeURIComponent(offer)}`);
+  return {
+    offer: body.offer,
+    amountPence: body.amount_pence,
+    currency: body.currency,
+    interval: body.interval,
+    taxTreatment: body.tax_treatment,
+    quoteVersion: body.quote_version,
+    quoteExpiresAtEpoch: body.quote_expires_at_epoch,
+    founding: body.founding,
+    foundingRemainingPlaces: body.founding_remaining_places,
+    foundingTerm: body.founding_term,
+    nextRenewalAmountPence: body.next_renewal_amount_pence,
+  };
+}
+
+export interface PersonalCheckoutResult {
+  operationId: string;
+  state: string;
+  checkoutUrl: string | null;
+}
+
+export async function createPersonalCheckout(input: {
+  offer: BillingOffer;
+  idempotencyKey: string;
+  quoteVersion: number;
+  quoteExpiresAtEpoch: number;
+  returnUrl: string;
+}): Promise<PersonalCheckoutResult> {
+  const body = await postJson<{
+    operation_id: string;
+    state: string;
+    checkout_url: string | null;
+  }>("/billing/personal/checkout", {
+    offer: input.offer,
+    idempotency_key: input.idempotencyKey,
+    quote_version: input.quoteVersion,
+    quote_expires_at_epoch: input.quoteExpiresAtEpoch,
+    return_url: input.returnUrl,
+  });
+  return { operationId: body.operation_id, state: body.state, checkoutUrl: body.checkout_url };
+}
+
+export interface PersonalOperation {
+  operationId: string;
+  offer: string;
+  state: string;
+  checkoutUrl: string | null;
+}
+
+export async function fetchPersonalOperation(operationId: string): Promise<PersonalOperation> {
+  const body = await authedJson<{
+    operation_id: string;
+    offer: string;
+    state: string;
+    checkout_url: string | null;
+  }>(`/billing/personal/operations/${encodeURIComponent(operationId)}`);
+  return {
+    operationId: body.operation_id,
+    offer: body.offer,
+    state: body.state,
+    checkoutUrl: body.checkout_url,
+  };
+}
+
+export interface PersonalLifecycle {
+  state: string;
+  paidThroughDate: string | null;
+  cancelAtPeriodEnd: boolean;
+  portalUrl: string | null;
+  foundingPriceEndEpoch: number | null;
+  standardRenewalAmountPence: number | null;
+  foundingTransitionStatus: string | null;
+  foundingTransitionReason: string | null;
+}
+
+export async function fetchPersonalLifecycle(): Promise<PersonalLifecycle> {
+  return parsePersonalLifecycle(await authedJson<PersonalLifecycleResponse>("/billing/personal/lifecycle"));
+}
+
+export async function createPersonalPortal(): Promise<PersonalLifecycle> {
+  return parsePersonalLifecycle(await postJson<PersonalLifecycleResponse>("/billing/personal/portal", {}));
+}
+
+export async function cancelPersonalBilling(idempotencyKey: string): Promise<PersonalLifecycle> {
+  return parsePersonalLifecycle(
+    await postJson<PersonalLifecycleResponse>("/billing/personal/cancel", {
+      idempotency_key: idempotencyKey,
+    }),
+  );
+}
+
+interface PersonalLifecycleResponse {
+  state: string;
+  paid_through_date: string | null;
+  cancel_at_period_end: boolean;
+  portal_url: string | null;
+  founding_price_end_epoch: number | null;
+  standard_renewal_amount_pence: number | null;
+  founding_transition_status: string | null;
+  founding_transition_reason: string | null;
+}
+
+function parsePersonalLifecycle(body: PersonalLifecycleResponse): PersonalLifecycle {
+  return {
+    state: body.state,
+    paidThroughDate: body.paid_through_date,
+    cancelAtPeriodEnd: body.cancel_at_period_end,
+    portalUrl: body.portal_url,
+    foundingPriceEndEpoch: body.founding_price_end_epoch,
+    standardRenewalAmountPence: body.standard_renewal_amount_pence,
+    foundingTransitionStatus: body.founding_transition_status,
+    foundingTransitionReason: body.founding_transition_reason,
+  };
+}
+
+export interface RefundRequest {
+  requestId: string;
+  state: string;
+  reason: string;
+  amountPence: number | null;
+  fullRefundRequested: boolean;
+  preservePaidTerm: boolean;
+  effectiveAtEpoch: number | null;
+}
+
+function parseRefund(body: {
+  request_id: string;
+  state: string;
+  reason: string;
+  amount_pence: number | null;
+  full_refund_requested: boolean;
+  preserve_paid_term: boolean;
+  effective_at_epoch: number | null;
+}): RefundRequest {
+  return {
+    requestId: body.request_id,
+    state: body.state,
+    reason: body.reason,
+    amountPence: body.amount_pence,
+    fullRefundRequested: body.full_refund_requested,
+    preservePaidTerm: body.preserve_paid_term,
+    effectiveAtEpoch: body.effective_at_epoch,
+  };
+}
+
+export async function requestPersonalRefund(input: {
+  reason: string;
+  amountPence?: number;
+  fullRefund: boolean;
+  idempotencyKey: string;
+}): Promise<RefundRequest> {
+  return parseRefund(
+    await postJson("/billing/personal/refunds", {
+      reason: input.reason,
+      amount_pence: input.amountPence ?? null,
+      full_refund: input.fullRefund,
+      idempotency_key: input.idempotencyKey,
+    }),
+  );
+}
+
+export async function fetchPersonalRefund(requestId: string): Promise<RefundRequest> {
+  return parseRefund(await authedJson(`/billing/personal/refunds/${encodeURIComponent(requestId)}`));
+}
+
+export interface SponsoredSeat {
+  seatId: string;
+  beneficiaryId: string;
+  offer: string;
+  effectiveFrom: number;
+  effectiveUntil: number | null;
+  state: string;
+  foundingPriceEndEpoch: number | null;
+  standardRenewalAmountPence: number | null;
+  foundingTransitionStatus: string | null;
+  foundingTransitionReason: string | null;
+}
+
+export async function fetchSponsoredSeats(orgId: string): Promise<SponsoredSeat[]> {
+  const rows = await authedJson<Array<{
+    seat_id: string; beneficiary_id: string; offer: string;
+    effective_from: number; effective_until: number | null; state: string;
+    founding_price_end_epoch: number | null;
+    standard_renewal_amount_pence: number | null;
+    founding_transition_status: string | null;
+    founding_transition_reason: string | null;
+  }>>(`/orgs/${encodeURIComponent(orgId)}/billing/sponsored/seats`);
+  return rows.map((row) => ({ seatId: row.seat_id, beneficiaryId: row.beneficiary_id, offer: row.offer, effectiveFrom: row.effective_from, effectiveUntil: row.effective_until, state: row.state, foundingPriceEndEpoch: row.founding_price_end_epoch, standardRenewalAmountPence: row.standard_renewal_amount_pence, foundingTransitionStatus: row.founding_transition_status, foundingTransitionReason: row.founding_transition_reason }));
+}
+
+export interface SponsoredQuote {
+  action: string;
+  offer: BillingOffer;
+  seatCount: number;
+  amountPence: number;
+  currency: string;
+  interval: string;
+  quoteVersion: number;
+  quoteExpiresAtEpoch: number;
+  founding: boolean;
+  foundingRemainingPlaces: number | null;
+  foundingTerm: string | null;
+  nextRenewalAmountPence: number;
+}
+
+export async function fetchSponsoredQuote(orgId: string, input: { action: string; offer: BillingOffer; beneficiaryIds: string[] }): Promise<SponsoredQuote> {
+  const body = await postJson<{
+    action: string; offer: BillingOffer; seat_count: number; amount_pence: number; currency: string; interval: string;
+    quote_version: number; quote_expires_at_epoch: number;
+    founding: boolean; founding_remaining_places: number | null; founding_term: string | null;
+    next_renewal_amount_pence: number;
+  }>(`/orgs/${encodeURIComponent(orgId)}/billing/sponsored/quote`, {
+    action: input.action,
+    offer: input.offer,
+    beneficiary_ids: input.beneficiaryIds,
+  });
+  return {
+    action: body.action,
+    offer: body.offer,
+    seatCount: body.seat_count,
+    amountPence: body.amount_pence,
+    currency: body.currency,
+    interval: body.interval,
+    quoteVersion: body.quote_version,
+    quoteExpiresAtEpoch: body.quote_expires_at_epoch,
+    founding: body.founding,
+    foundingRemainingPlaces: body.founding_remaining_places,
+    foundingTerm: body.founding_term,
+    nextRenewalAmountPence: body.next_renewal_amount_pence,
+  };
+}
+
+export async function createSponsoredCheckout(orgId: string, input: {
+  action: string; offer: BillingOffer; beneficiaryId: string; replacementBeneficiaryId?: string;
+  quoteVersion: number; quoteExpiresAtEpoch: number; effectiveFrom: number; effectiveUntil?: number;
+  idempotencyKey: string; returnUrl: string;
+}): Promise<{ operationId: string; state: string; checkoutUrl: string | null }> {
+  const body = await postJson<{ operation_id: string; state: string; provider_checkout_url: string | null }>(`/orgs/${encodeURIComponent(orgId)}/billing/sponsored/checkout`, {
+    action: input.action, offer: input.offer, beneficiary_id: input.beneficiaryId, replacement_beneficiary_id: input.replacementBeneficiaryId ?? null,
+    quote_version: input.quoteVersion, quote_expires_at_epoch: input.quoteExpiresAtEpoch, effective_from: input.effectiveFrom,
+    effective_until: input.effectiveUntil ?? null, idempotency_key: input.idempotencyKey, return_url: input.returnUrl,
+  });
+  return { operationId: body.operation_id, state: body.state, checkoutUrl: body.provider_checkout_url };
+}
+
+export interface ExportManifest {
+  version: number;
+  exportId: string;
+  manifestHash: string;
+  expiresAt: string;
+  totalChunks: number;
+  complete: boolean;
+  projects: unknown[];
+  environments: unknown[];
+  notSharedEnvironmentIds: string[];
+  omittedEnvironmentCount: number;
+}
+
+export async function startCloudExport(): Promise<ExportManifest> {
+  const resp = await request("/account/export", { method: "POST", ...CREDS });
+  if (!resp.ok) throw new Error(`export could not be started (server error ${resp.status})`);
+  const body = await readBody(() => resp.json()) as {
+    version: number; export_id: string; manifest_hash: string; expires_at: string;
+    total_chunks: number; complete: boolean; projects: unknown[]; environments: unknown[];
+    not_shared_environment_ids: string[]; omitted_environment_count: number;
+  };
+  return { version: body.version, exportId: body.export_id, manifestHash: body.manifest_hash,
+    expiresAt: body.expires_at, totalChunks: body.total_chunks, complete: body.complete,
+    projects: body.projects, environments: body.environments,
+    notSharedEnvironmentIds: body.not_shared_environment_ids,
+    omittedEnvironmentCount: body.omitted_environment_count };
+}
+
+export async function fetchCloudExportChunk(exportId: string, index: number): Promise<unknown> {
+  return authedJson(`/account/export/${encodeURIComponent(exportId)}/chunks/${index}`);
+}
+
+async function postJson<T>(path: string, value: unknown, unsupportedOn404 = false): Promise<T> {
+  const resp = await request(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(value),
+    ...CREDS,
+  });
+  if (unsupportedOn404 && resp.status === 404) throw new UnsupportedCloudContactError();
+  if (!resp.ok) throw new Error(`server error (${resp.status})`);
+  return readBody(() => resp.json()) as Promise<T>;
 }
 
 export interface Account {
@@ -49,14 +858,14 @@ export interface Account {
 
 /// The account's KDF salt + master-sealed private keys, or `null` if the account isn't set up.
 export async function fetchAccount(): Promise<Account | null> {
-  const resp = await fetch("/account", CREDS);
+  const resp = await request("/account", CREDS);
   if (resp.status === 404) {
     return null;
   }
   if (!resp.ok) {
     throw new Error(`server error (${resp.status})`);
   }
-  const body = (await resp.json()) as { kdf_params: string; enc_private_keys: string };
+  const body = (await readBody(() => resp.json())) as { kdf_params: string; enc_private_keys: string };
   const kdf = JSON.parse(new TextDecoder().decode(standardB64ToBytes(body.kdf_params))) as {
     salt: number[];
   };
@@ -105,14 +914,14 @@ export async function fetchEnvironments(projectId: string): Promise<Environment[
 /// The caller's own vault-key grant for an environment, or `null` if they have none (access
 /// without a key: the org lets them see ciphertext, but nobody granted them the vault key).
 export async function fetchMyGrant(envId: string): Promise<Uint8Array | null> {
-  const resp = await fetch(`/environments/${encodeURIComponent(envId)}/grant`, CREDS);
+  const resp = await request(`/environments/${encodeURIComponent(envId)}/grant`, CREDS);
   if (resp.status === 404) {
     return null;
   }
   if (!resp.ok) {
     throw new Error(`server error (${resp.status})`);
   }
-  const body = (await resp.json()) as { enc_vault_key: string };
+  const body = (await readBody(() => resp.json())) as { enc_vault_key: string };
   return standardB64ToBytes(body.enc_vault_key);
 }
 
@@ -197,21 +1006,21 @@ function deletionResponseError(resp: Response, fallback: string): Error {
 export async function fetchOrganisationDeletionStatus(
   orgId: string,
 ): Promise<OrganisationDeletionStatus | null> {
-  const resp = await fetch(`/orgs/${encodeURIComponent(orgId)}/deletion`, CREDS);
+  const resp = await request(`/orgs/${encodeURIComponent(orgId)}/deletion`, CREDS);
   if (resp.status === 404) {
     return null;
   }
   if (!resp.ok) {
     throw deletionResponseError(resp, "The deletion status could not be loaded. Try again.");
   }
-  return parseOrganisationDeletionStatus(await resp.json());
+  return parseOrganisationDeletionStatus(await readBody(() => resp.json()));
 }
 
 /// Submit the exact-id and subscription-cancellation confirmation for an organisation.
 export async function requestOrganisationDeletion(
   orgId: string,
 ): Promise<OrganisationDeletionStatus> {
-  const resp = await fetch(`/orgs/${encodeURIComponent(orgId)}/deletion`, {
+  const resp = await request(`/orgs/${encodeURIComponent(orgId)}/deletion`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -223,21 +1032,21 @@ export async function requestOrganisationDeletion(
   if (!resp.ok) {
     throw deletionResponseError(resp, "The deletion request could not be completed. Try again.");
   }
-  return parseOrganisationDeletionStatus(await resp.json());
+  return parseOrganisationDeletionStatus(await readBody(() => resp.json()));
 }
 
 /// Ask an owner to recover an active deletion before purge begins.
 export async function cancelOrganisationDeletion(
   orgId: string,
 ): Promise<OrganisationDeletionStatus> {
-  const resp = await fetch(`/orgs/${encodeURIComponent(orgId)}/deletion/cancel`, {
+  const resp = await request(`/orgs/${encodeURIComponent(orgId)}/deletion/cancel`, {
     method: "POST",
     ...CREDS,
   });
   if (!resp.ok) {
     throw deletionResponseError(resp, "The deletion could not be cancelled. Try again.");
   }
-  return parseOrganisationDeletionStatus(await resp.json());
+  return parseOrganisationDeletionStatus(await readBody(() => resp.json()));
 }
 
 export interface Entitlements {
@@ -245,8 +1054,10 @@ export interface Entitlements {
   effectiveTier: string;
   trialEndsAt: string | null;
   limits: { maxMembers: number; maxOrgProjects: number } | null;
-  /// Whether this instance can take payment; upgrade controls are hidden when `false`.
+  /// Whether configured billing can still manage an existing subscription.
   billingEnabled: boolean;
+  /// Whether new hosted purchases are enabled; falls back for servers that predate this field.
+  purchasesEnabled: boolean;
 }
 
 /// The org's plan (tier, trial, limits), visible to any member.
@@ -257,6 +1068,7 @@ export async function fetchEntitlements(orgId: string): Promise<Entitlements> {
     trial_ends_at: string | null;
     limits: { max_members: number; max_org_projects: number } | null;
     billing_enabled: boolean;
+    purchases_enabled?: boolean;
   }>(`/orgs/${encodeURIComponent(orgId)}/entitlements`);
   return {
     tier: r.tier,
@@ -266,13 +1078,14 @@ export async function fetchEntitlements(orgId: string): Promise<Entitlements> {
       ? { maxMembers: r.limits.max_members, maxOrgProjects: r.limits.max_org_projects }
       : null,
     billingEnabled: r.billing_enabled,
+    purchasesEnabled: r.purchases_enabled ?? r.billing_enabled,
   };
 }
 
 /// Start a Team subscription checkout (admin/owner); returns the Stripe Checkout page URL for the
 /// browser to navigate to. The tier itself flips when the webhook confirms payment.
 export async function createCheckout(orgId: string): Promise<string> {
-  const resp = await fetch(`/orgs/${encodeURIComponent(orgId)}/billing/checkout`, {
+  const resp = await request(`/orgs/${encodeURIComponent(orgId)}/billing/checkout`, {
     method: "POST",
     ...CREDS,
   });
@@ -285,14 +1098,14 @@ export async function createCheckout(orgId: string): Promise<string> {
   if (!resp.ok) {
     throw new Error(`server error (${resp.status})`);
   }
-  const body = (await resp.json()) as { url: string };
+  const body = (await readBody(() => resp.json())) as { url: string };
   return body.url;
 }
 
 /// Open Stripe's customer portal (admin/owner) to manage or cancel the subscription; returns the
 /// portal URL for the browser to navigate to.
 export async function createPortal(orgId: string): Promise<string> {
-  const resp = await fetch(`/orgs/${encodeURIComponent(orgId)}/billing/portal`, {
+  const resp = await request(`/orgs/${encodeURIComponent(orgId)}/billing/portal`, {
     method: "POST",
     ...CREDS,
   });
@@ -308,7 +1121,7 @@ export async function createPortal(orgId: string): Promise<string> {
   if (!resp.ok) {
     throw new Error(`server error (${resp.status})`);
   }
-  const body = (await resp.json()) as { url: string };
+  const body = (await readBody(() => resp.json())) as { url: string };
   return body.url;
 }
 
@@ -352,7 +1165,7 @@ export async function grantOrgKey(
   userId: string,
   encOrgKey: Uint8Array,
 ): Promise<void> {
-  const resp = await fetch(
+  const resp = await request(
     `/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}/org-key`,
     {
       method: "POST",
@@ -392,7 +1205,7 @@ export interface InvitedMember {
 
 /// Invite an existing Sotto user into an org by email.
 export async function inviteMember(orgId: string, email: string): Promise<InvitedMember> {
-  const resp = await fetch(`/orgs/${encodeURIComponent(orgId)}/invites`, {
+  const resp = await request(`/orgs/${encodeURIComponent(orgId)}/invites`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ email }),
@@ -407,7 +1220,7 @@ export async function inviteMember(orgId: string, email: string): Promise<Invite
   if (!resp.ok) {
     throw new Error(`server error (${resp.status})`);
   }
-  const body = (await resp.json()) as { user_id: string; public_key: string | null };
+  const body = (await readBody(() => resp.json())) as { user_id: string; public_key: string | null };
   return {
     userId: body.user_id,
     publicKey: body.public_key ? standardB64ToBytes(body.public_key) : null,
@@ -420,7 +1233,7 @@ export async function createGrant(
   userId: string,
   encVaultKey: Uint8Array,
 ): Promise<void> {
-  const resp = await fetch(`/environments/${encodeURIComponent(envId)}/grants`, {
+  const resp = await request(`/environments/${encodeURIComponent(envId)}/grants`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ user_id: userId, enc_vault_key: bytesToStandardB64(encVaultKey) }),
@@ -523,7 +1336,7 @@ export interface RotatePayload {
 
 /// Apply a key rotation (rewrapped keys + the replacement grant set) at a base revision.
 export async function postRotate(envId: string, payload: RotatePayload): Promise<void> {
-  const resp = await fetch(`/environments/${encodeURIComponent(envId)}/rotate`, {
+  const resp = await request(`/environments/${encodeURIComponent(envId)}/rotate`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -561,16 +1374,22 @@ export async function postRotate(envId: string, payload: RotatePayload): Promise
 
 /// Create a share link (session required); returns the public token.
 export async function createShare(encBlob: Uint8Array, maxViews: number): Promise<string> {
-  const resp = await fetch("/shares", {
+  const resp = await request("/shares", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ enc_blob: bytesToStandardB64(encBlob), max_views: maxViews }),
     ...CREDS,
   });
   if (!resp.ok) {
+    if (resp.headers.get("x-sotto-error-code") === "quota") {
+      const explanation = (await readBody(() => resp.text())).trim();
+      if (explanation !== "") {
+        throw new Error(`Could not create the share link: ${explanation}`);
+      }
+    }
     throw new Error(`server error (${resp.status})`);
   }
-  const body = (await resp.json()) as { token: string };
+  const body = (await readBody(() => resp.json())) as { token: string };
   return body.token;
 }
 
@@ -588,7 +1407,7 @@ interface ShareResponse {
 }
 
 export async function fetchShare(token: string): Promise<Share> {
-  const resp = await fetch(`/shares/${encodeURIComponent(token)}`);
+  const resp = await request(`/shares/${encodeURIComponent(token)}`);
   if (resp.status === 404) {
     throw new ShareUnavailable(
       "This link is invalid, expired, revoked, or has already been viewed.",
@@ -597,7 +1416,7 @@ export async function fetchShare(token: string): Promise<Share> {
   if (!resp.ok) {
     throw new Error(`server error (${resp.status})`);
   }
-  const body = (await resp.json()) as ShareResponse;
+  const body = (await readBody(() => resp.json())) as ShareResponse;
   return {
     encBlob: standardB64ToBytes(body.enc_blob),
     passphraseSalt: body.passphrase_salt ? standardB64ToBytes(body.passphrase_salt) : null,
@@ -622,11 +1441,11 @@ export interface Community {
 /// the server cannot reach GitHub and has nothing cached - the page then hides the counts.
 export async function fetchCommunity(): Promise<Community | null> {
   try {
-    const resp = await fetch("/community");
+    const resp = await request("/community");
     if (!resp.ok) {
       return null;
     }
-    const body = (await resp.json()) as {
+    const body = (await readBody(() => resp.json())) as {
       stars: number;
       forks: number;
       repo_url: string;
@@ -647,4 +1466,41 @@ export async function fetchCommunity(): Promise<Community | null> {
   } catch {
     return null;
   }
+}
+
+export interface AccessConnectionStatus {
+  connection: "disconnected" | "active" | "registration_changed";
+  pending: {
+    attempt_id: string;
+    kind: "enable" | "rotate";
+    state: "issued" | "staged" | "verified" | "expired";
+  } | null;
+}
+
+function accessConnectionPath(orgId: string): string {
+  return `/integrations/access/v1/orgs/${encodeURIComponent(orgId)}/connection`;
+}
+
+export async function fetchAccessConnection(orgId: string): Promise<AccessConnectionStatus | null> {
+  const response = await request(accessConnectionPath(orgId), CREDS);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("Could not load the Access connection. Try again.");
+  return readBody(() => response.json());
+}
+
+export async function startAccessConnection(
+  orgId: string,
+  action: "enable" | "rotate",
+): Promise<{ attemptId: string; url: string }> {
+  const response = await request(`${accessConnectionPath(orgId)}/${action}`, { ...CREDS, method: "POST" });
+  if (!response.ok) throw new Error("Could not start Access setup. Refresh the connection and try again.");
+  const data = await readBody(() => response.json()) as { attempt_id: string; handoff_url: string };
+  const url = new URL(data.handoff_url);
+  if (url.protocol !== "https:") throw new Error("The Access setup link must use HTTPS.");
+  return { attemptId: data.attempt_id, url: url.href };
+}
+
+export async function disconnectAccessConnection(orgId: string): Promise<void> {
+  const response = await request(accessConnectionPath(orgId), { ...CREDS, method: "DELETE" });
+  if (!response.ok) throw new Error("Could not disconnect Access. Refresh the connection and try again.");
 }

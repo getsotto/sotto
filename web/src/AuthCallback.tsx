@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { PENDING_CLOUD_CONTACT_TOKEN_KEY, startLogin } from "./login";
 import { Shell } from "./Shell";
 
 // After OAuth, the server has set the session cookie and redirected here with `?state=`. Verify it
@@ -15,12 +16,41 @@ export function AuthCallback() {
       setError("Login could not be verified (state mismatch).");
       return;
     }
-    window.location.replace("/app");
+    const destination = sessionStorage.getItem("sotto_oauth_destination");
+    sessionStorage.removeItem("sotto_oauth_destination");
+    const safeDestination = destination === "/cloud" ? "/cloud" : "/app";
+    const storedContactToken = safeDestination === "/cloud"
+      ? sessionStorage.getItem(PENDING_CLOUD_CONTACT_TOKEN_KEY)
+      : null;
+    const contactToken = storedContactToken !== null && /^[0-9a-f]{64}$/i.test(storedContactToken)
+      ? storedContactToken
+      : null;
+    sessionStorage.removeItem(PENDING_CLOUD_CONTACT_TOKEN_KEY);
+    const callback = contactToken === null
+      ? safeDestination
+      : `${safeDestination}#${new URLSearchParams({ contact_token: contactToken }).toString()}`;
+    window.location.replace(callback);
   }, []);
+
+  // The state we stored is consumed above and the callback is fail-closed, so a retry has to start
+  // a brand new flow rather than reuse what is left in the URL or session storage.
+  function retry() {
+    window.history.replaceState(null, "", "/auth/callback");
+    startLogin(sessionStorage.getItem("sotto_oauth_destination") ?? "/app");
+  }
 
   return (
     <Shell>
-      {error !== null ? <p role="alert">{error}</p> : <p className="muted">Signing you in…</p>}
+      {error !== null ? (
+        <>
+          <p role="alert">{error}</p>
+          <button className="primary" type="button" onClick={retry}>
+            Try again
+          </button>
+        </>
+      ) : (
+        <p className="muted">Signing you in…</p>
+      )}
     </Shell>
   );
 }

@@ -18,10 +18,17 @@ WORKDIR /app
 COPY . .
 ARG VITE_ORGANISATION_DELETION_ENABLED=false
 ENV VITE_ORGANISATION_DELETION_ENABLED=${VITE_ORGANISATION_DELETION_ENABLED}
+ARG VITE_CLOUD_PRICING_VISIBLE=false
+ENV VITE_CLOUD_PRICING_VISIBLE=${VITE_CLOUD_PRICING_VISIBLE}
 # Baked into crawler-facing metadata (canonical address, social tags, structured data,
 # crawler rules, sitemap) by web/vite.config.ts. Same meaning as the server's variable.
 ARG SOTTO_PUBLIC_URL=https://getsotto.co.uk
 ENV SOTTO_PUBLIC_URL=${SOTTO_PUBLIC_URL}
+# This deployment's own status page, linked from the landing footer. Deliberately empty by
+# default: pointing a self-hosted deployment's users at somebody else's uptime page would be
+# worse than showing no link, which is what an empty value does.
+ARG VITE_STATUS_URL=
+ENV VITE_STATUS_URL=${VITE_STATUS_URL}
 RUN cd web && npm ci && npm run build
 
 # Build a Caddy binary bundling the caddy-ratelimit plugin, which powers the `rate_limit` directive
@@ -36,3 +43,12 @@ COPY --from=caddy-build /usr/bin/caddy /usr/bin/caddy
 # The Caddyfile roots the SPA at ./web/dist, relative to Caddy's working directory (/srv).
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/web/dist /srv/web/dist
+# The entrypoint raises TCP's initial congestion window before Caddy starts (its header says why).
+# busybox's `ip` does not know `initcwnd`, hence iproute2; setpriv drops the capability afterwards.
+# Alpine ships setpriv as a package of its own (util-linux's other binaries are not needed), which
+# `apk search -x setpriv` shows.
+RUN apk add --no-cache iproute2 setpriv
+COPY deploy/edge-entrypoint.sh /usr/local/bin/edge-entrypoint
+ENTRYPOINT ["/usr/local/bin/edge-entrypoint"]
+# Restated because setting ENTRYPOINT clears the CMD inherited from the base image.
+CMD ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]

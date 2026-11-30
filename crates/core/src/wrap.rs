@@ -71,7 +71,7 @@ pub fn keypair_from_secret(secret: &[u8; SECRET_KEY_LEN]) -> Keypair {
 pub fn open_sealed(keypair: &Keypair, sealed: &[u8]) -> Result<Vec<u8>, Error> {
     let kp = StackKeyPair::from_secret_key(SecretKey::from(keypair.secret));
     let boxed: VecBox = DryocBox::from_sealed_bytes(sealed)?;
-    Ok(boxed.unseal_to_vec(&kp)?)
+    Ok(boxed.open_to_vec(&kp)?)
 }
 
 /// Symmetric key length, in bytes.
@@ -121,6 +121,27 @@ mod tests {
         let secret = random::bytes::<32>();
         let sealed = seal_to_public(&member.public, &secret).unwrap();
         assert_eq!(open_sealed(&member, &sealed).unwrap(), secret);
+    }
+
+    #[test]
+    fn a_sealed_vault_key_is_eighty_bytes() {
+        // `scripts/status-probe` asserts this length against the live grant and cannot derive it:
+        // it is Python, and the composition lives here. A sealed box is
+        // `ephemeral_pk ‖ mac ‖ ciphertext`, so 32 + 16 + KEY_LEN.
+        //
+        // Pinned rather than computed from the constants, for the same reason the accepted Stripe
+        // webhook versions are pinned: a test that derives the number from the code it is checking
+        // only ever proves the code agrees with itself, and this number's whole job is to be the
+        // one thing holding a cross-language constant in step. Change the sealed shape and this
+        // fails in CI, which is where you want to find out, rather than weeks later when the
+        // status page has been quietly red.
+        let member = generate_keypair();
+        let sealed = seal_to_public(&member.public, &[0u8; KEY_LEN]).unwrap();
+        assert_eq!(
+            sealed.len(),
+            80,
+            "scripts/status-probe pins this as SEALED_VAULT_KEY_LEN; change both together"
+        );
     }
 
     #[test]

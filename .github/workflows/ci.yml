@@ -8,28 +8,61 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+permissions:
+  actions: read
+  contents: read
+
+# A new push to a pull request cancels the run it supersedes. Only pull request runs share a group;
+# every other event is keyed by its own run id, so runs on main, scheduled runs and manual runs
+# never cancel or queue behind one another.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
+          toolchain: stable
           components: clippy, rustfmt
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Check the Access protocol fixture
+        run: cargo check --locked -p sotto-server --features e2e-access-protocol
       - name: Test
-        run: cargo test --workspace
+        # The server job runs the server and CLI suites against Postgres, so running them here as
+        # well only repeated them with the database tests skipped. Clippy above still compiles
+        # every target of every crate.
+        run: cargo test --workspace --exclude sotto-server --exclude sotto-cli
+
+  core-platform:
+    name: Core codec (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: Core tests
+        run: cargo test -p sotto-core --all-targets
 
   readme-i18n:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       - name: README translations in sync
@@ -46,9 +79,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       # Keep the consumer check on the newest published CLI release; update this after each release.
-      SOTTO_TEST_VERSION: v0.4.0
+      SOTTO_TEST_VERSION: v0.10.1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # Exercise the moving major tag after the release workflow validates it.
       - id: sotto
         name: Install Sotto action
@@ -61,13 +94,29 @@ jobs:
         continue-on-error: true
       - name: Verify missing version is rejected (Linux/macOS)
         if: always() && runner.os != 'Windows'
-        run: test "${{ steps.missing-version.outcome }}" = failure
+        env:
+          MISSING_VERSION_OUTCOME: ${{ steps.missing-version.outcome }}
+        run: |
+          case "$MISSING_VERSION_OUTCOME" in
+            failure) ;;
+            success) echo "missing sotto-version was accepted" >&2; exit 1 ;;
+            skipped|cancelled) echo "missing-version action did not run ($MISSING_VERSION_OUTCOME)" ;;
+            *) echo "unexpected missing-version outcome: $MISSING_VERSION_OUTCOME" >&2; exit 1 ;;
+          esac
       - name: Verify missing version is rejected (Windows)
         if: always() && runner.os == 'Windows'
         shell: pwsh
+        env:
+          MISSING_VERSION_OUTCOME: ${{ steps.missing-version.outcome }}
         run: |
-          if ('${{ steps.missing-version.outcome }}' -ne 'failure') {
-            throw "missing sotto-version was accepted"
+          switch ($env:MISSING_VERSION_OUTCOME) {
+            'failure' { break }
+            'success' { throw "missing sotto-version was accepted" }
+            { $_ -in 'skipped', 'cancelled' } {
+              Write-Host "missing-version action did not run ($_)"
+              break
+            }
+            default { throw "unexpected missing-version outcome: $env:MISSING_VERSION_OUTCOME" }
           }
       - name: Verify installed release (Linux/macOS)
         if: runner.os != 'Windows'
@@ -111,18 +160,21 @@ jobs:
           }
 
   wasm:
-    runs-on: ubuntu-latest
+    # jetli/wasm-pack-action installs by renaming from /tmp into ~/.cargo/bin;
+    # the Ubuntu 26 runner image puts those paths on separate filesystems.
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
+          toolchain: stable
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - name: Install wasm-pack
         # Pinned: the action's "latest" resolution isn't reliably semver-aware - it picked
         # v0.9.1 over the real latest (v0.15.0) on a run during this same session, which reads
         # like a lexicographic string comparison bug ("9" > "1" as characters), not a semver one.
-        uses: jetli/wasm-pack-action@v0.4.0
+        uses: jetli/wasm-pack-action@0d096b08b4e5a7de8c28de67e11e945404e9eefa # v0.4.0
         with:
           version: "v0.15.0"
       - name: Build WASM core
@@ -131,24 +183,25 @@ jobs:
         run: wasm-pack test --node crates/wasm
 
   web:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
+          toolchain: stable
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - name: Install wasm-pack
         # Pinned: the action's "latest" resolution isn't reliably semver-aware - it picked
         # v0.9.1 over the real latest (v0.15.0) on a run during this same session, which reads
         # like a lexicographic string comparison bug ("9" > "1" as characters), not a semver one.
-        uses: jetli/wasm-pack-action@v0.4.0
+        uses: jetli/wasm-pack-action@0d096b08b4e5a7de8c28de67e11e945404e9eefa # v0.4.0
         with:
           version: "v0.15.0"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -161,6 +214,8 @@ jobs:
         run: npm run build:wasm
       - name: Typecheck
         run: npm run typecheck
+      - name: Unit tests (vitest)
+        run: npm test
       - name: Build (vite bundle)
         run: npx vite build
       - name: WASM smoke (crypto core loads)
@@ -186,11 +241,36 @@ jobs:
       DATABASE_URL: postgres://sotto:sotto@localhost:5432/sotto
       SOTTO_RUN_DB_TESTS: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - name: Server + end-to-end tests (with Postgres)
         run: cargo test -p sotto-server -p sotto-cli
+      - name: Exercise the production Access issuer through Caddy
+        timeout-minutes: 15
+        env:
+          GOTOOLCHAIN: auto
+        run: |
+          set -euo pipefail
+          caddy_bin="$RUNNER_TEMP/sotto-fixture-caddy"
+          postgres_image=postgres@sha256:07abc3f43c9395b0bdbbab36bc25ddb0e8d83cd4fcafb5fb7d6abe14ff156dd8
+          go run github.com/caddyserver/xcaddy/cmd/xcaddy@v0.4.7 build v2.11.9 \
+            --with github.com/mholt/caddy-ratelimit@v0.1.0 --output "$caddy_bin"
+          cargo build --locked -p sotto-server --features e2e-mock-oauth
+          scripts/access-protocol-fixture --server target/debug/sotto-server --caddy "$caddy_bin" \
+            --postgres-image "$postgres_image" --production-issuer --connection-lifecycle --check
+          scripts/access-protocol-fixture --server target/debug/sotto-server --caddy "$caddy_bin" \
+            --postgres-image "$postgres_image" --production-issuer --issuer-key-overlap --check
+      - name: Server authorisation and transaction assurance
+        # Select the same packages as the step above. The CLI enables reqwest's blocking feature,
+        # so naming the server alone resolves different features and recompiles the server just
+        # to run this one target.
+        run: |
+          set -euo pipefail
+          cargo test -p sotto-server -p sotto-cli --test authorisation_transactions -- --test-threads=1 --nocapture 2>&1 | tee server-assurance.log
+          grep -Eq '^SERVER_ASSURANCE_DONE 7$' server-assurance.log
       - name: Restore checker meets a real database
         # Its assertions are unit tested, but its queries are not: left alone they would only
         # ever meet a database when the monthly restore runs, which is a poor place to discover
@@ -223,9 +303,62 @@ jobs:
             fi
           fi
 
+  cloud-scenarios:
+    # These used to run at the end of the coverage job. Coverage never measured them, and that job
+    # caches only its instrumented build, so running them there meant a full cold compile on every
+    # pull request. Here they run alongside the rest of CI against a cached build.
+    name: cloud database scenarios
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: sotto
+          POSTGRES_PASSWORD: sotto
+          POSTGRES_DB: sotto
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sotto"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://sotto:sotto@localhost:5432/sotto
+      SOTTO_RUN_DB_TESTS: "1"
+      SOTTO_TELEMETRY: "off"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: stable
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: Validate the Access OpenAPI contract
+        run: |
+          python3 -m pip install openapi-spec-validator==0.9.0
+          python3 -m openapi_spec_validator contracts/access/v1.openapi.yaml
+      - name: Build the server test binaries
+        # Both runners give every cargo command a fixed timeout, starting with test discovery.
+        # Compiling inside that window would turn a slow build into a reported scenario failure,
+        # so the build happens first and the timeouts measure only the tests.
+        run: cargo test -p sotto-server --no-run
+      - name: Cloud coverage race repetitions
+        run: scripts/check-cloud-coverage-races
+      - name: Install PostgreSQL client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends postgresql-client
+      - name: Integrated Cloud lifecycle database scenarios
+        run: |
+          DATABASE_URL=postgres://sotto:sotto@localhost:5432/sotto_lifecycle_acceptance \
+            scripts/check-cloud-lifecycle-integration
+
   funnel-e2e:
     name: funnel regression suite (Launch gate 4)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16
@@ -245,19 +378,20 @@ jobs:
       # The Playwright config supplies non-secret values so the feature-gated local billing adapter
       # is enabled. It never calls Stripe and keeps this required gate safe for forked pull requests.
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
+          toolchain: stable
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - name: Install wasm-pack
         # Pinned: the action's "latest" resolution isn't reliably semver-aware - it picked
         # v0.9.1 over the real latest (v0.15.0) on a run during this same session, which reads
         # like a lexicographic string comparison bug ("9" > "1" as characters), not a semver one.
-        uses: jetli/wasm-pack-action@v0.4.0
+        uses: jetli/wasm-pack-action@0d096b08b4e5a7de8c28de67e11e945404e9eefa # v0.4.0
         with:
           version: "v0.15.0"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -270,9 +404,16 @@ jobs:
 
       - name: Build the web app
         working-directory: web
+        env:
+          # Built configured on purpose. Unset, the status link is absent from both the React
+          # footer and the prerendered snapshot, so they agree and a test proves nothing about
+          # the case where they can disagree. This is the build the funnel suite then asserts
+          # against, with scripting on and off.
+          VITE_STATUS_URL: https://status.example.test
         run: |
           npm ci
           npm run build
+          npm run build:wasm:node
 
       - name: Install Playwright's chromium browser
         working-directory: web
@@ -296,9 +437,16 @@ jobs:
       - name: Reject skipped funnel tests
         working-directory: web
         run: |
-          node -e 'const report = require("./test-results/playwright.json"); const skipped = report.stats?.skipped ?? 0; if (skipped !== 0) { console.error(`funnel suite skipped ${skipped} test(s)`); process.exit(1); }'
+          node <<'NODE'
+          const report = require("./test-results/playwright.json");
+          const skipped = report.stats?.skipped ?? 0;
+          if (skipped !== 0) {
+            console.error(`funnel suite skipped ${skipped} test(s)`);
+            process.exit(1);
+          }
+          NODE
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
           name: playwright-report
@@ -312,12 +460,14 @@ jobs:
   supply-chain:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: stable
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - name: Install cargo-audit
         # Keep the JSON report parser/tests in sync when upgrading this version.
         run: cargo install cargo-audit --version 0.22.2 --locked
@@ -328,4 +478,18 @@ jobs:
       - name: Audit lockfile and verify dormant exceptions
         run: scripts/check-cargo-audit
       - name: cargo-deny (advisories, bans, licences, sources)
-        uses: EmbarkStudios/cargo-deny-action@v2
+        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+
+  assurance-complete:
+    name: ci assurance complete
+    if: always()
+    needs: [test, core-platform, readme-i18n, action-consumer, wasm, web, server, cloud-scenarios, funnel-e2e, supply-chain]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Validate required CI jobs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EXPECTED_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: scripts/check-assurance --group ci --expected-sha "$EXPECTED_SHA"

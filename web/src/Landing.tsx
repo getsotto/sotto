@@ -1,16 +1,23 @@
 import { useEffect, useState } from "react";
 
 import { fetchCommunity, type Community } from "./api";
+import { guidePages, landingFaqs } from "./seo/pages";
+import { inlineHtml } from "./seo/snapshot";
 import "./styles/landing.css";
 
 const REPO = "https://github.com/getsotto/sotto";
 const INSTALL_CMD =
   "curl -fsSL https://raw.githubusercontent.com/getsotto/sotto/main/install.sh | sh";
+const POWERSHELL_INSTALL_CMD =
+  "irm https://raw.githubusercontent.com/getsotto/sotto/main/install.ps1 | iex";
+const CLOUD_PRICING_VISIBLE = import.meta.env.VITE_CLOUD_PRICING_VISIBLE === "true";
 
 // The marketing page an anonymous visitor gets at `/`. The vault app lives at /app; this page's
 // job is the top of the funnel: see it → install it. Everything is real, selectable text - the
 // terminal below is a transcript of actual CLI output, not an image.
-export function Landing() {
+export function Landing({
+  cloudPricingVisible = CLOUD_PRICING_VISIBLE,
+}: { cloudPricingVisible?: boolean } = {}) {
   return (
     <main className="landing">
       <header>
@@ -32,19 +39,27 @@ export function Landing() {
           Stop Slacking your <code>.env</code> files.
         </h1>
         <p className="lead">
-          Sotto syncs secrets across your team with end-to-end encryption. Values are encrypted on
-          your machine before they leave it and decrypted only on your teammates&rsquo; machines.
-          The server stores ciphertext it cannot read.
+          Sotto is an <a href="/open-source-secret-manager">open-source, zero-knowledge secret
+          manager</a> for developer teams. Encrypt <code>.env</code> files and secrets on your
+          machine before they leave it, sync ciphertext across devices, and decrypt only on your
+          teammates&rsquo; machines. The server never sees plaintext.
         </p>
         <div className="install">
           <code>{INSTALL_CMD}</code>
           <CopyButton text={INSTALL_CMD} />
         </div>
+        <p className="muted">On Windows, run this in PowerShell:</p>
+        <div className="install">
+          <code>{POWERSHELL_INSTALL_CMD}</code>
+          <CopyButton text={POWERSHELL_INSTALL_CMD} />
+        </div>
         <p className="muted">
-          Signed binaries for macOS and Linux. The installer verifies the checksum, and the
-          Sigstore signature when <code>cosign</code> is installed. Prefer to{" "}
-          <a href={`${REPO}/blob/main/install.sh`}>read it first</a>? Or grab a tarball from{" "}
-          <a href={`${REPO}/releases`}>releases</a>.
+          Prebuilt, signed binaries are available for macOS, Linux, and Windows x86_64. The
+          installers verify the archive&rsquo;s SHA-256 checksum and, when <code>cosign</code> is
+          installed, its Sigstore signature. Read the{" "}
+          <a href={`${REPO}/blob/main/install.sh`}>shell installer</a> or the{" "}
+          <a href={`${REPO}/blob/main/install.ps1`}>PowerShell installer</a>, or download a tarball
+          from <a href={`${REPO}/releases`}>releases</a>.
         </p>
       </section>
 
@@ -63,15 +78,18 @@ export function Landing() {
             stealing.
           </li>
           <li>
-            <strong>Decrypt on your devices.</strong> One Rust crypto core runs everywhere: the CLI
-            natively, the browser through WebAssembly, with golden vectors in CI proving both
-            produce identical bytes.
+            <strong>Decrypt on your devices.</strong> One Rust crypto core runs everywhere: the{" "}
+            <a href="/cli-secret-manager">CLI secret manager</a> natively, the browser through
+            WebAssembly, with golden vectors in CI proving both produce identical bytes.
           </li>
         </ol>
         <p>
           Teams work the same way: sharing an environment grants its key to a member (an X25519
           sealed box), so access is cryptographic, not a permission bit on the server. Removing a
-          member rotates the keys.
+          member rotates the keys. Use Sotto as an encrypted{" "}
+          <a href="/dotenv-alternative">dotenv alternative</a> locally, inject{" "}
+          <a href="/ci-cd-secret-manager">CI/CD secrets</a> with expiring machine tokens, or send{" "}
+          <a href="/one-time-secret-links">one-time secret links</a> that burn after reading.
         </p>
       </section>
 
@@ -109,34 +127,7 @@ export function Landing() {
 
       <section id="pricing">
         <h2>Pricing</h2>
-        <div className="plans">
-          <div className="plan">
-            <h3>Free</h3>
-            <p className="price">£0</p>
-            <ul>
-              <li>Personal projects: unlimited, free forever</li>
-              <li>Organisations with up to 3 members and 1 shared project</li>
-              <li>One-time, burn-after-reading share links</li>
-              <li>Every new org starts a 14-day Team trial</li>
-            </ul>
-          </div>
-          <div className="plan">
-            <h3>Team</h3>
-            <p className="price">
-              £15<span className="per"> / month per organisation</span>
-            </p>
-            <ul>
-              <li>Unlimited members</li>
-              <li>Unlimited shared projects</li>
-              <li>Audit log</li>
-              <li>Flat: the price doesn&rsquo;t scale with team size</li>
-            </ul>
-          </div>
-        </div>
-        <p className="muted">
-          Or run it yourself: the <a href={`${REPO}/blob/main/deploy/README.md`}>server is
-            self-hostable</a> and Apache-2.0. Self-hosting has no tiers.
-        </p>
+        {cloudPricingVisible ? <CloudPricing /> : <CloudPricingNotPublished />}
       </section>
 
       <CommunitySection />
@@ -158,7 +149,22 @@ sotto share DATABASE_URL     # one-time link for a single secret`}</code>
         </p>
       </section>
 
+      <section id="faq">
+        <h2>Frequently asked questions</h2>
+        {landingFaqs.map((faq, index) => (
+          <details key={faq.q} open={index === 0}>
+            <summary>{faq.q}</summary>
+            <p dangerouslySetInnerHTML={{ __html: inlineHtml(faq.a) }} />
+          </details>
+        ))}
+      </section>
+
       <footer>
+        <nav aria-label="Guides">
+          {guidePages.map((page) => (
+            <a key={page.slug} href={`/${page.slug}`}>{page.navLabel}</a>
+          ))}
+        </nav>
         <nav aria-label="Footer">
           <a href={REPO}>GitHub</a>
           <a href="#open-source">Contribute</a>
@@ -166,6 +172,7 @@ sotto share DATABASE_URL     # one-time link for a single secret`}</code>
           <a href={`${REPO}/blob/main/THREAT-MODEL.md`}>Threat model</a>
           <a href={`${REPO}/blob/main/SECURITY.md`}>Security policy</a>
           <a href={`${REPO}/blob/main/deploy/README.md`}>Run your own</a>
+          {STATUS_URL && <a href={STATUS_URL}>Status</a>}
           <a href="/app">Log in</a>
         </nav>
         <p className="muted">
@@ -175,6 +182,77 @@ sotto share DATABASE_URL     # one-time link for a single secret`}</code>
     </main>
   );
 }
+
+function CloudPricingNotPublished() {
+  return (
+    <>
+      <div className="plans">
+        <div className="plan">
+          <h3>Local and self-hosted</h3>
+          <p className="price">Free</p>
+          <ul>
+            <li>Open-source Sotto, running on your devices or your own server</li>
+            <li>Keep control of hosting and operating costs</li>
+            <li>Share links remain free for recipients</li>
+          </ul>
+        </div>
+      </div>
+      <p className="muted">
+        Cloud availability and current billing options are shown after sign-in.{" "}
+        <a href="/cloud">Check your Cloud account</a>. New personal hosted access starts after
+        payment is confirmed. Or run it yourself: the <a href={`${REPO}/blob/main/deploy/README.md`}>server is
+          self-hostable</a> and Apache-2.0.
+      </p>
+    </>
+  );
+}
+
+function CloudPricing() {
+  return (
+    <>
+      <div className="plans">
+        <div className="plan">
+          <h3>Local and self-hosted</h3>
+          <p className="price">Free</p>
+          <ul>
+            <li>Open-source Sotto, running on your devices or your own server</li>
+            <li>Keep control of hosting and operating costs</li>
+            <li>Share links remain free for recipients</li>
+          </ul>
+        </div>
+        <div className="plan">
+          <h3>Sotto Cloud</h3>
+          <p className="price">£2.99<span className="per"> / person / month</span></p>
+          <ul>
+            <li>Or £29.99 per person / year</li>
+            <li>First 100 named paid seats: £1.99 monthly for 12 months, then £2.99; or £19.99 for the first year, then £29.99</li>
+            <li>No trial; hosted access starts after payment is confirmed</li>
+          </ul>
+        </div>
+      </div>
+      <p className="muted">
+        Cloud is operated by Sotto and has no SLA. The source is open and can be self-hosted.
+        Prices and applicable taxes are confirmed at checkout. Free one-time links have a limit
+        of three active links per account, one view each, with a seven-day expiry.
+      </p>
+      <SelfHostedPricingNote />
+    </>
+  );
+}
+
+function SelfHostedPricingNote() {
+  return (
+    <p className="muted">
+      Or run it yourself: the <a href={`${REPO}/blob/main/deploy/README.md`}>server is
+        self-hostable</a> and Apache-2.0.
+    </p>
+  );
+}
+
+// Only rendered when a deployment has a status page of its own. There is no sensible default:
+// falling back to the hosted deployment's page would point a self-hoster's users at somebody
+// else's uptime, which is worse than no link at all.
+const STATUS_URL = import.meta.env.VITE_STATUS_URL?.trim();
 
 const GOOD_FIRST =
   `${REPO}/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22`;
@@ -307,7 +385,7 @@ function Terminal() {
         {"\n"}
         <span className="line l13 dim">{"share link (acme-api/dev) - burns after 1 view(s):"}</span>
         {"\n"}
-        <span className="line l14 value">{"https://getsotto.co.uk/s/9fK2xQ#k=Vq3TzEjm…"}</span>
+        <span className="line l14 value">{"https://getsotto.co.uk/s/00112233445566778899aabbccddeeff#AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"}</span>
         {"\n\n"}
         <span className="line l15">
           <span className="prompt">$ </span>

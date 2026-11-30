@@ -65,7 +65,18 @@ impl TestServer {
                     .expect("issue session");
 
                 let state = sotto_server::state::AppState {
+                    deployment_mode: sotto_server::config::DeploymentMode::SelfHosted,
                     telemetry_ingest: false,
+                    contact_verification: None,
+                    cloud_action_enforcement_enabled: false,
+                    cloud_coverage_authority_enforcement_enabled: false,
+                    cloud_coverage_authority_shadow_enabled: false,
+                    machine_eligibility_enforcement_enabled: false,
+                    billing_transfers_enabled: false,
+                    billing_transfer_execution_enabled: false,
+                    billing_transfer_setup_enabled: false,
+                    cloud_notice_dispatch_enabled: false,
+                    resend_webhook_secret: None,
                     pool,
                     oauth: None,
                     oauth_config: None,
@@ -74,7 +85,26 @@ impl TestServer {
                     organisation_deletion_retention_days:
                         sotto_server::config::DEFAULT_ORGANISATION_DELETION_RETENTION_DAYS,
                     organisation_deletion_metrics_token: None,
+                    cloud_operations_metrics_token: None,
+                    cloud_coverage_repair_token: None,
+                    provider_refresh_ingest_enabled: false,
+                    provider_refresh_worker_enabled: false,
+                    provider_refresh_reconciliation_enabled: false,
+                    provider_authority_revalidation_enabled: false,
+                    cloud_sales_enabled: false,
+                    founding_schedule_worker_enabled: false,
+                    founding_price_notices_enabled: false,
+                    billing_recovery_worker_enabled: false,
+                    sponsored_billing_recovery_worker_enabled: false,
                     organisation_deletion_operator_token: None,
+                    billing_transfer_operator_token: None,
+                    cloud_retention_dry_run_enabled: false,
+                    cloud_shared_retention_dry_run_enabled: false,
+                    cloud_retention_operator_token: None,
+                    cloud_retention_purge_enabled: false,
+                    cloud_retention_destructive_token: None,
+                    cloud_retention_evidence_hmac_key: None,
+                    cloud_retention_build_sha: None,
                 };
                 let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
                     .await
@@ -387,6 +417,10 @@ fn env_sharing_and_removal_end_to_end_over_http() {
         vec![env_id.clone()],
         "the shared env was rotated on removal"
     );
+    // The rotation already dropped Bob's grant and he created no tokens, so the receipt is
+    // empty - the DELETE-time revocation is the backstop, exercised by the server tests.
+    assert_eq!(report.grants_deleted, 0);
+    assert!(report.revoked_tokens.is_empty());
 
     // Alice adopts the new vault key, still reads the rewrapped secrets, and writes under the new key.
     remote::sync::pull(&alice, &store_a, &config).unwrap();
@@ -583,16 +617,44 @@ fn machine_token_end_to_end_over_http() {
     remote::sync::push(&client, &store, master_key.as_bytes(), &config).unwrap();
 
     // Mint a machine token and use it exactly as CI would: token string in, plaintext out.
-    let token_str =
-        remote::team::create_machine_token(&client, &store, &keypair, &config, "ci").unwrap();
+    let issued =
+        remote::team::create_machine_token(&client, &store, &keypair, &config, "ci", None).unwrap();
+    let token_str = issued.token;
     let machine = remote::machine::parse_token(&token_str).unwrap();
-    let entries = remote::machine::fetch_entries(&server.url, &machine).unwrap();
-    assert_eq!(entries, vec![("CI_KEY".to_string(), b"ci-value".to_vec())]);
+    let fetched = remote::machine::fetch_entries(&server.url, &machine).unwrap();
+    assert_eq!(
+        fetched.entries,
+        vec![("CI_KEY".to_string(), b"ci-value".to_vec())]
+    );
+    assert_eq!(
+        fetched.expiry_warning, None,
+        "90 days out is no cause for alarm"
+    );
+
+    // It carries the server's default lifetime, and a custom one round-trips to the listing.
+    let env = store.get_environment(&project.id, "dev").unwrap().unwrap();
+    let short =
+        remote::team::create_machine_token(&client, &store, &keypair, &config, "short", Some(7))
+            .unwrap();
+    let tokens = remote::SyncApi::list_machine_tokens(&client, &env.id).unwrap();
+    let listed = |name: &str| tokens.iter().find(|t| t.name == name).unwrap();
+    assert_eq!(issued.expires_at, listed("ci").expires_at);
+    assert!(matches!(listed("ci").expires_in_days, Some(89..=90)));
+    assert_eq!(short.expires_at, listed("short").expires_at);
+    assert!(matches!(listed("short").expires_in_days, Some(6..=7)));
+
+    // A week out, the same fetch that serves CI also warns it, naming the token to replace.
+    let short_machine = remote::machine::parse_token(&short.token).unwrap();
+    let fetched = remote::machine::fetch_entries(&server.url, &short_machine).unwrap();
+    let warning = fetched.expiry_warning.expect("warned inside two weeks");
+    assert!(warning.contains("`short`"), "{warning}");
+    assert!(
+        warning.contains(short.expires_at.as_deref().unwrap()),
+        "{warning}"
+    );
 
     // Revoke the token: the machine path dies immediately.
-    let env = store.get_environment(&project.id, "dev").unwrap().unwrap();
-    let tokens = remote::SyncApi::list_machine_tokens(&client, &env.id).unwrap();
-    assert_eq!(tokens.len(), 1);
-    remote::SyncApi::revoke_machine_token(&client, &env.id, &tokens[0].token_id).unwrap();
+    let ci = listed("ci").token_id.clone();
+    remote::SyncApi::revoke_machine_token(&client, &env.id, &ci).unwrap();
     assert!(remote::machine::fetch_entries(&server.url, &machine).is_err());
 }

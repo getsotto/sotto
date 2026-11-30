@@ -24,11 +24,25 @@ deploy/rehearsals/
 *.swp
 .idea/
 .vscode/
+.worktrees/
+.claude/
+.agents/
 
 # Internal planning docs - kept out of the public open-core repo.
 docs/
+backlog/
+
+# Operator-only Cloud procedures stay in the local deployment checkout, not the public repo.
+deploy/CLOUD-OPERATIONS-RUNBOOK.md
+deploy/cloud-launch-evidence/
 
 # Python bytecode. CONTRIBUTING.md runs the script tests with -B so none is written; this is
 # for the times a bare python3 invocation makes some anyway.
 __pycache__/
 *.pyc
+
+# Promo and demo media. Large binaries that belong wherever the rest of the video work lives,
+# not in a repository people clone for the source. Present here as working files, and ignored so
+# a `git add -A` cannot sweep twenty megabytes of mp4 into a commit about something else, which
+# is exactly how they arrived in #188.
+demo/

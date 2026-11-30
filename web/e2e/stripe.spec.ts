@@ -23,6 +23,16 @@ async function fillOptional(
   }
 }
 
+// A fresh address every run, because Link remembers them. Checkout offers Link to an email it
+// has seen before, and that offer is a verification modal covering the form: the submit button
+// is still there, and nothing can reach it. The failure reads as a missing button, which sends
+// you looking at Stripe's copy rather than at an overlay.
+//
+// `.test` is reserved by RFC 2606 and can never be a real domain, so these never leave Stripe.
+function unseenEmail(): string {
+  return `e2e-stripe-${Date.now()}-${Math.floor(Math.random() * 1e6)}@sotto.test`;
+}
+
 test("real Stripe Checkout completes and applies the Team tier", async ({ page }) => {
   await loginAndUnlock(page);
   await selectOwnerOrganisation(page);
@@ -38,7 +48,7 @@ test("real Stripe Checkout completes and applies the Team tier", async ({ page }
     page.locator('input[name="cardNumber"], input[autocomplete="cc-number"]').first(),
   ).toBeVisible({ timeout: 60_000 });
 
-  await fillOptional(page, 'input[name="email"], input[type="email"]', "e2e-stripe@sotto.test");
+  await fillOptional(page, 'input[name="email"], input[type="email"]', unseenEmail());
   await page
     .locator('input[name="cardNumber"], input[autocomplete="cc-number"]')
     .first()
@@ -55,6 +65,15 @@ test("real Stripe Checkout completes and applies the Team tier", async ({ page }
   await fillOptional(page, 'input[name="billingPostalCode"]', "94107");
   await fillOptional(page, 'input[name="phoneNumber"], input[autocomplete="tel"]', "4155552671");
 
+  // Belt and braces for the same overlay. A new address should never be offered Link, but
+  // Checkout decides that at its end and this test has already spent five weeks red; dismissing
+  // a prompt that is usually absent costs one call, and not dismissing it costs a two minute
+  // timeout and a failure that names the wrong thing.
+  const linkPrompt = page.getByRole("button", { name: /^close$/i });
+  if (await linkPrompt.isVisible().catch(() => false)) {
+    await linkPrompt.click();
+  }
+
   await page.getByRole("button", { name: /Pay|Subscribe|Start trial/i }).click();
   await page.waitForURL(/billing=success/, { timeout: 60_000 });
   await unlockCurrentPage(page);
@@ -62,6 +81,10 @@ test("real Stripe Checkout completes and applies the Team tier", async ({ page }
 
   // Stripe delivers the entitlement asynchronously through the forwarded webhook. Poll the same
   // authenticated endpoint the TeamPanel uses, then reload once to prove the visible plan agrees.
+  // Returns what it saw rather than whether it liked it. A boolean here reports `false` for a
+  // free tier, a rejected request and a response whose shape changed, which are three different
+  // problems; the last failure cost a round trip establishing which. Playwright prints the last
+  // polled value, so saying it plainly is free.
   await expect
     .poll(
       async () =>
@@ -69,16 +92,16 @@ test("real Stripe Checkout completes and applies the Team tier", async ({ page }
           const response = await fetch(`/orgs/${encodeURIComponent(orgId)}/entitlements`, {
             credentials: "include",
           });
-          if (!response.ok) return `status:${response.status}`;
+          if (!response.ok) return `http ${response.status}`;
           const body = (await response.json()) as {
-            tier: string;
-            effective_tier: string;
+            tier?: string;
+            effective_tier?: string;
           };
-          return body.tier === "team" && body.effective_tier === "team";
+          return `tier=${body.tier ?? "missing"} effective=${body.effective_tier ?? "missing"}`;
         }, fixture.org_id),
       { intervals: [2_000], timeout: 60_000 },
     )
-    .toBe(true);
+    .toBe("tier=team effective=team");
 
   await page.reload();
   await unlockCurrentPage(page);

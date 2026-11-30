@@ -24,9 +24,27 @@ async fn pool_or_skip() -> Option<PgPool> {
     Some(pool)
 }
 
-fn app(pool: PgPool) -> Router {
+fn app_with_cloud_sales(pool: PgPool, cloud_sales_enabled: bool) -> Router {
     let state = AppState {
+        deployment_mode: sotto_server::config::DeploymentMode::SelfHosted,
         telemetry_ingest: false,
+        contact_verification: None,
+        cloud_notice_dispatch_enabled: false,
+        resend_webhook_secret: None,
+        cloud_action_enforcement_enabled: false,
+        cloud_coverage_authority_enforcement_enabled: false,
+        cloud_coverage_authority_shadow_enabled: false,
+        machine_eligibility_enforcement_enabled: false,
+        billing_transfers_enabled: false,
+        billing_transfer_execution_enabled: false,
+        billing_transfer_setup_enabled: false,
+        cloud_retention_dry_run_enabled: false,
+        cloud_shared_retention_dry_run_enabled: false,
+        cloud_retention_operator_token: None,
+        cloud_retention_purge_enabled: false,
+        cloud_retention_destructive_token: None,
+        cloud_retention_evidence_hmac_key: None,
+        cloud_retention_build_sha: None,
         pool,
         oauth: None,
         oauth_config: None,
@@ -35,13 +53,29 @@ fn app(pool: PgPool) -> Router {
                 api_key: "rk_test_never_called".into(),
                 webhook_secret: "whsec_test".into(),
                 price_id: "price_test".into(),
+                price_catalogue: None,
+                cloud_portal_configuration_id: cloud_sales_enabled.then(|| "bpc_test".into()),
+                cloud_sales_enabled,
+                cloud_automatic_tax_enabled: false,
                 return_url: "https://app.sotto.test".into(),
             },
         )),
         organisation_deletion_enabled: false,
         organisation_deletion_retention_days: DEFAULT_ORGANISATION_DELETION_RETENTION_DAYS,
         organisation_deletion_metrics_token: None,
+        cloud_operations_metrics_token: None,
+        cloud_coverage_repair_token: None,
+        provider_refresh_ingest_enabled: false,
+        provider_refresh_worker_enabled: false,
+        provider_refresh_reconciliation_enabled: false,
+        provider_authority_revalidation_enabled: false,
+        cloud_sales_enabled: false,
+        founding_schedule_worker_enabled: false,
+        founding_price_notices_enabled: false,
+        billing_recovery_worker_enabled: false,
+        sponsored_billing_recovery_worker_enabled: false,
         organisation_deletion_operator_token: None,
+        billing_transfer_operator_token: None,
     };
     sotto_server::app(state)
 }
@@ -85,6 +119,17 @@ async fn request(
     token: Option<&str>,
     body: Option<String>,
 ) -> (StatusCode, String) {
+    request_with_cloud_sales(pool, method, uri, token, body, false).await
+}
+
+async fn request_with_cloud_sales(
+    pool: &PgPool,
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+    body: Option<String>,
+    cloud_sales_enabled: bool,
+) -> (StatusCode, String) {
     let mut builder = Request::builder().method(method).uri(uri);
     if let Some(t) = token {
         builder = builder.header("authorization", format!("Bearer {t}"));
@@ -96,7 +141,10 @@ async fn request(
             .expect("req"),
         None => builder.body(Body::empty()).expect("req"),
     };
-    let resp = app(pool.clone()).oneshot(req).await.expect("oneshot");
+    let resp = app_with_cloud_sales(pool.clone(), cloud_sales_enabled)
+        .oneshot(req)
+        .await
+        .expect("oneshot");
     let status = resp.status();
     (status, body_text(resp).await)
 }
@@ -586,7 +634,7 @@ async fn deleting_org_keeps_reads_and_freezes_every_org_write() {
     ];
     for (method, uri, body) in writes {
         assert_eq!(
-            request(&pool, method, &uri, Some(&owner), Some(body))
+            request_with_cloud_sales(&pool, method, &uri, Some(&owner), Some(body), true)
                 .await
                 .0,
             StatusCode::CONFLICT,

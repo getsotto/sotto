@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use reqwest::blocking::{Client, Response};
-use reqwest::header::IF_NONE_MATCH;
+use reqwest::header::{CONTENT_TYPE, IF_NONE_MATCH};
 use reqwest::StatusCode;
 use serde::de::DeserializeOwned;
 
@@ -15,8 +15,9 @@ use crate::error::{Error, Result};
 
 use super::api::{
     AccountBundle, BatchRequest, BatchResponse, CreatedMachineToken, CreatedShare, EnvironmentInfo,
-    GrantView, Invited, MachineTokenInfo, Me, MemberInfo, NewEnvironment, NewOrg, NewProject,
-    NewShare, OrgInfo, RotateRequest, RotateResponse, Snapshot, SyncApi,
+    ExportChunk, ExportManifest, GrantView, Invited, MachineTokenInfo, Me, MemberInfo,
+    NewEnvironment, NewOrg, NewProject, NewShare, OrgInfo, RemovalReceipt, RotateRequest,
+    RotateResponse, Snapshot, SyncApi,
 };
 
 /// Row shapes for the two "list of ids" endpoints (each returns `[{ "user_id"|"env_id": ... }]`).
@@ -35,9 +36,22 @@ pub struct HttpClient {
     http: Client,
 }
 
+/// A client builder with this platform's TLS backend chosen, for every client the CLI makes.
+///
+/// Linux names rustls instead of leaving it to reqwest's default. A build that also compiles the
+/// server (`cargo test --workspace`, say) turns on the server's native-tls feature in the shared
+/// reqwest, and reqwest prefers native-tls whenever it is present, which would quietly bring back
+/// OpenSSL and its parse of the whole certificate bundle on every run.
+pub(crate) fn client_builder() -> reqwest::blocking::ClientBuilder {
+    let builder = Client::builder();
+    #[cfg(target_os = "linux")]
+    let builder = builder.use_rustls_tls();
+    builder
+}
+
 impl HttpClient {
     pub fn new(base_url: String, token: String) -> Self {
-        let http = Client::builder()
+        let http = client_builder()
             .timeout(Duration::from_secs(30))
             .connect_timeout(Duration::from_secs(10))
             .build()
@@ -52,6 +66,27 @@ impl HttpClient {
     fn url(&self, path: &str) -> String {
         format!("{}{}", self.base_url, path)
     }
+
+    /// Discover hosted capability metadata without making local commands depend on it.
+    pub fn server_info(&self) -> Result<Option<super::api::ServerInfo>> {
+        let resp = self
+            .http
+            .get(self.url("/server/info"))
+            .send()
+            .map_err(net)?;
+        parse_optional_json(resp)
+    }
+
+    /// Read the account's Cloud state. A 404 is the supported fallback for older servers.
+    pub fn eligibility(&self) -> Result<Option<super::api::EligibilityView>> {
+        let resp = self
+            .http
+            .get(self.url("/account/eligibility"))
+            .bearer_auth(&self.token)
+            .send()
+            .map_err(net)?;
+        parse_optional_json(resp)
+    }
 }
 
 fn net(e: reqwest::Error) -> Error {
@@ -59,19 +94,42 @@ fn net(e: reqwest::Error) -> Error {
 }
 
 /// Map a non-success response to an error, distinguishing concurrency conflicts and auth.
-fn server_error(resp: Response) -> Error {
-    let status = resp.status();
-    let body = resp.text().unwrap_or_default();
+fn classify_status(status: StatusCode, code: Option<&str>, body: String) -> Error {
+    let fallback = |message: &str| {
+        if body.trim().is_empty() {
+            message.to_owned()
+        } else {
+            body.clone()
+        }
+    };
     match status {
         StatusCode::CONFLICT | StatusCode::PRECONDITION_FAILED => {
             Error::Conflict(format!("{status}: {body}"))
         }
         StatusCode::UNAUTHORIZED => Error::Server("unauthorised - run `sotto login`".into()),
         StatusCode::FORBIDDEN => Error::Forbidden(format!("{status}: {body}")),
-        // A quota / Team-feature gate: the server message says exactly what to do.
-        StatusCode::PAYMENT_REQUIRED => Error::Input(body),
+        StatusCode::PAYMENT_REQUIRED if code == Some("cloud_eligibility_required") => {
+            Error::CloudEligibility(fallback("hosted Cloud eligibility is required"))
+        }
+        StatusCode::PAYMENT_REQUIRED if code == Some("quota") => {
+            Error::Quota(fallback("quota exceeded"))
+        }
+        StatusCode::PAYMENT_REQUIRED => Error::Input(fallback("payment required")),
+        StatusCode::TOO_MANY_REQUESTS => Error::RateLimited(fallback("try again later")),
+        StatusCode::SERVICE_UNAVAILABLE => Error::Unavailable(fallback("server unavailable")),
         _ => Error::Server(format!("{status}: {body}")),
     }
+}
+
+fn server_error(resp: Response) -> Error {
+    let status = resp.status();
+    let code = resp
+        .headers()
+        .get("x-sotto-error-code")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    let body = resp.text().unwrap_or_default();
+    classify_status(status, code.as_deref(), body)
 }
 
 /// Parse a successful body, or turn a non-2xx response into an error.
@@ -81,6 +139,35 @@ fn parse<T: DeserializeOwned>(resp: Response) -> Result<T> {
     } else {
         Err(server_error(resp))
     }
+}
+
+/// Parse an optional discovery response. Older reverse proxies can serve the SPA document with a
+/// successful status for an unknown API route; that is the same compatibility case as a 404.
+fn parse_optional_json<T: DeserializeOwned>(resp: Response) -> Result<Option<T>> {
+    if !resp.status().is_success() {
+        if resp.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        return Err(server_error(resp));
+    }
+
+    let content_type = resp
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
+    let body = resp.text().map_err(|e| Error::Server(e.to_string()))?;
+    let trimmed = body.trim_start();
+    if content_type
+        .as_deref()
+        .is_some_and(|value| !value.to_ascii_lowercase().contains("json"))
+        || trimmed.starts_with('<')
+    {
+        return Ok(None);
+    }
+    serde_json::from_str(trimmed)
+        .map(Some)
+        .map_err(|e| Error::Server(e.to_string()))
 }
 
 /// Expect a 2xx with no body of interest.
@@ -136,6 +223,26 @@ impl SyncApi for HttpClient {
             return Ok(None);
         }
         parse(resp).map(Some)
+    }
+
+    fn start_export(&self) -> Result<ExportManifest> {
+        let resp = self
+            .http
+            .post(self.url("/account/export"))
+            .bearer_auth(&self.token)
+            .send()
+            .map_err(net)?;
+        parse(resp)
+    }
+
+    fn export_chunk(&self, export_id: &str, index: usize) -> Result<ExportChunk> {
+        let resp = self
+            .http
+            .get(self.url(&format!("/account/export/{export_id}/chunks/{index}")))
+            .bearer_auth(&self.token)
+            .send()
+            .map_err(net)?;
+        parse(resp)
     }
 
     fn create_project(&self, project: &NewProject) -> Result<()> {
@@ -205,6 +312,29 @@ impl SyncApi for HttpClient {
             .send()
             .map_err(net)?;
         parse(resp)
+    }
+
+    fn list_shares(&self) -> Result<super::api::ShareList> {
+        let resp = self
+            .http
+            .get(self.url("/shares"))
+            .bearer_auth(&self.token)
+            .send()
+            .map_err(net)?;
+        parse(resp)
+    }
+
+    fn revoke_share(&self, token: &str) -> Result<()> {
+        let resp = self
+            .http
+            .delete(self.url(&format!("/shares/{token}")))
+            .bearer_auth(&self.token)
+            .send()
+            .map_err(net)?;
+        if resp.status() == StatusCode::NOT_FOUND {
+            return Err(Error::NotFound(format!("share `{token}`")));
+        }
+        ok(resp)
     }
 
     fn create_org(&self, org: &NewOrg) -> Result<()> {
@@ -327,14 +457,23 @@ impl SyncApi for HttpClient {
         parse(resp)
     }
 
-    fn remove_member(&self, org_id: &str, user_id: &str) -> Result<()> {
+    fn remove_member(&self, org_id: &str, user_id: &str) -> Result<RemovalReceipt> {
         let resp = self
             .http
             .delete(self.url(&format!("/orgs/{org_id}/members/{user_id}")))
             .bearer_auth(&self.token)
             .send()
             .map_err(net)?;
-        ok(resp)
+        // A server older than the removal receipt answers `204` with no body. The member is gone
+        // and that server revoked nothing, so that is an empty receipt, not a parse failure to
+        // report after the removal has already happened.
+        if resp.status() == StatusCode::NO_CONTENT {
+            return Ok(RemovalReceipt {
+                revoked_tokens: Vec::new(),
+                grants_deleted: 0,
+            });
+        }
+        parse(resp)
     }
 
     fn grant_org_key(&self, org_id: &str, user_id: &str, enc_org_key: &str) -> Result<()> {
@@ -354,16 +493,22 @@ impl SyncApi for HttpClient {
         name: &str,
         public_key: &str,
         enc_vault_key: &str,
+        expires_in_days: Option<u32>,
     ) -> Result<CreatedMachineToken> {
+        let mut body = serde_json::json!({
+            "name": name,
+            "public_key": public_key,
+            "enc_vault_key": enc_vault_key,
+        });
+        // Only when asked: the lifetime policy (default and range) lives on the server.
+        if let Some(days) = expires_in_days {
+            body["expires_in_days"] = days.into();
+        }
         let resp = self
             .http
             .post(self.url(&format!("/environments/{env_id}/tokens")))
             .bearer_auth(&self.token)
-            .json(&serde_json::json!({
-                "name": name,
-                "public_key": public_key,
-                "enc_vault_key": enc_vault_key,
-            }))
+            .json(&body)
             .send()
             .map_err(net)?;
         parse(resp)
@@ -400,5 +545,135 @@ impl SyncApi for HttpClient {
             return Ok(None);
         }
         parse::<GrantView>(resp).map(|g| Some(g.enc_vault_key))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    use super::*;
+
+    /// Answer exactly one request with `response`, verbatim, and return the base URL to reach it.
+    fn serve_once(response: &'static str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("local addr");
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            // Drain the request head first, or closing early can reset the client mid-send.
+            let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).expect("read request") <= 2 {
+                    break;
+                }
+            }
+            stream.write_all(response.as_bytes()).expect("write");
+        });
+        format!("http://{addr}")
+    }
+
+    /// The test build is the one that matters here: the server crate is a dev-dependency, so
+    /// native-tls is compiled into reqwest beside rustls and would be reqwest's own choice. A
+    /// peer that answers the handshake in plain HTTP is refused by each backend in its own words,
+    /// which tells them apart without a certificate.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_clients_use_rustls_even_with_native_tls_compiled_in() {
+        use std::io::Read;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("local addr");
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            // Take the whole ClientHello record before answering. Closing with any of it unread
+            // resets the connection, and the reset can overtake the answer the client is to judge.
+            let mut header = [0u8; 5];
+            stream.read_exact(&mut header).expect("record header");
+            let mut hello = vec![0u8; usize::from(u16::from_be_bytes([header[3], header[4]]))];
+            stream.read_exact(&mut hello).expect("client hello");
+            stream
+                .write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+                .expect("write");
+            // Hold the socket until the client has given up on it, for the same reason.
+            let _ = stream.read_to_end(&mut Vec::new());
+        });
+
+        let err = client_builder()
+            // Never through a proxy named in the environment: the peer must be this listener.
+            .no_proxy()
+            .build()
+            .expect("client builds")
+            .get(format!("https://{addr}"))
+            .send()
+            .expect_err("plain HTTP is not a TLS handshake");
+        let detail = format!("{err:?}");
+        assert!(
+            detail.contains("InvalidContentType"),
+            "expected rustls to reject the handshake, got: {detail}"
+        );
+    }
+
+    #[test]
+    fn a_204_removal_from_an_older_server_is_an_empty_receipt() {
+        let base = serve_once("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+        let receipt = HttpClient::new(base, "session".into())
+            .remove_member("org", "user")
+            .expect("a 204 is a completed removal, not a parse failure");
+        assert!(receipt.revoked_tokens.is_empty());
+        assert_eq!(receipt.grants_deleted, 0);
+    }
+
+    #[test]
+    fn cloud_error_codes_have_stable_cli_categories() {
+        assert!(matches!(
+            classify_status(
+                StatusCode::PAYMENT_REQUIRED,
+                Some("cloud_eligibility_required"),
+                "renewal needed".into()
+            ),
+            Error::CloudEligibility(message) if message == "renewal needed"
+        ));
+        assert!(matches!(
+            classify_status(StatusCode::PAYMENT_REQUIRED, Some("quota"), "limit".into()),
+            Error::Quota(message) if message == "limit"
+        ));
+        assert!(matches!(
+            classify_status(StatusCode::TOO_MANY_REQUESTS, None, "slow down".into()),
+            Error::RateLimited(message) if message == "slow down"
+        ));
+        assert!(matches!(
+            classify_status(StatusCode::SERVICE_UNAVAILABLE, Some("unavailable"), "offline".into()),
+            Error::Unavailable(message) if message == "offline"
+        ));
+        assert!(matches!(
+            classify_status(StatusCode::PAYMENT_REQUIRED, None, "payment required".into()),
+            Error::Input(message) if message == "payment required"
+        ));
+        assert!(matches!(
+            classify_status(StatusCode::SERVICE_UNAVAILABLE, None, String::new()),
+            Error::Unavailable(message) if message == "server unavailable"
+        ));
+    }
+
+    #[test]
+    fn discovery_treats_an_older_spa_fallback_as_missing() {
+        let base = serve_once(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<html>old app</html>",
+        );
+        assert!(HttpClient::new(base, "session".into())
+            .server_info()
+            .expect("SPA fallback should not be an error")
+            .is_none());
+    }
+
+    #[test]
+    fn revoking_an_unknown_share_is_not_found() {
+        let base = serve_once(
+            "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nmissing",
+        );
+        let result = HttpClient::new(base, "session".into()).revoke_share("typo");
+        assert!(matches!(result, Err(Error::NotFound(message)) if message == "share `typo`"));
     }
 }

@@ -1,0 +1,1532 @@
+import "@testing-library/jest-dom/vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import * as api from "../api";
+import type { Environment, Project } from "../api";
+import { bytesToUrlSafeB64 } from "../base64";
+import { VaultView } from "../VaultView";
+import * as vault from "../vault";
+import type { SecretEntry } from "../vault";
+
+vi.mock("../TeamPanel", () => ({ TeamPanel: () => null }));
+
+vi.mock("../api", () => ({
+  createGrant: vi.fn(),
+  createShare: vi.fn(),
+  fetchEnvironments: vi.fn(),
+  fetchGrantHolders: vi.fn(),
+  fetchHistory: vi.fn(),
+  fetchMachineTokens: vi.fn(),
+  fetchMembers: vi.fn(),
+  fetchMyGrant: vi.fn(),
+  fetchOrgs: vi.fn(),
+  fetchProjects: vi.fn(),
+  fetchSecrets: vi.fn(),
+  fetchSnapshot: vi.fn(),
+  grantOrgKey: vi.fn(),
+  postRotate: vi.fn(),
+}));
+
+vi.mock("../vault", () => ({
+  decryptEnvName: vi.fn(),
+  decryptProjectName: vi.fn(),
+  decryptSecretName: vi.fn(),
+  decryptSecretValue: vi.fn(),
+  openEnvGrant: vi.fn(),
+  openOrgKey: vi.fn(),
+  rewrapDataKey: vi.fn(),
+  sealForShare: vi.fn(),
+  sealGrantTo: vi.fn(),
+}));
+
+afterEach(cleanup);
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function project(id: string): Project {
+  return { id, encName: new Uint8Array([1]), orgId: null };
+}
+
+function environment(id: string): Environment {
+  return { id, encName: new Uint8Array([2]), encVaultKey: null };
+}
+
+function secret(id: string, deleted = false): SecretEntry {
+  return {
+    id,
+    encName: new Uint8Array([3]),
+    encValue: new Uint8Array([4]),
+    encDataKey: new Uint8Array([5]),
+    version: 1,
+    deleted,
+  };
+}
+
+function renderVault() {
+  render(
+    <VaultView
+      master={new Uint8Array(32)}
+      encPrivateKeys={new Uint8Array([9])}
+      onLogout={vi.fn()}
+    />,
+  );
+}
+
+describe("VaultView selection loading", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([]);
+    vi.mocked(api.fetchProjects).mockResolvedValue([project("project-a"), project("project-b")]);
+    vi.mocked(api.fetchMembers).mockResolvedValue([]);
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(new Uint8Array([7]));
+    vi.mocked(api.fetchSecrets).mockResolvedValue([]);
+    vi.mocked(vault.decryptProjectName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.decryptEnvName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.decryptSecretName).mockImplementation((_key, _envId, entry) => entry.id);
+    vi.mocked(vault.openEnvGrant).mockReturnValue(new Uint8Array([8]));
+  });
+
+  it("renders share-creation quota feedback as text without retrying", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([secret("Alpha")]);
+    vi.mocked(vault.decryptSecretValue).mockReturnValue("synthetic-value");
+    vi.mocked(vault.sealForShare).mockReturnValue({
+      encBlob: new Uint8Array([1]), fragmentKey: new Uint8Array(32),
+    });
+    const explanation = "Could not create the share link: quota reached <b>3 active links</b>";
+    vi.mocked(api.createShare).mockRejectedValue(new Error(explanation));
+    renderVault();
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Alpha" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create one-time share link" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(explanation);
+    expect(alert.querySelector("b")).toBeNull();
+    expect(api.createShare).toHaveBeenCalledExactlyOnceWith(new Uint8Array([1]), 1);
+    expect(screen.getByRole("textbox", { name: "Alpha" })).toHaveValue("synthetic-value");
+  });
+
+  it("filters loaded secret names locally and clears the query on environment switch", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a"), environment("env-b")]);
+    vi.mocked(api.fetchSecrets).mockImplementation((envId) =>
+      Promise.resolve(envId === "env-a" ? [secret("Alpha"), secret("Beta")] : [secret("Gamma")]),
+    );
+
+    renderVault();
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    await screen.findByRole("button", { name: "Alpha" });
+
+    const search = screen.getByRole("searchbox", { name: "Search secret names" });
+    const resultStatus = screen.getByRole("status", { name: "Secret search results" });
+    expect(resultStatus).toHaveTextContent("2 secret names available.");
+    search.focus();
+    fireEvent.change(search, { target: { value: "ALP" } });
+    expect(screen.getByRole("button", { name: "Alpha" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Beta" })).toBeNull();
+    expect(resultStatus).toHaveTextContent("1 secret name matches this search.");
+    expect(search).toHaveFocus();
+    expect(api.fetchSecrets).toHaveBeenCalledTimes(1);
+    expect(vault.decryptSecretValue).not.toHaveBeenCalled();
+
+    fireEvent.change(search, { target: { value: "missing" } });
+    expect(resultStatus).toHaveTextContent("No secret names match this search.");
+    expect(search).toHaveFocus();
+
+    fireEvent.change(search, { target: { value: "" } });
+    expect(screen.getByRole("button", { name: "Alpha" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Beta" })).toBeInTheDocument();
+    expect(resultStatus).toHaveTextContent("2 secret names available.");
+    expect(search).toHaveFocus();
+    expect(api.fetchSecrets).toHaveBeenCalledTimes(1);
+    expect(vault.decryptSecretValue).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "env-b" }));
+    await screen.findByRole("button", { name: "Gamma" });
+    expect(screen.getByRole("searchbox", { name: "Search secret names" })).toHaveValue("");
+  });
+
+  it("shows the empty environment state without a search control", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-empty")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([]);
+
+    renderVault();
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-empty" }));
+
+    expect(await screen.findByText("No secrets in this environment.")).toBeInTheDocument();
+    expect(screen.queryByRole("searchbox", { name: "Search secret names" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Secret search results" })).not.toBeInTheDocument();
+  });
+
+  it("keeps personal projects usable when organisation discovery fails", async () => {
+    vi.mocked(api.fetchOrgs).mockRejectedValue(new Error("organisations unavailable"));
+    vi.mocked(api.fetchProjects).mockResolvedValue([project("personal-project")]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("personal-env")]);
+
+    renderVault();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "organisations unavailable: organisations unavailable",
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /personal-project/ }));
+    expect(await screen.findByRole("button", { name: /personal-env/ })).toBeInTheDocument();
+    expect(api.fetchEnvironments).toHaveBeenCalledWith("personal-project");
+    expect(api.fetchProjects).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps organisation projects visible by fallback id when organisation discovery fails", async () => {
+    vi.mocked(api.fetchOrgs).mockRejectedValue(new Error("organisations unavailable"));
+    vi.mocked(api.fetchProjects).mockResolvedValue([
+      { id: "org-project", encName: new Uint8Array([1]), orgId: "org-1" },
+    ]);
+    vi.mocked(vault.decryptProjectName).mockImplementation(() => {
+      throw new Error("missing org key");
+    });
+
+    renderVault();
+
+    expect(await screen.findByRole("button", { name: /org-project/ })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("organisations unavailable");
+  });
+
+  it("keeps environments from the latest project when requests resolve out of order", async () => {
+    const first = deferred<Environment[]>();
+    const second = deferred<Environment[]>();
+    vi.mocked(api.fetchEnvironments).mockImplementation((projectId) => {
+      if (projectId === "project-a") {
+        return first.promise;
+      }
+      if (projectId === "project-b") {
+        return second.promise;
+      }
+      return Promise.resolve([]);
+    });
+
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(screen.getByRole("button", { name: /project-b/ }));
+
+    await act(async () => {
+      second.resolve([environment("env-b")]);
+    });
+    expect(await screen.findByRole("button", { name: "env-b" })).toBeInTheDocument();
+
+    await act(async () => {
+      first.resolve([environment("env-a")]);
+    });
+    expect(screen.getByRole("button", { name: "env-b" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "env-a" })).not.toBeInTheDocument();
+  });
+
+  it("keeps secrets from the latest environment when requests resolve out of order", async () => {
+    const first = deferred<SecretEntry[]>();
+    const second = deferred<SecretEntry[]>();
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([
+      environment("env-a"),
+      environment("env-b"),
+    ]);
+    vi.mocked(api.fetchSecrets).mockImplementation((envId) => {
+      if (envId === "env-a") {
+        return first.promise;
+      }
+      if (envId === "env-b") {
+        return second.promise;
+      }
+      return Promise.resolve([]);
+    });
+
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    await waitFor(() => expect(api.fetchSecrets).toHaveBeenCalledWith("env-a"));
+
+    fireEvent.click(screen.getByRole("button", { name: "env-b" }));
+    await waitFor(() => expect(api.fetchSecrets).toHaveBeenCalledWith("env-b"));
+
+    await act(async () => {
+      second.resolve([secret("secret-b")]);
+    });
+    expect(await screen.findByRole("button", { name: "secret-b" })).toBeInTheDocument();
+
+    await act(async () => {
+      first.resolve([secret("secret-a")]);
+    });
+    expect(screen.getByRole("button", { name: "secret-b" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "secret-a" })).not.toBeInTheDocument();
+  });
+
+
+  it("shows progress while opening an environment and clears it after success", async () => {
+    const secrets = deferred<SecretEntry[]>();
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockReturnValue(secrets.promise);
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    const envButton = await screen.findByRole("button", { name: "env-a" });
+    fireEvent.click(envButton);
+    expect(await screen.findByText("Opening environment…", { selector: '[role="status"]' })).toHaveTextContent("Opening environment…");
+    expect(envButton).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByText("No secrets in this environment.")).not.toBeInTheDocument();
+
+    await act(async () => secrets.resolve([]));
+    expect(screen.queryByText("Opening environment…", { selector: '[role="status"]' })).not.toBeInTheDocument();
+    expect(screen.getByText("No secrets in this environment.")).toBeInTheDocument();
+  });
+
+  it("stops when the account has no environment grant", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(null);
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    const envButton = await screen.findByRole("button", { name: "env-a" });
+    fireEvent.click(envButton);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "you have no key for this environment - ask an admin to share it with you",
+    );
+    expect(envButton).not.toHaveAttribute("aria-busy");
+    expect(vault.openEnvGrant).not.toHaveBeenCalled();
+    expect(api.fetchSecrets).not.toHaveBeenCalled();
+  });
+
+  it("clears progress when loading the environment grant fails", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchMyGrant).mockRejectedValue(new Error("grant unavailable"));
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    const envButton = await screen.findByRole("button", { name: "env-a" });
+    fireEvent.click(envButton);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("grant unavailable");
+    expect(envButton).not.toHaveAttribute("aria-busy");
+    expect(vault.openEnvGrant).not.toHaveBeenCalled();
+    expect(api.fetchSecrets).not.toHaveBeenCalled();
+  });
+
+  it("stops before fetching secrets when opening the grant fails", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(vault.openEnvGrant).mockImplementation(() => {
+      throw new Error("cannot open grant");
+    });
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    const envButton = await screen.findByRole("button", { name: "env-a" });
+    fireEvent.click(envButton);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("cannot open grant");
+    expect(envButton).not.toHaveAttribute("aria-busy");
+    expect(api.fetchSecrets).not.toHaveBeenCalled();
+  });
+
+  it("retries an environment after its grant request fails", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchMyGrant)
+      .mockRejectedValueOnce(new Error("grant unavailable"))
+      .mockResolvedValue(new Uint8Array([7]));
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    const envButton = await screen.findByRole("button", { name: "env-a" });
+    fireEvent.click(envButton);
+    expect(await screen.findByRole("alert")).toHaveTextContent("grant unavailable");
+
+    fireEvent.click(envButton);
+    expect(await screen.findByText("No secrets in this environment.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(envButton).not.toHaveAttribute("aria-busy");
+    expect(api.fetchMyGrant).toHaveBeenCalledTimes(2);
+    expect(vault.openEnvGrant).toHaveBeenCalledTimes(1);
+    expect(api.fetchSecrets).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps progress owned by the latest environment request", async () => {
+    const first = deferred<SecretEntry[]>();
+    const second = deferred<SecretEntry[]>();
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a"), environment("env-b")]);
+    vi.mocked(api.fetchSecrets).mockImplementation((id) => id === "env-a" ? first.promise : second.promise);
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    await waitFor(() => expect(api.fetchSecrets).toHaveBeenCalledWith("env-a"));
+    fireEvent.click(screen.getByRole("button", { name: "env-b" }));
+    await waitFor(() => expect(api.fetchSecrets).toHaveBeenCalledWith("env-b"));
+
+    await act(async () => first.reject(new Error("stale failure")));
+    expect(screen.getByText("Opening environment…", { selector: '[role="status"]' })).toHaveTextContent("Opening environment…");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await act(async () => second.resolve([]));
+    expect(screen.queryByText("Opening environment…", { selector: '[role="status"]' })).not.toBeInTheDocument();
+    expect(screen.getByText("No secrets in this environment.")).toBeInTheDocument();
+  });
+
+  it("sends only one rotation request when rotate is clicked twice", async () => {
+    vi.mocked(api.fetchProjects).mockResolvedValue([
+      { id: "project-a", encName: new Uint8Array([1]), orgId: "org-1" },
+    ]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchMembers).mockResolvedValue([]);
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(new Uint8Array([7]));
+    vi.mocked(api.fetchSnapshot).mockResolvedValue({ revision: 1, secrets: [] });
+    vi.mocked(api.fetchHistory).mockResolvedValue([]);
+    vi.mocked(api.fetchGrantHolders).mockResolvedValue([]);
+    vi.mocked(api.fetchMachineTokens).mockResolvedValue([]);
+    vi.mocked(api.fetchOrgs).mockResolvedValue([
+      { id: "org-1", encName: new Uint8Array(), role: "owner", encOrgKey: null },
+    ]);
+    vi.mocked(vault.decryptProjectName).mockReturnValue("project-a");
+    vi.mocked(vault.decryptEnvName).mockReturnValue("env-a");
+    vi.mocked(vault.openEnvGrant).mockReturnValue(new Uint8Array([8]));
+
+    const rotation = deferred<void>();
+    vi.mocked(api.postRotate).mockReturnValue(rotation.promise);
+
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    const rotateButton = await screen.findByRole("button", { name: "Rotate environment key" });
+
+    await act(async () => {
+      fireEvent.click(rotateButton);
+      fireEvent.click(rotateButton);
+    });
+
+    await waitFor(() =>
+      expect(api.postRotate).toHaveBeenCalledTimes(1),
+    );
+
+    await act(async () => {
+      rotation.resolve();
+    });
+  });
+
+  it("sends only one grant request when share is submitted twice", async () => {
+    vi.mocked(api.fetchProjects).mockResolvedValue([
+      { id: "project-a", encName: new Uint8Array([1]), orgId: "org-1" },
+    ]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchMembers).mockResolvedValue([
+      { userId: "member-a", role: "member", publicKey: new Uint8Array([6]) },
+    ]);
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(new Uint8Array([7]));
+    vi.mocked(api.fetchSecrets).mockResolvedValue([]);
+    vi.mocked(api.fetchOrgs).mockResolvedValue([
+      { id: "org-1", encName: new Uint8Array(), role: "owner", encOrgKey: null },
+    ]);
+    vi.mocked(vault.decryptProjectName).mockReturnValue("project-a");
+    vi.mocked(vault.decryptEnvName).mockReturnValue("env-a");
+    vi.mocked(vault.openEnvGrant).mockReturnValue(new Uint8Array([8]));
+    vi.mocked(vault.sealGrantTo).mockReturnValue(new Uint8Array([9]));
+
+    const shareRequest = deferred<void>();
+    vi.mocked(api.createGrant).mockReturnValue(shareRequest.promise);
+
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    const memberSelect = await screen.findByRole("combobox", { name: /Share this environment with/ });
+    fireEvent.change(memberSelect, { target: { value: "member-a" } });
+    const shareForm = screen.getByRole("button", { name: "Share" }).closest("form");
+    expect(shareForm).not.toBeNull();
+    if (shareForm === null) {
+      return;
+    }
+
+    await act(async () => {
+      fireEvent.submit(shareForm);
+      fireEvent.submit(shareForm);
+    });
+
+    expect(api.createGrant).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Sharing…" })).toBeDisabled();
+    expect(memberSelect).toBeDisabled();
+
+    await act(async () => {
+      shareRequest.resolve();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Share" })).toBeEnabled();
+    });
+    expect(memberSelect).toBeEnabled();
+  });
+
+  function mockOrgShareVault(envIds: string[] = ["env-a"]) {
+    vi.mocked(api.fetchProjects).mockResolvedValue([
+      { id: "project-a", encName: new Uint8Array([1]), orgId: "org-1" },
+    ]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue(envIds.map((id) => environment(id)));
+    vi.mocked(api.fetchMembers).mockResolvedValue([
+      { userId: "member-a", role: "member", publicKey: new Uint8Array([6]) },
+    ]);
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(new Uint8Array([7]));
+    vi.mocked(api.fetchSecrets).mockResolvedValue([]);
+    vi.mocked(api.fetchOrgs).mockResolvedValue([
+      { id: "org-1", encName: new Uint8Array(), role: "owner", encOrgKey: null },
+    ]);
+    vi.mocked(vault.decryptProjectName).mockReturnValue("project-a");
+    vi.mocked(vault.decryptEnvName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.openEnvGrant).mockReturnValue(new Uint8Array([8]));
+    vi.mocked(vault.sealGrantTo).mockReturnValue(new Uint8Array([9]));
+  }
+
+  async function openEnvAndPickMember(envName: string) {
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: envName }));
+    const memberSelect = await screen.findByRole("combobox", {
+      name: /Share this environment with/,
+    });
+    fireEvent.change(memberSelect, { target: { value: "member-a" } });
+    const shareForm = screen.getByRole("button", { name: "Share" }).closest("form");
+    expect(shareForm).not.toBeNull();
+    return shareForm;
+  }
+
+  it("shows a share notice when the environment is still selected", async () => {
+    mockOrgShareVault();
+    const shareRequest = deferred<void>();
+    vi.mocked(api.createGrant).mockReturnValue(shareRequest.promise);
+
+    renderVault();
+    const shareForm = await openEnvAndPickMember("env-a");
+    if (shareForm === null) {
+      return;
+    }
+
+    fireEvent.submit(shareForm);
+    expect(api.createGrant).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      shareRequest.resolve();
+    });
+
+    expect(await screen.findByText("shared this environment with member-a", { selector: '[role="status"] *' })).toHaveTextContent("shared this environment with member-a");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("does not show a share notice after switching environments", async () => {
+    mockOrgShareVault(["env-a", "env-b"]);
+    const shareRequest = deferred<void>();
+    vi.mocked(api.createGrant).mockReturnValue(shareRequest.promise);
+
+    renderVault();
+    const shareForm = await openEnvAndPickMember("env-a");
+    if (shareForm === null) {
+      return;
+    }
+
+    fireEvent.submit(shareForm);
+    expect(api.createGrant).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "env-b" }));
+    expect(await screen.findByRole("button", { name: "env-b", current: true })).toBeInTheDocument();
+
+    await act(async () => {
+      shareRequest.resolve();
+    });
+
+    expect(screen.queryByText("shared this environment with member-a")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(api.createGrant).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not show a share error after switching environments", async () => {
+    mockOrgShareVault(["env-a", "env-b"]);
+    const shareRequest = deferred<void>();
+    vi.mocked(api.createGrant).mockReturnValue(shareRequest.promise);
+
+    renderVault();
+    const shareForm = await openEnvAndPickMember("env-a");
+    if (shareForm === null) {
+      return;
+    }
+
+    fireEvent.submit(shareForm);
+    fireEvent.click(screen.getByRole("button", { name: "env-b" }));
+    expect(await screen.findByRole("button", { name: "env-b", current: true })).toBeInTheDocument();
+
+    await act(async () => {
+      shareRequest.reject(new Error("share failed"));
+    });
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("share failed")).not.toBeInTheDocument();
+  });
+
+  it("sends only one createShare request when the one-time link button is clicked twice", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([secret("secret-a")]);
+    vi.mocked(vault.decryptSecretValue).mockReturnValue("super-secret");
+    vi.mocked(vault.sealForShare).mockReturnValue({
+      encBlob: new Uint8Array([10]),
+      fragmentKey: new Uint8Array([11, 12]),
+    });
+
+    const shareRequest = deferred<string>();
+    vi.mocked(api.createShare).mockReturnValue(shareRequest.promise);
+
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    fireEvent.click(await screen.findByRole("button", { name: "secret-a" }));
+    const createButton = await screen.findByRole("button", { name: "Create one-time share link" });
+
+    await act(async () => {
+      fireEvent.click(createButton);
+      fireEvent.click(createButton);
+    });
+
+    expect(api.createShare).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Creating…" })).toBeDisabled();
+
+    await act(async () => {
+      shareRequest.resolve("share-token");
+    });
+
+    const fragment = bytesToUrlSafeB64(new Uint8Array([11, 12]));
+    expect(await screen.findByLabelText("Share link (burns after one view):")).toHaveValue(
+      `${window.location.origin}/s/share-token#${fragment}`,
+    );
+    expect(screen.queryByRole("button", { name: /Create one-time share link|Creating…/ })).not.toBeInTheDocument();
+  });
+
+  it("restores the one-time link button after a failed createShare", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([secret("secret-a")]);
+    vi.mocked(vault.decryptSecretValue).mockReturnValue("super-secret");
+    vi.mocked(vault.sealForShare).mockReturnValue({
+      encBlob: new Uint8Array([10]),
+      fragmentKey: new Uint8Array([11, 12]),
+    });
+
+    const shareRequest = deferred<string>();
+    vi.mocked(api.createShare).mockReturnValue(shareRequest.promise);
+
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    fireEvent.click(await screen.findByRole("button", { name: "secret-a" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Create one-time share link" }));
+
+    expect(await screen.findByRole("button", { name: "Creating…" })).toBeDisabled();
+
+    await act(async () => {
+      shareRequest.reject(new Error("share failed"));
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("share failed");
+    expect(screen.getByRole("button", { name: "Create one-time share link" })).toBeEnabled();
+  });
+
+  it("does not show a share notice after switching projects", async () => {
+    mockOrgShareVault(["env-a"]);
+    vi.mocked(api.fetchProjects).mockResolvedValue([
+      { id: "project-a", encName: new Uint8Array([1]), orgId: "org-1" },
+      { id: "project-b", encName: new Uint8Array([1]), orgId: null },
+    ]);
+    vi.mocked(api.fetchEnvironments).mockImplementation(async (projectId) => {
+      if (projectId === "project-a") {
+        return [environment("env-a")];
+      }
+      if (projectId === "project-b") {
+        return [environment("env-c")];
+      }
+      return [];
+    });
+    vi.mocked(vault.decryptProjectName).mockImplementation((_key, id) => id);
+    const shareRequest = deferred<void>();
+    vi.mocked(api.createGrant).mockReturnValue(shareRequest.promise);
+
+    renderVault();
+    const shareForm = await openEnvAndPickMember("env-a");
+    if (shareForm === null) {
+      return;
+    }
+
+    fireEvent.submit(shareForm);
+    fireEvent.click(await screen.findByRole("button", { name: /project-b/ }));
+    expect(await screen.findByRole("button", { name: "env-c" })).toBeInTheDocument();
+
+    await act(async () => {
+      shareRequest.resolve();
+    });
+
+    expect(screen.queryByText("shared this environment with member-a")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("renders only live secrets and never decrypts deleted entries", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([
+      secret("secret-deleted", true),
+      secret("secret-live"),
+    ]);
+
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+
+    expect(await screen.findByRole("button", { name: "secret-live" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "secret-deleted" })).not.toBeInTheDocument();
+
+    // Check the call arguments too: nameOr() falls back to the id, so visible output alone
+    // could hide an unwanted decrypt attempt.
+    expect(vault.decryptSecretName).toHaveBeenCalledTimes(1);
+    expect(vault.decryptSecretName).toHaveBeenCalledWith(
+      new Uint8Array([8]),
+      "env-a",
+      expect.objectContaining({ id: "secret-live" }),
+    );
+    expect(vault.decryptSecretName).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ id: "secret-deleted" }),
+    );
+    expect(vault.decryptSecretValue).not.toHaveBeenCalled();
+  });
+
+  it("shows the empty state when the server returns only deleted entries", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([
+      secret("secret-deleted-a", true),
+      secret("secret-deleted-b", true),
+    ]);
+
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+
+    expect(await screen.findByText("No secrets in this environment.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "secret-deleted-a" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "secret-deleted-b" })).not.toBeInTheDocument();
+
+    expect(vault.decryptSecretName).not.toHaveBeenCalled();
+    expect(vault.decryptSecretValue).not.toHaveBeenCalled();
+  });
+
+  it("decrypts a live secret value only when its button is selected", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([
+      secret("secret-deleted", true),
+      secret("secret-live"),
+    ]);
+    vi.mocked(vault.decryptSecretValue).mockReturnValue("synthetic-value");
+
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+
+    const liveButton = await screen.findByRole("button", { name: "secret-live" });
+    expect(vault.decryptSecretValue).not.toHaveBeenCalled();
+
+    fireEvent.click(liveButton);
+
+    expect(await screen.findByDisplayValue("synthetic-value")).toBeInTheDocument();
+    expect(vault.decryptSecretValue).toHaveBeenCalledTimes(1);
+    expect(vault.decryptSecretValue).toHaveBeenCalledWith(
+      new Uint8Array([8]),
+      "env-a",
+      expect.objectContaining({ id: "secret-live" }),
+    );
+    expect(vault.decryptSecretValue).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ id: "secret-deleted" }),
+    );
+  });
+});
+
+describe("VaultView name-decryption fallbacks", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([]);
+    vi.mocked(api.fetchMembers).mockResolvedValue([]);
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(new Uint8Array([7]));
+    vi.mocked(api.fetchSecrets).mockResolvedValue([]);
+    vi.mocked(vault.openEnvGrant).mockReturnValue(new Uint8Array([8]));
+  });
+
+  it("falls back to a project id without hiding healthy projects", async () => {
+    vi.mocked(api.fetchProjects).mockResolvedValue([
+      project("project-fallback"),
+      project("project-healthy"),
+    ]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-next")]);
+    vi.mocked(vault.decryptProjectName).mockImplementation((_key, id) => {
+      if (id === "project-fallback") {
+        throw new Error("cannot decrypt project name");
+      }
+      return "Healthy project";
+    });
+    vi.mocked(vault.decryptEnvName).mockReturnValue("Next environment");
+
+    renderVault();
+
+    const fallback = await screen.findByRole("button", { name: /project-fallback/ });
+    expect(screen.getByRole("button", { name: /Healthy project/ })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.click(fallback);
+
+    await waitFor(() => expect(api.fetchEnvironments).toHaveBeenCalledWith("project-fallback"));
+    expect(await screen.findByRole("button", { name: "Next environment" })).toBeInTheDocument();
+  });
+
+  it("falls back to an environment id and opens it by that id", async () => {
+    vi.mocked(api.fetchProjects).mockResolvedValue([project("project-a")]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([
+      environment("env-fallback"),
+      environment("env-healthy"),
+    ]);
+    vi.mocked(vault.decryptProjectName).mockReturnValue("Project A");
+    vi.mocked(vault.decryptEnvName).mockImplementation((_key, id) => {
+      if (id === "env-fallback") {
+        throw new Error("cannot decrypt environment name");
+      }
+      return "Healthy environment";
+    });
+
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /Project A/ }));
+    const fallback = await screen.findByRole("button", { name: "env-fallback" });
+    expect(screen.getByRole("button", { name: "Healthy environment" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.click(fallback);
+
+    await waitFor(() => expect(api.fetchMyGrant).toHaveBeenCalledWith("env-fallback"));
+    expect(api.fetchSecrets).toHaveBeenCalledWith("env-fallback");
+    expect(await screen.findByText("No secrets in this environment.")).toBeInTheDocument();
+  });
+
+  it("falls back to a secret id and defers value decryption until selection", async () => {
+    vi.mocked(api.fetchProjects).mockResolvedValue([project("project-a")]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([
+      secret("secret-fallback"),
+      secret("secret-healthy"),
+    ]);
+    vi.mocked(vault.decryptProjectName).mockReturnValue("Project A");
+    vi.mocked(vault.decryptEnvName).mockReturnValue("Environment A");
+    vi.mocked(vault.decryptSecretName).mockImplementation((_key, _envId, entry) => {
+      if (entry.id === "secret-fallback") {
+        throw new Error("cannot decrypt secret name");
+      }
+      return "Healthy secret";
+    });
+    vi.mocked(vault.decryptSecretValue).mockReturnValue("dummy-value");
+
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /Project A/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Environment A" }));
+    const fallback = await screen.findByRole("button", { name: "secret-fallback" });
+    expect(screen.getByRole("button", { name: "Healthy secret" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(vault.decryptSecretValue).not.toHaveBeenCalled();
+
+    fireEvent.click(fallback);
+
+    expect(await screen.findByDisplayValue("dummy-value")).toBeInTheDocument();
+    expect(vault.decryptSecretValue).toHaveBeenCalledWith(
+      new Uint8Array([8]),
+      "env-a",
+      expect.objectContaining({ id: "secret-fallback" }),
+    );
+  });
+});
+
+
+describe("VaultView rotation ownership", () => {
+  it("does not reopen a rotated environment after the selection changes", async () => {
+    vi.resetAllMocks();
+    vi.mocked(api.fetchProjects).mockResolvedValue([
+      { id: "project-a", encName: new Uint8Array([1]), orgId: "org-1" },
+    ]);
+    vi.mocked(api.fetchOrgs).mockResolvedValue([
+      { id: "org-1", encName: new Uint8Array(), role: "owner", encOrgKey: null },
+    ]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a"), environment("env-b")]);
+    vi.mocked(api.fetchMembers).mockResolvedValue([]);
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(new Uint8Array([7]));
+    vi.mocked(api.fetchSecrets).mockResolvedValue([]);
+    vi.mocked(api.fetchSnapshot).mockResolvedValue({ revision: 1, secrets: [] });
+    vi.mocked(api.fetchHistory).mockResolvedValue([]);
+    vi.mocked(api.fetchGrantHolders).mockResolvedValue([]);
+    vi.mocked(api.fetchMachineTokens).mockResolvedValue([]);
+    vi.mocked(vault.decryptProjectName).mockReturnValue("project-a");
+    vi.mocked(vault.decryptEnvName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.openEnvGrant).mockReturnValue(new Uint8Array([8]));
+    const rotation = deferred<void>();
+    vi.mocked(api.postRotate).mockReturnValue(rotation.promise);
+
+    renderVault();
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Rotate environment key" }));
+    await waitFor(() => expect(api.postRotate).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole("button", { name: "env-b" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "env-b" })).toHaveAttribute("aria-current", "true"));
+    await act(async () => rotation.resolve());
+    expect(screen.getByRole("button", { name: "env-b" })).toHaveAttribute("aria-current", "true");
+    expect(api.fetchMyGrant).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a late rotation error after the selection changes", async () => {
+    vi.resetAllMocks();
+    vi.mocked(api.fetchProjects).mockResolvedValue([
+      { id: "project-a", encName: new Uint8Array([1]), orgId: "org-1" },
+    ]);
+    vi.mocked(api.fetchOrgs).mockResolvedValue([
+      { id: "org-1", encName: new Uint8Array(), role: "owner", encOrgKey: null },
+    ]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a"), environment("env-b")]);
+    vi.mocked(api.fetchMembers).mockResolvedValue([]);
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(new Uint8Array([7]));
+    vi.mocked(api.fetchSecrets).mockResolvedValue([]);
+    vi.mocked(api.fetchSnapshot).mockResolvedValue({ revision: 1, secrets: [] });
+    vi.mocked(api.fetchHistory).mockResolvedValue([]);
+    vi.mocked(api.fetchGrantHolders).mockResolvedValue([]);
+    vi.mocked(api.fetchMachineTokens).mockResolvedValue([]);
+    vi.mocked(vault.decryptProjectName).mockReturnValue("project-a");
+    vi.mocked(vault.decryptEnvName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.openEnvGrant).mockReturnValue(new Uint8Array([8]));
+    const rotation = deferred<void>();
+    vi.mocked(api.postRotate).mockReturnValue(rotation.promise);
+
+    renderVault();
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Rotate environment key" }));
+    await waitFor(() => expect(api.postRotate).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole("button", { name: "env-b" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "env-b" })).toHaveAttribute("aria-current", "true"));
+    await act(async () => rotation.reject(new Error("stale rotation failure")));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "env-b" })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("reloads and reports success when the rotated environment stays selected", async () => {
+    vi.resetAllMocks();
+    vi.mocked(api.fetchProjects).mockResolvedValue([
+      { id: "project-a", encName: new Uint8Array([1]), orgId: "org-1" },
+    ]);
+    vi.mocked(api.fetchOrgs).mockResolvedValue([
+      { id: "org-1", encName: new Uint8Array(), role: "owner", encOrgKey: null },
+    ]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchMembers).mockResolvedValue([]);
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(new Uint8Array([7]));
+    vi.mocked(api.fetchSecrets).mockResolvedValue([]);
+    vi.mocked(api.fetchSnapshot).mockResolvedValue({ revision: 1, secrets: [] });
+    vi.mocked(api.fetchHistory).mockResolvedValue([]);
+    vi.mocked(api.fetchGrantHolders).mockResolvedValue([]);
+    vi.mocked(api.fetchMachineTokens).mockResolvedValue([]);
+    vi.mocked(vault.decryptProjectName).mockReturnValue("project-a");
+    vi.mocked(vault.decryptEnvName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.openEnvGrant).mockReturnValue(new Uint8Array([8]));
+    const rotation = deferred<void>();
+    vi.mocked(api.postRotate).mockReturnValue(rotation.promise);
+
+    renderVault();
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    await waitFor(() => expect(api.fetchMyGrant).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByRole("button", { name: "Rotate environment key" }));
+    await waitFor(() => expect(api.postRotate).toHaveBeenCalledOnce());
+    await act(async () => rotation.resolve());
+
+    await waitFor(() => expect(api.fetchMyGrant).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("environment key rotated", { selector: '[role="status"] *' })).toHaveTextContent("environment key rotated");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "env-a" })).toHaveAttribute("aria-current", "true");
+  });
+});
+
+
+describe("VaultView project loading recovery", () => {
+  it("retries a failed project load without re-unlocking", async () => {
+    vi.resetAllMocks();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([]);
+    vi.mocked(api.fetchProjects)
+      .mockRejectedValueOnce(new Error("projects unavailable"))
+      .mockResolvedValueOnce([project("project-recovered")]);
+    vi.mocked(vault.decryptProjectName).mockImplementation((_key, id) => id);
+
+    renderVault();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("projects unavailable");
+    fireEvent.click(screen.getByRole("button", { name: "Retry projects" }));
+    expect(await screen.findByRole("button", { name: /project-recovered/ })).toBeInTheDocument();
+    expect(api.fetchProjects).toHaveBeenCalledTimes(2);
+  });
+});
+
+
+describe("VaultView independent initial loads", () => {
+  it("loads personal projects when organisation discovery fails", async () => {
+    vi.resetAllMocks();
+    vi.mocked(api.fetchOrgs).mockRejectedValue(new Error("offline"));
+    vi.mocked(api.fetchProjects).mockResolvedValue([project("personal-a")]);
+    vi.mocked(vault.decryptProjectName).mockImplementation((_key, id) => id);
+
+    renderVault();
+
+    expect(await screen.findByRole("button", { name: /personal-a/ })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("organisations unavailable: offline");
+    expect(api.fetchProjects).toHaveBeenCalledOnce();
+  });
+});
+
+
+describe("VaultView navigation ordering", () => {
+  it("sorts projects and environments by decrypted display name", async () => {
+    vi.resetAllMocks();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([]);
+    vi.mocked(api.fetchProjects).mockResolvedValue([project("project-b"), project("project-a")]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-b"), environment("env-a")]);
+    vi.mocked(vault.decryptProjectName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.decryptEnvName).mockImplementation((_key, id) => id);
+
+    renderVault();
+
+    const projects = screen.getByRole("heading", { name: "Projects" }).parentElement!;
+    await screen.findByRole("button", { name: /project-a/ });
+    expect([...projects.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+      "project-apersonal",
+      "project-bpersonal",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: /project-a/ }));
+    const environments = await screen.findByRole("heading", { name: "Environments" });
+    expect([...environments.parentElement!.querySelectorAll("button")].map((button) => button.textContent))
+      .toEqual(["env-a", "env-b"]);
+  });
+});
+
+describe("VaultView secret copying", () => {
+  const value = "  first line\nsecond line  ";
+  let clipboardDescriptor: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    vi.mocked(api.fetchOrgs).mockResolvedValue([]);
+    vi.mocked(api.fetchProjects).mockResolvedValue([project("project-a")]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(new Uint8Array([7]));
+    vi.mocked(api.fetchSecrets).mockResolvedValue([secret("secret-a")]);
+    vi.mocked(vault.decryptProjectName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.decryptEnvName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.decryptSecretName).mockImplementation((_key, _env, entry) => entry.id);
+    vi.mocked(vault.openEnvGrant).mockReturnValue(new Uint8Array([8]));
+    vi.mocked(vault.decryptSecretValue).mockReturnValue(value);
+  });
+
+  afterEach(() => {
+    if (clipboardDescriptor) {
+      Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+    } else {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  async function revealSecret() {
+    renderVault();
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    fireEvent.click(await screen.findByRole("button", { name: "secret-a" }));
+    return screen.getByRole("textbox", { name: "secret-a" });
+  }
+
+  it("copies the exact revealed value only after explicit activation", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+
+    expect(await revealSecret()).toHaveValue(value);
+    expect(writeText).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Copy secret" }));
+    expect(await screen.findByText("Secret copied.", { selector: '[role="status"]' })).toHaveTextContent("Secret copied.");
+    expect(writeText).toHaveBeenCalledWith(value);
+  });
+
+  it("keeps the value available when the clipboard API is missing", async () => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+
+    const textarea = await revealSecret();
+    fireEvent.click(screen.getByRole("button", { name: "Copy secret" }));
+
+    expect(await screen.findByText("Copy failed. Select the value above and copy it manually.", {
+      selector: '[role="status"]',
+    })).toBeInTheDocument();
+    expect(screen.queryByText("Secret copied.")).not.toBeInTheDocument();
+    expect(textarea).toHaveValue(value);
+    expect(textarea).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Copy secret" })).toBeEnabled();
+  });
+
+  it("keeps the value available when the clipboard write method is missing", async () => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {} });
+
+    const textarea = await revealSecret();
+    fireEvent.click(screen.getByRole("button", { name: "Copy secret" }));
+
+    expect(await screen.findByText("Copy failed. Select the value above and copy it manually.", {
+      selector: '[role="status"]',
+    })).toBeInTheDocument();
+    expect(screen.queryByText("Secret copied.")).not.toBeInTheDocument();
+    expect(textarea).toHaveValue(value);
+    expect(textarea).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Copy secret" })).toBeEnabled();
+  });
+
+  it("keeps the value available after a clipboard write rejects", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("permission denied"));
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+
+    const textarea = await revealSecret();
+    fireEvent.click(screen.getByRole("button", { name: "Copy secret" }));
+
+    expect(await screen.findByText("Copy failed. Select the value above and copy it manually.", {
+      selector: '[role="status"]',
+    })).toBeInTheDocument();
+    expect(screen.queryByText("Secret copied.")).not.toBeInTheDocument();
+    expect(textarea).toHaveValue(value);
+    expect(textarea).toBeEnabled();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(value);
+    expect(screen.getByRole("button", { name: "Copy secret" })).toBeEnabled();
+  });
+
+  it("clears failure guidance and copies the same value on retry", async () => {
+    const retry = deferred<void>();
+    const writeText = vi.fn()
+      .mockRejectedValueOnce(new Error("permission denied"))
+      .mockImplementationOnce(() => retry.promise);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+
+    const textarea = await revealSecret();
+    fireEvent.click(screen.getByRole("button", { name: "Copy secret" }));
+    expect(await screen.findByText("Copy failed. Select the value above and copy it manually.", {
+      selector: '[role="status"]',
+    })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy secret" }));
+    expect(screen.queryByText("Copy failed. Select the value above and copy it manually.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copying…" })).toBeDisabled();
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeText).toHaveBeenNthCalledWith(1, value);
+    expect(writeText).toHaveBeenNthCalledWith(2, value);
+    expect(textarea).toHaveValue(value);
+
+    await act(async () => retry.resolve());
+    expect(await screen.findByText("Secret copied.", { selector: '[role="status"]' })).toBeInTheDocument();
+    expect(screen.queryByText("Copy failed. Select the value above and copy it manually.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy secret" })).toBeEnabled();
+  });
+});
+
+describe("VaultView share-link copying", () => {
+  const fragmentKey = new Uint8Array([11, 12]);
+  const shareLink = () =>
+    `${window.location.origin}/s/share-token#${bytesToUrlSafeB64(fragmentKey)}`;
+  let clipboardDescriptor: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    vi.mocked(api.fetchOrgs).mockResolvedValue([]);
+    vi.mocked(api.fetchProjects).mockResolvedValue([project("project-a")]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(new Uint8Array([7]));
+    vi.mocked(api.fetchSecrets).mockResolvedValue([secret("secret-a"), secret("secret-b")]);
+    vi.mocked(api.createShare).mockResolvedValue("share-token");
+    vi.mocked(vault.decryptProjectName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.decryptEnvName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.decryptSecretName).mockImplementation((_key, _env, entry) => entry.id);
+    vi.mocked(vault.openEnvGrant).mockReturnValue(new Uint8Array([8]));
+    vi.mocked(vault.decryptSecretValue).mockReturnValue("super-secret");
+    vi.mocked(vault.sealForShare).mockReturnValue({
+      encBlob: new Uint8Array([10]),
+      fragmentKey,
+    });
+  });
+
+  afterEach(() => {
+    if (clipboardDescriptor) {
+      Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+    } else {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  async function createShareLink() {
+    renderVault();
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    fireEvent.click(await screen.findByRole("button", { name: "secret-a" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create one-time share link" }));
+    const linkField = await screen.findByLabelText("Share link (burns after one view):");
+    expect(linkField).toHaveValue(shareLink());
+    return linkField;
+  }
+
+  it("copies the full share URL only after explicit activation", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+
+    const linkField = await createShareLink();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(api.createShare).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy share link" }));
+    expect(await screen.findByText("Share link copied.", { selector: '[role="status"]' })).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(shareLink());
+    expect(api.createShare).toHaveBeenCalledTimes(1);
+    expect(linkField).toHaveValue(shareLink());
+    expect(screen.queryByText("Secret copied.")).not.toBeInTheDocument();
+  });
+
+  it("keeps the link available when the clipboard API is missing", async () => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+
+    const linkField = await createShareLink();
+    fireEvent.click(screen.getByRole("button", { name: "Copy share link" }));
+
+    expect(
+      await screen.findByText("Copy failed. Select the share link above and copy it manually.", {
+        selector: '[role="status"]',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Share link copied.")).not.toBeInTheDocument();
+    expect(linkField).toHaveValue(shareLink());
+    expect(screen.getByRole("button", { name: "Copy share link" })).toBeEnabled();
+  });
+
+  it("keeps the link available after a clipboard write rejects and allows retry", async () => {
+    const retry = deferred<void>();
+    const writeText = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("permission denied"))
+      .mockImplementationOnce(() => retry.promise);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+
+    const linkField = await createShareLink();
+    fireEvent.click(screen.getByRole("button", { name: "Copy share link" }));
+    expect(
+      await screen.findByText("Copy failed. Select the share link above and copy it manually.", {
+        selector: '[role="status"]',
+      }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy share link" }));
+    expect(
+      screen.queryByText("Copy failed. Select the share link above and copy it manually."),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copying…" })).toBeDisabled();
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeText).toHaveBeenNthCalledWith(1, shareLink());
+    expect(writeText).toHaveBeenNthCalledWith(2, shareLink());
+    expect(api.createShare).toHaveBeenCalledTimes(1);
+    expect(linkField).toHaveValue(shareLink());
+
+    await act(async () => retry.resolve());
+    expect(await screen.findByText("Share link copied.", { selector: '[role="status"]' })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy share link" })).toBeEnabled();
+  });
+
+  it("does not show stale link-copy feedback after switching secrets", async () => {
+    const writeText = vi.fn().mockReturnValue(deferred<void>().promise);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+
+    await createShareLink();
+    fireEvent.click(screen.getByRole("button", { name: "Copy share link" }));
+    expect(screen.getByRole("button", { name: "Copying…" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "secret-b" }));
+    expect(screen.queryByLabelText("Share link (burns after one view):")).not.toBeInTheDocument();
+    expect(screen.queryByText("Share link copied.")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Copy failed. Select the share link above and copy it manually."),
+    ).not.toBeInTheDocument();
+    expect(api.createShare).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("VaultView secret hiding", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([]);
+    vi.mocked(api.fetchProjects).mockResolvedValue([project("project-a")]);
+    vi.mocked(api.fetchMembers).mockResolvedValue([]);
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(new Uint8Array([7]));
+    vi.mocked(api.fetchSecrets).mockResolvedValue([]);
+    vi.mocked(vault.decryptProjectName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.decryptEnvName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.decryptSecretName).mockImplementation((_key, _envId, entry) => entry.id);
+    vi.mocked(vault.openEnvGrant).mockReturnValue(new Uint8Array([8]));
+  });
+  it("hides a revealed secret, returns focus, and allows revealing it again", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([secret("secret-a")]);
+    vi.mocked(vault.decryptSecretName).mockReturnValue("secret-a");
+    vi.mocked(vault.decryptSecretValue).mockReturnValue("secret-value");
+
+    renderVault();
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    const secretButton = await screen.findByRole("button", { name: "secret-a" });
+
+    fireEvent.click(secretButton);
+    expect(screen.getByDisplayValue("secret-value")).toBeInTheDocument();
+    expect(secretButton).toHaveAttribute("aria-current", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide secret" }));
+    expect(screen.queryByDisplayValue("secret-value")).not.toBeInTheDocument();
+    expect(secretButton).not.toHaveAttribute("aria-current");
+    expect(secretButton).toHaveFocus();
+
+    fireEvent.click(secretButton);
+    expect(screen.getByDisplayValue("secret-value")).toBeInTheDocument();
+  });
+
+  it("keeps a newly revealed secret selected after an older share finishes", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([secret("secret-a"), secret("secret-b")]);
+    vi.mocked(vault.decryptSecretName).mockImplementation((_key, _env, entry) => entry.id);
+    vi.mocked(vault.decryptSecretValue).mockReturnValue("secret-value");
+    vi.mocked(vault.sealForShare).mockReturnValue({
+      encBlob: new Uint8Array([1]), fragmentKey: new Uint8Array([2]),
+    });
+    const shareRequest = deferred<string>();
+    vi.mocked(api.createShare).mockReturnValue(shareRequest.promise);
+
+    renderVault();
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    fireEvent.click(await screen.findByRole("button", { name: "secret-a" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create one-time share link" }));
+    await waitFor(() => expect(api.createShare).toHaveBeenCalledOnce());
+
+    const secretB = screen.getByRole("button", { name: "secret-b" });
+    fireEvent.click(secretB);
+    await act(async () => shareRequest.resolve("late-token"));
+
+    expect(secretB).toHaveAttribute("aria-current", "true");
+    expect(screen.queryByDisplayValue(/late-token/)).not.toBeInTheDocument();
+    expect(screen.getByDisplayValue("secret-value")).toBeInTheDocument();
+  });
+
+  it("does not restore a hidden secret when a pending share finishes", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([secret("secret-a")]);
+    vi.mocked(vault.decryptSecretName).mockReturnValue("secret-a");
+    vi.mocked(vault.decryptSecretValue).mockReturnValue("secret-value");
+    vi.mocked(vault.sealForShare).mockReturnValue({
+      encBlob: new Uint8Array([1]),
+      fragmentKey: new Uint8Array([2]),
+    });
+    const shareRequest = deferred<string>();
+    vi.mocked(api.createShare).mockReturnValue(shareRequest.promise);
+
+    renderVault();
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    fireEvent.click(await screen.findByRole("button", { name: "secret-a" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create one-time share link" }));
+    await waitFor(() => expect(api.createShare).toHaveBeenCalledOnce());
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide secret" }));
+    await act(async () => shareRequest.resolve("late-token"));
+
+    expect(screen.queryByDisplayValue("secret-value")).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue(/late-token/)).not.toBeInTheDocument();
+  });
+
+  async function revealSecretA() {
+    renderVault();
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    const secretButton = await screen.findByRole("button", { name: "secret-a" });
+    fireEvent.click(secretButton);
+    return secretButton;
+  }
+
+  it("hides the panel with Escape from the value field and returns focus", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([secret("secret-a")]);
+    vi.mocked(vault.decryptSecretName).mockReturnValue("secret-a");
+    vi.mocked(vault.decryptSecretValue).mockReturnValue("secret-value");
+
+    const secretButton = await revealSecretA();
+    const value = screen.getByDisplayValue("secret-value");
+    expect(screen.getByText("Press Escape to hide this secret.")).toBeInTheDocument();
+    expect(secretButton).toHaveAttribute("aria-current", "true");
+
+    fireEvent.keyDown(value, { key: "Escape" });
+
+    expect(screen.queryByDisplayValue("secret-value")).not.toBeInTheDocument();
+    expect(screen.queryByText("Press Escape to hide this secret.")).not.toBeInTheDocument();
+    expect(secretButton).not.toHaveAttribute("aria-current");
+    expect(secretButton).toHaveFocus();
+
+    fireEvent.click(secretButton);
+    expect(screen.getByDisplayValue("secret-value")).toBeInTheDocument();
+  });
+
+  it("hides a generated share link with Escape from the link field", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([secret("secret-a")]);
+    vi.mocked(vault.decryptSecretName).mockReturnValue("secret-a");
+    vi.mocked(vault.decryptSecretValue).mockReturnValue("secret-value");
+    vi.mocked(vault.sealForShare).mockReturnValue({
+      encBlob: new Uint8Array([1]),
+      fragmentKey: new Uint8Array([2]),
+    });
+    vi.mocked(api.createShare).mockResolvedValue("share-token");
+
+    const secretButton = await revealSecretA();
+    fireEvent.click(screen.getByRole("button", { name: "Create one-time share link" }));
+    const link = await screen.findByLabelText("Share link (burns after one view):");
+
+    fireEvent.keyDown(link, { key: "Escape" });
+
+    expect(screen.queryByLabelText("Share link (burns after one view):")).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue("secret-value")).not.toBeInTheDocument();
+    expect(secretButton).not.toHaveAttribute("aria-current");
+    expect(secretButton).toHaveFocus();
+  });
+
+  it("hides the panel with Escape from a button inside it", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([secret("secret-a")]);
+    vi.mocked(vault.decryptSecretName).mockReturnValue("secret-a");
+    vi.mocked(vault.decryptSecretValue).mockReturnValue("secret-value");
+
+    const secretButton = await revealSecretA();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Copy secret" }), { key: "Escape" });
+
+    expect(screen.queryByDisplayValue("secret-value")).not.toBeInTheDocument();
+    expect(secretButton).not.toHaveAttribute("aria-current");
+    expect(secretButton).toHaveFocus();
+  });
+
+  it("does not hide the panel when Escape is pressed in secret search", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([secret("secret-a")]);
+    vi.mocked(vault.decryptSecretName).mockReturnValue("secret-a");
+    vi.mocked(vault.decryptSecretValue).mockReturnValue("secret-value");
+
+    const secretButton = await revealSecretA();
+    const search = screen.getByRole("searchbox", { name: "Search secret names" });
+    fireEvent.keyDown(search, { key: "Escape" });
+
+    expect(screen.getByDisplayValue("secret-value")).toBeInTheDocument();
+    expect(secretButton).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("button", { name: "Hide secret" })).toBeInTheDocument();
+  });
+
+  it("does not restore a panel dismissed with Escape when a pending share finishes", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([secret("secret-a")]);
+    vi.mocked(vault.decryptSecretName).mockReturnValue("secret-a");
+    vi.mocked(vault.decryptSecretValue).mockReturnValue("secret-value");
+    vi.mocked(vault.sealForShare).mockReturnValue({
+      encBlob: new Uint8Array([1]),
+      fragmentKey: new Uint8Array([2]),
+    });
+    const shareRequest = deferred<string>();
+    vi.mocked(api.createShare).mockReturnValue(shareRequest.promise);
+
+    const secretButton = await revealSecretA();
+    fireEvent.click(screen.getByRole("button", { name: "Create one-time share link" }));
+    await waitFor(() => expect(api.createShare).toHaveBeenCalledOnce());
+
+    fireEvent.keyDown(screen.getByDisplayValue("secret-value"), { key: "Escape" });
+    await act(async () => shareRequest.resolve("late-token"));
+
+    expect(screen.queryByDisplayValue("secret-value")).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue(/late-token/)).not.toBeInTheDocument();
+    expect(secretButton).not.toHaveAttribute("aria-current");
+  });
+});
+
+describe("VaultView empty states", () => {
+  it("does not show an empty-projects message while projects are loading", async () => {
+    vi.resetAllMocks();
+    const request = deferred<Project[]>();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([]);
+    vi.mocked(api.fetchProjects).mockReturnValue(request.promise);
+    renderVault();
+
+    expect(await screen.findByText("Loading…")).toBeInTheDocument();
+    expect(screen.queryByText(/No synced projects are available/)).not.toBeInTheDocument();
+
+    await act(async () => request.resolve([]));
+    expect(await screen.findByText(/No synced projects are available/)).toBeInTheDocument();
+  });
+
+  it("shows a project-load error without claiming the account is empty", async () => {
+    vi.resetAllMocks();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([]);
+    vi.mocked(api.fetchProjects).mockRejectedValue(new Error("projects unavailable"));
+    renderVault();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("projects unavailable");
+    expect(screen.queryByText(/No synced projects are available/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry projects" })).toBeInTheDocument();
+  });
+
+  it("explains a successfully loaded empty project list", async () => {
+    vi.resetAllMocks();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([]);
+    vi.mocked(api.fetchProjects).mockResolvedValue([]);
+    renderVault();
+
+    expect(
+      await screen.findByText(/No synced projects are available for this account/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("sotto login")).toBeInTheDocument();
+    expect(screen.getByText("sotto push")).toBeInTheDocument();
+    expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+  });
+
+  it("explains a successfully loaded empty environment list", async () => {
+    vi.resetAllMocks();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([]);
+    vi.mocked(api.fetchProjects).mockResolvedValue([project("project-a")]);
+    vi.mocked(vault.decryptProjectName).mockReturnValue("project-a");
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([]);
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    expect(
+      await screen.findByText("No environments are available in this project."),
+    ).toBeInTheDocument();
+  });
+});
