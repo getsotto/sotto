@@ -1467,3 +1467,40 @@ export async function fetchCommunity(): Promise<Community | null> {
     return null;
   }
 }
+
+export interface AccessConnectionStatus {
+  connection: "disconnected" | "active" | "registration_changed";
+  pending: {
+    attempt_id: string;
+    kind: "enable" | "rotate";
+    state: "issued" | "staged" | "verified" | "expired";
+  } | null;
+}
+
+function accessConnectionPath(orgId: string): string {
+  return `/integrations/access/v1/orgs/${encodeURIComponent(orgId)}/connection`;
+}
+
+export async function fetchAccessConnection(orgId: string): Promise<AccessConnectionStatus | null> {
+  const response = await request(accessConnectionPath(orgId), CREDS);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("Could not load the Access connection. Try again.");
+  return readBody(() => response.json());
+}
+
+export async function startAccessConnection(
+  orgId: string,
+  action: "enable" | "rotate",
+): Promise<{ attemptId: string; url: string }> {
+  const response = await request(`${accessConnectionPath(orgId)}/${action}`, { ...CREDS, method: "POST" });
+  if (!response.ok) throw new Error("Could not start Access setup. Refresh the connection and try again.");
+  const data = await readBody(() => response.json()) as { attempt_id: string; handoff_url: string };
+  const url = new URL(data.handoff_url);
+  if (url.protocol !== "https:") throw new Error("The Access setup link must use HTTPS.");
+  return { attemptId: data.attempt_id, url: url.href };
+}
+
+export async function disconnectAccessConnection(orgId: string): Promise<void> {
+  const response = await request(accessConnectionPath(orgId), { ...CREDS, method: "DELETE" });
+  if (!response.ok) throw new Error("Could not disconnect Access. Refresh the connection and try again.");
+}

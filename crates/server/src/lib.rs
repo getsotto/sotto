@@ -19,6 +19,14 @@
 
 #![allow(clippy::double_must_use)]
 
+pub mod access_connections;
+pub mod access_issuer;
+mod access_metadata;
+mod access_proof;
+#[cfg(feature = "e2e-access-protocol")]
+#[doc(hidden)]
+pub mod access_protocol_fixture;
+mod access_status;
 pub mod account;
 pub mod audit;
 pub mod auth;
