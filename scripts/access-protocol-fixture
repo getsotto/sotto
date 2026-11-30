@@ -446,6 +446,7 @@ def check_connections(client, container):
         INSERT INTO organizations (id, enc_name) VALUES (:'org', decode('11', 'hex'));
         INSERT INTO organization_memberships (org_id, user_id, role) VALUES (:'org', :'admin', 'owner');
     """, org=other_org, admin=admin_id)
+    check_status(client, other_org, "not_found", 404)
     other_id, other_code = handoff("enable", f"{base}/orgs/{other_org}/connection", admin)
     other_token = signed(path, {"code": other_code}, 200)["credential"]
     verify(other_id, other_token)
@@ -486,11 +487,127 @@ def check_connections(client, container):
     assert db("SELECT outcome FROM access_prior_links WHERE org_id = :'org';", org=org_id) == "disconnected"
     assert db("SELECT outcome FROM access_connection_attempts WHERE id = :'id';", id=rotation) == "revoked"
     assert db("SELECT outcome FROM access_connection_attempts WHERE id = :'id';", id=id) == "superseded"
-    db("DELETE FROM organizations WHERE id = :'org';", org=org_id)
-    assert db("SELECT outcome FROM access_prior_links WHERE org_id = :'org';", org=org_id) == "disconnected"
+    before_purge = output("docker", "exec", container, "pg_dump", "-U", "postgres", "-Fc", "postgres")
+
+    def reconnect():
+        reconnect_id, reconnect_code = handoff("enable")
+        current = signed(path, {"code": reconnect_code}, 200)["credential"]
+        verify(reconnect_id, current)
+        signed(f"{attempts}/{reconnect_id}/confirm", {"credential": current}, 200)
+        return current
+
+    final_credential = check_deletion_status(client, db, org_id, other_org, owner, reconnect)
+    check_credential(final_credential, 401)
     logs = (client.directory / "server.log").read_text() + (client.directory / "caddy.log").read_text()
-    assert all(value not in logs for value in (code, other_code, rotation_code, token, other_token, replacement, pending))
+    secrets = (code, other_code, rotation_code, token, other_token, replacement, pending, final_credential)
+    assert all(value not in logs for value in secrets)
     print("passed: owner-managed setup, expiry, confirmation retry, rotation, and concurrent disconnect through Caddy")
+    return org_id, before_purge
+
+
+def connection_status_path(org):
+    return f"/integrations/access/v1/orgs/{org}/connection-status"
+
+
+def check_status(client, org, expected, status=200):
+    path = connection_status_path(org)
+    headers, content = client.request(path, status, headers=client.proof("GET", path))
+    assert headers["Cache-Control"] == "no-store"
+    if status == 200:
+        assert json.loads(content) == {"status": expected}
+    else:
+        assert headers["X-Sotto-Error-Code"] == expected
+
+
+def check_deletion_status(client, db, org, other_org, owner, reconnect):
+    path = connection_status_path(org)
+    proof = client.proof("GET", path)
+    client.request(path, 200, headers=proof)
+    client.request(path, 401, headers=proof)
+    client.request(path, 401, headers=client.proof("GET", path, key="issuer.pem"))
+    client.request(path, 401, headers=client.proof("GET", path, stale=True))
+    client.request(connection_status_path(other_org), 401, headers=client.proof("GET", path))
+    check_status(client, str(uuid.uuid4()), "not_found", 404)
+    check_status(client, org, "disconnected")
+    check_status(client, other_org, "connected")
+
+    orphan = str(uuid.uuid4())
+    db("""
+        INSERT INTO access_prior_links (org_id, registration, outcome)
+        SELECT :'orphan', registration, 'disconnected' FROM access_prior_links WHERE org_id = :'org';
+    """, orphan=orphan, org=org)
+    check_status(client, orphan, "unavailable", 503)
+    db("INSERT INTO organizations (id, enc_name) VALUES (:'org', decode('01', 'hex'));", org=orphan)
+    check_status(client, orphan, "unavailable", 503)
+
+    deletion = f"/orgs/{org}/deletion"
+    request = json.dumps({"confirm_org_id": org, "acknowledge_subscription_cancellation": True}).encode()
+    headers = {**owner, "Content-Type": "application/json"}
+    client.request(deletion, 202, "POST", headers, request)
+    check_status(client, org, "deletion_pending")
+    client.request(deletion + "/cancel", 202, "POST", owner)
+    wait_for("organisation recovery", lambda: db(
+        "SELECT lifecycle_state FROM organizations WHERE id = :'org';", org=org) == "active")
+    check_status(client, org, "disconnected")
+
+    credential = reconnect()
+    check_status(client, org, "connected")
+    client.request(deletion, 202, "POST", headers, request)
+    wait_for("organisation retention", lambda: db(
+        "SELECT state FROM organization_deletions WHERE org_id = :'org' AND state <> 'cancelled';",
+        org=org) == "retention")
+    # Age this disposable fixture's timestamps. The real worker still applies every purge gate.
+    db("""
+        UPDATE organization_deletions
+        SET requested_at = clock_timestamp() - interval '32 days',
+            purge_after = clock_timestamp() - interval '1 day'
+        WHERE org_id = :'org' AND state = 'retention';
+    """, org=org)
+    wait_for("completed organisation purge", lambda: db(
+        "SELECT state FROM organization_deletions WHERE org_id = :'org' AND state <> 'cancelled';",
+        org=org) == "completed")
+    assert db("SELECT count(*) FROM projects WHERE org_id = :'org';", org=org) == "0"
+    assert db("SELECT count(*) FROM access_org_connections WHERE org_id = :'org';", org=org) == "0"
+    assert db("SELECT count(*) FROM access_connection_attempts WHERE org_id = :'org';", org=org) == "0"
+    check_status(client, org, "purged")
+    check_status(client, other_org, "connected")
+    print("passed: signed status through disconnect, deletion, recovery and worker purge")
+    return credential
+
+
+def restore_access_evidence(directory, container, url, dump, before_purge):
+    scripts = Path(__file__).resolve().parent
+    journal = directory / "tombstones.jsonl"
+    with journal.open("wb") as destination:
+        run("docker", "exec", "-i", container, "psql", "-U", "postgres", "-d", "postgres", "-At",
+            "-v", "ON_ERROR_STOP=1", "-f", "-", input=(scripts / "export-access-purge-evidence.sql").read_bytes(),
+            stdout=destination)
+
+    def restore(name, archive):
+        run("docker", "exec", container, "createdb", "-U", "postgres", name)
+        run("docker", "exec", "-i", container, "pg_restore", "-U", "postgres", "--exit-on-error",
+            "-d", name, input=archive)
+        return url.rsplit("/", 1)[0] + "/" + name
+
+    # Invoke the normal replay command with the fixture container's PostgreSQL client.
+    psql = directory / "psql"
+    psql.write_text(f'#!/bin/sh\nexec docker exec -i {container} psql -U postgres -d "$PGDATABASE" "$@"\n')
+    psql.chmod(0o700)
+    env = {**os.environ, "PATH": f"{directory}{os.pathsep}{os.environ['PATH']}"}
+
+    def command(target):
+        return (str(scripts / "replay-retention-journal"), "--database-url", target, "--journal", str(journal))
+
+    conflicting_url = restore("access_conflicting", before_purge)
+    rejected = subprocess.run(command(conflicting_url), env=env, capture_output=True, text=True)
+    assert rejected.returncode == 1 and "conflicts with a completed Access purge" in rejected.stderr, rejected
+    receipts = output("docker", "exec", container, "psql", "-U", "postgres", "-d", "access_conflicting",
+                      "-At", "-v", "ON_ERROR_STOP=1", "-c", "SELECT count(*) FROM access_purge_evidence")
+    assert receipts.strip() == b"0"
+    restored_url = restore("access_restored", dump)
+    run(*command(restored_url), env=env)
+    run(*command(restored_url), env=env)  # Replaying the same sidecar is idempotent.
+    return restored_url
 
 
 def check_workflow_metadata(client, db, org, other_org, owner, owner_id, member_id, credential, other_credential):
@@ -636,6 +753,7 @@ def main():
             })
         if args.connection_lifecycle:
             env["SOTTO_ACCESS_SETUP_CALLBACK_URL"] = urllib.parse.urljoin(args.callback, "/access/setup")
+            env["SOTTO_ORGANISATION_DELETION_WORKER_ENABLED"] = "1"
         config = edge_config(args.caddy, directory, env, edge_port)
         server = start(stack, [str(args.server.resolve())], env, directory / "server.log")
         caddy = start(stack, [args.caddy, "run", "--config", str(config)], env, directory / "caddy.log")
@@ -665,7 +783,17 @@ def main():
         elif args.check:
             check(client, container, args.issuer_key_overlap)
             if args.connection_lifecycle:
-                check_connections(client, container)
+                dump = output("docker", "exec", container, "pg_dump", "-U", "postgres", "-Fc", "postgres")
+                purged_org, before_purge = check_connections(client, container)
+                restored_url = restore_access_evidence(directory, container, database_url, dump, before_purge)
+                server.terminate()
+                server.wait(timeout=10)
+                restored_env = {**env, "DATABASE_URL": restored_url, "SOTTO_ORGANISATION_DELETION_WORKER_ENABLED": "0"}
+                server = start(stack, [str(args.server.resolve())], restored_env, directory / "restored-server.log")
+                wait_for("restored Sotto and Caddy", ready)
+                check_status(client, purged_org, "purged")
+                check_status(client, str(uuid.uuid4()), "not_found", 404)
+                print("passed: signed purge evidence after pg_restore and journal replay")
         else:
             settings = {
                 "issuer": client.issuer,

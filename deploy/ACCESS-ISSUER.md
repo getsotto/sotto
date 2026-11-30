@@ -51,3 +51,24 @@ Send the active organisation credential as a bearer token. It authorises read-on
 A successful response can confirm absent membership or an absent grant. An out-of-scope environment returns `404` with `not_found`. A revoked or invalid credential returns `401`, and a failed server lookup returns a server error. Treat both errors as unavailable workflow facts until Access can verify the current state.
 
 The [version 1 OpenAPI document](../contracts/access/v1.openapi.yaml) specifies the connection and workflow metadata operations and includes example responses.
+
+## Check connection and purge status
+
+Use a fresh registered deployment signature for each bodyless
+`GET /integrations/access/v1/orgs/{org_id}/connection-status` request. This lookup stays available
+after the organisation credential is revoked. It reports `connected`, `disconnected`,
+`deletion_pending` or `purged` for a previously linked organisation. A cancelled deletion returns
+the surviving organisation's current connection state. Only `purged` authorises permanent
+cleanup in Access. Treat a missing prior link, an invalid proof or an unavailable result as an
+unverified lookup.
+
+The currently configured registration can read evidence from its own completed handoffs. Changing
+the registered deployment key or callback requires a new owner handoff for surviving organisations.
+Keep any older records unavailable until the deployment can verify their status.
+
+Sotto keeps the prior link and minimal completed purge receipts without automatic expiry so a
+disconnected Access instance can verify deletion whenever it returns. Limit self-hosted Access
+backups to 30 days for the Release 1 restore procedure. An older Access backup stays unavailable
+until its organisations can be checked against Sotto. Keep Sotto recovery points and the newest
+cumulative sidecar through that window and follow the [organisation deletion runbook](ORGANISATION-DELETION-RUNBOOK.md#isolated-restore-rehearsal)
+before admitting traffic to restored services.

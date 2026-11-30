@@ -34,7 +34,12 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/connection-attempts/redeem", post(redeem))
         .route("/connection-attempts/{attempt_id}/verify", post(verify))
         .route("/connection-attempts/{attempt_id}/confirm", post(confirm));
-    Router::new().nest(PREFIX, routes.merge(crate::access_metadata::routes()))
+    Router::new().nest(
+        PREFIX,
+        routes
+            .merge(crate::access_metadata::routes())
+            .merge(crate::access_status::routes()),
+    )
 }
 
 #[derive(sqlx::FromRow)]
@@ -335,23 +340,7 @@ async fn signed_body<T: serde::de::DeserializeOwned>(
 ) -> Result<T> {
     let key = issuer.deployment_proof_key();
     let (proof, body) = access_proof::verify(&key, request, target, true).await?;
-    let mut tx = app.pool.begin().await?;
-    sqlx::query("DELETE FROM access_deployment_proofs WHERE expires_at <= clock_timestamp()")
-        .execute(&mut *tx)
-        .await?;
-    let inserted = sqlx::query(
-        "INSERT INTO access_deployment_proofs (proof_hash, expires_at)
-                 SELECT $1, to_timestamp($2) WHERE to_timestamp($2) > clock_timestamp()
-                 ON CONFLICT DO NOTHING",
-    )
-    .bind(hash_token(&format!("{}\n{}", key.id, proof.nonce)))
-    .bind(proof.expires as f64)
-    .execute(&mut *tx)
-    .await?;
-    if inserted.rows_affected() != 1 {
-        return Err(Error::Unauthorized);
-    }
-    tx.commit().await?;
+    access_proof::consume(&app.pool, &key, proof).await?;
     serde_json::from_slice(&body)
         .map_err(|_| Error::BadRequest("invalid Access request body".into()))
 }

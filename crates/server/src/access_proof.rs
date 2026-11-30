@@ -9,7 +9,9 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use p256::ecdsa::{signature::Verifier, Signature, VerifyingKey};
 use sfv::{Dictionary, FieldType, ListEntry, Parser, Version};
 use sha2::{Digest, Sha256};
+use sqlx::PgPool;
 
+use crate::auth::session::hash_token;
 use crate::error::{Error, Result};
 
 const PROOF_LIFETIME: u64 = 120;
@@ -144,4 +146,30 @@ pub(crate) async fn verify(
         return Err(Error::Unauthorized);
     }
     Ok((proof, bytes))
+}
+
+/// Claim the nonce across all signed Access operations, including failed scoped lookups.
+pub(crate) async fn consume(
+    pool: &PgPool,
+    key: &DeploymentProofKey<'_>,
+    proof: Proof,
+) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("DELETE FROM access_deployment_proofs WHERE expires_at <= clock_timestamp()")
+        .execute(&mut *tx)
+        .await?;
+    let inserted = sqlx::query(
+        "INSERT INTO access_deployment_proofs (proof_hash, expires_at)
+                 SELECT $1, to_timestamp($2) WHERE to_timestamp($2) > clock_timestamp()
+                 ON CONFLICT DO NOTHING",
+    )
+    .bind(hash_token(&format!("{}\n{}", key.id, proof.nonce)))
+    .bind(proof.expires as f64)
+    .execute(&mut *tx)
+    .await?;
+    if inserted.rows_affected() != 1 {
+        return Err(Error::Unauthorized);
+    }
+    tx.commit().await?;
+    Ok(())
 }
