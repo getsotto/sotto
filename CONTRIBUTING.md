@@ -57,8 +57,10 @@ cargo test --workspace
 
 The web client uses Node.js 22 and wasm-pack 0.15.0, alongside the Rust and
 `wasm32-unknown-unknown` prerequisites above. Install wasm-pack using the
-[official project instructions](https://github.com/wasm-tool/wasm-pack#installation), then run
-the following from the repository root:
+[official installation instructions](https://wasm-bindgen.github.io/wasm-pack/installer/).
+Run `wasm-pack --version` to confirm it reports 0.15.0. If the installer selected
+a newer version, use the [v0.15.0 release](https://github.com/wasm-bindgen/wasm-pack/releases/tag/v0.15.0)
+to match CI. Then run the following from the repository root:
 
 ```sh
 cd web
