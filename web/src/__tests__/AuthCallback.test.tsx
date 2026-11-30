@@ -34,6 +34,11 @@ describe("AuthCallback", () => {
   it.each([
     ["/cloud", "/cloud"],
     ["/app", "/app"],
+    ["/app/orgs/team_1/members", "/app/orgs/team_1/members"],
+    ["/app/orgs/o/environments/e", "/app/orgs/o/environments/e"],
+    ["/app/orgs/o/members?next=https://example.com", "/app"],
+    ["//example.com/app/orgs/o/members", "/app"],
+    ["/app/orgs/o/environments/%2e%2e", "/app"],
     [null, "/app"],
     ["https://example.com", "/app"],
   ])("finishes login for stored destination %s", (stored, expected) => {
