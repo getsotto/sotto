@@ -488,9 +488,19 @@ def check_connections(client, container):
     assert db("SELECT outcome FROM access_connection_attempts WHERE id = :'id';", id=rotation) == "revoked"
     assert db("SELECT outcome FROM access_connection_attempts WHERE id = :'id';", id=id) == "superseded"
     before_purge = output("docker", "exec", container, "pg_dump", "-U", "postgres", "-Fc", "postgres")
-    check_deletion_status(client, db, org_id, other_org, owner)
+
+    def reconnect():
+        reconnect_id, reconnect_code = handoff("enable")
+        current = signed(path, {"code": reconnect_code}, 200)["credential"]
+        verify(reconnect_id, current)
+        signed(f"{attempts}/{reconnect_id}/confirm", {"credential": current}, 200)
+        return current
+
+    final_credential = check_deletion_status(client, db, org_id, other_org, owner, reconnect)
+    check_credential(final_credential, 401)
     logs = (client.directory / "server.log").read_text() + (client.directory / "caddy.log").read_text()
-    assert all(value not in logs for value in (code, other_code, rotation_code, token, other_token, replacement, pending))
+    secrets = (code, other_code, rotation_code, token, other_token, replacement, pending, final_credential)
+    assert all(value not in logs for value in secrets)
     print("passed: owner-managed setup, expiry, confirmation retry, rotation, and concurrent disconnect through Caddy")
     return org_id, before_purge
 
@@ -509,7 +519,7 @@ def check_status(client, org, expected, status=200):
         assert headers["X-Sotto-Error-Code"] == expected
 
 
-def check_deletion_status(client, db, org, other_org, owner):
+def check_deletion_status(client, db, org, other_org, owner, reconnect):
     path = connection_status_path(org)
     proof = client.proof("GET", path)
     client.request(path, 200, headers=proof)
@@ -538,6 +548,8 @@ def check_deletion_status(client, db, org, other_org, owner):
         "SELECT lifecycle_state FROM organizations WHERE id = :'org';", org=org) == "active")
     check_status(client, org, "disconnected")
 
+    credential = reconnect()
+    check_status(client, org, "connected")
     client.request(deletion, 202, "POST", headers, request)
     wait_for("organisation retention", lambda: db(
         "SELECT state FROM organization_deletions WHERE org_id = :'org' AND state <> 'cancelled';",
@@ -553,9 +565,12 @@ def check_deletion_status(client, db, org, other_org, owner):
         "SELECT state FROM organization_deletions WHERE org_id = :'org' AND state <> 'cancelled';",
         org=org) == "completed")
     assert db("SELECT count(*) FROM projects WHERE org_id = :'org';", org=org) == "0"
+    assert db("SELECT count(*) FROM access_org_connections WHERE org_id = :'org';", org=org) == "0"
+    assert db("SELECT count(*) FROM access_connection_attempts WHERE org_id = :'org';", org=org) == "0"
     check_status(client, org, "purged")
     check_status(client, other_org, "connected")
     print("passed: signed status through disconnect, deletion, recovery and worker purge")
+    return credential
 
 
 def restore_access_evidence(directory, container, url, dump, before_purge):

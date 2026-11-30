@@ -13,3 +13,12 @@ FROM access_prior_links l
 JOIN organizations o ON o.id = l.org_id AND o.lifecycle_state = 'deleted'
 JOIN organization_deletions d ON d.org_id = o.id AND d.state = 'completed'
 ON CONFLICT (org_id, registration) DO NOTHING;
+
+-- Existing tombstones need the same credential cleanup as newly completed purges.
+DELETE FROM access_org_connections c
+USING organizations o
+WHERE c.org_id = o.id AND o.lifecycle_state = 'deleted';
+
+DELETE FROM access_connection_attempts a
+USING organizations o
+WHERE a.org_id = o.id AND o.lifecycle_state = 'deleted';
