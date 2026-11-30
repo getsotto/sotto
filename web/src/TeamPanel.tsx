@@ -111,9 +111,11 @@ function PromoteMember({ orgId, userId, onPromoted }: {
 export function TeamPanel({
   master,
   encPrivateKeys,
+  linkedOrgId,
 }: {
   master: Uint8Array;
   encPrivateKeys: Uint8Array;
+  linkedOrgId?: string;
 }) {
   const [orgs, setOrgs] = useState<NamedOrg[] | null>(null);
   const [orgsLoading, setOrgsLoading] = useState(true);
@@ -161,7 +163,10 @@ export function TeamPanel({
     setOrgsError(null);
     try {
       const rows = await fetchOrgs();
-      setOrgs(rows.map((org) => ({ org, name: orgDisplayName(master, encPrivateKeys, org) })));
+      const choices = rows.filter((org) => linkedOrgId === undefined || org.id === linkedOrgId)
+        .map((org) => ({ org, name: orgDisplayName(master, encPrivateKeys, org) }));
+      setOrgs(choices);
+      if (linkedOrgId !== undefined && choices.length === 1) await selectOrg(choices[0]);
     } catch (e) {
       setOrgsError(message(e));
     } finally {
@@ -171,7 +176,7 @@ export function TeamPanel({
 
   useEffect(() => {
     void loadOrgs();
-  }, [master, encPrivateKeys]);
+  }, [master, encPrivateKeys, linkedOrgId]);
 
   async function loadAudit(orgId: string, generation: number) {
     const isCurrent = () => generation === orgLoadGeneration.current;
@@ -218,6 +223,7 @@ export function TeamPanel({
       if (!isCurrent()) return;
       setMembers(nextMembers);
       setMembersLoading(false);
+      if (linkedOrgId !== undefined) return;
       const entitlements = await fetchEntitlements(no.org.id);
       if (!isCurrent()) return;
       setPlan(entitlements);
@@ -387,7 +393,7 @@ export function TeamPanel({
   // A known-empty org list means no team section. While still loading, or after a load error, keep
   // rendering so the error (or a loading state) stays visible instead of the panel vanishing.
   if (orgs !== null && orgs.length === 0) {
-    return null;
+    return linkedOrgId ? <p role="alert">Organisation unavailable for this account.</p> : null;
   }
   // Admin/owner: the server's bar for both membership management and billing.
   const canManage =
@@ -397,7 +403,7 @@ export function TeamPanel({
 
   return (
     <section>
-      <h2>Organisations</h2>
+      {linkedOrgId === undefined && <h2>Organisations</h2>}
       {billingOutcome === "success" && (
         <p className="notice">
           Payment received. Your Team plan activates as soon as Stripe confirms, usually within
@@ -420,7 +426,7 @@ export function TeamPanel({
         {notice !== null && <p className="notice">{notice}</p>}
       </div>
       {orgsLoading && orgs === null && <p className="muted">Loading…</p>}
-      {orgs !== null && (
+      {linkedOrgId === undefined && orgs !== null && (
         <ul className="items">
           {orgs.map((o) => (
             <li key={o.org.id}>
@@ -481,7 +487,7 @@ export function TeamPanel({
               onActiveChange={setDeletionActive}
             />
           )}
-          {openOrg.org.role === "owner" && (
+          {linkedOrgId === undefined && openOrg.org.role === "owner" && (
             <AccessConnectionPanel key={openOrg.org.id} orgId={openOrg.org.id} deleting={deletionActive} />
           )}
           <h3>Members of {openOrg.name}</h3>
