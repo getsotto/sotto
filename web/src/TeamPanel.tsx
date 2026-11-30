@@ -12,6 +12,7 @@ import {
   createSponsoredCheckout,
   grantOrgKey,
   inviteMember,
+  promoteMember,
   type AuditEvent,
   type BillingOffer,
   type Entitlements,
@@ -68,6 +69,40 @@ function orgDisplayName(master: Uint8Array, encPrivateKeys: Uint8Array, org: Org
   } catch {
     return org.id; // a pre-org-key name, or a copy sealed to keys we no longer hold
   }
+}
+
+function PromoteMember({ orgId, userId, onPromoted }: {
+  orgId: string;
+  userId: string;
+  onPromoted: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function promote() {
+    setBusy(true);
+    setError(null);
+    try {
+      await promoteMember(orgId, userId);
+      onPromoted();
+    } catch (e) {
+      setError(message(e));
+      setBusy(false);
+    }
+  }
+
+  if (!confirming) {
+    return <button onClick={() => setConfirming(true)}>Make admin</button>;
+  }
+  return (
+    <div>
+      <p>This lets {userId} manage organisation members and review access requests.</p>
+      <button disabled={busy} onClick={() => void promote()}>Confirm promotion</button>{" "}
+      <button disabled={busy} onClick={() => { setConfirming(false); setError(null); }}>Cancel</button>
+      {error !== null && <p role="alert">{error}</p>}
+    </div>
+  );
 }
 
 /// The team section: the caller's organisations, each expandable to its member list, with
@@ -358,6 +393,8 @@ export function TeamPanel({
   const canManage =
     openOrg !== null && ["owner", "admin"].includes(openOrg.org.role) && !deletionActive;
 
+  const membersGeneration = orgLoadGeneration.current;
+
   return (
     <section>
       <h2>Organisations</h2>
@@ -460,6 +497,14 @@ export function TeamPanel({
                     {m.role}
                     {m.publicKey === null ? " · no keys yet" : ""}
                   </span>
+                  {canManage && m.role === "member" && (
+                    <PromoteMember orgId={openOrg.org.id} userId={m.userId} onPromoted={() => {
+                      if (orgLoadGeneration.current !== membersGeneration) return;
+                      setMembers((rows) => rows?.map((row) =>
+                        row.userId === m.userId ? { ...row, role: "admin" } : row) ?? null);
+                      setNotice(`${m.userId} is now an admin.`);
+                    }} />
+                  )}
                 </li>
               ))}
             </ul>

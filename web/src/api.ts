@@ -1197,6 +1197,19 @@ export async function fetchMembers(orgId: string): Promise<Member[]> {
   }));
 }
 
+export async function promoteMember(orgId: string, userId: string): Promise<void> {
+  const resp = await request(`/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ role: "admin", expected_role: "member" }),
+    ...CREDS,
+  });
+  if (resp.status === 409) {
+    throw new Error("The organisation or role has changed. Reload the member list before trying again.");
+  }
+  if (!resp.ok) throw new Error(`Could not change the member’s role (${resp.status}).`);
+}
+
 export interface InvitedMember {
   userId: string;
   /// Their public key (for sealing the org key to them), or `null` if they haven't set up yet.
