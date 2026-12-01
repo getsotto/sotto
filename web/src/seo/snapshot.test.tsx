@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { robotsTxt } from "../../vite.config";
 import { guideBySlug, guidePages, landingFaqs, landingSpecs, type SeoPageData } from "./pages";
 import {
   faqJsonLd,
@@ -201,7 +202,7 @@ describe("guide rendering contracts", () => {
   });
 });
 
-describe("landing structured data and GEO markdown outputs", () => {
+describe("landing structured data, GEO markdown outputs, and robots.txt", () => {
   it("exposes SoftwareSourceCode, knowsAbout, SpeakableSpecification, and pricing parity", () => {
     const hiddenRoot = document.createElement("div");
     hiddenRoot.innerHTML = landingJsonLd("https://getsotto.co.uk", "0.12.0", false, "2026-12-01");
@@ -286,6 +287,25 @@ describe("landing structured data and GEO markdown outputs", () => {
     const syntheticMd = guideMarkdown(syntheticGuide, origin);
     expect(syntheticMd).toContain("Cipher \\| Mode");
     expect(syntheticMd).toContain(`(${origin}/share-env-files)`);
+  });
+
+  it("explicitly allows major AI search bots while keeping private and integration routes disallowed", () => {
+    const robots = robotsTxt("https://getsotto.co.uk");
+    for (const bot of [
+      "OAI-SearchBot",
+      "ChatGPT-User",
+      "GPTBot",
+      "ClaudeBot",
+      "Claude-SearchBot",
+      "PerplexityBot",
+      "Google-Extended",
+    ]) {
+      expect(robots).toContain(`User-agent: ${bot}\nAllow: /\n`);
+    }
+    expect(robots).toContain("Disallow: /integrations");
+    expect(robots).toContain("Disallow: /app");
+    expect(robots).toContain("Disallow: /s/");
+    expect(robots).toContain("Sitemap: https://getsotto.co.uk/sitemap.xml");
   });
 });
 
