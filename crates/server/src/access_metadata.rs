@@ -11,12 +11,14 @@ use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
 use crate::access_connections::{active_credential, Issuer};
 use crate::access_issuer::AccessIssuer;
+use crate::cloud_action_policy::{self, ActionClass, ShadowDecision};
 use crate::error::{Error, Result};
 use crate::org::Role;
+use crate::person_eligibility::{self, EligibilityState};
 use crate::state::AppState;
 
-pub(crate) fn routes() -> Router<AppState> {
-    Router::new()
+pub(crate) fn routes(cloud_pilot: bool) -> Router<AppState> {
+    let routes = Router::new()
         .route("/orgs/{org_id}/members/{user_id}", get(membership))
         .route("/orgs/{org_id}/environments/{env_id}", get(ownership))
         .route(
@@ -26,16 +28,24 @@ pub(crate) fn routes() -> Router<AppState> {
         .route(
             "/orgs/{org_id}/environments/{env_id}/members/{user_id}/grant-status",
             get(grant_status),
+        );
+    let routes = if cloud_pilot {
+        routes.route(
+            "/orgs/{org_id}/members/{user_id}/eligibility",
+            get(eligibility),
         )
-        .layer(middleware::map_response(async |mut response: Response| {
-            let unauthorized = response.status() == StatusCode::UNAUTHORIZED;
-            let headers = response.headers_mut();
-            headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-            if unauthorized {
-                headers.insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
-            }
-            response
-        }))
+    } else {
+        routes
+    };
+    routes.layer(middleware::map_response(async |mut response: Response| {
+        let unauthorized = response.status() == StatusCode::UNAUTHORIZED;
+        let headers = response.headers_mut();
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        if unauthorized {
+            headers.insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+        }
+        response
+    }))
 }
 
 #[derive(Serialize)]
@@ -161,6 +171,42 @@ async fn membership(
     let role = member_role(&mut tx, &org_id, &user_id).await?;
     tx.commit().await?;
     Ok(Json(Membership { role }))
+}
+
+#[derive(Serialize)]
+struct Eligibility {
+    submit: bool,
+    review: bool,
+    read_history: bool,
+    withdraw_own: bool,
+}
+
+async fn eligibility(
+    State(app): State<AppState>,
+    Extension(issuer): Issuer,
+    Path((org_id, user_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<Eligibility>> {
+    let mut tx = authorised_snapshot(&app.pool, &issuer, &org_id, &headers).await?;
+    let role = member_role(&mut tx, &org_id, &user_id)
+        .await?
+        .ok_or_else(|| Error::NotFound("organisation member not found".into()))?;
+    // The existing eligibility evaluator acquires its own database connections.
+    tx.commit().await?;
+    let view = person_eligibility::load_view_for_policy(&app, &user_id).await?;
+    if view.state == EligibilityState::Unavailable {
+        return Err(Error::NotConfigured(
+            "Cloud eligibility is unavailable".into(),
+        ));
+    }
+    let allows =
+        |action| cloud_action_policy::decide(action, view.state) == ShadowDecision::Allowed;
+    Ok(Json(Eligibility {
+        submit: allows(ActionClass::AccessSubmit),
+        review: role.is_at_least(Role::Admin) && allows(ActionClass::AccessReview),
+        read_history: allows(ActionClass::AccessHistoryRead),
+        withdraw_own: allows(ActionClass::AccessWithdrawOwn),
+    }))
 }
 
 async fn ownership(

@@ -26,18 +26,25 @@ type Tx<'a> = Transaction<'a, Postgres>;
 type JsonResponse<T> = ([(header::HeaderName, &'static str); 1], Json<T>);
 pub(crate) type Issuer = Extension<Arc<AccessIssuer>>;
 
-pub(crate) fn router() -> Router<AppState> {
-    let routes = Router::new()
-        .route("/orgs/{org_id}/connection", get(status).delete(disconnect))
-        .route("/orgs/{org_id}/connection/enable", post(enable))
-        .route("/orgs/{org_id}/connection/rotate", post(rotate))
-        .route("/connection-attempts/redeem", post(redeem))
-        .route("/connection-attempts/{attempt_id}/verify", post(verify))
-        .route("/connection-attempts/{attempt_id}/confirm", post(confirm));
+pub(crate) fn router(cloud_pilot: bool) -> Router<AppState> {
+    let owner_controls =
+        Router::new().route("/orgs/{org_id}/connection", get(status).delete(disconnect));
+    // Cloud enrolment and rotation need a separate pilot authorisation rule. Keep the
+    // existing connection and its revocation usable while that entry point is absent.
+    let routes = if cloud_pilot {
+        owner_controls
+    } else {
+        owner_controls
+            .route("/orgs/{org_id}/connection/enable", post(enable))
+            .route("/orgs/{org_id}/connection/rotate", post(rotate))
+            .route("/connection-attempts/redeem", post(redeem))
+            .route("/connection-attempts/{attempt_id}/verify", post(verify))
+            .route("/connection-attempts/{attempt_id}/confirm", post(confirm))
+    };
     Router::new().nest(
         PREFIX,
         routes
-            .merge(crate::access_metadata::routes())
+            .merge(crate::access_metadata::routes(cloud_pilot))
             .merge(crate::access_status::routes()),
     )
 }

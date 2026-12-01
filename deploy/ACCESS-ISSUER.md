@@ -1,6 +1,6 @@
 # Configure the Sotto Access issuer
 
-The Access issuer is an opt-in feature for a self-hosted Sotto installation. Configure GitHub OAuth and use the same HTTPS origin for `SOTTO_PUBLIC_URL` and `SOTTO_WEB_ORIGIN`. Set these variables in the Sotto server environment.
+The Access issuer is available on self hosted Sotto and on explicitly configured Cloud pilot deployments. Configure GitHub OAuth and use the same HTTPS origin for `SOTTO_PUBLIC_URL` and `SOTTO_WEB_ORIGIN`. Set these variables in the Sotto server environment.
 
 | Variable | Value |
 | --- | --- |
@@ -29,6 +29,36 @@ Include both Compose files when starting or updating the deployment.
 The issuer is `SOTTO_PUBLIC_URL` followed by `/integrations/access/oidc`. Append `/.well-known/openid-configuration` to retrieve discovery. Caddy forwards discovery, JWKS, authorisation and token requests through the existing unauthenticated rate limit.
 
 The registered client requests the `openid` scope with S256 PKCE, a nonce and browser state. Access verifies the returned state against its browser session before exchanging the code. Codes expire after 120 seconds and are consumed atomically. Authenticate the token exchange with ES256 `private_key_jwt` using the issuer URL as the sole audience. Use an assertion lifetime of at most 120 seconds and a unique assertion ID. The returned identity subject is the existing Sotto user ID. The required OIDC access token is opaque and grants no Sotto API access. [OpenID Connect Code Flow](https://openid.net/specs/openid-connect-core-1_0.html#CodeFlowAuth)
+
+## Cloud pilot eligibility
+
+Set `SOTTO_CLOUD_ACCESS_PILOT=1` in `deploy/.env` when using production
+Compose. Keep the issuer registration and setup callback in the override's
+`access-issuer.env` file. Compose passes the flag to the server and defaults to
+`0`. For deployments without Compose, set the flag in the Sotto server environment.
+Cloud setup and routine rotation routes become available when the separate
+pilot entry supports enrolling organisations. The eligibility route serves an
+existing active connection. Self hosted deployments keep the existing setup and
+metadata contract.
+
+For each protected Access read or action, query
+`GET /integrations/access/v1/orgs/{org_id}/members/{user_id}/eligibility` with
+that organisation's Access bearer credential. Sotto checks current membership
+and evaluates the actor through the person eligibility policy. The response
+contains four decisions. Access also checks its request relationship, current
+role and workflow state before acting.
+
+| Actor state | Submit | Review | Read authorised history | Withdraw own open request |
+| --- | --- | --- | --- | --- |
+| Paid or renewal recovery | Yes | Current admin or owner | Yes | Yes |
+| Export only | No | No | Yes | Yes |
+| Free, pending initial payment or expired | No | No | No | No |
+
+During the export window, a member can still read their own history and withdraw
+their own pending or approved request. A current admin or owner may read
+organisation history. An unavailable eligibility result supplies no permission.
+A current owner can always disconnect through Sotto even after eligibility expires.
+Disconnect revokes the active and staged credentials without contacting Access.
 
 ## Change keys
 
