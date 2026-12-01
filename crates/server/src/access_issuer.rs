@@ -46,6 +46,7 @@ pub struct AccessIssuer {
     key_id: String,
     registration: Vec<u8>,
     setup_callback: Option<Url>,
+    cloud_pilot: bool,
 }
 
 impl AccessIssuer {
@@ -60,9 +61,10 @@ impl AccessIssuer {
         {
             return Ok(None);
         }
-        if mode != DeploymentMode::SelfHosted {
+        let cloud_pilot = mode == DeploymentMode::Cloud;
+        if cloud_pilot && std::env::var("SOTTO_CLOUD_ACCESS_PILOT").as_deref() != Ok("1") {
             return Err(Error::Config(
-                "the Access issuer requires self-hosted mode".into(),
+                "the Cloud Access issuer requires SOTTO_CLOUD_ACCESS_PILOT=1".into(),
             ));
         }
         let oauth =
@@ -131,12 +133,13 @@ impl AccessIssuer {
             key_id,
             registration,
             setup_callback,
+            cloud_pilot,
         }))
     }
 
     pub fn router(self, state: AppState) -> Router {
         let connections = if self.setup_callback.is_some() {
-            crate::access_connections::router()
+            crate::access_connections::router(self.cloud_pilot)
         } else {
             Router::new()
         };
