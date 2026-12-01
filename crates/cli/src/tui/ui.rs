@@ -383,11 +383,6 @@ fn draw_help_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
 
     f.render_widget(Clear, popup_area);
 
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(styles.bold_accent())
-        .title(Span::styled(" Keyboard Shortcuts ", styles.bold_accent()));
-
     let shortcuts = vec![
         Line::from(vec![
             Span::styled("  ↑ / k       ", styles.bold_accent()),
@@ -469,9 +464,30 @@ fn draw_help_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
         Line::from(Span::styled("  Press Esc or ? to close", styles.muted())),
     ];
 
+    let visible_rows = popup_height.saturating_sub(2) as usize;
+    let max_scroll = shortcuts.len().saturating_sub(visible_rows);
+    app.help_max_scroll.set(max_scroll);
+    let scroll = app.help_scroll_clamped();
+
+    let title_text = if scroll > 0 && scroll < max_scroll {
+        " Keyboard Shortcuts (↑/↓ more) "
+    } else if scroll > 0 {
+        " Keyboard Shortcuts (↑ more) "
+    } else if scroll < max_scroll {
+        " Keyboard Shortcuts (↓ more) "
+    } else {
+        " Keyboard Shortcuts "
+    };
+
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(styles.bold_accent())
+        .title(Span::styled(title_text, styles.bold_accent()));
+
     let paragraph = Paragraph::new(shortcuts)
         .block(block)
-        .alignment(Alignment::Left);
+        .alignment(Alignment::Left)
+        .scroll((scroll as u16, 0));
 
     f.render_widget(paragraph, popup_area);
 }
@@ -1409,6 +1425,104 @@ mod tests {
         assert!(content.contains("(current)"));
         assert!(content.contains("Apply"));
         assert!(content.contains("Cancel"));
+    }
+
+    fn screen_text(terminal: &Terminal<TestBackend>) -> String {
+        let buffer = terminal.backend().buffer();
+        let mut text = String::new();
+        for y in 0..buffer.area.height {
+            for x in 0..buffer.area.width {
+                text.push_str(buffer[(x, y)].symbol());
+            }
+            text.push('\n');
+        }
+        text
+    }
+
+    #[test]
+    fn help_modal_scrolls_with_keyboard_in_short_terminal() {
+        let (store, keychain, config) = unlocked();
+        let theme = Theme::default();
+        let app = App::new(&store, &keychain);
+        app.set(&config, "KEY_00", b"a").unwrap();
+        app.set(&config, "KEY_01", b"b").unwrap();
+
+        let mut tui_app = TuiApp::new(&app, &store, config, &theme).unwrap();
+        tui_app.move_selection_down();
+        assert_eq!(tui_app.selected_filtered_index, 1);
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 16)).unwrap();
+        let mut press = |tui_app: &mut TuiApp, code: KeyCode| {
+            handle_key_event(tui_app, key(code)).unwrap();
+            terminal.draw(|f| draw(f, tui_app)).unwrap();
+            screen_text(&terminal)
+        };
+
+        let screen = press(&mut tui_app, KeyCode::Char('?'));
+        assert!(tui_app.show_help);
+        assert!(screen.contains("Move selection up"));
+        assert!(!screen.contains("Reload local secrets"));
+        assert!(!screen.contains("Press Esc or ? to close"));
+        assert!(screen.contains("Keyboard Shortcuts (↓ more)"));
+
+        let mut seen_reload = false;
+        for _ in 0..40 {
+            let screen = press(&mut tui_app, KeyCode::Down);
+            seen_reload |= screen.contains("Reload local secrets");
+        }
+        assert!(seen_reload);
+        let max_scroll = tui_app.help_max_scroll.get();
+        assert!(max_scroll > 0);
+        assert_eq!(tui_app.help_scroll, max_scroll);
+        let screen = press(&mut tui_app, KeyCode::Down);
+        assert_eq!(tui_app.help_scroll, max_scroll);
+        assert!(screen.contains("Press Esc or ? to close"));
+        assert!(!screen.contains("Move selection up"));
+        assert!(screen.contains("Keyboard Shortcuts (↑ more)"));
+
+        for _ in 0..40 {
+            press(&mut tui_app, KeyCode::Up);
+        }
+        let screen = press(&mut tui_app, KeyCode::Up);
+        assert_eq!(tui_app.help_scroll, 0);
+        assert!(screen.contains("Move selection up"));
+        assert!(screen.contains("Keyboard Shortcuts (↓ more)"));
+
+        press(&mut tui_app, KeyCode::Down);
+        press(&mut tui_app, KeyCode::Down);
+        assert_eq!(tui_app.help_scroll, 2);
+        assert_eq!(tui_app.selected_filtered_index, 1);
+
+        let screen = press(&mut tui_app, KeyCode::Esc);
+        assert!(!tui_app.show_help);
+        assert!(!screen.contains("Keyboard Shortcuts"));
+        assert_eq!(tui_app.selected_filtered_index, 1);
+
+        let screen = press(&mut tui_app, KeyCode::Char('?'));
+        assert_eq!(tui_app.help_scroll, 0);
+        assert!(screen.contains("Move selection up"));
+    }
+
+    #[test]
+    fn help_modal_does_not_scroll_when_list_fits() {
+        let (store, keychain, config) = unlocked();
+        let theme = Theme::default();
+        let app = App::new(&store, &keychain);
+
+        let mut tui_app = TuiApp::new(&app, &store, config, &theme).unwrap();
+        tui_app.show_help = true;
+
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|f| draw(f, &tui_app)).unwrap();
+        assert_eq!(tui_app.help_max_scroll.get(), 0);
+
+        handle_key_event(&mut tui_app, key(KeyCode::Down)).unwrap();
+        terminal.draw(|f| draw(f, &tui_app)).unwrap();
+        let screen = screen_text(&terminal);
+        assert_eq!(tui_app.help_scroll, 0);
+        assert!(screen.contains("Move selection up"));
+        assert!(screen.contains("Press Esc or ? to close"));
+        assert!(!screen.contains("more)"));
     }
 
     #[test]
