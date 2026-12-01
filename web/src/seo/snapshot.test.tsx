@@ -297,8 +297,13 @@ describe("landing structured data, GEO markdown outputs, and robots.txt", () => 
       "GPTBot",
       "ClaudeBot",
       "Claude-SearchBot",
+      "Claude-User",
       "PerplexityBot",
+      "Perplexity-User",
       "Google-Extended",
+      "Applebot-Extended",
+      "DuckAssistBot",
+      "meta-externalagent",
     ]) {
       expect(robots).toContain(`User-agent: ${bot}\nAllow: /\n`);
     }

@@ -181,6 +181,8 @@ const AI_SEARCH_AGENTS = [
   "Perplexity-User",
   "Google-Extended",
   "Applebot-Extended",
+  "DuckAssistBot",
+  "meta-externalagent",
 ];
 
 function disallowRules(): string {
