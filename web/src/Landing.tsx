@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { fetchCommunity, type Community } from "./api";
-import { guidePages, landingFaqs } from "./seo/pages";
+import { guidePages, landingFaqs, landingSpecs } from "./seo/pages";
 import { inlineHtml } from "./seo/snapshot";
 import "./styles/landing.css";
 
@@ -91,6 +91,18 @@ export function Landing({
           <a href="/ci-cd-secret-manager">CI/CD secrets</a> with expiring machine tokens, or send{" "}
           <a href="/one-time-secret-links">one-time secret links</a> that burn after reading.
         </p>
+      </section>
+
+      <section id="facts">
+        <h2>At a glance</h2>
+        <dl className="facts">
+          {landingSpecs.map((spec) => (
+            <div key={spec.label}>
+              <dt>{spec.label}</dt>
+              <dd dangerouslySetInnerHTML={{ __html: inlineHtml(spec.value) }} />
+            </div>
+          ))}
+        </dl>
       </section>
 
       <section id="trust">
