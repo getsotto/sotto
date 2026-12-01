@@ -1,6 +1,6 @@
 # Configure the Sotto Access issuer
 
-The Access issuer is an opt-in feature for a self-hosted Sotto installation. Configure GitHub OAuth and use the same HTTPS origin for `SOTTO_PUBLIC_URL` and `SOTTO_WEB_ORIGIN`. Set these variables in the Sotto server environment.
+The Access issuer is available on self hosted Sotto and on explicitly configured Cloud pilot deployments. Configure GitHub OAuth and use the same HTTPS origin for `SOTTO_PUBLIC_URL` and `SOTTO_WEB_ORIGIN`. Set these variables in the Sotto server environment.
 
 | Variable | Value |
 | --- | --- |
@@ -32,8 +32,10 @@ The registered client requests the `openid` scope with S256 PKCE, a nonce and br
 
 ## Cloud pilot eligibility
 
-Cloud deployments require an explicit `SOTTO_CLOUD_ACCESS_PILOT=1` in the
-server environment alongside the issuer registration and setup callback.
+Set `SOTTO_CLOUD_ACCESS_PILOT=1` in `deploy/.env` when using production
+Compose. Keep the issuer registration and setup callback in the override's
+`access-issuer.env` file. Compose passes the flag to the server and defaults to
+`0`. For deployments without Compose, set the flag in the Sotto server environment.
 Cloud setup and routine rotation routes become available when the separate
 pilot entry supports enrolling organisations. The eligibility route serves an
 existing active connection. Self hosted deployments keep the existing setup and
