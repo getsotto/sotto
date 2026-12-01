@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { guideBySlug, guidePages, landingFaqs, type SeoPageData } from "./pages";
+import { guideBySlug, guidePages, landingFaqs, landingSpecs, type SeoPageData } from "./pages";
 import {
   faqJsonLd,
   guideJsonLd,
+  guideMarkdown,
   inlineHtml,
   landingJsonLd,
+  landingMarkdown,
+  llmsFullTxt,
   llmsTxt,
   SITE_DESCRIPTION,
   SITE_TITLE,
@@ -19,6 +22,9 @@ const syntheticGuide: SeoPageData = {
   keywords: ["synthetic", "rendering"],
   h1: 'Guide & <not-a-heading> > "quoted"',
   lead: 'Use `sotto show` when A & B < C > D and keep "quotes".',
+  quickFacts: [
+    { label: "Fact & <tag>", value: "Supports `code` and [a link](/share-env-files)." },
+  ],
   ctaSecondary: {
     label: 'Read "A&B" <now>',
     href: '/guides?mode="safe"&next=<done>',
@@ -29,6 +35,11 @@ const syntheticGuide: SeoPageData = {
     { head: "Keep attributes intact.", body: "Query strings remain data." },
     { head: "Keep terminal text literal.", body: "Backticks there are not markup." },
   ],
+  comparison: {
+    title: "Comparison & <table-check>",
+    columns: ["Dimension", "Sotto"],
+    rows: [["Cipher | Mode", "`XChaCha20` & <safe>"]],
+  },
   terminal: [
     { text: 'printf "<terminal-node>&value" `literal` > output', kind: "cmd" },
     { text: 'result & <literal> > "quoted" `ticks`', kind: "value" },
@@ -41,6 +52,7 @@ const syntheticGuide: SeoPageData = {
     { q: "Is the script still singular?", a: "Yes." },
     { q: "Does it parse?", a: "Yes." },
   ],
+  citations: ["https://github.com/getsotto/sotto/blob/main/THREAT-MODEL.md"],
   closingTitle: "Rendering stays predictable",
   closingBody: "Authored content remains text.",
 };
@@ -89,6 +101,17 @@ describe("guide rendering contracts", () => {
     const lead = root.querySelector("p.lead");
     expect(lead?.textContent).toBe(syntheticGuide.lead.replace(/`/g, ""));
     expect(lead?.querySelector("code")?.textContent).toBe("sotto show");
+
+    const facts = root.querySelector("section.summary dl.facts");
+    expect(facts?.querySelector("dt")?.textContent).toBe("Fact & <tag>");
+    expect(facts?.querySelector("dd code")?.textContent).toBe("code");
+    expect(facts?.querySelector("dd a")?.getAttribute("href")).toBe("/share-env-files");
+
+    const table = root.querySelector("section.comparison table");
+    expect(table?.querySelector("thead th")?.textContent).toBe("Dimension");
+    expect(table?.querySelector("tbody th")?.textContent).toBe("Cipher | Mode");
+    expect(table?.querySelector("tbody td code")?.textContent).toBe("XChaCha20");
+    expect(table?.querySelector("safe")).toBeNull();
 
     const terminal = root.querySelector("pre.term");
     expect(terminal?.textContent).toContain(syntheticGuide.terminal[0].text);
@@ -152,9 +175,9 @@ describe("guide rendering contracts", () => {
     });
   });
 
-  it("emits TechArticle, BreadcrumbList, HowTo, and FAQPage in guide JSON-LD", () => {
+  it("emits TechArticle with speakable/dateModified/citation, BreadcrumbList, HowTo, and FAQPage", () => {
     const root = document.createElement("div");
-    root.innerHTML = guideJsonLd(syntheticGuide, "https://getsotto.co.uk");
+    root.innerHTML = guideJsonLd(syntheticGuide, "https://getsotto.co.uk", "2026-12-01");
     const scripts = root.querySelectorAll('script[type="application/ld+json"]');
     expect(scripts).toHaveLength(1);
 
@@ -170,13 +193,18 @@ describe("guide rendering contracts", () => {
       "HowTo",
       "FAQPage",
     ]);
+
+    const article = parsed["@graph"].find((n) => n["@type"] === "TechArticle");
+    expect(article?.dateModified).toBe("2026-12-01");
+    expect(article?.citation).toEqual(syntheticGuide.citations);
+    expect(article?.speakable).toMatchObject({ "@type": "SpeakableSpecification" });
   });
 });
 
-describe("landing structured data and llms.txt", () => {
-  it("exposes brand alternate names, Secret Manager category, and pricing parity", () => {
+describe("landing structured data and GEO markdown outputs", () => {
+  it("exposes SoftwareSourceCode, knowsAbout, SpeakableSpecification, and pricing parity", () => {
     const hiddenRoot = document.createElement("div");
-    hiddenRoot.innerHTML = landingJsonLd("https://getsotto.co.uk", "0.11.0", false);
+    hiddenRoot.innerHTML = landingJsonLd("https://getsotto.co.uk", "0.12.0", false, "2026-12-01");
     const hiddenData = JSON.parse(
       hiddenRoot.querySelector('script[type="application/ld+json"]')?.textContent ?? "",
     ) as { "@graph": Array<Record<string, unknown>> };
@@ -185,34 +213,83 @@ describe("landing structured data and llms.txt", () => {
     expect(website?.name).toBe("Sotto");
     expect(website?.alternateName).toContain("getsotto");
 
-    const software = hiddenData["@graph"].find((n) => n["@type"] === "SoftwareApplication");
+    const org = hiddenData["@graph"].find((n) => n["@type"] === "Organization");
+    expect(org?.knowsAbout).toContain("Zero-Knowledge Cryptography");
+    expect(org?.knowsAbout).toContain("Model Context Protocol (MCP)");
+    expect(org?.contactPoint).toMatchObject({ email: "security@getsotto.dev" });
+
+    const software = hiddenData["@graph"].find(
+      (n) => Array.isArray(n["@type"]) && (n["@type"] as string[]).includes("SoftwareApplication"),
+    );
+    expect(software?.["@type"]).toEqual(["SoftwareApplication", "SoftwareSourceCode"]);
+    expect(software?.codeRepository).toBe("https://github.com/getsotto/sotto");
+    expect(software?.programmingLanguage).toEqual(["Rust", "TypeScript", "WebAssembly"]);
+    expect(software?.softwareHelp).toBe("https://getsotto.co.uk/llms-full.txt");
     expect(software?.applicationSubCategory).toBe("Secret Manager");
     expect(software?.operatingSystem).toEqual(["macOS", "Linux", "Windows", "Web"]);
-    expect(software?.softwareVersion).toBe("0.11.0");
+    expect(software?.softwareVersion).toBe("0.12.0");
     expect(software?.offers).toMatchObject({ "@type": "Offer", price: "0", priceCurrency: "GBP" });
 
+    const webPage = hiddenData["@graph"].find((n) => n["@type"] === "WebPage");
+    expect(webPage?.dateModified).toBe("2026-12-01");
+    expect(webPage?.speakable).toMatchObject({ "@type": "SpeakableSpecification" });
+
     const visibleRoot = document.createElement("div");
-    visibleRoot.innerHTML = landingJsonLd("https://getsotto.co.uk", "0.11.0", true);
+    visibleRoot.innerHTML = landingJsonLd("https://getsotto.co.uk", "0.12.0", true, "2026-12-01");
     const visibleData = JSON.parse(
       visibleRoot.querySelector('script[type="application/ld+json"]')?.textContent ?? "",
     ) as { "@graph": Array<Record<string, unknown>> };
-    const visibleSoftware = visibleData["@graph"].find((n) => n["@type"] === "SoftwareApplication");
+    const visibleSoftware = visibleData["@graph"].find(
+      (n) => Array.isArray(n["@type"]) && (n["@type"] as string[]).includes("SoftwareApplication"),
+    );
     const offers = visibleSoftware?.offers as Array<{ price: string }>;
     expect(offers.map((o) => o.price)).toEqual(["0", "2.99", "29.99"]);
   });
 
-  it("lists every guide and honest security note in llms.txt", () => {
-    const output = llmsTxt("https://getsotto.co.uk");
-    expect(output).toContain("# Sotto (getsotto)");
-    expect(output).toContain("zero-knowledge secret manager");
-    expect(output).toContain("has not yet undergone a third-party cryptographic audit");
+  it("emits llms.txt, llms-full.txt, and standalone Markdown twins with absolute links", () => {
+    const origin = "https://getsotto.co.uk";
+    const index = llmsTxt(origin, "0.12.0");
+    expect(index).toContain("# Sotto (getsotto)");
+    expect(index).toContain("Current version: 0.12.0");
+    expect(index).toContain(`${origin}/llms-full.txt`);
+    expect(index).toContain(`${origin}/index.md`);
+    expect(index).toContain("has not yet undergone a third-party cryptographic audit");
+    expect(index).toContain("sotto mcp");
+
+    const fullHidden = llmsFullTxt(origin, "0.12.0", false);
+    expect(fullHidden).toContain("## Cryptographic architecture and key hierarchy");
+    expect(fullHidden).toContain("## Threat model and explicit non-goals");
+    expect(fullHidden).toContain("## Architectural comparison");
+    expect(fullHidden).not.toContain("£2.99");
+    expect(fullHidden).not.toMatch(/\]\(\/[a-z]/);
+
+    const fullVisible = llmsFullTxt(origin, "0.12.0", true);
+    expect(fullVisible).toContain("£2.99 / person / month");
+
+    const landingMd = landingMarkdown(origin, "0.12.0", false);
+    expect(landingMd).toContain("## At a glance");
+    expect(landingMd).not.toMatch(/\]\(\/[a-z]/);
+
     for (const page of guidePages) {
-      expect(output).toContain(`https://getsotto.co.uk/${page.slug}`);
+      expect(index).toContain(`${origin}/${page.slug}`);
+      expect(index).toContain(`${origin}/${page.slug}.md`);
+      expect(fullHidden).toContain(`Canonical URL: ${origin}/${page.slug}`);
+
+      const md = guideMarkdown(page, origin);
+      expect(md).toContain(`# ${page.h1}`);
+      expect(md).toContain(`Canonical URL: ${origin}/${page.slug}`);
+      expect(md).not.toMatch(/\]\(\/[a-z]/);
+      expect(md).not.toContain("—");
+      expect(md).not.toContain("–");
     }
+
+    const syntheticMd = guideMarkdown(syntheticGuide, origin);
+    expect(syntheticMd).toContain("Cipher \\| Mode");
+    expect(syntheticMd).toContain(`(${origin}/share-env-files)`);
   });
 });
 
-describe("SEO content hygiene across all routes", () => {
+describe("SEO and GEO content hygiene across all routes", () => {
   it("enforces title length, description length, uniqueness, and house punctuation rules", () => {
     expect(SITE_TITLE.length).toBeLessThanOrEqual(65);
     expect(SITE_DESCRIPTION.length).toBeGreaterThanOrEqual(110);
@@ -244,6 +321,13 @@ describe("SEO content hygiene across all routes", () => {
       expect(rendered).not.toMatch(/\[[^\]]+\]\(\//);
       expect(rendered).not.toContain("—");
       expect(rendered).not.toContain("–");
+    }
+
+    for (const spec of landingSpecs) {
+      expect(spec.label).not.toContain("—");
+      expect(spec.value).not.toContain("—");
+      expect(spec.label).not.toContain("–");
+      expect(spec.value).not.toContain("–");
     }
 
     for (const faq of landingFaqs) {

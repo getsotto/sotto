@@ -161,6 +161,8 @@ www.{$SOTTO_DOMAIN} {
 	redir /cli-secret-manager/ /cli-secret-manager permanent
 	redir /dotenv-alternative/ /dotenv-alternative permanent
 	redir /ci-cd-secret-manager/ /ci-cd-secret-manager permanent
+	redir /ai-agent-secrets/ /ai-agent-secrets permanent
+	redir /compare-secret-managers/ /compare-secret-managers permanent
 
 	# Keep private application, share-link, auth, and API paths out of search indexes even when
 	# linked externally (robots.txt stops crawling, X-Robots-Tag stops URL-only indexing).
