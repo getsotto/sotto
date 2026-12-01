@@ -36,6 +36,18 @@ def entry(**overrides):
     return value
 
 
+def access_purge(**overrides):
+    value = {
+        "format_version": 3,
+        "resource_kind": "access_organisation_purge",
+        "org_id": "organisation-1",
+        "registration": "ab" * 32,
+        "completed_at": "2026-10-06T00:00:00+00:00",
+    }
+    value.update(overrides)
+    return value
+
+
 class Journal(unittest.TestCase):
     def write(self, values):
         handle = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", delete=False)
@@ -162,6 +174,41 @@ class Journal(unittest.TestCase):
         self.assertIn("e.revision = r.expected_revision", sql)
         self.assertIn("p.owner_id = r.owner_id", sql)
         self.assertIn("p.created_at", sql)
+
+    def test_access_purge_receipts_can_share_a_journal_with_legacy_tombstones(self):
+        path = self.write([entry(), access_purge(), access_purge(registration="cd" * 32)])
+        parsed = replay.parse_journal(path)
+        self.assertIsInstance(parsed[0], replay.Entry)
+        self.assertEqual(parsed[1], replay.AccessPurge("organisation-1", "ab" * 32, "2026-10-06T00:00:00+00:00"))
+        self.assertEqual(parsed[2].registration, "cd" * 32)
+
+    def test_replay_counts_retention_tombstones_separately_from_access_receipts(self):
+        parsed = replay.parse_journal(self.write([entry(), access_purge()]))
+        with patch.object(
+            replay.subprocess,
+            "run",
+            return_value=type("Result", (), {"stdout": "INSERT 0 1\nDELETE 1\n1\n"})(),
+        ) as run:
+            self.assertEqual(replay.replay("postgres://localhost/restored", parsed), (1, 1))
+        self.assertIn("INSERT INTO access_purge_evidence", run.call_args.kwargs["input"])
+
+    def test_access_purge_receipts_require_a_registration_and_zoned_timestamp(self):
+        for invalid in (
+            access_purge(registration="ab"),
+            access_purge(completed_at="2026-10-06"),
+            access_purge(completed_at=None),
+            access_purge(outcome="deletion_pending"),
+            access_purge(org_id="other\norg"),
+            access_purge(format_version=3.0),
+        ):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    replay.parse_journal(self.write([invalid]))
+
+    def test_access_purge_scope_cannot_be_repeated_with_other_evidence(self):
+        path = self.write([access_purge(), access_purge(completed_at="2026-10-07T00:00:00+00:00")])
+        with self.assertRaisesRegex(ValueError, "repeats an Access purge"):
+            replay.parse_journal(path)
 
     def test_oversized_lines_are_rejected(self):
         path = self.write([entry(tombstone={"padding": "x" * replay.MAX_LINE_BYTES})])

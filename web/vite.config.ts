@@ -7,12 +7,16 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 import pkg from "./package.json" with { type: "json" };
-import { guidePages, landingFaqs, type SeoPageData } from "./src/seo/pages";
+import { guidePages, landingFaqs, landingSpecs, type SeoPageData } from "./src/seo/pages";
 import {
+  factsHtml,
   guideJsonLd,
   guideLinksHtml,
+  guideMarkdown,
   inlineHtml,
   landingJsonLd,
+  landingMarkdown,
+  llmsFullTxt,
   llmsTxt,
   snapshotFor,
 } from "./src/seo/snapshot";
@@ -118,9 +122,10 @@ function statusLink(url: string | undefined): string {
 // the build-time CSP bans both. The JSON-LD block in index.html is inert data rather than
 // an executable script, so script-src does not reach it.)
 // Machine-readable metadata (canonical address, social tags, structured data, crawler rules,
-// sitemap, llms.txt) carries the deployment's own origin from SOTTO_PUBLIC_URL at build time.
-// Illustrative copy keeps the hosted addresses verbatim, exactly as <Landing> renders them -
-// the transcript and quickstart are prose, not identity claims.
+// sitemap, llms.txt, llms-full.txt, Markdown twins) carries the deployment's own origin from
+// SOTTO_PUBLIC_URL at build time. Illustrative copy keeps the hosted addresses verbatim,
+// exactly as <Landing> renders them - the transcript and quickstart are prose, not identity
+// claims.
 function publicOrigin(): string {
   const raw = (process.env.SOTTO_PUBLIC_URL ?? "https://getsotto.co.uk").trim().replace(/\/+$/, "");
   if (!/^https?:\/\/[^/]+$/i.test(raw)) {
@@ -142,27 +147,58 @@ function buildDate(): string {
 // The disallowed paths mirror the Caddyfile @ratelimited/@api matchers and the client-side
 // routes (/app, /cloud, /s/, /auth/callback). Keep all four in sync with the routers in
 // crates/server/src/lib.rs - a new route needs a line here the same day.
-function robotsTxt(origin: string): string {
+const DISALLOWED_PATHS = [
+  "/app",
+  "/cloud",
+  "/s/",
+  "/auth",
+  "/integrations",
+  // /account is the authenticated API; the browser Cloud surface lives at /cloud.
+  "/account",
+  "/projects",
+  "/environments",
+  "/orgs",
+  "/machine",
+  "/billing",
+  "/shares",
+  "/community",
+  "/telemetry",
+  "/health",
+  "/ops",
+];
+
+// Explicit allow blocks for major AI search and retrieval crawlers so public docs,
+// guides, /llms.txt, /llms-full.txt, and Markdown twins stay unambiguously open while
+// private application and API surfaces remain disallowed.
+const AI_SEARCH_AGENTS = [
+  "OAI-SearchBot",
+  "ChatGPT-User",
+  "GPTBot",
+  "ClaudeBot",
+  "Claude-SearchBot",
+  "Claude-User",
+  "PerplexityBot",
+  "Perplexity-User",
+  "Google-Extended",
+  "Applebot-Extended",
+];
+
+function disallowRules(): string {
+  return DISALLOWED_PATHS.map((path) => `Disallow: ${path}`).join("\n");
+}
+
+export function robotsTxt(origin: string): string {
+  const rules = disallowRules();
+  const aiBlocks = AI_SEARCH_AGENTS.map(
+    (agent) => `User-agent: ${agent}\nAllow: /\n${rules}`,
+  ).join("\n\n");
   return `# Generated at build time by web/vite.config.ts - edit the template, not the built copy.
 # The paths below mirror the Caddyfile matchers; keep them in sync with crates/server/src.
 User-agent: *
 Allow: /
-Disallow: /app
-Disallow: /cloud
-Disallow: /s/
-Disallow: /auth
-# /account is the authenticated API; the browser Cloud surface lives at /cloud.
-Disallow: /account
-Disallow: /projects
-Disallow: /environments
-Disallow: /orgs
-Disallow: /machine
-Disallow: /billing
-Disallow: /shares
-Disallow: /community
-Disallow: /telemetry
-Disallow: /health
-Disallow: /ops
+${rules}
+
+${aiBlocks}
 
 Sitemap: ${origin}/sitemap.xml
 `;
@@ -202,9 +238,9 @@ Policy: https://github.com/getsotto/sotto/blob/main/SECURITY.md
 // Guide pages (/<slug>): one prerendered HTML file each, derived from the
 // finished index.html so every route ships the same CSP, SRI hashes, and
 // origin handling. Each file swaps the snapshot, head tags (title,
-// description, social, canonical, og:type), and structured data graph.
-// Replacements use function replacers throughout, so `$` sequences in future
-// copy can never be misread as replacement patterns.
+// description, social, canonical, og:type, markdown alternate), and structured
+// data graph. Replacements use function replacers throughout, so `$` sequences
+// in future copy can never be misread as replacement patterns.
 function escHead(text: string): string {
   return text
     .replace(/&/g, "&amp;")
@@ -233,6 +269,7 @@ function guideFile(
   origin: string,
   landingMount: string,
   page: SeoPageData,
+  lastmod: string,
 ): string {
   const url = `${origin}/${page.slug}`;
   const description = escHead(page.description);
@@ -284,6 +321,12 @@ function guideFile(
   );
   html = swapOnce(
     html,
+    /<link\s+rel="alternate"\s+type="text\/markdown"\s+title="Markdown version"\s+href="[^"]*"\s*\/>/,
+    `<link rel="alternate" type="text/markdown" title="Markdown version" href="${url}.md" />`,
+    "markdown alternate link",
+  );
+  html = swapOnce(
+    html,
     /<meta name="twitter:title" content="[^"]*" \/>/,
     `<meta name="twitter:title" content="${tabTitle}" />`,
     "twitter:title tag",
@@ -294,7 +337,11 @@ function guideFile(
     `<meta name="twitter:description" content="${description}" />`,
     "twitter:description tag",
   );
-  return swapOnce(html, JSON_LD_PATTERN, guideJsonLd(page, origin), "JSON-LD script");
+  return swapOnce(html, JSON_LD_PATTERN, guideJsonLd(page, origin, lastmod), "JSON-LD script");
+}
+
+function landingSpecsSnapshot(): string {
+  return `<section id="facts"><h2>At a glance</h2>${factsHtml(landingSpecs)}</section>`;
 }
 
 function landingFaqSnapshot(): string {
@@ -326,6 +373,8 @@ set DATABASE_URL (acme-api/dev)
 $ sotto run -- npm start
 ready on http://localhost:3000
 
+$ sotto login
+
 $ sotto push
 pushed acme-api/dev - revision 1
 
@@ -335,6 +384,7 @@ https://getsotto.co.uk/s/00112233445566778899aabbccddeeff#AAECAwQFBgcICQoLDA0ODx
 
 $ </code></pre>
 <section id="how"><h2>How it works</h2><ol class="steps"><li><strong>Encrypt locally.</strong> Your vault key is derived on your machine from your master password and secret key. Neither is ever sent anywhere.</li><li><strong>Sync ciphertext.</strong> The server stores and versions encrypted blobs. It never receives a plaintext value or a usable key, so there is nothing on it worth stealing.</li><li><strong>Decrypt on your devices.</strong> One Rust crypto core runs everywhere: the <a href="/cli-secret-manager">CLI secret manager</a> natively, the browser through WebAssembly, with golden vectors in CI proving both produce identical bytes.</li></ol><p>Teams work the same way: sharing an environment grants its key to a member (an X25519 sealed box), so access is cryptographic, not a permission bit on the server. Removing a member rotates the keys. Use Sotto as an encrypted <a href="/dotenv-alternative">dotenv alternative</a> locally, inject <a href="/ci-cd-secret-manager">CI/CD secrets</a> with expiring machine tokens, or send <a href="/one-time-secret-links">one-time secret links</a> that burn after reading.</p></section>
+${landingSpecsSnapshot()}
 <section id="trust"><h2>Should you trust this?</h2><p>Not blindly. Sotto is pre-1.0 and has <strong>not had a third-party cryptographic audit</strong> yet. You should know that before putting anything important in it. Here is what you can verify yourself, today:</p><ul><li>A published <a href="https://github.com/getsotto/sotto/blob/main/THREAT-MODEL.md">threat model</a> with explicit non-goals.</li><li>One shared crypto core: the CLI and the browser client run the same Rust code, held to byte-for-byte golden vectors in CI.</li><li>Sigstore-signed releases with a documented <a href="https://github.com/getsotto/sotto/blob/main/SECURITY.md">verification procedure</a>.</li><li>Telemetry is four anonymous fields, opt-out, and pinned by a unit test so it cannot quietly grow.</li><li>Apache-2.0, and self-hostable from one docker-compose.</li></ul><p>Honest guidance: use it for your team’s development and staging secrets today. Keep the production crown jewels where they are until the audit.</p></section>
 ${pricingSnapshot(cloudPricingVisible)}
 <section id="open-source"><h2>Open source</h2><p>Apache-2.0. One repo, one crypto core. Star it if Sotto saved you from pasting a <code>.env</code> into Slack; pick a good first issue if you want to help.</p><p class="community-actions"><a href="https://github.com/getsotto/sotto">Star on GitHub</a><a href="https://github.com/getsotto/sotto/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22">Good first issues</a><a href="https://github.com/getsotto/sotto/blob/main/CONTRIBUTING.md">Contributing</a></p></section>
@@ -367,6 +417,7 @@ function seoPrerenderPlugin(): Plugin {
         throw new Error('sotto-seo-prerender: <div id="root"></div> not found in index.html');
       }
       const origin = publicOrigin();
+      const lastmod = buildDate();
       const cloudPricingVisible = clientEnv.VITE_CLOUD_PRICING_VISIBLE === "true";
       const withSnapshot = html
         .replace(
@@ -378,7 +429,7 @@ function seoPrerenderPlugin(): Plugin {
       if (JSON_LD_PATTERN.test(withSnapshot)) {
         return withSnapshot.replace(
           JSON_LD_PATTERN,
-          () => landingJsonLd(origin, pkg.version, cloudPricingVisible),
+          () => landingJsonLd(origin, pkg.version, cloudPricingVisible, lastmod),
         );
       }
       return withSnapshot;
@@ -386,9 +437,27 @@ function seoPrerenderPlugin(): Plugin {
     generateBundle() {
       const origin = publicOrigin();
       const lastmod = buildDate();
+      const cloudPricingVisible = clientEnv.VITE_CLOUD_PRICING_VISIBLE === "true";
       this.emitFile({ type: "asset", fileName: "robots.txt", source: robotsTxt(origin) });
       this.emitFile({ type: "asset", fileName: "sitemap.xml", source: sitemapXml(origin, lastmod) });
-      this.emitFile({ type: "asset", fileName: "llms.txt", source: llmsTxt(origin) });
+      this.emitFile({ type: "asset", fileName: "llms.txt", source: llmsTxt(origin, pkg.version) });
+      this.emitFile({
+        type: "asset",
+        fileName: "llms-full.txt",
+        source: llmsFullTxt(origin, pkg.version, cloudPricingVisible),
+      });
+      this.emitFile({
+        type: "asset",
+        fileName: "index.md",
+        source: landingMarkdown(origin, pkg.version, cloudPricingVisible),
+      });
+      for (const page of guidePages) {
+        this.emitFile({
+          type: "asset",
+          fileName: `${page.slug}.md`,
+          source: guideMarkdown(page, origin),
+        });
+      }
       this.emitFile({
         type: "asset",
         fileName: ".well-known/security.txt",
@@ -401,10 +470,14 @@ function seoPrerenderPlugin(): Plugin {
     writeBundle(options) {
       const dir = options.dir ?? "dist";
       const origin = publicOrigin();
+      const lastmod = buildDate();
       const base = readFileSync(join(dir, "index.html"), "utf8");
       const landingMount = `<div id="root">${seoSnapshot(clientEnv.VITE_STATUS_URL, clientEnv.VITE_CLOUD_PRICING_VISIBLE === "true")}</div>`;
       for (const page of guidePages) {
-        writeFileSync(join(dir, `${page.slug}.html`), guideFile(base, origin, landingMount, page));
+        writeFileSync(
+          join(dir, `${page.slug}.html`),
+          guideFile(base, origin, landingMount, page, lastmod),
+        );
       }
     },
   };

@@ -1,0 +1,366 @@
+//! Read-only workflow facts scoped to an active Access organisation connection.
+
+use axum::extract::{Path, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::middleware;
+use axum::response::Response;
+use axum::routing::get;
+use axum::{Extension, Json, Router};
+use serde::Serialize;
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
+
+use crate::access_connections::{active_credential, Issuer};
+use crate::access_issuer::AccessIssuer;
+use crate::cloud_action_policy::{self, ActionClass, ShadowDecision};
+use crate::error::{Error, Result};
+use crate::org::Role;
+use crate::person_eligibility::{self, EligibilityState};
+use crate::state::AppState;
+
+pub(crate) fn routes(cloud_pilot: bool) -> Router<AppState> {
+    let routes = Router::new()
+        .route("/orgs/{org_id}/members/{user_id}", get(membership))
+        .route("/orgs/{org_id}/environments/{env_id}", get(ownership))
+        .route(
+            "/orgs/{org_id}/environments/{env_id}/members/{user_id}/readiness",
+            get(readiness),
+        )
+        .route(
+            "/orgs/{org_id}/environments/{env_id}/members/{user_id}/grant-status",
+            get(grant_status),
+        );
+    let routes = if cloud_pilot {
+        routes.route(
+            "/orgs/{org_id}/members/{user_id}/eligibility",
+            get(eligibility),
+        )
+    } else {
+        routes
+    };
+    routes.layer(middleware::map_response(async |mut response: Response| {
+        let unauthorized = response.status() == StatusCode::UNAUTHORIZED;
+        let headers = response.headers_mut();
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        if unauthorized {
+            headers.insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+        }
+        response
+    }))
+}
+
+#[derive(Serialize)]
+struct Membership {
+    role: Option<Role>,
+}
+
+#[derive(Serialize)]
+struct Ownership {
+    environment_belongs: bool,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct GrantStatus {
+    member: bool,
+    grant_present: bool,
+}
+
+#[derive(Serialize)]
+struct Readiness {
+    environment_belongs: bool,
+    #[serde(flatten)]
+    grant: GrantStatus,
+    reviewer_available: bool,
+}
+
+async fn snapshot(pool: &PgPool) -> Result<Transaction<'static, Postgres>> {
+    let mut tx = pool.begin().await?;
+    // Include credential validity and every returned fact in the same consistent view.
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+async fn authorised_snapshot(
+    pool: &PgPool,
+    issuer: &AccessIssuer,
+    org_id: &str,
+    headers: &HeaderMap,
+) -> Result<Transaction<'static, Postgres>> {
+    let (scheme, credential) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split_once(' '))
+        .ok_or(Error::Unauthorized)?;
+    if !scheme.eq_ignore_ascii_case("Bearer") || !credential.starts_with("sac_") {
+        return Err(Error::Unauthorized);
+    }
+
+    let mut tx = snapshot(pool).await?;
+    if !active_credential(&mut tx, issuer, org_id, credential).await? {
+        return Err(Error::Unauthorized);
+    }
+    Ok(tx)
+}
+
+async fn member_role(db: &mut PgConnection, org_id: &str, user_id: &str) -> Result<Option<Role>> {
+    let role: Option<String> = sqlx::query_scalar(
+        "SELECT role FROM organization_memberships WHERE org_id = $1 AND user_id = $2",
+    )
+    .bind(org_id)
+    .bind(user_id)
+    .fetch_optional(db)
+    .await?;
+    role.as_deref().map(Role::from_db).transpose()
+}
+
+async fn require_environment(db: &mut PgConnection, org_id: &str, env_id: &str) -> Result<()> {
+    let belongs: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM environments e JOIN projects p ON p.id = e.project_id
+                       WHERE e.id = $1 AND p.org_id = $2)",
+    )
+    .bind(env_id)
+    .bind(org_id)
+    .fetch_one(db)
+    .await?;
+    if !belongs {
+        return Err(Error::NotFound("environment not found".into()));
+    }
+    Ok(())
+}
+
+async fn grant_facts(
+    db: &mut PgConnection,
+    org_id: &str,
+    env_id: &str,
+    user_id: &str,
+) -> Result<GrantStatus> {
+    sqlx::query_as(
+        "SELECT m.user_id IS NOT NULL AS member, g.user_id IS NOT NULL AS grant_present
+         FROM environments e JOIN projects p ON p.id = e.project_id
+         LEFT JOIN organization_memberships m ON m.org_id = p.org_id AND m.user_id = $3
+         LEFT JOIN environment_grants g ON g.env_id = e.id AND g.user_id = m.user_id
+         WHERE p.org_id = $1 AND e.id = $2",
+    )
+    .bind(org_id)
+    .bind(env_id)
+    .bind(user_id)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(|| Error::NotFound("environment not found".into()))
+}
+
+async fn has_reviewer(db: &mut PgConnection, org_id: &str, user_id: &str) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM organization_memberships
+                       WHERE org_id = $1 AND user_id <> $2 AND role IN ('admin', 'owner'))",
+    )
+    .bind(org_id)
+    .bind(user_id)
+    .fetch_one(db)
+    .await?)
+}
+
+async fn membership(
+    State(app): State<AppState>,
+    Extension(issuer): Issuer,
+    Path((org_id, user_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<Membership>> {
+    let mut tx = authorised_snapshot(&app.pool, &issuer, &org_id, &headers).await?;
+    let role = member_role(&mut tx, &org_id, &user_id).await?;
+    tx.commit().await?;
+    Ok(Json(Membership { role }))
+}
+
+#[derive(Serialize)]
+struct Eligibility {
+    submit: bool,
+    review: bool,
+    read_history: bool,
+    withdraw_own: bool,
+}
+
+async fn eligibility(
+    State(app): State<AppState>,
+    Extension(issuer): Issuer,
+    Path((org_id, user_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<Eligibility>> {
+    let mut tx = authorised_snapshot(&app.pool, &issuer, &org_id, &headers).await?;
+    let role = member_role(&mut tx, &org_id, &user_id)
+        .await?
+        .ok_or_else(|| Error::NotFound("organisation member not found".into()))?;
+    // The existing eligibility evaluator acquires its own database connections.
+    tx.commit().await?;
+    let view = person_eligibility::load_view_for_policy(&app, &user_id).await?;
+    if view.state == EligibilityState::Unavailable {
+        return Err(Error::NotConfigured(
+            "Cloud eligibility is unavailable".into(),
+        ));
+    }
+    let allows =
+        |action| cloud_action_policy::decide(action, view.state) == ShadowDecision::Allowed;
+    Ok(Json(Eligibility {
+        submit: allows(ActionClass::AccessSubmit),
+        review: role.is_at_least(Role::Admin) && allows(ActionClass::AccessReview),
+        read_history: allows(ActionClass::AccessHistoryRead),
+        withdraw_own: allows(ActionClass::AccessWithdrawOwn),
+    }))
+}
+
+async fn ownership(
+    State(app): State<AppState>,
+    Extension(issuer): Issuer,
+    Path((org_id, env_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<Ownership>> {
+    let mut tx = authorised_snapshot(&app.pool, &issuer, &org_id, &headers).await?;
+    require_environment(&mut tx, &org_id, &env_id).await?;
+    tx.commit().await?;
+    Ok(Json(Ownership {
+        environment_belongs: true,
+    }))
+}
+
+async fn readiness(
+    State(app): State<AppState>,
+    Extension(issuer): Issuer,
+    Path((org_id, env_id, user_id)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<Readiness>> {
+    let mut tx = authorised_snapshot(&app.pool, &issuer, &org_id, &headers).await?;
+    let grant = grant_facts(&mut tx, &org_id, &env_id, &user_id).await?;
+    let reviewer_available = has_reviewer(&mut tx, &org_id, &user_id).await?;
+    tx.commit().await?;
+    Ok(Json(Readiness {
+        environment_belongs: true,
+        grant,
+        reviewer_available,
+    }))
+}
+
+async fn grant_status(
+    State(app): State<AppState>,
+    Extension(issuer): Issuer,
+    Path((org_id, env_id, user_id)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<GrantStatus>> {
+    let mut tx = authorised_snapshot(&app.pool, &issuer, &org_id, &headers).await?;
+    let grant = grant_facts(&mut tx, &org_id, &env_id, &user_id).await?;
+    tx.commit().await?;
+    Ok(Json(grant))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uuid::Uuid;
+
+    #[tokio::test]
+    async fn readiness_keeps_its_snapshot_when_grants_and_roles_change() {
+        let Some(pool) = crate::db::local_test_pool().await else {
+            return;
+        };
+        let org_id = Uuid::new_v4().to_string();
+        let env_id = Uuid::new_v4().to_string();
+        let requester = Uuid::new_v4().to_string();
+        let reviewer = Uuid::new_v4().to_string();
+
+        let mut fixture = pool.begin().await.unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, oauth_provider, oauth_subject)
+             VALUES ($1, 'github', $1), ($2, 'github', $2)",
+        )
+        .bind(&requester)
+        .bind(&reviewer)
+        .execute(&mut *fixture)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO organizations (id, enc_name) VALUES ($1, decode('01', 'hex'))")
+            .bind(&org_id)
+            .execute(&mut *fixture)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO organization_memberships (org_id, user_id, role)
+             VALUES ($1, $2, 'owner'), ($1, $3, 'admin')",
+        )
+        .bind(&org_id)
+        .bind(&requester)
+        .bind(&reviewer)
+        .execute(&mut *fixture)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO projects (id, owner_id, org_id, enc_name)
+             VALUES ($1, $2, $1, decode('01', 'hex'))",
+        )
+        .bind(&org_id)
+        .bind(&requester)
+        .execute(&mut *fixture)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO environments (id, project_id, enc_name)
+             VALUES ($1, $2, decode('01', 'hex'))",
+        )
+        .bind(&env_id)
+        .bind(&org_id)
+        .execute(&mut *fixture)
+        .await
+        .unwrap();
+        fixture.commit().await.unwrap();
+
+        let mut read = snapshot(&pool).await.unwrap();
+        let initial = grant_facts(&mut read, &org_id, &env_id, &requester)
+            .await
+            .unwrap();
+        assert!(initial.member);
+        assert!(!initial.grant_present);
+
+        let mut writer = pool.begin().await.unwrap();
+        sqlx::query(
+            "INSERT INTO environment_grants (env_id, user_id, enc_vault_key)
+             VALUES ($1, $2, decode('01', 'hex'))",
+        )
+        .bind(&env_id)
+        .bind(&requester)
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE organization_memberships SET role = 'member' WHERE org_id = $1 AND user_id = $2",
+        )
+        .bind(&org_id)
+        .bind(&reviewer)
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+        writer.commit().await.unwrap();
+
+        assert!(has_reviewer(&mut read, &org_id, &requester).await.unwrap());
+        read.commit().await.unwrap();
+        let mut fresh = snapshot(&pool).await.unwrap();
+        assert!(!has_reviewer(&mut fresh, &org_id, &requester).await.unwrap());
+        assert!(
+            grant_facts(&mut fresh, &org_id, &env_id, &requester)
+                .await
+                .unwrap()
+                .grant_present
+        );
+        fresh.commit().await.unwrap();
+
+        sqlx::query("DELETE FROM organizations WHERE id = $1")
+            .bind(&org_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM users WHERE id IN ($1, $2)")
+            .bind(&requester)
+            .bind(&reviewer)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+}
