@@ -16,8 +16,12 @@ fn sotto() -> Command {
     cmd
 }
 
+/// Runs from a fresh directory that is not a Sotto project, so a hidden project requirement
+/// cannot be satisfied by wherever the test harness happens to run.
 fn run_with_data_dir(data_dir: &Path, args: &[&str]) -> Output {
+    let cwd = tempfile::tempdir().unwrap();
     sotto()
+        .current_dir(cwd.path())
         .args(args)
         .env("SOTTO_DATA_DIR", data_dir)
         .output()
@@ -52,11 +56,32 @@ fn prints_the_override_on_its_own_line_without_creating_it() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn prints_non_utf8_override_bytes_unchanged() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let parent = tempfile::tempdir().unwrap();
+    let mut bytes = parent.path().as_os_str().as_bytes().to_vec();
+    bytes.extend_from_slice(b"/caf\xe9");
+    let data_dir = OsStr::from_bytes(&bytes);
+
+    let out = run_with_data_dir(Path::new(data_dir), &["data-dir"]);
+
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    let mut expected = bytes;
+    expected.push(b'\n');
+    assert_eq!(out.stdout, expected);
+}
+
 #[test]
 fn matches_the_library_resolver() {
     // Inherit this process's environment so the binary and the in-process resolver see the same
     // inputs, whether or not `SOTTO_DATA_DIR` is set.
+    let cwd = tempfile::tempdir().unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .current_dir(cwd.path())
         .arg("data-dir")
         .output()
         .expect("run sotto");
@@ -66,7 +91,11 @@ fn matches_the_library_resolver() {
             assert!(out.status.success(), "stderr: {}", stderr(&out));
             assert_eq!(stdout(&out), format!("{}\n", expected.display()));
         }
-        Err(_) => assert!(!out.status.success()),
+        Err(error) => {
+            assert!(!out.status.success());
+            assert!(out.stdout.is_empty(), "stdout: {}", stdout(&out));
+            assert_eq!(stderr(&out), format!("error: {error}\n"));
+        }
     }
 }
 
@@ -78,7 +107,7 @@ fn empty_override_fails_with_a_diagnostic() {
         .output()
         .expect("run sotto");
 
-    assert!(!out.status.success());
+    assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty(), "stdout: {}", stdout(&out));
     assert!(
         stderr(&out).contains("SOTTO_DATA_DIR is set but empty"),
