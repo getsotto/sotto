@@ -1491,6 +1491,8 @@ export async function fetchCommunity(): Promise<Community | null> {
 
 export interface AccessConnectionStatus {
   connection: "disconnected" | "active" | "registration_changed";
+  pilot_admitted?: boolean;
+  launch_url?: string;
   pending: {
     attempt_id: string;
     kind: "enable" | "rotate";
@@ -1506,7 +1508,24 @@ export async function fetchAccessConnection(orgId: string): Promise<AccessConnec
   const response = await request(accessConnectionPath(orgId), CREDS);
   if (response.status === 404) return null;
   if (!response.ok) throw new Error("Could not load the Access connection. Try again.");
-  return readBody(() => response.json());
+  const status = await readBody(() => response.json()) as AccessConnectionStatus;
+  if (status.launch_url) status.launch_url = safeAccessUrl(status.launch_url);
+  return status;
+}
+
+function safeAccessUrl(value: string): string {
+  const url = new URL(value);
+  if (url.protocol !== "https:" || url.username || url.password) {
+    throw new Error("The Access link must use HTTPS and contain no credentials.");
+  }
+  return url.href;
+}
+
+export async function fetchAccessPilotEntry(orgId: string): Promise<string | null> {
+  const response = await request(`/integrations/access/v1/orgs/${encodeURIComponent(orgId)}/entry`, CREDS);
+  if (!response.ok) return null;
+  const data = await readBody(() => response.json()) as { launch_url: string };
+  return safeAccessUrl(data.launch_url);
 }
 
 export async function startAccessConnection(
@@ -1514,11 +1533,10 @@ export async function startAccessConnection(
   action: "enable" | "rotate",
 ): Promise<{ attemptId: string; url: string }> {
   const response = await request(`${accessConnectionPath(orgId)}/${action}`, { ...CREDS, method: "POST" });
+  if (response.status === 402) throw new Error("Your current Sotto Cloud eligibility does not allow this setup change.");
   if (!response.ok) throw new Error("Could not start Access setup. Refresh the connection and try again.");
   const data = await readBody(() => response.json()) as { attempt_id: string; handoff_url: string };
-  const url = new URL(data.handoff_url);
-  if (url.protocol !== "https:") throw new Error("The Access setup link must use HTTPS.");
-  return { attemptId: data.attempt_id, url: url.href };
+  return { attemptId: data.attempt_id, url: safeAccessUrl(data.handoff_url) };
 }
 
 export async function disconnectAccessConnection(orgId: string): Promise<void> {
