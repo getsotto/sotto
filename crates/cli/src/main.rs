@@ -337,6 +337,12 @@ Values are imported literally: $OTHER and ${OTHER} are not expanded, and an inli
         #[command(subcommand)]
         command: Option<ThemeCommand>,
     },
+    /// Print the data directory holding global config, themes and the local store.
+    #[command(
+        name = "data-dir",
+        long_about = "Print the data directory holding global config, themes and the local store.\n\nThe path is SOTTO_DATA_DIR when set, otherwise the operating system default. It is printed on its own line and works before a project is initialised; the directory is not created."
+    )]
+    DataDir,
 }
 
 #[derive(Subcommand)]
@@ -531,6 +537,13 @@ fn run() -> Result<()> {
     // Completions need neither the store nor the keychain - handle before touching either.
     if let Some(Command::Completions { shell }) = &cli.command {
         clap_complete::generate(*shell, &mut Cli::command(), "sotto", &mut io::stdout());
+        return Ok(());
+    }
+
+    // The data directory lookup is pure path resolution: handle it before the store, keychain or
+    // theme config are touched, so it works in a fresh environment and never creates the directory.
+    if let Some(Command::DataDir) = &cli.command {
+        println!("{}", sotto_cli::paths::data_dir()?.display());
         return Ok(());
     }
 
@@ -1028,6 +1041,7 @@ fn run() -> Result<()> {
         },
         Command::Completions { .. } => unreachable!("completions are handled before store init"),
         Command::Theme { .. } => unreachable!("theme commands are handled before store init"),
+        Command::DataDir => unreachable!("data-dir is handled before store init"),
     }
 }
 
