@@ -3,7 +3,8 @@ info:
   title: Sotto Access integration
   version: 0.1.0
   description: >
-    Self-hosted Access connections and read-only workflow metadata. Configure a setup callback to enable these routes.
+    Access connections and read-only workflow metadata. Configure a setup callback to enable these routes.
+    Cloud pilot eligibility requires separate deployment configuration.
     Sotto issues identity through its separate OpenID Connect issuer.
 servers:
   - url: /integrations/access/v1
@@ -31,7 +32,7 @@ paths:
         - sessionCookie: []
       responses:
         '204':
-          description: Active and staged credentials are revoked.
+          description: Active and staged credentials are revoked by a current owner, including after Cloud eligibility ends.
         default: { $ref: '#/components/responses/Failure' }
   /orgs/{org_id}/connection-status:
     parameters:
@@ -178,6 +179,33 @@ paths:
               schema: { $ref: '#/components/schemas/Membership' }
         '401': { $ref: '#/components/responses/MetadataUnauthorised' }
         default: { $ref: '#/components/responses/MetadataFailure' }
+  /orgs/{org_id}/members/{user_id}/eligibility:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+      - $ref: '#/components/parameters/User'
+    get:
+      operationId: getAccessCloudEligibility
+      description: >-
+        Available on a configured Cloud pilot deployment with an active organisation connection.
+        Returns the current decision for the named member. Access must also authorise the specific
+        request, including current role, requester identity and whether it is open. Evaluate
+        again before each protected read or change. Errors supply no permission.
+      security:
+        - accessCredential: []
+      responses:
+        '200':
+          description: Decisions for the current member.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CloudEligibility' }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        '404':
+          description: Actor is outside the organisation or Cloud pilot eligibility is unconfigured.
+        '503': { $ref: '#/components/responses/MetadataFailure' }
+        default: { $ref: '#/components/responses/MetadataFailure' }
   /orgs/{org_id}/environments/{env_id}:
     parameters:
       - $ref: '#/components/parameters/Organisation'
@@ -298,6 +326,22 @@ components:
       description: RFC 9530 SHA-256 digest of the exact JSON bytes.
       schema: { type: string }
   schemas:
+    CloudEligibility:
+      type: object
+      required: [submit, review, read_history, withdraw_own]
+      properties:
+        submit:
+          type: boolean
+          description: The actor can submit while eligible for collaboration.
+        review:
+          type: boolean
+          description: The actor is eligible for collaboration and has a current admin or owner role.
+        read_history:
+          type: boolean
+          description: The actor can read authorised history during collaboration or the export window.
+        withdraw_own:
+          type: boolean
+          description: The actor can withdraw their own open request during collaboration or the export window.
     Membership:
       type: object
       additionalProperties: false
@@ -441,7 +485,7 @@ components:
         Cache-Control:
           schema: { type: string, const: no-store }
         X-Sotto-Error-Code:
-          schema: { type: string, examples: [internal_error] }
+          schema: { type: string, examples: [internal_error, unavailable] }
       content:
         text/plain:
           schema: { type: string }
