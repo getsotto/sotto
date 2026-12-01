@@ -236,6 +236,17 @@ class Client:
         signature = base64.b64encode(self.sign(base.encode(), key)).decode()
         return {**headers, "Signature-Input": f"fixture={params}", "Signature": f"fixture=:{signature}:"}
 
+    def signed_post(self, path, payload, status, outcome=None, **proof_options):
+        body = json.dumps(payload).encode()
+        signature = self.proof("POST", path, body, **proof_options)
+        headers, content = self.request(path, status, "POST", signature, body)
+        if outcome is not None:
+            assert headers["X-Sotto-Error-Code"] == outcome
+        if status == 200:
+            assert headers["Cache-Control"] == "no-store"
+            return json.loads(content)
+        return None
+
 
 def redirect_query(headers):
     return urllib.parse.parse_qs(urllib.parse.urlsplit(headers["Location"]).query)
@@ -365,16 +376,7 @@ def check_connections(client, container):
         assert url.path == "/access/setup" and not url.query and data["expires_in"] == 600
         return data["attempt_id"], urllib.parse.parse_qs(url.fragment)["code"][0]
 
-    def signed(path, payload, status, outcome=None, **proof_options):
-        body = json.dumps(payload).encode()
-        signature = client.proof("POST", path, body, **proof_options)
-        headers, content = client.request(path, status, "POST", signature, body)
-        if outcome is not None:
-            assert headers["X-Sotto-Error-Code"] == outcome
-        if status == 200:
-            assert headers["Cache-Control"] == "no-store"
-            return json.loads(content)
-        return None
+    signed = client.signed_post
 
     def check_credential(credential, expected, scope=org_id):
         client.request(f"{base}/orgs/{scope}/members/{owner_id}", expected, headers={
@@ -695,6 +697,60 @@ def check_workflow_metadata(client, db, org, other_org, owner, owner_id, member_
     print("passed: scoped membership, ownership, readiness and grant status through Caddy")
 
 
+def check_upgrade(client, configured, restart):
+    owner, owner_id = client.login("fixture-alice")
+    member, member_id = client.login("fixture-bob")
+    org, project, env = (str(uuid.uuid4()) for _ in range(3))
+
+    def post(path, status, payload):
+        return client.request(path, status, "POST", {**owner, "Content-Type": "application/json"},
+                              json.dumps(payload).encode())
+
+    post("/orgs", 201, {"id": org, "enc_name": "AQID", "enc_org_key": "AQID"})
+    post(f"/orgs/{org}/members", 201, {"user_id": member_id, "role": "member"})
+    post("/projects", 201, {"id": project, "org_id": org, "enc_name": "AQID"})
+    post(f"/projects/{project}/environments", 201, {"id": env, "enc_name": "AQID", "enc_vault_key": "AQID"})
+    post(f"/environments/{env}/grants", 200, {"user_id": member_id, "enc_vault_key": "BAUG"})
+
+    discovery = PRODUCTION_PREFIX + "/.well-known/openid-configuration"
+    base = "/integrations/access/v1"
+    if configured:
+        _, reply = client.request(f"{base}/orgs/{org}/connection/enable", 200, "POST", owner)
+        handoff = json.loads(reply)
+        code = urllib.parse.parse_qs(urllib.parse.urlsplit(handoff["handoff_url"]).fragment)["code"][0]
+        attempts = base + "/connection-attempts"
+        staged = client.signed_post(attempts + "/redeem", {"code": code}, 200)
+        assert staged["org_id"] == org and staged["attempt_id"] == handoff["attempt_id"]
+        attempt = attempts + "/" + staged["attempt_id"]
+        credential = {"credential": staged["credential"]}
+        client.signed_post(attempt + "/verify", credential, 204)
+        receipt = client.signed_post(attempt + "/confirm", credential, 200)
+
+    restart()
+
+    _, me = client.request("/auth/me", 200, headers=member)
+    assert json.loads(me)["user_id"] == member_id
+    _, grant = client.request(f"/environments/{env}/grant", 200, headers=member)
+    assert json.loads(grant)["enc_vault_key"] == "BAUG"
+    assert client.login("fixture-alice")[1] == owner_id
+    post(f"/environments/{env}/grants", 200, {"user_id": member_id, "enc_vault_key": "BwgJ"})
+    _, grant = client.request(f"/environments/{env}/grant", 200, headers=member)
+    assert json.loads(grant)["enc_vault_key"] == "BwgJ"
+    if configured:
+        _, document = client.request(discovery, 200)
+        assert json.loads(document)["issuer"] == client.issuer
+        assert client.signed_post(attempt + "/confirm", credential, 200) == receipt
+        check_status(client, org, "connected")
+        _, role = client.request(f"{base}/orgs/{org}/members/{member_id}", 200,
+                                 headers={"Authorization": "Bearer " + credential["credential"]})
+        assert json.loads(role)["role"] == "member"
+        print("passed: configured upgrade retained the connection receipt, credential and member scope")
+    else:
+        client.request(discovery, 404)
+        client.request(f"{base}/orgs/{org}/connection", 404, headers=owner)
+    print("passed: pre-upgrade session and direct grant survived, fresh login and direct sharing succeeded")
+
+
 def terminate(signum, _frame):
     raise SystemExit(128 + signum)
 
@@ -711,6 +767,8 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="exercise the fixture through Caddy and exit")
     mode.add_argument("--check-default", action="store_true", help="prove the default build has no fixture routes")
+    mode.add_argument("--check-upgrade", type=Path, metavar="PREVIOUS_SERVER",
+                      help="seed the previous mock OAuth binary and upgrade its database in place")
     args = parser.parse_args()
     if args.connection_lifecycle and not (args.production_issuer and args.check):
         parser.error("--connection-lifecycle requires --production-issuer --check")
@@ -718,8 +776,8 @@ def main():
         parser.error("--issuer-key-overlap requires --production-issuer")
     if args.production_issuer and args.check_default:
         parser.error("--check-default must run without issuer configuration")
-    if args.check and not __debug__:
-        parser.error("--check requires Python assertions to be enabled")
+    if (args.check or args.check_upgrade) and not __debug__:
+        parser.error("protocol checks require Python assertions to be enabled")
 
     signal.signal(signal.SIGTERM, terminate)
     with tempfile.TemporaryDirectory(prefix="sotto-access-protocol-") as temp, contextlib.ExitStack() as stack:
@@ -751,11 +809,13 @@ def main():
                 "SOTTO_ACCESS_ISSUER_PREVIOUS_PUBLIC_KEY_FILE":
                     str(directory / "previous-issuer.pub.pem") if args.issuer_key_overlap else "",
             })
-        if args.connection_lifecycle:
+        if args.connection_lifecycle or (args.check_upgrade and args.production_issuer):
             env["SOTTO_ACCESS_SETUP_CALLBACK_URL"] = urllib.parse.urljoin(args.callback, "/access/setup")
+        if args.connection_lifecycle:
             env["SOTTO_ORGANISATION_DELETION_WORKER_ENABLED"] = "1"
         config = edge_config(args.caddy, directory, env, edge_port)
-        server = start(stack, [str(args.server.resolve())], env, directory / "server.log")
+        initial = args.check_upgrade or args.server
+        server = start(stack, [str(initial.resolve())], env, directory / "server.log")
         caddy = start(stack, [args.caddy, "run", "--config", str(config)], env, directory / "caddy.log")
 
         def ready():
@@ -769,7 +829,19 @@ def main():
                 return False
 
         wait_for("Sotto and Caddy", ready)
-        if args.check_default:
+        if args.check_upgrade:
+            def restart():
+                nonlocal server
+                server.terminate()
+                server.wait(timeout=10)
+                server = start(stack, [str(args.server.resolve())], env, directory / "candidate.log")
+                wait_for("upgraded Sotto", ready)
+                applied = output("docker", "exec", container, "psql", "-U", "postgres", "-Atc",
+                                 "SELECT count(*) FROM _sqlx_migrations WHERE version BETWEEN 77 AND 79 AND success")
+                assert applied.strip() == b"3", "Access migrations were not applied"
+
+            check_upgrade(client, args.production_issuer, restart)
+        elif args.check_default:
             client.request(PREFIX + "/.well-known/openid-configuration", 404)
             client.request(PREFIX + "/jwks", 404)
             client.request(PREFIX + "/authorize", 404)
