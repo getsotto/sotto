@@ -164,9 +164,9 @@ www.{$SOTTO_DOMAIN} {
 	redir /ai-agent-secrets/ /ai-agent-secrets permanent
 	redir /compare-secret-managers/ /compare-secret-managers permanent
 
-	# Keep private application, share-link, auth, and API paths out of search indexes even when
-	# linked externally (robots.txt stops crawling, X-Robots-Tag stops URL-only indexing).
-	@noindex path /app /app/* /cloud /cloud/* /s/* /auth/* /account /account/* /projects /projects/* /environments/* /orgs /orgs/* /machine/* /billing/* /shares /shares/* /community /telemetry/* /health /health/* /ops/* /webhooks/*
+	# Keep private application, share-link, auth, integration, and API paths out of search indexes
+	# even when linked externally (robots.txt stops crawling, X-Robots-Tag stops URL-only indexing).
+	@noindex path /app /app/* /cloud /cloud/* /s/* /auth/* /integrations /integrations/* /account /account/* /projects /projects/* /environments/* /orgs /orgs/* /machine/* /billing/* /shares /shares/* /community /telemetry/* /health /health/* /ops/* /webhooks/*
 	header @noindex X-Robots-Tag "noindex, nofollow"
 
 	# Everything else is the SPA, including client-side routes (/, /app, /s/:token, /auth/callback).
@@ -178,10 +178,26 @@ www.{$SOTTO_DOMAIN} {
 		try_files {path} {path}.html /index.html
 		file_server
 
+		# Explicit UTF-8 media types for AI-crawler plain-text and Markdown endpoints (scoped to
+		# files that exist on disk and deferred past file_server's default MIME lookup), plus a
+		# Link discovery header on public HTML routes pointing to /llms.txt.
+		@llms_txt {
+			path /llms.txt /llms-full.txt
+			file
+		}
+		header @llms_txt >Content-Type "text/plain; charset=utf-8"
+		@markdown_twin {
+			path /*.md
+			file
+		}
+		header @markdown_twin >Content-Type "text/markdown; charset=utf-8"
+		@public_docs not path /app /app/* /cloud /cloud/* /s/* /auth/* /integrations /integrations/* /assets/* /favicon* /icon-* /apple-touch-icon.png /og-image.png /github-social-preview.png /mark-* /site.webmanifest /robots.txt /sitemap.xml /llms.txt /llms-full.txt /*.md /.well-known/*
+		header @public_docs Link `</llms.txt>; rel="alternate"; type="text/plain"`
+
 		# Caching: Vite's content-hashed assets never change under the same name, so they may be
 		# cached forever; static brand images and icons cache for a day; everything else
-		# (HTML, robots.txt, sitemap.xml, llms.txt) revalidates each load via ETag so a deploy
-		# is visible on the next refresh. `?` = set only if unset.
+		# (HTML, robots.txt, sitemap.xml, llms.txt, llms-full.txt, *.md) revalidates each load via
+		# ETag so a deploy is visible on the next refresh. `?` = set only if unset.
 		@hashed path /assets/*
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
 		@static_media path /og-image.png /github-social-preview.png /icon-*.png /favicon* /apple-touch-icon.png /mark-*.svg /site.webmanifest
