@@ -101,7 +101,9 @@ fn matches_the_library_resolver() {
 
 #[test]
 fn empty_override_fails_with_a_diagnostic() {
+    let cwd = tempfile::tempdir().unwrap();
     let out = sotto()
+        .current_dir(cwd.path())
         .arg("data-dir")
         .env("SOTTO_DATA_DIR", "")
         .output()
