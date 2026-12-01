@@ -469,14 +469,26 @@ fn draw_help_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
     app.help_max_scroll.set(max_scroll);
     let scroll = app.help_scroll_clamped();
 
-    let title_text = if scroll > 0 && scroll < max_scroll {
-        " Keyboard Shortcuts (↑/↓ more) "
+    let hint = if scroll > 0 && scroll < max_scroll {
+        Some("↑/↓ more")
     } else if scroll > 0 {
-        " Keyboard Shortcuts (↑ more) "
+        Some("↑ more")
     } else if scroll < max_scroll {
-        " Keyboard Shortcuts (↓ more) "
+        Some("↓ more")
     } else {
-        " Keyboard Shortcuts "
+        None
+    };
+    let title_width = popup_width.saturating_sub(2) as usize;
+    let title_text = match hint {
+        None => " Keyboard Shortcuts ".to_string(),
+        Some(hint) => [
+            format!(" Keyboard Shortcuts ({hint}) "),
+            format!(" Shortcuts ({hint}) "),
+            format!(" ({hint}) "),
+        ]
+        .into_iter()
+        .find(|title| title.chars().count() <= title_width)
+        .unwrap_or_else(|| " Keyboard Shortcuts ".to_string()),
     };
 
     let block = Block::default()
@@ -1488,9 +1500,14 @@ mod tests {
         assert!(screen.contains("Move selection up"));
         assert!(screen.contains("Keyboard Shortcuts (↓ more)"));
 
-        press(&mut tui_app, KeyCode::Down);
-        press(&mut tui_app, KeyCode::Down);
+        let screen = press(&mut tui_app, KeyCode::Down);
+        assert_eq!(tui_app.help_scroll, 1);
+        assert!(!screen.contains("Move selection up"));
+        assert!(screen.contains("Move selection down"));
+        let screen = press(&mut tui_app, KeyCode::Down);
         assert_eq!(tui_app.help_scroll, 2);
+        assert!(!screen.contains("Move selection down"));
+        assert!(screen.contains("Jump to top / bottom"));
         assert_eq!(tui_app.selected_filtered_index, 1);
 
         let screen = press(&mut tui_app, KeyCode::Esc);
@@ -1508,6 +1525,8 @@ mod tests {
         let (store, keychain, config) = unlocked();
         let theme = Theme::default();
         let app = App::new(&store, &keychain);
+        app.set(&config, "KEY_00", b"a").unwrap();
+        app.set(&config, "KEY_01", b"b").unwrap();
 
         let mut tui_app = TuiApp::new(&app, &store, config, &theme).unwrap();
         tui_app.show_help = true;
@@ -1520,9 +1539,26 @@ mod tests {
         terminal.draw(|f| draw(f, &tui_app)).unwrap();
         let screen = screen_text(&terminal);
         assert_eq!(tui_app.help_scroll, 0);
+        assert_eq!(tui_app.selected_filtered_index, 0);
         assert!(screen.contains("Move selection up"));
         assert!(screen.contains("Press Esc or ? to close"));
         assert!(!screen.contains("more)"));
+    }
+
+    #[test]
+    fn help_modal_scroll_hint_fits_narrow_popup() {
+        let (store, keychain, config) = unlocked();
+        let theme = Theme::default();
+        let app = App::new(&store, &keychain);
+
+        let mut tui_app = TuiApp::new(&app, &store, config, &theme).unwrap();
+        tui_app.show_help = true;
+
+        let mut terminal = Terminal::new(TestBackend::new(28, 16)).unwrap();
+        terminal.draw(|f| draw(f, &tui_app)).unwrap();
+        let screen = screen_text(&terminal);
+        assert!(!screen.contains("Keyboard Shortcuts (↓ more)"));
+        assert!(screen.contains("(↓ more)"));
     }
 
     #[test]
