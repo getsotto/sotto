@@ -105,3 +105,19 @@ The check establishes a self hosted connection, then restarts the server in
 Cloud pilot mode with the same registration and database. It exercises paid,
 export only, expired and unavailable coverage, revoked membership, wrong
 organisation and owner disconnect with Access offline.
+
+## Rehearse Cloud enrolment and entry
+
+Run the production issuer check with the opt-in scenario.
+
+```sh
+cargo build --locked -p sotto-server --features e2e-mock-oauth
+scripts/access-protocol-fixture --server target/debug/sotto-server \
+  --caddy /tmp/sotto-fixture-caddy --production-issuer --check-cloud-eligibility
+```
+
+The disposable fixture starts with an empty list and then admits one of two
+organisations. It checks owner enrolment, current eligibility at confirmation,
+the member entry URL and OpenID Connect exchange. The signed setup requests
+use the same protocol as Access. Removing the organisation from the list
+pauses the entry and metadata calls while preserving owner disconnect.
