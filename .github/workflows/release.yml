@@ -116,8 +116,10 @@ jobs:
         with:
           merge-multiple: true
 
-      - name: Checksums
-        run: sha256sum sotto-*.tar.gz sotto-*.zip > SHA256SUMS
+      - name: Prepare the Access contract and release checksums
+        run: |
+          cp contracts/access/v1.openapi.yaml sotto-access-v1.openapi.yaml
+          sha256sum sotto-*.tar.gz sotto-*.zip sotto-access-v1.openapi.yaml > SHA256SUMS
 
       - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
 
@@ -126,7 +128,7 @@ jobs:
       - name: Sign artefacts
         run: |
           set -euo pipefail
-          for f in sotto-*.tar.gz sotto-*.zip SHA256SUMS; do
+          for f in sotto-*.tar.gz sotto-*.zip sotto-access-v1.openapi.yaml SHA256SUMS; do
             cosign sign-blob --yes --bundle "$f.sigstore.json" "$f"
           done
 
@@ -147,4 +149,4 @@ jobs:
             --repo "${{ github.repository }}" \
             --title "sotto $RELEASE_TAG" \
             --notes-file "$notes_file" \
-            sotto-*.tar.gz sotto-*.zip SHA256SUMS ./*.sigstore.json
+            sotto-*.tar.gz sotto-*.zip sotto-access-v1.openapi.yaml SHA256SUMS ./*.sigstore.json
