@@ -175,20 +175,18 @@ fn require_pilot_admission(issuer: &AccessIssuer, org_id: &str) -> Result<()> {
     Ok(())
 }
 
-async fn require_pilot_owner_eligibility(
+async fn require_pilot_eligibility(
     app: &AppState,
+    tx: &mut Tx<'_>,
     issuer: &AccessIssuer,
     org_id: &str,
     user_id: &str,
 ) -> Result<()> {
-    let member = org::access(&app.pool, org_id, user_id).await?;
-    if member.role() != Role::Owner {
-        return Err(Error::Forbidden("organisation owner required".into()));
+    if !issuer.cloud_pilot() {
+        return Ok(());
     }
-    member.require_write()?;
     require_pilot_admission(issuer, org_id)?;
-    // Eligibility uses the pool. Finish that read before locking the organisation.
-    let view = crate::person_eligibility::load_view_for_policy(app, user_id).await?;
+    let view = crate::person_eligibility::load_view_for_policy_write(app, tx, user_id).await?;
     if view.state == crate::person_eligibility::EligibilityState::Unavailable {
         return Err(Error::NotConfigured(
             "Cloud eligibility is unavailable".into(),
@@ -210,13 +208,11 @@ async fn begin(
     org_id: String,
     rotating: bool,
 ) -> Result<JsonResponse<Handoff>> {
-    if issuer.cloud_pilot() {
-        require_pilot_owner_eligibility(&app, &issuer, &org_id, &who.user_id).await?;
-    }
     let mut tx = app.pool.begin().await?;
     owner(&mut tx, &org_id, &who.user_id)
         .await?
         .require_write()?;
+    require_pilot_eligibility(&app, &mut tx, &issuer, &org_id, &who.user_id).await?;
     let current = connection(&mut tx, &org_id).await?;
     let current_attempt = current
         .as_ref()
@@ -588,25 +584,6 @@ async fn confirm(
     let input: CredentialProof = signed_body(&app, &issuer, request, target).await?;
     let registration = issuer.connection_registration();
     let hash = hash_token(&input.credential);
-    // A replay of an already active receipt only needs the active credential. Completing
-    // a staged opt-in still requires current owner eligibility, outside the locked transaction.
-    let mut eligible_to_activate = !issuer.cloud_pilot();
-    if issuer.cloud_pilot() {
-        let staged: Option<(String, String)> = sqlx::query_as(
-            "SELECT org_id, owner_id FROM access_connection_attempts
-             WHERE id = $1 AND registration = $2 AND staged_hash = $3 AND verified
-             AND expires_at > clock_timestamp()",
-        )
-        .bind(&id)
-        .bind(&registration)
-        .bind(&hash)
-        .fetch_optional(&app.pool)
-        .await?;
-        if let Some((org_id, owner_id)) = staged {
-            require_pilot_owner_eligibility(&app, &issuer, &org_id, &owner_id).await?;
-            eligible_to_activate = true;
-        }
-    }
     let mut tx = app.pool.begin().await?;
     let attempt = locked_attempt(&mut tx, &registration, &id).await?;
     let current = connection(&mut tx, &attempt.org_id).await?;
@@ -633,10 +610,8 @@ async fn confirm(
     if attempt.staged_hash.as_ref() != Some(&hash) {
         return Err(Error::Unauthorized);
     }
-    if !eligible_to_activate {
-        return Err(invalid_attempt());
-    }
     require_attempt_owner(&mut tx, &issuer, &attempt).await?;
+    require_pilot_eligibility(&app, &mut tx, &issuer, &attempt.org_id, &attempt.owner_id).await?;
     let active = current.filter(|row| row.active_attempt_id.is_some());
     let connection_id = match (attempt.rotating, active) {
         (true, Some(row)) => row.id,
