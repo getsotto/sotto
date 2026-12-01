@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import {
   disconnectAccessConnection,
   fetchAccessConnection,
+  fetchAccessPilotEntry,
   startAccessConnection,
   type AccessConnectionStatus,
 } from "./api";
@@ -63,10 +64,13 @@ export function AccessConnectionPanel({ orgId, deleting }: { orgId: string; dele
         {pending && (pending.state === "expired"
           ? ". Setup expired. Start again to continue." : ". Waiting for Access to confirm setup.")}
       </p>}
-      {handoff && <p><a href={handoff.url} rel="noreferrer">Continue in Access</a></p>}
+      {status?.pilot_admitted === false && <p>This organisation is outside the Sotto Access Cloud pilot.</p>}
+      {status?.launch_url && !deleting && <p><a href={status.launch_url} rel="noreferrer">Open Sotto Access</a></p>}
+      {handoff && status?.pilot_admitted !== false && !deleting &&
+        <p><a href={handoff.url} rel="noreferrer">Continue in Access</a></p>}
       {error && <p role="alert">{error}</p>}
       <div className="row">
-        {status !== null && <button disabled={busy || deleting} onClick={() => void change(connected ? "rotate" : "enable")}>
+        {status !== null && status.pilot_admitted !== false && <button disabled={busy || deleting} onClick={() => void change(connected ? "rotate" : "enable")}>
           {pending ? "Restart setup" : connected ? "Rotate credential" : "Enable Access"}
         </button>}
         {(connected || pending) && <button disabled={busy} onClick={() => {
@@ -76,4 +80,19 @@ export function AccessConnectionPanel({ orgId, deleting }: { orgId: string; dele
       </div>
     </section>
   );
+}
+
+
+export function AccessPilotEntry({ orgId }: { orgId: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void fetchAccessPilotEntry(orgId).then(
+      (destination) => { if (!cancelled) setUrl(destination); },
+      () => { if (!cancelled) setUrl(null); },
+    );
+    return () => { cancelled = true; };
+  }, [orgId]);
+
+  return url && <p><a href={url} rel="noreferrer">Open Sotto Access</a></p>;
 }

@@ -36,10 +36,22 @@ Set `SOTTO_CLOUD_ACCESS_PILOT=1` in `deploy/.env` when using production
 Compose. Keep the issuer registration and setup callback in the override's
 `access-issuer.env` file. Compose passes the flag to the server and defaults to
 `0`. For deployments without Compose, set the flag in the Sotto server environment.
-Cloud setup and routine rotation routes become available when the separate
-pilot entry supports enrolling organisations. The eligibility route serves an
-existing active connection. Self hosted deployments keep the existing setup and
-metadata contract.
+Set `SOTTO_CLOUD_ACCESS_PILOT_ORGS` in the same environment to the comma
+separated organisation IDs admitted by the operator. The default list is
+empty. Restart Sotto to apply list changes. Self hosted deployments keep the
+existing setup and metadata contract.
+
+An eligible current owner selects **Enable Access** on the organisation's team
+panel and completes the handoff in Access. The confirmed connection records
+the organisation's opt-in. Starting or confirming enrolment or a rotation
+requires collaboration eligibility. Owners can still disconnect after loss
+of coverage or admission.
+
+Current members can use **Open Sotto Access** after confirmation. The link
+opens that organisation's connection page on the registered Access origin.
+Access runs its existing sign-in flow and checks membership again. Removing an
+organisation from the list pauses launch and metadata access. Keep the issuer
+registration and pilot flag configured so owners can still revoke credentials.
 
 For each protected Access read or action, query
 `GET /integrations/access/v1/orgs/{org_id}/members/{user_id}/eligibility` with
