@@ -263,6 +263,8 @@ jobs:
             --postgres-image "$postgres_image" --production-issuer --connection-lifecycle --check
           scripts/access-protocol-fixture --server target/debug/sotto-server --caddy "$caddy_bin" \
             --postgres-image "$postgres_image" --production-issuer --issuer-key-overlap --check
+          scripts/access-protocol-fixture --server target/debug/sotto-server --caddy "$caddy_bin" \
+            --postgres-image "$postgres_image" --production-issuer --check-cloud-eligibility
       - name: Server authorisation and transaction assurance
         # Select the same packages as the step above. The CLI enables reqwest's blocking feature,
         # so naming the server alone resolves different features and recompiles the server just
