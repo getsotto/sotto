@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use axum::extract::{OriginalUri, Path, Request, State};
 use axum::http::{header, HeaderMap, StatusCode, Uri};
+use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -26,18 +27,21 @@ type Tx<'a> = Transaction<'a, Postgres>;
 type JsonResponse<T> = ([(header::HeaderName, &'static str); 1], Json<T>);
 pub(crate) type Issuer = Extension<Arc<AccessIssuer>>;
 
-pub(crate) fn router() -> Router<AppState> {
-    let routes = Router::new()
+pub(crate) fn router(cloud_pilot: bool) -> Router<AppState> {
+    let mut routes = Router::new()
         .route("/orgs/{org_id}/connection", get(status).delete(disconnect))
         .route("/orgs/{org_id}/connection/enable", post(enable))
         .route("/orgs/{org_id}/connection/rotate", post(rotate))
         .route("/connection-attempts/redeem", post(redeem))
         .route("/connection-attempts/{attempt_id}/verify", post(verify))
         .route("/connection-attempts/{attempt_id}/confirm", post(confirm));
+    if cloud_pilot {
+        routes = routes.route("/orgs/{org_id}/entry", get(pilot_entry));
+    }
     Router::new().nest(
         PREFIX,
         routes
-            .merge(crate::access_metadata::routes())
+            .merge(crate::access_metadata::routes(cloud_pilot))
             .merge(crate::access_status::routes()),
     )
 }
@@ -87,6 +91,10 @@ struct Receipt {
 struct Status {
     connection: &'static str,
     pending: Option<Pending>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pilot_admitted: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    launch_url: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -158,6 +166,41 @@ async fn connection(tx: &mut Tx<'_>, org_id: &str) -> Result<Option<Connection>>
     .await?)
 }
 
+fn require_pilot_admission(issuer: &AccessIssuer, org_id: &str) -> Result<()> {
+    if issuer.pilot_admission(org_id) == Some(false) {
+        return Err(Error::Forbidden(
+            "organisation is outside the Cloud Access pilot".into(),
+        ));
+    }
+    Ok(())
+}
+
+async fn require_pilot_eligibility(
+    app: &AppState,
+    tx: &mut Tx<'_>,
+    issuer: &AccessIssuer,
+    org_id: &str,
+    user_id: &str,
+) -> Result<()> {
+    if !issuer.cloud_pilot() {
+        return Ok(());
+    }
+    require_pilot_admission(issuer, org_id)?;
+    let view = crate::person_eligibility::load_view_for_policy_write(app, tx, user_id).await?;
+    if view.state == crate::person_eligibility::EligibilityState::Unavailable {
+        return Err(Error::NotConfigured(
+            "Cloud eligibility is unavailable".into(),
+        ));
+    }
+    use crate::cloud_action_policy::{decide, ActionClass, ShadowDecision};
+    if decide(ActionClass::OrganisationWrite, view.state) != ShadowDecision::Allowed {
+        return Err(Error::CloudEligibility(
+            "Cloud collaboration eligibility is required".into(),
+        ));
+    }
+    Ok(())
+}
+
 async fn begin(
     app: AppState,
     issuer: Arc<AccessIssuer>,
@@ -169,6 +212,7 @@ async fn begin(
     owner(&mut tx, &org_id, &who.user_id)
         .await?
         .require_write()?;
+    require_pilot_eligibility(&app, &mut tx, &issuer, &org_id, &who.user_id).await?;
     let current = connection(&mut tx, &org_id).await?;
     let current_attempt = current
         .as_ref()
@@ -250,7 +294,7 @@ async fn status(
     Path(org_id): Path<String>,
 ) -> Result<JsonResponse<Status>> {
     let mut tx = app.pool.begin().await?;
-    owner(&mut tx, &org_id, &who.user_id).await?;
+    let access = owner(&mut tx, &org_id, &who.user_id).await?;
     let current = connection(&mut tx, &org_id).await?;
     let registration = issuer.connection_registration();
     let state = match current.as_ref() {
@@ -282,14 +326,59 @@ async fn status(
             "issued"
         },
     });
+    let pilot_admitted = issuer.pilot_admission(&org_id);
+    let launch_url = (pilot_admitted == Some(true)
+        && state == "active"
+        && access.lifecycle() == org::LifecycleState::Active)
+        .then(|| issuer.entry_url(&org_id).to_string());
     tx.commit().await?;
     Ok((
         NO_STORE,
         Json(Status {
             connection: state,
             pending,
+            pilot_admitted,
+            launch_url,
         }),
     ))
+}
+
+#[derive(Serialize)]
+struct PilotEntry {
+    launch_url: String,
+}
+
+async fn pilot_entry(
+    State(app): State<AppState>,
+    Extension(issuer): Issuer,
+    who: AuthUser,
+    Path(org_id): Path<String>,
+) -> impl IntoResponse {
+    let result = async {
+        if issuer.pilot_admission(&org_id) != Some(true) {
+            return Err(Error::NotFound("Access entry unavailable".into()));
+        }
+        let can_open: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM access_org_connections c
+             JOIN organizations o ON o.id = c.org_id
+             JOIN organization_memberships m ON m.org_id = o.id
+             WHERE c.org_id = $1 AND c.registration = $2 AND c.active_attempt_id IS NOT NULL
+             AND o.lifecycle_state = 'active' AND m.user_id = $3)",
+        )
+        .bind(&org_id)
+        .bind(issuer.connection_registration())
+        .bind(&who.user_id)
+        .fetch_one(&app.pool)
+        .await?;
+        if !can_open {
+            return Err(Error::NotFound("Access entry unavailable".into()));
+        }
+        Ok(Json(PilotEntry {
+            launch_url: issuer.entry_url(&org_id).to_string(),
+        }))
+    }
+    .await;
+    (NO_STORE, result)
 }
 
 async fn disconnect(
@@ -372,7 +461,12 @@ async fn locked_attempt(tx: &mut Tx<'_>, registration: &[u8], attempt_id: &str) 
     .ok_or_else(invalid_attempt)
 }
 
-async fn require_attempt_owner(tx: &mut Tx<'_>, attempt: &Attempt) -> Result<()> {
+async fn require_attempt_owner(
+    tx: &mut Tx<'_>,
+    issuer: &AccessIssuer,
+    attempt: &Attempt,
+) -> Result<()> {
+    require_pilot_admission(issuer, &attempt.org_id)?;
     owner(tx, &attempt.org_id, &attempt.owner_id)
         .await?
         .require_write()
@@ -406,7 +500,7 @@ async fn redeem(
     if attempt.code_hash.as_ref() != Some(&code_hash) {
         return Err(invalid_attempt());
     }
-    require_attempt_owner(&mut tx, &attempt).await?;
+    require_attempt_owner(&mut tx, &issuer, &attempt).await?;
     let credential = secret("sac_");
     sqlx::query(
         "UPDATE access_connection_attempts SET code_hash = NULL, staged_hash = $2,
@@ -444,7 +538,7 @@ async fn verify(
     if attempt.staged_hash.as_ref() != Some(&hash) {
         return Err(Error::Unauthorized);
     }
-    require_attempt_owner(&mut tx, &attempt).await?;
+    require_attempt_owner(&mut tx, &issuer, &attempt).await?;
     sqlx::query("UPDATE access_connection_attempts SET verified = TRUE WHERE id = $1")
         .bind(&attempt.id)
         .execute(&mut *tx)
@@ -461,6 +555,9 @@ pub async fn active_credential(
     org_id: &str,
     credential: &str,
 ) -> Result<bool> {
+    if issuer.pilot_admission(org_id) == Some(false) {
+        return Ok(false);
+    }
     Ok(sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM access_org_connections c JOIN organizations o ON o.id = c.org_id
          WHERE c.org_id = $1 AND c.registration = $2 AND c.credential_hash = $3
@@ -486,6 +583,7 @@ async fn confirm(
 ) -> Result<JsonResponse<Receipt>> {
     let input: CredentialProof = signed_body(&app, &issuer, request, target).await?;
     let registration = issuer.connection_registration();
+    let hash = hash_token(&input.credential);
     let mut tx = app.pool.begin().await?;
     let attempt = locked_attempt(&mut tx, &registration, &id).await?;
     let current = connection(&mut tx, &attempt.org_id).await?;
@@ -509,11 +607,11 @@ async fn confirm(
     if !attempt.verified {
         return Err(invalid_attempt());
     }
-    let hash = hash_token(&input.credential);
     if attempt.staged_hash.as_ref() != Some(&hash) {
         return Err(Error::Unauthorized);
     }
-    require_attempt_owner(&mut tx, &attempt).await?;
+    require_attempt_owner(&mut tx, &issuer, &attempt).await?;
+    require_pilot_eligibility(&app, &mut tx, &issuer, &attempt.org_id, &attempt.owner_id).await?;
     let active = current.filter(|row| row.active_attempt_id.is_some());
     let connection_id = match (attempt.rotating, active) {
         (true, Some(row)) => row.id,

@@ -1,5 +1,6 @@
-//! Self-hosted OpenID Connect issuer for the registered Sotto Access deployment.
+//! OpenID Connect issuer for the registered Sotto Access deployment.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -46,6 +47,7 @@ pub struct AccessIssuer {
     key_id: String,
     registration: Vec<u8>,
     setup_callback: Option<Url>,
+    pilot_orgs: Option<HashSet<String>>,
 }
 
 impl AccessIssuer {
@@ -60,11 +62,18 @@ impl AccessIssuer {
         {
             return Ok(None);
         }
-        if mode != DeploymentMode::SelfHosted {
+        let cloud_pilot = mode == DeploymentMode::Cloud;
+        if cloud_pilot && std::env::var("SOTTO_CLOUD_ACCESS_PILOT").as_deref() != Ok("1") {
             return Err(Error::Config(
-                "the Access issuer requires self-hosted mode".into(),
+                "the Cloud Access issuer requires SOTTO_CLOUD_ACCESS_PILOT=1".into(),
             ));
         }
+        let pilot_orgs = if cloud_pilot {
+            let configured = std::env::var("SOTTO_CLOUD_ACCESS_PILOT_ORGS").unwrap_or_default();
+            Some(parse_pilot_orgs(&configured)?)
+        } else {
+            None
+        };
         let oauth =
             oauth.ok_or_else(|| Error::Config("the Access issuer requires GitHub OAuth".into()))?;
         let origin = configured_url("SOTTO_PUBLIC_URL")?;
@@ -131,12 +140,13 @@ impl AccessIssuer {
             key_id,
             registration,
             setup_callback,
+            pilot_orgs,
         }))
     }
 
     pub fn router(self, state: AppState) -> Router {
         let connections = if self.setup_callback.is_some() {
-            crate::access_connections::router()
+            crate::access_connections::router(self.cloud_pilot())
         } else {
             Router::new()
         };
@@ -167,6 +177,21 @@ impl AccessIssuer {
         self.setup_callback.as_ref()
     }
 
+    pub(crate) fn cloud_pilot(&self) -> bool {
+        self.pilot_orgs.is_some()
+    }
+
+    pub(crate) fn pilot_admission(&self, org_id: &str) -> Option<bool> {
+        self.pilot_orgs.as_ref().map(|orgs| orgs.contains(org_id))
+    }
+
+    pub(crate) fn entry_url(&self, org_id: &str) -> Url {
+        // The allowlist validates IDs using the route's opaque path alphabet.
+        self.callback
+            .join(&format!("/orgs/{org_id}/connection"))
+            .expect("validated organisation path on registered Access origin")
+    }
+
     pub(crate) fn connection_registration(&self) -> Vec<u8> {
         let mut material = self.registration.clone();
         if let Some(callback) = &self.setup_callback {
@@ -178,6 +203,21 @@ impl AccessIssuer {
     fn endpoint(&self, path: &str) -> String {
         format!("{}/{path}", self.issuer)
     }
+}
+
+fn parse_pilot_orgs(configured: &str) -> Result<HashSet<String>> {
+    if configured.trim().is_empty() {
+        return Ok(HashSet::new());
+    }
+    configured
+        .split(',')
+        .map(str::trim)
+        .map(|id| {
+            crate::sync::validate_id(id, "Cloud Access pilot organisation")
+                .map_err(|_| Error::Config("invalid SOTTO_CLOUD_ACCESS_PILOT_ORGS".into()))?;
+            Ok(id.to_owned())
+        })
+        .collect()
 }
 
 fn required(name: &str) -> Result<String> {
