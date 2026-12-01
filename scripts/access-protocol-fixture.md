@@ -89,3 +89,19 @@ checks issuer discovery, the original signed confirmation receipt, signed status
 member metadata using the original credential. Both variants require successful database
 migrations 77 through 79. Supply `--postgres-image` to select the pinned PostgreSQL
 image used in CI.
+
+## Rehearse Cloud Access eligibility
+
+Build the server with mock GitHub OAuth and run the Cloud scenario through the
+same Caddy edge and disposable PostgreSQL instance.
+
+```sh
+cargo build --locked -p sotto-server --features e2e-mock-oauth
+scripts/access-protocol-fixture --server target/debug/sotto-server \
+  --caddy /path/to/caddy --production-issuer --check-cloud-eligibility
+```
+
+The check establishes a self hosted connection, then restarts the server in
+Cloud pilot mode with the same registration and database. It exercises paid,
+export only, expired and unavailable coverage, revoked membership, wrong
+organisation and owner disconnect with Access offline.
