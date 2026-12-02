@@ -83,6 +83,42 @@ class Bars(unittest.TestCase):
         self.assertIn("not checked", page.bar_title({"date": "2026-01-01", "tally": None}))
 
 
+class WrittenResults(unittest.TestCase):
+    def test_the_days_that_are_not_green_are_written_out_not_only_in_a_tooltip(self):
+        # Hovering is not available to a keyboard or a screen reader, so a day's result has
+        # to exist as text as well.
+        slots = [{"date": "2026-09-07", "tally": {"ok": 4, "total": 4}},
+                 {"date": "2026-09-08", "tally": {"ok": 3, "total": 4}},
+                 {"date": "2026-09-09", "tally": None}]
+        row = {"name": "API", "description": "", "detail": None, "state": "ok",
+               "slots": slots, "uptime": {"percent": 87.5, "ok": 7, "total": 8}}
+        out = page.render_component(row)
+        self.assertIn("<details", out)
+        self.assertIn("2 entries for the last 3 days not fully checked", out)
+        self.assertIn("2026-09-08</time> 3 of 4 checks passed", out)
+        self.assertIn("2026-09-09</time> not checked", out)
+        self.assertNotIn("2026-09-07</time>", out, "a fully checked day needs no entry")
+
+    def test_a_run_of_unchecked_days_is_one_entry_not_eighty(self):
+        # A component that started reporting recently would otherwise drown the day that
+        # actually failed in a list of blank days.
+        slots = [{"date": "2026-09-01", "tally": None},
+                 {"date": "2026-09-02", "tally": None},
+                 {"date": "2026-09-03", "tally": {"ok": 1, "total": 1}},
+                 {"date": "2026-09-04", "tally": None}]
+        self.assertEqual(page.day_gaps(slots),
+                         [("2026-09-01", "2026-09-02", "not checked"),
+                          ("2026-09-04", "2026-09-04", "not checked")])
+        self.assertEqual(page.day_range("2026-09-01", "2026-09-02"),
+                         "2026-09-01 to 2026-09-02")
+
+    def test_a_component_with_nothing_to_report_writes_no_list(self):
+        slots = [{"date": "2026-09-09", "tally": {"ok": 2, "total": 2}}]
+        row = {"name": "API", "description": "", "detail": None, "state": "ok",
+               "slots": slots, "uptime": {"percent": 100.0, "ok": 2, "total": 2}}
+        self.assertNotIn("<details", page.render_component(row))
+
+
 class Uptime(unittest.TestCase):
     def test_the_denominator_survives(self):
         up = page.uptime([{"date": "d", "ok": 3, "total": 4}])
