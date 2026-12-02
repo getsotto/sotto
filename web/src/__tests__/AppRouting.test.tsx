@@ -38,11 +38,16 @@ describe("App document titles", () => {
     ["/app/", "Vault | Sotto"],
     ["/cloud", "Cloud account | Sotto"],
     ["/cloud/", "Cloud account | Sotto"],
+    ["/s/example-token", "Shared secret | Sotto"],
+    ["/s/example-token#synthetic", "Shared secret | Sotto"],
+    ["/s/%FF", "Invalid share link | Sotto"],
   ])("sets a static title for %s", (path, title) => {
     visit(path);
     const { unmount } = render(<StrictMode><App /></StrictMode>);
 
     expect(document.title).toBe(title);
+    // Titles must stay static: never the token, fragment or any secret content.
+    expect(document.title).not.toMatch(/example-token|synthetic|%FF/i);
     unmount();
     expect(document.title).toBe(landingTitle);
   });
@@ -55,6 +60,14 @@ describe("App document titles", () => {
     visit("/app");
     rerender(<App />);
     expect(document.title).toBe("Vault | Sotto");
+
+    visit("/s/example-token");
+    rerender(<App />);
+    expect(document.title).toBe("Shared secret | Sotto");
+
+    visit("/s/%FF");
+    rerender(<App />);
+    expect(document.title).toBe("Invalid share link | Sotto");
 
     visit("/");
     rerender(<App />);
