@@ -7,6 +7,7 @@ import { RecipientPage } from "./RecipientPage";
 import { SeoPage } from "./seo/SeoPage";
 import { guideBySlug, type SeoPageData } from "./seo/pages";
 import { Shell } from "./Shell";
+import { vaultDestination, type VaultDestination } from "./vaultDestination";
 import { VaultApp } from "./VaultApp";
 
 // Minimal path routing (no router dependency):
@@ -23,11 +24,13 @@ function route():
   | { name: "callback" }
   | { name: "guide"; page: SeoPageData }
   | { name: "account" }
-  | { name: "vault" } {
+  | { name: "vault"; destination?: VaultDestination } {
   const path = window.location.pathname;
   if (path === "/app" || path === "/app/") {
     return { name: "vault" };
   }
+  const destination = vaultDestination(path);
+  if (destination !== null) return { name: "vault", destination };
   if (path === "/cloud" || path === "/cloud/") {
     return { name: "account" };
   }
@@ -87,7 +90,7 @@ export function App() {
     case "guide":
       return <SeoPage page={current.page} />;
     case "vault":
-      return <VaultApp />;
+      return <VaultApp destination={current.destination} />;
     case "account":
       return <AccountApp />;
   }
