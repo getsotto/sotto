@@ -87,6 +87,9 @@ pub struct TuiApp<'a> {
     pub original_theme: Theme,
     pub available_themes: Vec<Theme>,
     pub selected_theme_index: usize,
+    /// Number of theme rows the picker showed on its last frame, written by the renderer and
+    /// used as the Page Up / Page Down step.
+    pub theme_modal_page_size: Cell<usize>,
     pub show_theme_modal: bool,
     pub show_secret_modal: bool,
     pub secret_modal_mode: SecretModalMode,
@@ -148,6 +151,7 @@ impl<'a> TuiApp<'a> {
             original_theme: theme.clone(),
             available_themes: Vec::new(),
             selected_theme_index: 0,
+            theme_modal_page_size: Cell::new(1),
             show_theme_modal: false,
             show_secret_modal: false,
             secret_modal_mode: SecretModalMode::New,
@@ -190,6 +194,22 @@ impl<'a> TuiApp<'a> {
         self.apply_filter();
         self.reset_secret_view();
         Ok(())
+    }
+
+    /// Reload the current environment from the local store and report the outcome.
+    ///
+    /// Failures stay on the dashboard as a status notice so the user can retry.
+    pub fn reload_local_secrets(&mut self) {
+        match self.refresh_secrets() {
+            Ok(()) => self.set_status(
+                StatusKind::Success,
+                format!("Reloaded local secrets for `{}`", self.config.environment),
+            ),
+            Err(err) => self.set_status(
+                StatusKind::Failure,
+                format!("Failed to reload local secrets: {err}"),
+            ),
+        }
     }
 
     /// Filter the secret list using the current search query.
@@ -479,6 +499,25 @@ impl<'a> TuiApp<'a> {
     pub fn theme_end(&mut self) {
         if !self.available_themes.is_empty() {
             self.selected_theme_index = self.available_themes.len() - 1;
+            self.preview_selected_theme();
+        }
+    }
+
+    /// Move the theme selection up by one visible page, stopping at the first theme.
+    pub fn theme_page_up(&mut self) {
+        if !self.available_themes.is_empty() {
+            let step = self.theme_modal_page_size.get().max(1);
+            self.selected_theme_index = self.selected_theme_index.saturating_sub(step);
+            self.preview_selected_theme();
+        }
+    }
+
+    /// Move the theme selection down by one visible page, stopping at the last theme.
+    pub fn theme_page_down(&mut self) {
+        if !self.available_themes.is_empty() {
+            let step = self.theme_modal_page_size.get().max(1);
+            let last_idx = self.available_themes.len() - 1;
+            self.selected_theme_index = (self.selected_theme_index + step).min(last_idx);
             self.preview_selected_theme();
         }
     }
@@ -811,6 +850,25 @@ impl<'a> TuiApp<'a> {
     pub fn history_modal_end(&mut self) {
         if !self.history_modal_items.is_empty() {
             self.history_modal_selected_index = self.history_modal_items.len() - 1;
+        }
+    }
+
+    /// Move history selection up by a page step.
+    pub fn history_modal_page_up(&mut self, step: usize) {
+        if self.history_modal_selected_index > 0 {
+            self.history_modal_selected_index =
+                self.history_modal_selected_index.saturating_sub(step);
+        }
+    }
+
+    /// Move history selection down by a page step.
+    pub fn history_modal_page_down(&mut self, step: usize) {
+        if !self.history_modal_items.is_empty() {
+            let last_idx = self.history_modal_items.len() - 1;
+            if self.history_modal_selected_index < last_idx {
+                self.history_modal_selected_index =
+                    (self.history_modal_selected_index + step).min(last_idx);
+            }
         }
     }
 

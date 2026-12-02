@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { PENDING_CLOUD_CONTACT_TOKEN_KEY, startLogin } from "./login";
+import { loginDestination } from "./vaultDestination";
 import { Shell } from "./Shell";
 
 // After OAuth, the server has set the session cookie and redirected here with `?state=`. Verify it
@@ -18,7 +19,7 @@ export function AuthCallback() {
     }
     const destination = sessionStorage.getItem("sotto_oauth_destination");
     sessionStorage.removeItem("sotto_oauth_destination");
-    const safeDestination = destination === "/cloud" ? "/cloud" : "/app";
+    const safeDestination = loginDestination(destination);
     const storedContactToken = safeDestination === "/cloud"
       ? sessionStorage.getItem(PENDING_CLOUD_CONTACT_TOKEN_KEY)
       : null;

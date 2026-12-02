@@ -297,8 +297,10 @@ def run(args: argparse.Namespace) -> dict:
     migrations = restore_check.repository_migrations(str(ROOT / "crates/server/migrations"))
     validate_restored_database(database_url, migrations)
 
+    # The server compares signed counts with its resource retention journal.
+    journal_count = sum(isinstance(entry, replay.Entry) for entry in entries)
     replay_count, first_deleted = replay.replay(database_url, entries)
-    if replay_count != len(entries) or first_deleted > replay_count:
+    if replay_count != journal_count or first_deleted > replay_count:
         raise ValueError("first tombstone replay returned inconsistent counts")
     second_count, second_deleted = replay.replay(database_url, entries)
     if second_count != replay_count or second_deleted != 0:
@@ -311,7 +313,7 @@ def run(args: argparse.Namespace) -> dict:
         "release_sha": current_sha,
         "backup_fingerprint": sha256_file(backup),
         "sidecar_sha256": sha256_file(journal),
-        "journal_entry_count": len(entries),
+        "journal_entry_count": journal_count,
         "replay_entry_count": replay_count,
         "first_replay_deleted_count": first_deleted,
         "second_replay_deleted_count": second_deleted,

@@ -12,6 +12,7 @@ import {
   createSponsoredCheckout,
   grantOrgKey,
   inviteMember,
+  promoteMember,
   type AuditEvent,
   type BillingOffer,
   type Entitlements,
@@ -20,6 +21,7 @@ import {
   type SponsoredQuote,
 } from "./api";
 import { decryptOrgName, openOrgKey, sealGrantTo } from "./vault";
+import { AccessConnectionPanel, AccessPilotEntry } from "./AccessConnectionPanel";
 import { OrganisationDeletionPanel } from "./OrganisationDeletionPanel";
 import { SponsoredTransferStart } from "./PayerTransferStart";
 
@@ -69,15 +71,51 @@ function orgDisplayName(master: Uint8Array, encPrivateKeys: Uint8Array, org: Org
   }
 }
 
+function PromoteMember({ orgId, userId, onPromoted }: {
+  orgId: string;
+  userId: string;
+  onPromoted: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function promote() {
+    setBusy(true);
+    setError(null);
+    try {
+      await promoteMember(orgId, userId);
+      onPromoted();
+    } catch (e) {
+      setError(message(e));
+      setBusy(false);
+    }
+  }
+
+  if (!confirming) {
+    return <button onClick={() => setConfirming(true)}>Make admin</button>;
+  }
+  return (
+    <div>
+      <p>This lets {userId} manage organisation members and review access requests.</p>
+      <button disabled={busy} onClick={() => void promote()}>Confirm promotion</button>{" "}
+      <button disabled={busy} onClick={() => { setConfirming(false); setError(null); }}>Cancel</button>
+      {error !== null && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+
 /// The team section: the caller's organisations, each expandable to its member list, with
 /// invite-by-email for admins/owners. Org names decrypt through the org key every member holds;
 /// an ungranted member sees the org id. Inviting also seals the org key to the invitee.
 export function TeamPanel({
   master,
   encPrivateKeys,
+  linkedOrgId,
 }: {
   master: Uint8Array;
   encPrivateKeys: Uint8Array;
+  linkedOrgId?: string;
 }) {
   const [orgs, setOrgs] = useState<NamedOrg[] | null>(null);
   const [orgsLoading, setOrgsLoading] = useState(true);
@@ -125,7 +163,10 @@ export function TeamPanel({
     setOrgsError(null);
     try {
       const rows = await fetchOrgs();
-      setOrgs(rows.map((org) => ({ org, name: orgDisplayName(master, encPrivateKeys, org) })));
+      const choices = rows.filter((org) => linkedOrgId === undefined || org.id === linkedOrgId)
+        .map((org) => ({ org, name: orgDisplayName(master, encPrivateKeys, org) }));
+      setOrgs(choices);
+      if (linkedOrgId !== undefined && choices.length === 1) await selectOrg(choices[0]);
     } catch (e) {
       setOrgsError(message(e));
     } finally {
@@ -135,7 +176,7 @@ export function TeamPanel({
 
   useEffect(() => {
     void loadOrgs();
-  }, [master, encPrivateKeys]);
+  }, [master, encPrivateKeys, linkedOrgId]);
 
   async function loadAudit(orgId: string, generation: number) {
     const isCurrent = () => generation === orgLoadGeneration.current;
@@ -182,6 +223,7 @@ export function TeamPanel({
       if (!isCurrent()) return;
       setMembers(nextMembers);
       setMembersLoading(false);
+      if (linkedOrgId !== undefined) return;
       const entitlements = await fetchEntitlements(no.org.id);
       if (!isCurrent()) return;
       setPlan(entitlements);
@@ -351,15 +393,17 @@ export function TeamPanel({
   // A known-empty org list means no team section. While still loading, or after a load error, keep
   // rendering so the error (or a loading state) stays visible instead of the panel vanishing.
   if (orgs !== null && orgs.length === 0) {
-    return null;
+    return linkedOrgId ? <p role="alert">Organisation unavailable for this account.</p> : null;
   }
   // Admin/owner: the server's bar for both membership management and billing.
   const canManage =
     openOrg !== null && ["owner", "admin"].includes(openOrg.org.role) && !deletionActive;
 
+  const membersGeneration = orgLoadGeneration.current;
+
   return (
     <section>
-      <h2>Organisations</h2>
+      {linkedOrgId === undefined && <h2>Organisations</h2>}
       {billingOutcome === "success" && (
         <p className="notice">
           Payment received. Your Team plan activates as soon as Stripe confirms, usually within
@@ -382,7 +426,7 @@ export function TeamPanel({
         {notice !== null && <p className="notice">{notice}</p>}
       </div>
       {orgsLoading && orgs === null && <p className="muted">Loading…</p>}
-      {orgs !== null && (
+      {linkedOrgId === undefined && orgs !== null && (
         <ul className="items">
           {orgs.map((o) => (
             <li key={o.org.id}>
@@ -443,6 +487,9 @@ export function TeamPanel({
               onActiveChange={setDeletionActive}
             />
           )}
+          {linkedOrgId === undefined && (openOrg.org.role === "owner"
+            ? <AccessConnectionPanel key={openOrg.org.id} orgId={openOrg.org.id} deleting={deletionActive} />
+            : <AccessPilotEntry key={openOrg.org.id} orgId={openOrg.org.id} />)}
           <h3>Members of {openOrg.name}</h3>
           {membersLoading && (
             <p className="muted">Loading…</p>
@@ -456,6 +503,14 @@ export function TeamPanel({
                     {m.role}
                     {m.publicKey === null ? " · no keys yet" : ""}
                   </span>
+                  {canManage && m.role === "member" && (
+                    <PromoteMember orgId={openOrg.org.id} userId={m.userId} onPromoted={() => {
+                      if (orgLoadGeneration.current !== membersGeneration) return;
+                      setMembers((rows) => rows?.map((row) =>
+                        row.userId === m.userId ? { ...row, role: "admin" } : row) ?? null);
+                      setNotice(`${m.userId} is now an admin.`);
+                    }} />
+                  )}
                 </li>
               ))}
             </ul>
