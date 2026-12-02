@@ -21,7 +21,7 @@ import {
   type SponsoredQuote,
 } from "./api";
 import { decryptOrgName, openOrgKey, sealGrantTo } from "./vault";
-import { AccessConnectionPanel } from "./AccessConnectionPanel";
+import { AccessConnectionPanel, AccessPilotEntry } from "./AccessConnectionPanel";
 import { OrganisationDeletionPanel } from "./OrganisationDeletionPanel";
 import { SponsoredTransferStart } from "./PayerTransferStart";
 
@@ -487,9 +487,9 @@ export function TeamPanel({
               onActiveChange={setDeletionActive}
             />
           )}
-          {linkedOrgId === undefined && openOrg.org.role === "owner" && (
-            <AccessConnectionPanel key={openOrg.org.id} orgId={openOrg.org.id} deleting={deletionActive} />
-          )}
+          {linkedOrgId === undefined && (openOrg.org.role === "owner"
+            ? <AccessConnectionPanel key={openOrg.org.id} orgId={openOrg.org.id} deleting={deletionActive} />
+            : <AccessPilotEntry key={openOrg.org.id} orgId={openOrg.org.id} />)}
           <h3>Members of {openOrg.name}</h3>
           {membersLoading && (
             <p className="muted">Loading…</p>

@@ -34,6 +34,33 @@ paths:
         '204':
           description: Active and staged credentials are revoked by a current owner, including after Cloud eligibility ends.
         default: { $ref: '#/components/responses/Failure' }
+  /orgs/{org_id}/entry:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+    get:
+      operationId: getAccessPilotEntry
+      description: Returns the registered Access destination for a current member of an admitted organisation with an active connection.
+      security:
+        - sottoSession: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The organisation's Access connection page.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [launch_url]
+                properties:
+                  launch_url: { type: string, format: uri }
+        '401':
+          description: A valid Sotto session is required.
+        '404':
+          description: The Access entry is unavailable to the caller.
+        default: { $ref: '#/components/responses/Failure' }
   /orgs/{org_id}/connection-status:
     parameters:
       - $ref: '#/components/parameters/Organisation'
@@ -415,6 +442,13 @@ components:
       properties:
         connection:
           enum: [disconnected, active, registration_changed]
+        pilot_admitted:
+          type: boolean
+          description: Whether the organisation is currently admitted to the Cloud pilot. Omitted on self hosted Sotto.
+        launch_url:
+          type: string
+          format: uri
+          description: Present when the owner can open an active Cloud pilot connection.
         pending:
           oneOf:
             - type: 'null'
