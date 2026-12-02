@@ -3,6 +3,7 @@
 import importlib.machinery
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,7 +44,10 @@ class HelperTest(unittest.TestCase):
         self.assertEqual(checker.check_translation(SOURCE, TRANSLATION, "T"), [])
 
     def test_changed_code_block_fails(self):
-        bad = TRANSLATION.replace("sotto init   # comment", "sotto init   # comentario")
+        bad = TRANSLATION.replace(
+            "sotto init   # comment",
+            "sotto init   # comentario",
+        )
         errors = checker.check_translation(SOURCE, bad, "T")
         self.assertTrue(any("code blocks" in e for e in errors))
 
@@ -58,7 +62,10 @@ class HelperTest(unittest.TestCase):
         self.assertTrue(any("inline code" in e for e in errors))
 
     def test_changed_url_fails(self):
-        bad = TRANSLATION.replace("https://example.com/x", "https://example.com/y")
+        bad = TRANSLATION.replace(
+            "https://example.com/x",
+            "https://example.com/y",
+        )
         errors = checker.check_translation(SOURCE, bad, "T")
         self.assertTrue(any("URLs" in e for e in errors))
 
@@ -68,8 +75,13 @@ class HelperTest(unittest.TestCase):
         self.assertTrue(any("destinations" in e for e in errors))
 
     def test_fragment_and_nav_links_ignored(self):
-        text = SOURCE + "\n[en](README.md) | [es](README.es.md) | [Sec](#sección)\n"
-        self.assertEqual(checker.link_destinations(text), checker.link_destinations(SOURCE))
+        text = SOURCE + (
+            "\n[en](README.md) | [es](README.es.md) | [Sec](#sección)\n"
+        )
+        self.assertEqual(
+            checker.link_destinations(text),
+            checker.link_destinations(SOURCE),
+        )
 
     def test_changed_heading_structure_fails(self):
         bad = TRANSLATION.replace("## Section", "### Section")
@@ -83,7 +95,10 @@ class HelperTest(unittest.TestCase):
 
     def test_missing_backlink_fails(self):
         bad = TRANSLATION.replace("(README.md)", "(readme.md)")
-        errors = [e for e in checker.check_translation(SOURCE, bad, "T") if "back" in e]
+        errors = [
+            e for e in checker.check_translation(SOURCE, bad, "T")
+            if "back" in e
+        ]
         self.assertEqual(len(errors), 1)
 
     def test_unclosed_fence_raises(self):
@@ -97,8 +112,36 @@ class RepoTest(unittest.TestCase):
 
     def test_source_links_every_translation(self):
         source = (ROOT / "README.md").read_text(encoding="utf-8")
+        first_line = source.splitlines()[0]
+
         for name in checker.TRANSLATIONS:
-            self.assertIn(f"({name})", source)
+            self.assertIn(f"]({name})", first_line)
+
+    def test_missing_nav_link_in_translation_fails(self):
+        nav = " | ".join(
+            f"[{name}]({name})" for name in checker.NAV_FILES
+        )
+        fixture = f"{nav}\n\n# Title\n"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            for name in checker.NAV_FILES:
+                (root / name).write_text(fixture, encoding="utf-8")
+
+            french = root / "README.fr.md"
+            text = french.read_text(encoding="utf-8")
+            text = text.replace(
+                "[README.de.md](README.de.md)", "", 1
+            )
+            french.write_text(text, encoding="utf-8")
+
+            errors = checker.check_root(root)
+
+        self.assertIn(
+            "README.fr.md: missing nav link to README.de.md",
+            errors,
+        )
 
 
 if __name__ == "__main__":
