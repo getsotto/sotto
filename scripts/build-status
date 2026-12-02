@@ -23,6 +23,7 @@ import json
 import os
 import pathlib
 import sys
+from fractions import Fraction
 
 # The window the collector retains, and so the most the page can show.
 SPAN_DAYS = 90
@@ -110,7 +111,7 @@ def uptime(days: list[dict]) -> dict | None:
     return {"ok": ok, "total": total, "percent": 100.0 * ok / total}
 
 
-def observed_cadence(days: list[dict], today: dt.date) -> float | None:
+def observed_cadence(days: list[dict], today: dt.date) -> Fraction | None:
     """Checks per day, measured rather than promised.
 
     The collector asks to run every ten minutes and does not: scheduled workflows are queued,
@@ -127,7 +128,7 @@ def observed_cadence(days: list[dict], today: dt.date) -> float | None:
         return None
     first = dt.date.fromisoformat(min(d["date"] for d in days))
     elapsed = max((today - first).days + 1, 1)
-    return sum(d["total"] for d in days) / elapsed
+    return Fraction(sum(d["total"] for d in days)) / elapsed
 
 
 def opened_at(item: dict) -> str:
@@ -863,12 +864,16 @@ def render(model: dict, now: dt.datetime) -> str:
 
     cadences = [r["cadence"] for r in model["rows"] if r["cadence"]]
     if cadences:
-        per_day = sum(cadences) / len(cadences)
         # Said plainly rather than as an interval. The collector asks for one every ten minutes
         # and does not get it, so a promised cadence here would be a number this page made up.
-        sampling = (f"Uptime is sampled, not measured continuously: about "
-                    f"{per_day:.0f} {'check' if round(per_day) == 1 else 'checks'} a day per "
-                    f"component so far. A day nobody checked is shown blank rather than green.")
+        # Compare the exact rates before rounding the daily estimate for display.
+        if sum(cadences) < len(cadences):
+            rate = "fewer than one check"
+        else:
+            count = round(sum(map(float, cadences)) / len(cadences))
+            rate = f"about {count} {'check' if count == 1 else 'checks'}"
+        sampling = (f"Uptime is sampled, not measured continuously: {rate} a day per "
+                    "component so far. A day nobody checked is shown blank rather than green.")
     else:
         sampling = "No checks have been recorded yet."
 
