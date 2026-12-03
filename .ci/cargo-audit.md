@@ -8,7 +8,7 @@ requires a clean audit of the standalone fuzz lockfile. Use Python
 cargo install cargo-audit --version 0.22.2 --locked
 python3 -B -m unittest discover -s scripts/tests -v
 scripts/check-cargo-audit
-cargo audit --format terminal --color never --deny warnings --file fuzz/Cargo.lock
+scripts/check-cargo-audit --fuzz
 ```
 
 The [audit policy](cargo-audit-policy.toml) records exact exceptions for dormant `rsa`, `spin` and
@@ -29,3 +29,4 @@ override a developer's global audit configuration. Do not add advisory ignores o
 JSON mode can silently skip yanked checks in cargo-audit 0.22.2. The checker therefore requires
 an independent terminal-format scan with no registry failures and matching finding identities.
 This establishes a separate successful scan; it does not prove the earlier JSON scan completed.
+The fuzz audit uses the same terminal scan checks and requires zero findings.
