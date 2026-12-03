@@ -76,6 +76,25 @@ class HelperTest(unittest.TestCase):
         errors = checker.check_translation(SOURCE, bad, "T")
         self.assertTrue(any("heading" in e for e in errors))
 
+    def test_merged_table_cells_fail(self):
+        # Removing one separator leaves both pieces of text in the first column and the
+        # second blank. The number of rows starting with a pipe is unchanged, so counting
+        # rows alone lets that translation through.
+        bad = TRANSLATION.replace("| c | d |", "| c  d |")
+        errors = checker.check_translation(SOURCE, bad, "T")
+        self.assertTrue(any("cells" in e for e in errors), errors)
+
+    def test_extra_cell_separator_fails(self):
+        bad = TRANSLATION.replace("| c | d |", "| c | d | e |")
+        errors = checker.check_translation(SOURCE, bad, "T")
+        self.assertTrue(any("cells" in e for e in errors), errors)
+
+    def test_escaped_pipe_inside_a_cell_is_not_a_separator(self):
+        source = "| A | B |\n| --- | --- |\n| `a|b` | x \\| y |\n"
+        self.assertEqual(checker.tables(source), [[2, 2, 2]])
+        translated = "| Ä | B |\n| --- | --- |\n| `a|b` | z \\| w |\n"
+        self.assertEqual(checker.tables(translated), checker.tables(source))
+
     def test_dropped_table_row_fails(self):
         bad = TRANSLATION.replace("| c | d |\n", "")
         errors = checker.check_translation(SOURCE, bad, "T")

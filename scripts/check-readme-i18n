@@ -88,8 +88,67 @@ def heading_levels(text):
     return levels
 
 
-def table_rows(text):
-    return sum(1 for line in text.splitlines() if line.startswith("|"))
+def row_cells(line):
+    """Cell count of one table row, ignoring escaped pipes and pipes inside code spans.
+
+    A cell may contain an escaped pipe, and inline code such as `` `a|b` `` is prose, so
+    counting bare pipes would miscount both. What has to match is the shape: how many
+    cells each row has.
+    """
+    cells, buf = [], []
+    in_code = escaped = False
+    for char in line.strip():
+        if escaped:
+            buf.append(char)
+            escaped = False
+        elif char == "\\":
+            buf.append(char)
+            escaped = True
+        elif char == "`":
+            in_code = not in_code
+            buf.append(char)
+        elif char == "|" and not in_code:
+            cells.append("".join(buf))
+            buf = []
+        else:
+            buf.append(char)
+    cells.append("".join(buf))
+    # The pipes that open and close a row leave an empty field at each end.
+    if cells and not cells[0].strip():
+        cells.pop(0)
+    if cells and not cells[-1].strip():
+        cells.pop()
+    return len(cells)
+
+
+def tables(text):
+    """Cell counts per row, grouped per table, in document order."""
+    out, current = [], None
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            current = None
+            continue
+        if current is None:
+            current = []
+            out.append(current)
+        current.append(row_cells(line))
+    return out
+
+
+def describe_table_difference(source_tables, trans_tables):
+    """The first place the table shape diverges, named precisely enough to fix."""
+    if len(source_tables) != len(trans_tables):
+        return (f"table count differs from {SOURCE} "
+                f"({len(trans_tables)} instead of {len(source_tables)})")
+    for number, (source, translation) in enumerate(zip(source_tables, trans_tables), start=1):
+        if len(source) != len(translation):
+            return (f"table {number} has {len(translation)} rows instead of "
+                    f"{len(source)} from {SOURCE}")
+        for row, (want, got) in enumerate(zip(source, translation), start=1):
+            if want != got:
+                return (f"table {number} row {row} has {got} cells instead of {want} from "
+                        f"{SOURCE}: a cell separator is missing or extra")
+    return f"tables differ from {SOURCE}"
 
 
 def admonitions(text):
@@ -113,8 +172,10 @@ def check_translation(source_text, trans_text, name):
         )
     if heading_levels(source_text) != heading_levels(trans_text):
         errors.append(f"{name}: heading structure differs from {SOURCE}")
-    if table_rows(source_text) != table_rows(trans_text):
-        errors.append(f"{name}: table row count differs from {SOURCE}")
+    if tables(source_text) != tables(trans_text):
+        errors.append(
+            f"{name}: {describe_table_difference(tables(source_text), tables(trans_text))}"
+        )
     if admonitions(source_text) != admonitions(trans_text):
         errors.append(f"{name}: admonition markers differ from {SOURCE}")
     if f"({SOURCE})" not in trans_text:
