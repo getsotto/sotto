@@ -24,7 +24,7 @@ pub fn parse(text: &str) -> Result<Vec<(String, String)>> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let line = line.strip_prefix("export ").unwrap_or(line);
+        let line = strip_export(line);
         let (key, value) = line.split_once('=').ok_or_else(|| {
             Error::Input(format!(
                 "invalid .env line {}: expected KEY=value",
@@ -41,6 +41,15 @@ pub fn parse(text: &str) -> Result<Vec<(String, String)>> {
         out.push((key.to_string(), parse_value(value)));
     }
     Ok(out)
+}
+
+/// Drop a leading `export` keyword when spaces or tabs separate it from the name, so
+/// `exportMODE=ok` keeps its full key.
+fn strip_export(line: &str) -> &str {
+    match line.strip_prefix("export") {
+        Some(rest) if rest.starts_with([' ', '\t']) => rest.trim_start_matches([' ', '\t']),
+        _ => line,
+    }
 }
 
 /// A POSIX-ish identifier: starts with a letter or `_`, then letters/digits/`_`.
@@ -153,6 +162,28 @@ export BAZ=qux
             parse("TOKEN=abc=def==").unwrap()[0].1,
             "abc=def==".to_string()
         );
+    }
+
+    #[test]
+    fn export_accepts_tabs_and_mixed_horizontal_whitespace() {
+        let expected = vec![("DEMO".to_string(), "ok".to_string())];
+        for line in [
+            "export DEMO=ok",
+            "export\tDEMO=ok",
+            "export \t DEMO=ok",
+            "\texport\t\tDEMO=ok",
+        ] {
+            assert_eq!(parse(line).unwrap(), expected, "line: {line:?}");
+        }
+    }
+
+    #[test]
+    fn key_starting_with_export_keeps_its_name() {
+        assert_eq!(
+            parse("exportMODE=ok").unwrap(),
+            vec![("exportMODE".to_string(), "ok".to_string())]
+        );
+        assert!(matches!(parse("export\tA B=ok"), Err(Error::Input(_))));
     }
 
     #[test]
