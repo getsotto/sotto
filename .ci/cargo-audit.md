@@ -1,12 +1,14 @@
 # Lockfile audit
 
-The `supply-chain` CI job audits the whole lockfile with `scripts/check-cargo-audit`. Use Python
+The `supply-chain` CI job audits the workspace lockfile with `scripts/check-cargo-audit` and
+requires a clean audit of the standalone fuzz lockfile. Use Python
 3.11 or newer; CI uses Python 3.12. The checker requires cargo-audit exactly 0.22.2:
 
 ```sh
 cargo install cargo-audit --version 0.22.2 --locked
 python3 -B -m unittest discover -s scripts/tests -v
 scripts/check-cargo-audit
+cargo audit --format terminal --color never --deny warnings --file fuzz/Cargo.lock
 ```
 
 The [audit policy](cargo-audit-policy.toml) records exact exceptions for dormant `rsa`, `spin` and
