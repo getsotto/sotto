@@ -324,7 +324,7 @@ archive** (`pg_restore --list`) before anything leaves the box, and uploads it t
 object storage `SOTTO_BACKUP_BUCKET` names - the scheme picks the tool:
 
 It also uploads `sotto-<stamp>.tombstones.jsonl`, a cumulative sidecar containing the retention
-deletion journal. The sidecar is deliberately separate from the dump: a dump taken before a
+deletion journal and, from migration 79, the completed Access purge receipts. The sidecar is deliberately separate from the dump: a dump taken before a
 purge must not resurrect ciphertext when it is restored. It contains resource identifiers and
 ownership checks, never ciphertext or secret values, and is validated before upload by
 [`replay-retention-journal`](../scripts/replay-retention-journal). Keep both objects under the
@@ -544,8 +544,10 @@ Then fetch with your provider's tool (`gsutil cp` / `aws s3 cp` / `rclone copyto
 ```sh
 docker compose -f docker-compose.prod.yml exec -T postgres \
   pg_restore -U sotto -d sotto --clean --if-exists < sotto-<stamp>.dump
-docker compose -f docker-compose.prod.yml restart server
 ```
+
+Before restarting the server or workers, replay the cumulative journal and verify the recovery
+point using the [organisation deletion runbook](ORGANISATION-DELETION-RUNBOOK.md#isolated-restore-rehearsal).
 
 Run one backup by hand now and verify all three properties of the append-only posture from the
 host - the upload must succeed and both refusals must appear, because an unverified posture and a
