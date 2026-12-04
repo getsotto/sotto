@@ -81,7 +81,7 @@ describe("App share-link routing", () => {
     expect(screen.queryByText("vault")).not.toBeInTheDocument();
   });
 
-  it.each(["/s/%", "/s/%FF"])("renders an invalid link for the malformed share path %s", (path) => {
+  it.each(["/s/%", "/s/%FF", "/s/%/", "/s/%FF/"])("renders an invalid link for the malformed share path %s", (path) => {
     visit(path);
 
     expect(() => render(<App />)).not.toThrow();
@@ -107,4 +107,36 @@ describe("App share-link routing", () => {
 
     expect(screen.getByText("recipient:hello world")).toBeInTheDocument();
   });
+
+  it.each(["/s/example-token", "/s/example-token/"])(
+    "routes %s to the recipient page with the same token and preserves the fragment",
+    (path) => {
+      visit(`${path}#synthetic`);
+
+      render(<App />);
+
+      expect(screen.getByText("recipient:example-token")).toBeInTheDocument();
+      expect(window.location.hash).toBe("#synthetic");
+    },
+  );
+
+  it("decodes a percent-encoded token before a trailing slash", () => {
+    visit("/s/hello%20world/");
+
+    render(<App />);
+
+    expect(screen.getByText("recipient:hello world")).toBeInTheDocument();
+  });
+
+  it.each(["/s/example-token//", "/s/example-token/extra", "/s/example-token/extra/", "/s/", "/s//"])(
+    "keeps %s outside the recipient route",
+    (path) => {
+      visit(path);
+
+      render(<App />);
+
+      expect(screen.getByText("landing")).toBeInTheDocument();
+      expect(screen.queryByText(/^recipient:/)).not.toBeInTheDocument();
+    },
+  );
 });
