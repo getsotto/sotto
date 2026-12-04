@@ -267,6 +267,33 @@ class Rendering(unittest.TestCase):
         self.assertIn("sampled, not measured continuously", out)
         self.assertIn("shown blank rather than green", out)
 
+    def test_a_sparse_history_is_not_rounded_down_to_zero(self):
+        # Four checks across a month is 0.13 a day. Rounding the note to whole checks said
+        # "about 0 checks a day" next to "100.00% of 4 checks", which reads as a page that
+        # measured nothing at all.
+        days = [{"date": "2026-08-10", "ok": 2, "total": 2},
+                {"date": "2026-09-09", "ok": 2, "total": 2}]
+        model = page.build({"generated_at": "2026-09-09T05:05:01Z",
+                            "components": [component("ok", days, description="D")]}, [], TODAY)
+        out = page.render(model, dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc))
+        self.assertIn("fewer than one check a day", out)
+        self.assertNotIn("0 checks a day", out)
+        self.assertNotIn("0 check a day", out)
+
+    def test_one_check_a_day_stays_singular(self):
+        days = [{"date": "2026-09-08", "ok": 1, "total": 1},
+                {"date": "2026-09-09", "ok": 1, "total": 1}]
+        model = page.build({"generated_at": "2026-09-09T05:05:01Z",
+                            "components": [component("ok", days, description="D")]}, [], TODAY)
+        out = page.render(model, dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc))
+        self.assertIn("about 1 check a day", out)
+        self.assertNotIn("1 checks a day", out)
+
+    def test_an_empty_history_still_says_nothing_has_been_recorded(self):
+        model = page.build({"generated_at": "x", "components": [component("ok")]}, [], TODAY)
+        out = page.render(model, dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc))
+        self.assertIn("No checks have been recorded yet.", out)
+
     def test_the_page_carries_its_icon_rather_than_linking_to_one(self):
         out = page.render(page.build(self.summary(), [], TODAY),
                           dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc))

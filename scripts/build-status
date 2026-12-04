@@ -866,8 +866,14 @@ def render(model: dict, now: dt.datetime) -> str:
         per_day = sum(cadences) / len(cadences)
         # Said plainly rather than as an interval. The collector asks for one every ten minutes
         # and does not get it, so a promised cadence here would be a number this page made up.
-        sampling = (f"Uptime is sampled, not measured continuously: about "
-                    f"{per_day:.0f} {'check' if round(per_day) == 1 else 'checks'} a day per "
+        # Rounding to whole checks published "about 0 checks a day" beside "100.00% of 4
+        # checks" whenever a handful of samples was spread over a month. A rate between nothing
+        # and one a day is stated as such instead of being rounded down to an idle-looking page.
+        if per_day < 1:
+            rate = "fewer than one check a day"
+        else:
+            rate = f"about {per_day:.0f} {'check' if round(per_day) == 1 else 'checks'} a day"
+        sampling = (f"Uptime is sampled, not measured continuously: {rate} per "
                     f"component so far. A day nobody checked is shown blank rather than green.")
     else:
         sampling = "No checks have been recorded yet."
