@@ -1,7 +1,7 @@
 {
   "components": [
     {
-      "checked_at": "2026-12-03T00:46:49Z",
+      "checked_at": "2026-12-04T01:30:52Z",
       "days": [
         {
           "date": "2026-09-08",
@@ -435,6 +435,11 @@
         },
         {
           "date": "2026-12-03",
+          "ok": 1,
+          "total": 1
+        },
+        {
+          "date": "2026-12-04",
           "ok": 1,
           "total": 1
         }
@@ -446,7 +451,7 @@
       "state": "ok"
     },
     {
-      "checked_at": "2026-12-03T00:46:49Z",
+      "checked_at": "2026-12-04T01:30:52Z",
       "days": [
         {
           "date": "2026-09-08",
@@ -880,6 +885,11 @@
         },
         {
           "date": "2026-12-03",
+          "ok": 1,
+          "total": 1
+        },
+        {
+          "date": "2026-12-04",
           "ok": 1,
           "total": 1
         }
@@ -891,7 +901,7 @@
       "state": "ok"
     },
     {
-      "checked_at": "2026-12-03T00:46:49Z",
+      "checked_at": "2026-12-04T01:30:52Z",
       "days": [
         {
           "date": "2026-09-08",
@@ -1325,6 +1335,11 @@
         },
         {
           "date": "2026-12-03",
+          "ok": 1,
+          "total": 1
+        },
+        {
+          "date": "2026-12-04",
           "ok": 1,
           "total": 1
         }
@@ -1336,7 +1351,7 @@
       "state": "ok"
     },
     {
-      "checked_at": "2026-12-03T00:46:49Z",
+      "checked_at": "2026-12-04T01:30:52Z",
       "days": [
         {
           "date": "2026-09-08",
@@ -1772,6 +1787,11 @@
           "date": "2026-12-03",
           "ok": 1,
           "total": 1
+        },
+        {
+          "date": "2026-12-04",
+          "ok": 1,
+          "total": 1
         }
       ],
       "description": "Subscription webhooks are accepted and authenticated",
@@ -1781,7 +1801,7 @@
       "state": "ok"
     },
     {
-      "checked_at": "2026-12-03T00:46:49Z",
+      "checked_at": "2026-12-04T01:30:52Z",
       "days": [
         {
           "date": "2026-09-12",
@@ -2197,6 +2217,11 @@
           "date": "2026-12-03",
           "ok": 1,
           "total": 1
+        },
+        {
+          "date": "2026-12-04",
+          "ok": 1,
+          "total": 1
         }
       ],
       "description": "A canary machine token can retrieve its grant and its secrets",
@@ -2206,7 +2231,7 @@
       "state": "ok"
     },
     {
-      "checked_at": "2026-12-03T00:46:49Z",
+      "checked_at": "2026-12-04T01:30:52Z",
       "days": [],
       "description": "An ordinary signed-in user can retrieve synthetic encrypted secrets",
       "detail": "SOTTO_HUMAN_CANARY_ENVIRONMENT_ID is not set",
@@ -2215,6 +2240,6 @@
       "state": "unconfigured"
     }
   ],
-  "generated_at": "2026-12-03T00:46:49Z",
+  "generated_at": "2026-12-04T01:30:52Z",
   "schema": 1
 }
