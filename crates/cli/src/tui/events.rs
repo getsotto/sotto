@@ -15,7 +15,13 @@ pub fn handle_key_event(app: &mut TuiApp, key: KeyEvent) -> Result<()> {
     if app.show_help {
         match key.code {
             KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q') => {
-                app.show_help = false;
+                app.close_help();
+            }
+            KeyCode::Up => {
+                app.help_scroll_up();
+            }
+            KeyCode::Down => {
+                app.help_scroll_down();
             }
             _ => {}
         }
@@ -290,7 +296,7 @@ pub fn handle_mouse_event(app: &mut TuiApp, mouse: MouseEvent) -> Result<()> {
     if app.show_help || app.show_secret_modal || app.show_delete_modal || app.show_history_modal {
         if let MouseEventKind::Down(MouseButton::Left) = mouse.kind {
             if app.show_help {
-                app.show_help = false;
+                app.close_help();
             }
         }
         return Ok(());
