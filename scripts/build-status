@@ -954,9 +954,14 @@ def main() -> int:
     with open(args.summary, encoding="utf-8") as f:
         summary = json.load(f)
     issues = []
-    if args.incidents and os.path.exists(args.incidents):
-        with open(args.incidents, encoding="utf-8") as f:
-            issues = json.load(f)
+    if args.incidents is not None:
+        try:
+            with open(args.incidents, encoding="utf-8") as f:
+                issues = json.load(f)
+        except OSError as error:
+            print(f"could not read incidents file '{args.incidents}': {error.strerror}",
+                  file=sys.stderr)
+            return 1
 
     now = dt.datetime.now(dt.timezone.utc)
     truncated = possibly_truncated(issues, args.fetch_limit)
