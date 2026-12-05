@@ -102,9 +102,13 @@ jobs:
           if gh issue list --label incident --state all --limit "$(( INCIDENT_BUDGET + 1 ))" \
                --json title,url,state,createdAt,closedAt,labels,comments > incidents.json; then
             :
-          elif ! gh label list --limit 200 --json name --jq '.[].name' | grep -qx incident; then
-            # No such label, which on a deployment that has never had an incident is the good
-            # case rather than an error.
+          elif gh label list --limit 200 --json name --jq '.[].name' > labels.txt \
+               && ! grep -qx incident labels.txt; then
+            # No such label among the labels the repository really has, which on a
+            # deployment that has never had an incident is the good case rather than an
+            # error. The label lookup runs on its own line: a failed pipe used to end
+            # with an empty list, which read as "no such label" and published "no
+            # incidents" during exactly the outage that failed it.
             echo '[]' > incidents.json
           else
             echo "could not read the incident log" >&2
