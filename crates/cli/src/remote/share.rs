@@ -69,9 +69,11 @@ pub fn create(
 
 /// `<web>/s/<token>#<url-safe base64 fragment key>`.
 fn build_link(web_base: &str, token: &str, fragment_key: &[u8]) -> String {
+    // Normalize web_base by removing trailing slashes to prevent routing issues
+    let normalized_base = web_base.trim_end_matches('/');
     format!(
         "{}/s/{}#{}",
-        web_base.trim_end_matches('/'),
+        normalized_base,
         token,
         URL_SAFE_NO_PAD.encode(fragment_key),
     )
