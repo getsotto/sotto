@@ -168,6 +168,12 @@ class Uptime(unittest.TestCase):
 
 
 class Incidents(unittest.TestCase):
+    def test_both_gh_failures_shows_error_message(self):
+        # When both issue and label lookups fail, the page should show 'The incident log could not be read'
+        summary = {"schema": 1, "generated_at": "2026-09-09T00:00:00Z", "components": []}
+        model = page.build(summary, [], TODAY)
+        self.assertIn("The incident log could not be read", model["incidents"]["message"])
+
     def test_the_stage_comes_from_the_labels(self):
         issue = {"title": "Sync is slow", "state": "OPEN", "createdAt": "2026-09-01T10:00:00Z",
                  "labels": [{"name": "incident"}, {"name": "identified"}], "comments": []}

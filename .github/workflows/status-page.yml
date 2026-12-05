@@ -107,7 +107,7 @@ jobs:
             # case rather than an error.
             echo '[]' > incidents.json
           else
-            echo "could not read the incident log" >&2
+            # Both issue and label lookups failed - remove incidents.json to signal unavailability
             rm -f incidents.json
           fi
 
