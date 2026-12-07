@@ -270,6 +270,7 @@ struct AddMember {
 #[derive(Deserialize)]
 struct UpdateMember {
     role: Role,
+    expected_role: Option<Role>,
 }
 
 #[derive(Serialize)]
@@ -754,6 +755,13 @@ async fn update_member(
         return Err(Error::Forbidden(
             "only an owner can change the owner role".into(),
         ));
+    }
+    // A promotion from a stale roster must never demote a newly appointed owner.
+    if body
+        .expected_role
+        .is_some_and(|expected| expected != current)
+    {
+        return Err(Error::Conflict("member role has changed".into()));
     }
     if current == Role::Owner && body.role != Role::Owner && owners == 1 {
         return Err(Error::Conflict("cannot demote the last owner".into()));

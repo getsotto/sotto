@@ -13,6 +13,13 @@ export interface Fixture {
   owner_password: string;
   owner_secret_key: string;
   invitee_login_code: string;
+  requester_login_code: string;
+  requester_email: string;
+  requester_user_id: string;
+  requester_password: string;
+  requester_secret_key: string;
+  workflow_org_id: string;
+  workflow_env_id: string;
   invitee_user_id: string;
   invitee_email: string;
   org_id: string;
@@ -28,7 +35,7 @@ export const fixture: Fixture = JSON.parse(
 // Drives the real "Log in with GitHub" click, but never lets the browser leave for real
 // github.com in the first place. The mock OAuth provider accepts the selected fixture code as its
 // subject, while the server still issues and checks the normal CSRF state.
-export async function loginAs(page: import("@playwright/test").Page, loginCode: string) {
+export async function loginAs(page: import("@playwright/test").Page, loginCode: string, destination = "/app") {
   const context = page.context();
   await context.route("**/auth/github/login**", async (route) => {
     const clickedUrl = new URL(route.request().url());
@@ -49,7 +56,7 @@ export async function loginAs(page: import("@playwright/test").Page, loginCode: 
     });
   });
   await page.getByRole("button", { name: "Log in with GitHub" }).click();
-  await page.waitForURL("**/app");
+  await page.waitForURL((url) => url.pathname === destination);
   await context.unroute("**/auth/github/login**");
 }
 
