@@ -3,8 +3,8 @@
 
 Translations may change prose only. Commands, code blocks, URLs, link
 destinations (except same-page anchors and the language nav bar), inline-code
-spans, heading structure, tables, and admonition markers must match the
-English original exactly. English (README.md) is authoritative.
+spans, heading structure, tables, admonition markers, and logo paths must
+match the English original exactly. English (README.md) is authoritative.
 
 Usage: scripts/check-readme-i18n [--root PATH]
 """
@@ -13,6 +13,7 @@ import argparse
 import re
 import sys
 from collections import Counter
+from html.parser import HTMLParser
 from pathlib import Path
 
 SOURCE = "README.md"
@@ -61,6 +62,34 @@ def strip_fenced(text):
         if not in_fence:
             out.append(line)
     return "\n".join(out)
+
+
+class LogoPaths(HTMLParser):
+    """Collect the source and fallback paths from the first picture block."""
+
+    def __init__(self, text):
+        super().__init__()
+        self.paths = {}
+        self.seen_picture = False
+        self.in_picture = False
+        self.feed(strip_fenced(text))
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "picture" and not self.seen_picture:
+            self.seen_picture = self.in_picture = True
+        if not self.in_picture:
+            return
+        attributes = dict(attrs)
+        if tag == "source" and attributes.get("media"):
+            entry = f"source {attributes['media']}"
+            self.paths.setdefault(entry, attributes.get("srcset"))
+        elif tag == "img":
+            self.paths.setdefault("fallback image", attributes.get("src"))
+
+    def handle_endtag(self, tag):
+        if tag == "picture":
+            self.in_picture = False
 
 
 def urls(text):
@@ -154,6 +183,16 @@ def check_translation(source_text, trans_text, name):
 
     if admonitions(source_text) != admonitions(trans_text):
         errors.append(f"{name}: admonition markers differ from {SOURCE}")
+
+    source_logo = LogoPaths(source_text).paths
+    translated_logo = LogoPaths(trans_text).paths
+    for entry in sorted(source_logo.keys() | translated_logo.keys()):
+        expected, actual = source_logo.get(entry), translated_logo.get(entry)
+        if expected != actual:
+            errors.append(
+                f"{name}: logo {entry} differs from {SOURCE} "
+                f"(expected {expected!r}, found {actual!r})"
+            )
 
     if f"({SOURCE})" not in trans_text:
         errors.append(f"{name}: missing link back to {SOURCE}")
