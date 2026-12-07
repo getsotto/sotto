@@ -109,7 +109,7 @@ pub struct TuiApp<'a> {
     pub secrets: Vec<SecretItem>,
     pub filtered_indices: Vec<usize>,
     pub selected_filtered_index: usize,
-    /// Written by the renderer on every frame; read by the mouse handler.
+    /// Written by the renderer on every frame; read by the mouse handler and for paging.
     pub secret_list_view: Cell<SecretListView>,
     pub search_query: String,
     pub search_mode: bool,
@@ -304,6 +304,11 @@ impl<'a> TuiApp<'a> {
                 self.reset_secret_view();
             }
         }
+    }
+
+    /// Page Up / Page Down step: the secret rows the list showed on its last frame, at least one.
+    pub fn secret_page_size(&self) -> usize {
+        usize::from(self.secret_list_view.get().area.height).max(1)
     }
 
     /// Move cursor selection up by a page step.

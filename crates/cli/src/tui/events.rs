@@ -169,9 +169,9 @@ pub fn handle_key_event(app: &mut TuiApp, key: KeyEvent) -> Result<()> {
             KeyCode::PageDown | KeyCode::PageUp => {
                 app.search_mode = false;
                 if key.code == KeyCode::PageDown {
-                    app.page_down(10);
+                    app.page_down(app.secret_page_size());
                 } else {
-                    app.page_up(10);
+                    app.page_up(app.secret_page_size());
                 }
             }
             KeyCode::Home | KeyCode::End => {
@@ -216,10 +216,10 @@ pub fn handle_key_event(app: &mut TuiApp, key: KeyEvent) -> Result<()> {
             app.move_selection_end();
         }
         KeyCode::PageUp => {
-            app.page_up(10);
+            app.page_up(app.secret_page_size());
         }
         KeyCode::PageDown => {
-            app.page_down(10);
+            app.page_down(app.secret_page_size());
         }
         KeyCode::Char('n') => {
             app.open_new_secret_modal();
@@ -656,14 +656,6 @@ mod tests {
 
         // Home key
         handle_key_event(&mut tui_app, key(KeyCode::Home)).unwrap();
-        assert_eq!(tui_app.selected_filtered_index, 0);
-
-        // PageDown key
-        handle_key_event(&mut tui_app, key(KeyCode::PageDown)).unwrap();
-        assert_eq!(tui_app.selected_filtered_index, 10);
-
-        // PageUp key
-        handle_key_event(&mut tui_app, key(KeyCode::PageUp)).unwrap();
         assert_eq!(tui_app.selected_filtered_index, 0);
     }
 

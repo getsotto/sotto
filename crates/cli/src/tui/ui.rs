@@ -403,7 +403,7 @@ fn draw_help_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
         ]),
         Line::from(vec![
             Span::styled("  PgUp / PgDn ", styles.bold_accent()),
-            Span::styled("Jump 10 items up / down", styles.text()),
+            Span::styled("Move one screen up / down", styles.text()),
         ]),
         Line::from(vec![
             Span::styled("  /           ", styles.bold_accent()),
@@ -1412,6 +1412,90 @@ mod tests {
         assert!(content.contains("Cancel"));
     }
 
+    /// Draw the dashboard into a terminal of the given height, as the run loop does before a key.
+    fn draw_at_height(tui_app: &TuiApp, height: u16) {
+        let mut terminal = Terminal::new(TestBackend::new(80, height)).unwrap();
+        terminal.draw(|f| draw(f, tui_app)).unwrap();
+    }
+
+    fn press(tui_app: &mut TuiApp, code: KeyCode) -> usize {
+        handle_key_event(tui_app, key(code)).unwrap();
+        tui_app.selected_filtered_index
+    }
+
+    #[test]
+    fn secret_list_pages_by_visible_rows_and_follows_resizes() {
+        let (store, keychain, config) = unlocked();
+        let theme = Theme::default();
+        let app = App::new(&store, &keychain);
+        for i in 0..30 {
+            app.set(&config, &format!("KEY_{i:02}"), b"value").unwrap();
+        }
+        let mut tui_app = TuiApp::new(&app, &store, config, &theme).unwrap();
+
+        // The header, search bar, footer and list borders take nine rows.
+        draw_at_height(&tui_app, 13);
+        assert_eq!(tui_app.secret_list_view.get().area.height, 4);
+        assert_eq!(press(&mut tui_app, KeyCode::PageDown), 4);
+        draw_at_height(&tui_app, 13);
+        assert_eq!(press(&mut tui_app, KeyCode::PageUp), 0);
+
+        draw_at_height(&tui_app, 21);
+        assert_eq!(tui_app.secret_list_view.get().area.height, 12);
+        assert_eq!(press(&mut tui_app, KeyCode::PageDown), 12);
+        draw_at_height(&tui_app, 21);
+        assert_eq!(press(&mut tui_app, KeyCode::PageDown), 24);
+        draw_at_height(&tui_app, 21);
+        assert_eq!(press(&mut tui_app, KeyCode::PageDown), 29);
+
+        draw_at_height(&tui_app, 13);
+        assert_eq!(press(&mut tui_app, KeyCode::PageUp), 25);
+    }
+
+    #[test]
+    fn secret_list_pages_through_search_matches_and_keeps_the_query() {
+        let (store, keychain, config) = unlocked();
+        let theme = Theme::default();
+        let app = App::new(&store, &keychain);
+        for i in 0..10 {
+            app.set(&config, &format!("API_{i:02}"), b"value").unwrap();
+            app.set(&config, &format!("DB_{i:02}"), b"value").unwrap();
+        }
+        let mut tui_app = TuiApp::new(&app, &store, config, &theme).unwrap();
+        press(&mut tui_app, KeyCode::Char('/'));
+        press(&mut tui_app, KeyCode::Char('D'));
+        press(&mut tui_app, KeyCode::Char('B'));
+        assert_eq!(tui_app.filtered_indices.len(), 10);
+
+        // Ten matches over four rows leave a final page of two.
+        draw_at_height(&tui_app, 13);
+        assert_eq!(press(&mut tui_app, KeyCode::PageDown), 4);
+        assert!(!tui_app.search_mode);
+        assert_eq!(tui_app.search_query, "DB");
+
+        for (code, expected) in [
+            (KeyCode::PageDown, 8),
+            (KeyCode::PageDown, 9),
+            (KeyCode::PageDown, 9),
+            (KeyCode::PageUp, 5),
+            (KeyCode::PageUp, 1),
+            (KeyCode::PageUp, 0),
+            (KeyCode::PageUp, 0),
+        ] {
+            draw_at_height(&tui_app, 13);
+            assert_eq!(press(&mut tui_app, code), expected);
+            assert!(tui_app.selected_secret().unwrap().name.starts_with("DB_"));
+        }
+
+        // Page Up while still typing pages in the same way.
+        press(&mut tui_app, KeyCode::End);
+        press(&mut tui_app, KeyCode::Char('/'));
+        draw_at_height(&tui_app, 13);
+        assert_eq!(press(&mut tui_app, KeyCode::PageUp), 5);
+        assert!(!tui_app.search_mode);
+        assert_eq!(tui_app.search_query, "DB");
+    }
+
     #[test]
     fn render_help_modal_shortcuts() {
         let (store, keychain, config) = unlocked();
@@ -1436,6 +1520,7 @@ mod tests {
         assert!(content.contains("Previous environment"));
         assert!(content.contains("Shift+Tab"));
         assert!(content.contains("Reload local secrets"));
+        assert!(content.contains("Move one screen up / down"));
     }
 
     #[test]
