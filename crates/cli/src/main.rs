@@ -390,7 +390,21 @@ enum TaskCommand {
     /// Approve one declared task for one environment after reviewing its full command.
     Approve { name: String },
     /// List local task approvals for this project.
-    Approvals,
+    #[command(after_help = r#"Examples:
+  sotto task approvals --json
+  sotto task approvals --json --env staging
+
+--json prints one JSON array of stored approval records with task and environment fields.
+Without --env, all stored environments for this project are listed, not just its default.
+An empty result prints []. Diagnostics stay on stderr.
+
+These records are not a guarantee that a task can currently run: a changed declaration
+or resolved executable can make an old approval unusable."#)]
+    Approvals {
+        /// Output stored approval records as a JSON array.
+        #[arg(long)]
+        json: bool,
+    },
     /// Revoke approval for one task and environment.
     Revoke { name: String },
     /// Run one locally approved task with the selected Sotto environment.
@@ -559,7 +573,9 @@ fn run() -> Result<()> {
                 })?;
                 return approve_task(name, environment);
             }
-            TaskCommand::Approvals => return list_task_approvals(cli.env.as_deref()),
+            TaskCommand::Approvals { json } => {
+                return list_task_approvals(cli.env.as_deref(), *json)
+            }
             TaskCommand::Revoke { name } => {
                 let environment = cli.env.as_deref().ok_or_else(|| {
                     Error::MissingArgument(
@@ -819,7 +835,7 @@ fn run() -> Result<()> {
             TaskCommand::Ls
             | TaskCommand::Validate
             | TaskCommand::Approve { .. }
-            | TaskCommand::Approvals
+            | TaskCommand::Approvals { .. }
             | TaskCommand::Revoke { .. } => {
                 unreachable!("task commands are handled before store init")
             }
@@ -1170,7 +1186,7 @@ fn approve_task(name: &str, environment: &str) -> Result<()> {
     Ok(())
 }
 
-fn list_task_approvals(environment: Option<&str>) -> Result<()> {
+fn list_task_approvals(environment: Option<&str>, json: bool) -> Result<()> {
     if environment.is_some_and(str::is_empty) {
         return Err(Error::Input(
             "task approval environment filter must not be empty".into(),
@@ -1187,6 +1203,19 @@ fn list_task_approvals(environment: Option<&str>) -> Result<()> {
         .into_iter()
         .filter(|approval| environment.is_none_or(|env| approval.environment == env))
         .collect::<Vec<_>>();
+    if json {
+        let records: Vec<_> = rows
+            .iter()
+            .map(|approval| {
+                serde_json::json!({
+                    "task": approval.task_name,
+                    "environment": approval.environment,
+                })
+            })
+            .collect();
+        println!("{}", to_json(&records)?);
+        return Ok(());
+    }
     if rows.is_empty() {
         println!("no task approvals for this project");
         return Ok(());
@@ -3040,6 +3069,36 @@ mod tests {
     }
 
     #[test]
+    fn task_approvals_json_flag_and_filter_parse() {
+        assert!(Cli::try_parse_from(["sotto", "task", "approvals", "--json"]).is_ok());
+        let cli = Cli::try_parse_from(["sotto", "task", "approvals", "--json", "--env", "staging"])
+            .unwrap();
+        assert_eq!(cli.env.as_deref(), Some("staging"));
+    }
+
+    #[test]
+    fn task_approvals_help_explains_json_and_stored_records() {
+        let mut command = Cli::command();
+        let help = command
+            .find_subcommand_mut("task")
+            .unwrap()
+            .find_subcommand_mut("approvals")
+            .unwrap()
+            .render_long_help()
+            .to_string();
+        for expected in [
+            "--json",
+            "sotto task approvals --json",
+            "sotto task approvals --json --env staging",
+            "stored approval records",
+            "not a guarantee that a task can currently run",
+            "all stored environments",
+        ] {
+            assert!(help.contains(expected), "missing {expected:?} in:\n{help}");
+        }
+    }
+
+    #[test]
     fn import_help_explains_literal_and_quoted_values() {
         let mut command = Cli::command();
         let help = command
@@ -3980,6 +4039,15 @@ mod tests {
         )
     }
 
+    /// Values the overlay helper injects and the child must receive unchanged: spaces, both
+    /// quote kinds, a newline, non-ASCII text and literal dollar-sign text.
+    const OVERLAY_LITERALS: [(&str, &str); 4] = [
+        ("SOTTO_TEST_ENV_SPACES", "  padded   value  "),
+        ("SOTTO_TEST_ENV_QUOTES", "say \"hi\" and 'bye'"),
+        ("SOTTO_TEST_ENV_NEWLINE", "first line\nsecond line\n"),
+        ("SOTTO_TEST_ENV_LITERAL", "café$HOME-雪"),
+    ];
+
     /// Runs one helper pass in its own process and returns that process's exit status.
     ///
     /// The helper cannot run in the harness: on Unix `exec_or_replace` replaces the
@@ -3987,17 +4055,48 @@ mod tests {
     /// The wait is bounded so a regression cannot hang the suite, and the `--exact`
     /// filter names the helper below, so renaming that function moves this string too.
     fn run_helper(mode: &str) -> std::process::ExitStatus {
-        let mut child = std::process::Command::new(std::env::current_exe().expect("test binary"))
-            .args(["--exact", "tests::child_exit_status_helper", "--ignored"])
-            .env("SOTTO_TEST_CHILD_MODE", mode)
+        run_helper_with_environment(mode, &[]).0
+    }
+
+    /// Like `run_helper`, with `inherited_environment` set on the helper's own `Command` and
+    /// the helper's stderr returned beside its status.
+    fn run_helper_with_environment(
+        mode: &str,
+        inherited_environment: &[(&str, &str)],
+    ) -> (std::process::ExitStatus, String) {
+        use std::io::Read;
+
+        let mut command = std::process::Command::new(std::env::current_exe().expect("test binary"));
+        command
+            // `--nocapture`: libtest would otherwise hold the helper's stderr back, and the
+            // process replacement discards it.
+            .args([
+                "--exact",
+                "tests::child_exit_status_helper",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("SOTTO_TEST_CHILD_MODE", mode);
+        for (name, value) in inherited_environment {
+            command.env(name, value);
+        }
+        let mut child = command
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
             .spawn()
             .expect("spawn the helper process");
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
         loop {
             if let Some(status) = child.try_wait().expect("wait for the helper") {
-                return status;
+                // The helper writes a few lines at most, so the unread pipe cannot fill first.
+                let mut stderr = Vec::new();
+                child
+                    .stderr
+                    .take()
+                    .expect("piped stderr")
+                    .read_to_end(&mut stderr)
+                    .expect("read the helper stderr");
+                return (status, String::from_utf8_lossy(&stderr).into_owned());
             }
             if std::time::Instant::now() >= deadline {
                 let _ = child.kill();
@@ -4014,16 +4113,91 @@ mod tests {
     #[ignore = "helper process for the exit-status tests; re-executed, never run directly"]
     fn child_exit_status_helper() {
         let mode = std::env::var("SOTTO_TEST_CHILD_MODE").expect("helper mode");
-        let code = mode.parse::<i32>().expect("helper mode is an exit code");
-        let (program, args) = exit_fixture(code);
+        let (program, args, entries) = if mode == "environment-overlay" {
+            let mut entries = vec![
+                ("SOTTO_TEST_ENV_REPLACE".to_string(), "injected".to_string()),
+                ("SOTTO_TEST_ENV_EMPTY".to_string(), String::new()),
+            ];
+            entries.extend(
+                OVERLAY_LITERALS
+                    .iter()
+                    .map(|(name, value)| (name.to_string(), value.to_string())),
+            );
+            (
+                std::env::current_exe()
+                    .expect("test binary")
+                    .display()
+                    .to_string(),
+                vec![
+                    "--exact".to_string(),
+                    "tests::child_environment_overlay_assertions".to_string(),
+                    "--ignored".to_string(),
+                ],
+                entries,
+            )
+        } else {
+            let code = mode.parse::<i32>().expect("helper mode is an exit code");
+            let (program, args) = exit_fixture(code);
+            (program, args, Vec::new())
+        };
         let mut argv = vec![program];
         argv.extend(args);
 
         // Success never returns here: the process becomes the child on Unix, and exits
         // with the child's status on Windows.
-        let error = run_with_entries(Vec::new(), argv)
+        let error = run_with_entries(entries, argv)
             .expect_err("the execution boundary must not return on success");
         panic!("the execution boundary returned instead of running the child: {error}");
+    }
+
+    #[test]
+    fn run_overlays_entries_on_inherited_environment_in_child() {
+        // The replaced variable's old value must not occur in the diagnostic's own wording
+        // ("overriding inherited environment variable"), or the leak check below proves nothing.
+        let mut inherited = vec![
+            ("SOTTO_TEST_ENV_KEEP", "inherited"),
+            ("SOTTO_TEST_ENV_REPLACE", "inherited-old"),
+            ("SOTTO_TEST_ENV_EMPTY", "inherited"),
+        ];
+        inherited.extend(
+            OVERLAY_LITERALS
+                .iter()
+                .map(|(name, _)| (*name, "inherited")),
+        );
+        let (status, stderr) = run_helper_with_environment("environment-overlay", &inherited);
+        assert_eq!(
+            status.code(),
+            Some(0),
+            "status: {status:?}\nstderr: {stderr}"
+        );
+
+        // The diagnostic names the overridden variable, not one that was only inherited, and
+        // prints neither the old nor the new value. Other stderr output is not constrained.
+        let warning = "warning: overriding inherited environment variable SOTTO_TEST_ENV_REPLACE";
+        assert!(
+            stderr.lines().any(|line| line == warning),
+            "stderr: {stderr}"
+        );
+        assert!(!stderr.contains("SOTTO_TEST_ENV_KEEP"), "stderr: {stderr}");
+        assert!(!stderr.contains("inherited-old"), "stderr: {stderr}");
+        assert!(!stderr.contains("injected"), "stderr: {stderr}");
+    }
+
+    #[test]
+    #[ignore = "helper process environment assertions; re-executed, never run directly"]
+    fn child_environment_overlay_assertions() {
+        assert_eq!(
+            std::env::var("SOTTO_TEST_ENV_KEEP").as_deref(),
+            Ok("inherited")
+        );
+        assert_eq!(
+            std::env::var("SOTTO_TEST_ENV_REPLACE").as_deref(),
+            Ok("injected")
+        );
+        assert_eq!(std::env::var("SOTTO_TEST_ENV_EMPTY").as_deref(), Ok(""));
+        for (name, value) in OVERLAY_LITERALS {
+            assert_eq!(std::env::var(name).as_deref(), Ok(value), "{name}");
+        }
     }
 
     #[test]
