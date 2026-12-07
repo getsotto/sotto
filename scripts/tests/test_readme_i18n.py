@@ -41,10 +41,58 @@ TRANSLATION = SOURCE.replace("# Title", "# Título").replace(
     "Text with", "Texto con"
 )
 
+LOGO = """<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="logo-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="logo-light.svg">
+  <img alt="Source logo" src="logo.svg">
+</picture>
+"""
+
 
 class HelperTest(unittest.TestCase):
     def test_identical_translation_passes(self):
         self.assertEqual(checker.check_translation(SOURCE, TRANSLATION, "T"), [])
+
+    def test_swapped_logo_sources_fail(self):
+        swapped = (
+            LOGO.replace("logo-dark.svg", "swapped.svg")
+            .replace("logo-light.svg", "logo-dark.svg")
+            .replace("swapped.svg", "logo-light.svg")
+        )
+        errors = checker.check_translation(
+            LOGO + SOURCE, swapped + TRANSLATION, "README.fr.md"
+        )
+        self.assertEqual(len(errors), 2)
+        for color in ("dark", "light"):
+            self.assertTrue(
+                any(
+                    "README.fr.md" in error and f"prefers-color-scheme: {color}" in error
+                    for error in errors
+                )
+            )
+
+    def test_changed_logo_fallback_fails(self):
+        bad = LOGO.replace('src="logo.svg"', 'src="missing.svg"')
+        errors = checker.check_translation(
+            LOGO + SOURCE, bad + TRANSLATION, "README.fr.md"
+        )
+        self.assertEqual(len(errors), 1)
+        self.assertIn("README.fr.md", errors[0])
+        self.assertIn("fallback image", errors[0])
+
+    def test_missing_logo_source_fails(self):
+        bad = "\n".join(line for line in LOGO.splitlines() if "color-scheme: dark" not in line)
+        errors = checker.check_translation(
+            LOGO + SOURCE, bad + "\n" + TRANSLATION, "README.fr.md"
+        )
+        self.assertEqual(len(errors), 1)
+        self.assertIn("source (prefers-color-scheme: dark)", errors[0])
+
+    def test_translated_logo_alt_text_passes(self):
+        translated = LOGO.replace("Source logo", "Logo traduit")
+        self.assertEqual(
+            checker.check_translation(LOGO + SOURCE, translated + TRANSLATION, "T"), []
+        )
 
     def test_changed_code_block_fails(self):
         bad = TRANSLATION.replace(
