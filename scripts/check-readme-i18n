@@ -16,7 +16,12 @@ from collections import Counter
 from pathlib import Path
 
 SOURCE = "README.md"
-TRANSLATIONS = ("README.es.md", "README.fr.md", "README.de.md", "README.pt-BR.md")
+TRANSLATIONS = (
+    "README.es.md",
+    "README.fr.md",
+    "README.de.md",
+    "README.pt-BR.md",
+)
 NAV_FILES = frozenset((SOURCE,) + TRANSLATIONS)
 
 FENCE_RE = re.compile(r"^```")
@@ -75,6 +80,28 @@ def link_destinations(text):
     return Counter(dsts)
 
 
+def language_nav_destinations(text):
+    """Return supported README links from the first-line language navigation."""
+    lines = text.splitlines()
+    if not lines:
+        return set()
+
+    return {
+        dst
+        for dst in LINK_DST_RE.findall(lines[0])
+        if dst in NAV_FILES
+    }
+
+
+def check_language_nav(text, name):
+    """Ensure the first-line navigation links to every supported README."""
+    missing = NAV_FILES - language_nav_destinations(text)
+    return [
+        f"{name}: missing nav link to {destination}"
+        for destination in sorted(missing)
+    ]
+
+
 def code_spans(text):
     return Counter(CODE_SPAN_RE.findall(strip_fenced(text)))
 
@@ -98,12 +125,19 @@ def admonitions(text):
 
 def check_translation(source_text, trans_text, name):
     errors = []
+
     if fenced_blocks(source_text) != fenced_blocks(trans_text):
-        errors.append(f"{name}: fenced code blocks differ from {SOURCE} (must be byte-identical)")
+        errors.append(
+            f"{name}: fenced code blocks differ from {SOURCE} "
+            "(must be byte-identical)"
+        )
+
     if urls(source_text) != urls(trans_text):
         errors.append(f"{name}: URLs differ from {SOURCE}")
+
     if link_destinations(source_text) != link_destinations(trans_text):
         errors.append(f"{name}: link destinations differ from {SOURCE}")
+
     if code_spans(source_text) != code_spans(trans_text):
         only_src = code_spans(source_text) - code_spans(trans_text)
         only_tr = code_spans(trans_text) - code_spans(source_text)
@@ -111,20 +145,26 @@ def check_translation(source_text, trans_text, name):
             f"{name}: inline code spans differ from {SOURCE} "
             f"(missing {sorted(only_src)!r}, added {sorted(only_tr)!r})"
         )
+
     if heading_levels(source_text) != heading_levels(trans_text):
         errors.append(f"{name}: heading structure differs from {SOURCE}")
+
     if table_rows(source_text) != table_rows(trans_text):
         errors.append(f"{name}: table row count differs from {SOURCE}")
+
     if admonitions(source_text) != admonitions(trans_text):
         errors.append(f"{name}: admonition markers differ from {SOURCE}")
+
     if f"({SOURCE})" not in trans_text:
         errors.append(f"{name}: missing link back to {SOURCE}")
+
     return errors
 
 
 def check_root(root):
     root = Path(root)
     errors = []
+
     try:
         source_text = read(root / SOURCE)
     except OSError as exc:
@@ -133,9 +173,10 @@ def check_root(root):
         fenced_blocks(source_text)
     except ValueError as exc:
         return [f"{SOURCE}: {exc}"]
+
+    errors.extend(check_language_nav(source_text, SOURCE))
+
     for name in TRANSLATIONS:
-        if f"({name})" not in source_text:
-            errors.append(f"{SOURCE}: missing nav link to {name}")
         try:
             trans_text = read(root / name)
         except OSError:
@@ -146,19 +187,33 @@ def check_root(root):
         except ValueError as exc:
             errors.append(f"{name}: {exc}")
             continue
+
+        errors.extend(check_language_nav(trans_text, name))
         errors.extend(check_translation(source_text, trans_text, name))
+
     return errors
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Check README translations are in sync.")
-    parser.add_argument("--root", default=Path(__file__).resolve().parents[1])
+    parser = argparse.ArgumentParser(
+        description="Check README translations are in sync."
+    )
+    parser.add_argument(
+        "--root",
+        default=Path(__file__).resolve().parents[1],
+    )
     args = parser.parse_args(argv)
+
     errors = check_root(args.root)
+
     if errors:
         print("\n".join(errors))
         return 1
-    print(f"README i18n OK: {len(TRANSLATIONS)} translations in sync with {SOURCE}")
+
+    print(
+        f"README i18n OK: {len(TRANSLATIONS)} "
+        f"translations in sync with {SOURCE}"
+    )
     return 0
 
 

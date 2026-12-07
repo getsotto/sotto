@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 
 import { fetchCommunity, type Community } from "./api";
-import { guidePages } from "./seo/pages";
+import { guidePages, landingFaqs, landingSpecs } from "./seo/pages";
+import { inlineHtml } from "./seo/snapshot";
 import "./styles/landing.css";
 
 const REPO = "https://github.com/getsotto/sotto";
@@ -38,9 +39,10 @@ export function Landing({
           Stop Slacking your <code>.env</code> files.
         </h1>
         <p className="lead">
-          Sotto syncs secrets across your team with end-to-end encryption. Values are encrypted on
-          your machine before they leave it and decrypted only on your teammates&rsquo; machines.
-          The server stores ciphertext it cannot read.
+          Sotto is an <a href="/open-source-secret-manager">open-source, zero-knowledge secret
+          manager</a> for developer teams. Encrypt <code>.env</code> files and secrets on your
+          machine before they leave it, sync ciphertext across devices, and decrypt only on your
+          teammates&rsquo; machines. The server never sees plaintext.
         </p>
         <div className="install">
           <code>{INSTALL_CMD}</code>
@@ -76,16 +78,31 @@ export function Landing({
             stealing.
           </li>
           <li>
-            <strong>Decrypt on your devices.</strong> One Rust crypto core runs everywhere: the CLI
-            natively, the browser through WebAssembly, with golden vectors in CI proving both
-            produce identical bytes.
+            <strong>Decrypt on your devices.</strong> One Rust crypto core runs everywhere: the{" "}
+            <a href="/cli-secret-manager">CLI secret manager</a> natively, the browser through
+            WebAssembly, with golden vectors in CI proving both produce identical bytes.
           </li>
         </ol>
         <p>
           Teams work the same way: sharing an environment grants its key to a member (an X25519
           sealed box), so access is cryptographic, not a permission bit on the server. Removing a
-          member rotates the keys.
+          member rotates the keys. Use Sotto as an encrypted{" "}
+          <a href="/dotenv-alternative">dotenv alternative</a> locally, inject{" "}
+          <a href="/ci-cd-secret-manager">CI/CD secrets</a> with expiring machine tokens, or send{" "}
+          <a href="/one-time-secret-links">one-time secret links</a> that burn after reading.
         </p>
+      </section>
+
+      <section id="facts">
+        <h2>At a glance</h2>
+        <dl className="facts">
+          {landingSpecs.map((spec) => (
+            <div key={spec.label}>
+              <dt>{spec.label}</dt>
+              <dd dangerouslySetInnerHTML={{ __html: inlineHtml(spec.value) }} />
+            </div>
+          ))}
+        </dl>
       </section>
 
       <section id="trust">
@@ -142,6 +159,16 @@ sotto share DATABASE_URL     # one-time link for a single secret`}</code>
           requirement. The web vault at this address decrypts in your browser, with keys that
           never leave your devices.
         </p>
+      </section>
+
+      <section id="faq">
+        <h2>Frequently asked questions</h2>
+        {landingFaqs.map((faq, index) => (
+          <details key={faq.q} open={index === 0}>
+            <summary>{faq.q}</summary>
+            <p dangerouslySetInnerHTML={{ __html: inlineHtml(faq.a) }} />
+          </details>
+        ))}
       </section>
 
       <footer>
@@ -358,21 +385,26 @@ function Terminal() {
         {"\n\n"}
         <span className="line l10">
           <span className="prompt">$ </span>
-          <span className="cmd c4">sotto push</span>
+          <span className="cmd c4">sotto login</span>
         </span>
-        {"\n"}
-        <span className="line l11 dim">pushed acme-api/dev - revision 1</span>
         {"\n\n"}
-        <span className="line l12">
+        <span className="line l11">
           <span className="prompt">$ </span>
-          <span className="cmd c5">sotto share DATABASE_URL</span>
+          <span className="cmd c5">sotto push</span>
         </span>
         {"\n"}
-        <span className="line l13 dim">{"share link (acme-api/dev) - burns after 1 view(s):"}</span>
-        {"\n"}
-        <span className="line l14 value">{"https://getsotto.co.uk/s/00112233445566778899aabbccddeeff#AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"}</span>
+        <span className="line l12 dim">pushed acme-api/dev - revision 1</span>
         {"\n\n"}
-        <span className="line l15">
+        <span className="line l13">
+          <span className="prompt">$ </span>
+          <span className="cmd c6">sotto share DATABASE_URL</span>
+        </span>
+        {"\n"}
+        <span className="line l14 dim">{"share link (acme-api/dev) - burns after 1 view(s):"}</span>
+        {"\n"}
+        <span className="line l15 value">{"https://getsotto.co.uk/s/00112233445566778899aabbccddeeff#AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"}</span>
+        {"\n\n"}
+        <span className="line l16">
           <span className="prompt">$ </span>
           <span className="cursor" />
         </span>

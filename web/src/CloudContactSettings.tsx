@@ -25,11 +25,38 @@ function deliveryMessage(state: NonNullable<CloudContactStatus["latestDelivery"]
   }
 }
 
+function formatPendingExpiry(epochSeconds: number | null): { iso: string; label: string } | null {
+  if (typeof epochSeconds !== "number" || !Number.isFinite(epochSeconds)) {
+    return null;
+  }
+
+  const date = new Date(epochSeconds * 1000);
+
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+
+  const label = new Intl.DateTimeFormat("en-GB", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(date);
+
+  return {
+    iso: date.toISOString(),
+    label,
+  };
+}
+
 /** Contact management is available on the signed-in Cloud page without unlocking the vault. */
 export function CloudContactSettings() {
   const [status, setStatus] = useState<CloudContactStatus | "unsupported" | "error" | null>(null);
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
+  const [requestingLink, setRequestingLink] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -94,19 +121,21 @@ export function CloudContactSettings() {
 
   async function start() {
     setBusy(true);
+    setRequestingLink(true);
     setError(null);
     setNotice(null);
     try {
       requestKey.current ??= crypto.randomUUID();
       await startCloudContactVerification(email, requestKey.current);
       requestKey.current = null;
-      setNotice("If this address can be used, a verification message will arrive shortly.");
       setEmail("");
       await refresh();
+      setNotice("If this address can be used, a verification message will arrive shortly.");
     } catch (cause) {
       if (cause instanceof UnsupportedCloudContactError) setNotice(cause.message);
       else setError(message(cause));
     } finally {
+      setRequestingLink(false);
       setBusy(false);
     }
   }
@@ -127,12 +156,17 @@ export function CloudContactSettings() {
     }
   }
 
+  const pendingExpiry = status !== null && status !== "unsupported" && status !== "error" ? formatPendingExpiry(status.pendingExpiresAtEpoch) : null;
+
   return (
     <section aria-labelledby="contact-heading">
       <h2 id="contact-heading">Lifecycle email</h2>
       <p>Use an email address for important Cloud account notices. It is optional and does not affect your vault access.</p>
       {error !== null && <p role="alert">{error}</p>}
       {notice !== null && <p role="status">{notice}</p>}
+      <div aria-live="polite">
+        {requestingLink && <p className="muted">Requesting verification link…</p>}
+      </div>
       {status === null ? <p className="muted" role="status">Checking contact settings…</p>
         : status === "unsupported" ? <p className="muted">Email contact settings require a newer Sotto server version.</p>
         : status === "error" ? <><p className="muted">Contact settings could not be loaded.</p><button type="button" disabled={retrying} onClick={() => void retry()}>{retrying ? "Retrying…" : "Retry"}</button></>
@@ -143,7 +177,18 @@ export function CloudContactSettings() {
         {status.latestDelivery != null && <p className="muted" role="status">
           {deliveryMessage(status.latestDelivery.state)}
         </p>}
-        {status.pendingExpiresAtEpoch !== null && <p className="muted">A verification request is pending. You can request another link if it expires.</p>}
+        {status.pendingExpiresAtEpoch !== null && (
+          <p className="muted">
+            {pendingExpiry !== null ? (
+              <>
+                A verification request is pending and expires at{" "}
+                <time dateTime={pendingExpiry.iso}>{pendingExpiry.label}</time>. You can request another link if it expires.
+              </>
+            ) : (
+              "A verification request is pending. You can request another link if it expires."
+            )}
+          </p>
+        )}
         {status.enrolmentAvailable ? <form
           noValidate
           onSubmit={(event) => {

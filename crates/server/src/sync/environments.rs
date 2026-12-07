@@ -15,10 +15,28 @@ use crate::sync::access;
 use crate::sync::{validate_id, MAX_ENC_KEY, MAX_ENC_NAME};
 
 pub fn router() -> Router<AppState> {
-    Router::new().route(
-        "/projects/{project_id}/environments",
-        get(list_environments).post(create_environment),
-    )
+    Router::new()
+        .route(
+            "/projects/{project_id}/environments",
+            get(list_environments).post(create_environment),
+        )
+        .route(
+            "/orgs/{org_id}/environments/{env_id}/project",
+            get(environment_project),
+        )
+}
+
+/// Resolve a vault link using the browsing user's ordinary project access.
+async fn environment_project(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path((org_id, env_id)): Path<(String, String)>,
+) -> Result<Json<String>> {
+    match access::env_access(&state, &env_id, &user.user_id).await {
+        Ok((project, access)) if access.org_id() == Some(org_id.as_str()) => Ok(Json(project)),
+        Ok(_) | Err(Error::NotFound(_)) => Err(Error::NotFound("environment not found".into())),
+        Err(error) => Err(error),
+    }
 }
 
 #[derive(Deserialize)]
