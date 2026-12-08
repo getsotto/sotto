@@ -35,6 +35,13 @@ def read(path):
     return Path(path).read_text(encoding="utf-8")
 
 
+def not_utf8(name, exc):
+    return (
+        f"{name}: not valid UTF-8 (byte {exc.start}); "
+        "save the file as UTF-8"
+    )
+
+
 def fenced_blocks(text):
     """Return [(fence_line, content_tuple)] for every fenced code block."""
     blocks, current, fence, opened = [], None, None, 0
@@ -169,6 +176,8 @@ def check_root(root):
         source_text = read(root / SOURCE)
     except OSError as exc:
         return [f"{SOURCE}: cannot read ({exc})"]
+    except UnicodeDecodeError as exc:
+        return [not_utf8(SOURCE, exc)]
     try:
         fenced_blocks(source_text)
     except ValueError as exc:
@@ -181,6 +190,9 @@ def check_root(root):
             trans_text = read(root / name)
         except OSError:
             errors.append(f"{name}: file missing")
+            continue
+        except UnicodeDecodeError as exc:
+            errors.append(not_utf8(name, exc))
             continue
         try:
             fenced_blocks(trans_text)

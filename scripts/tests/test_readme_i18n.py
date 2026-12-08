@@ -160,6 +160,32 @@ class UnclosedFenceTest(unittest.TestCase):
         self.assertEqual(checker.check_root(self.tmp), [])
 
 
+class NonUtf8Test(unittest.TestCase):
+    """A legacy-encoded README is named in the report, not a traceback."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        for name in (checker.SOURCE,) + checker.TRANSLATIONS:
+            shutil.copy(ROOT / name, self.tmp / name)
+
+    def test_cp1252_translation_names_file_and_utf8(self):
+        path = self.tmp / "README.fr.md"
+        path.write_bytes(path.read_bytes() + "café\n".encode("cp1252"))
+        errors = checker.check_root(self.tmp)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("README.fr.md: not valid UTF-8", errors[0])
+        self.assertIn("save the file as UTF-8", errors[0])
+
+    def test_cp1252_source_names_file_and_stops(self):
+        path = self.tmp / checker.SOURCE
+        path.write_bytes(path.read_bytes() + "café\n".encode("cp1252"))
+        errors = checker.check_root(self.tmp)
+        self.assertEqual(len(errors), 1)
+        self.assertIn(f"{checker.SOURCE}: not valid UTF-8", errors[0])
+        self.assertIn("save the file as UTF-8", errors[0])
+
+
 class RepoTest(unittest.TestCase):
     def test_shipped_translations_in_sync(self):
         self.assertEqual(checker.check_root(ROOT), [])
