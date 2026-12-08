@@ -702,7 +702,7 @@ Chaque ligne contient `version`, `readable` (si la valeur a pu être déchiffré
 
 En l'absence d'historique sur le serveur, vérifiez l'environnement sélectionné et s'il a été envoyé. Un envoi maintenant ne récupère pas les anciennes valeurs jamais synchronisées. Pour une version illisible, suivez la suggestion de la CLI : lancez `sotto pull` et réessayez ; cette opération ne garantit pas que les clés disponibles permettent de déchiffrer la version.
 
-Pour les scripts shell et la CI, consultez la [référence des scripts et des codes de sortie de la CLI](CLI-SCRIPTING.md).
+Pour les scripts shell et la CI, consultez la [référence des scripts et des codes de sortie de la CLI](CLI-SCRIPTING.fr.md).
 
 ### Variables d'environnement
 

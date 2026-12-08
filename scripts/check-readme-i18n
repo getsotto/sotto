@@ -30,7 +30,10 @@ LOCALISED_LINKS = {
         "INSTALLING.md": "INSTALLING.es.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.es.md",
     },
-    "README.fr.md": {"INSTALLING.md": "INSTALLING.fr.md"},
+    "README.fr.md": {
+        "INSTALLING.md": "INSTALLING.fr.md",
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.fr.md",
+    },
     "INSTALLING.fr.md": {
         "README.md#install": "README.fr.md#installation",
         "README.md#homebrew-preview": "README.fr.md#homebrew-aperçu",
