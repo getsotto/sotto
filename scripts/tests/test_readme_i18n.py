@@ -43,12 +43,12 @@ TRANSLATION = SOURCE.replace("# Title", "# Título").replace(
 
 
 class HelperTest(unittest.TestCase):
-    def test_installation_link_mapping_leaves_examples_and_other_languages_alone(self):
+    def test_installation_link_mapping_preserves_examples_and_english_links(self):
         link = "[guide](INSTALLING.md)"
         examples = f"\n\n`{link}`\n\n```md\n{link}\n```"
         self.assertEqual(checker.localise_links(link + examples, "README.es.md"),
                          "[guide](INSTALLING.es.md)" + examples)
-        self.assertEqual(checker.localise_links(link + examples, "README.de.md"), link + examples)
+        self.assertEqual(checker.localise_links(link + examples, "README.md"), link + examples)
 
     def test_installation_link_to_wrong_readme_section_fails(self):
         errors = checker.check_translation(

@@ -105,7 +105,7 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         po = ROOT / "i18n/po"
         outputs = generate(ROOT, Path(work) / "readme", "README.md", CHECKER["TRANSLATIONS"], po)
-        for guide, locales in (("INSTALLING", ("es", "fr")), ("CLI-SCRIPTING", ("es", "pt-BR"))):
+        for guide, locales in (("INSTALLING", ("es", "fr", "de", "pt-BR")), ("CLI-SCRIPTING", ("es", "fr", "de", "pt-BR"))):
             directory = guide.lower()
             outputs.update(generate(ROOT, Path(work) / directory, f"{guide}.md",
                                     [f"{guide}.{locale}.md" for locale in locales], po / directory))
