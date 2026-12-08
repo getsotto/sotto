@@ -269,6 +269,34 @@ class Rendering(unittest.TestCase):
         self.assertIn("sampled, not measured continuously", out)
         self.assertIn("shown blank rather than green", out)
 
+    def test_sampling_note_describes_sub_daily_checks(self):
+        bursts = [{"date": "2026-08-10", "ok": 2, "total": 2},
+                  {"date": "2026-09-09", "ok": 2, "total": 2}]
+        cases = [
+            (bursts, "fewer than one check a day per component"),
+            ([{"date": "2026-09-06", "ok": 3, "total": 3}],
+             "fewer than one check a day per component"),
+            ([], "No checks have been recorded yet."),
+            ([{"date": "2026-09-09", "ok": 1, "total": 1}],
+             "about 1 check a day per component"),
+        ]
+        now = dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc)
+        for days, expected in cases:
+            with self.subTest(days=days):
+                model = page.build({"components": [component("ok", days)]}, [], TODAY)
+                self.assertIn(expected, page.render(model, now))
+
+    def test_sampling_note_stays_singular_at_an_exact_one_check_average(self):
+        components = []
+        for index, (checks, elapsed) in enumerate(((2, 7), (17, 14), (1, 14), (17, 7))):
+            date = (TODAY - dt.timedelta(days=elapsed - 1)).isoformat()
+            days = [{"date": date, "ok": checks, "total": checks}]
+            components.append(component("ok", days, id=f"component-{index}",
+                                        name=f"Component {index}"))
+        now = dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc)
+        model = page.build({"components": components}, [], TODAY)
+        self.assertIn("about 1 check a day per component", page.render(model, now))
+
     def test_the_page_carries_its_icon_rather_than_linking_to_one(self):
         out = page.render(page.build(self.summary(), [], TODAY),
                           dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc))
