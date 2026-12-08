@@ -3,6 +3,9 @@
 import importlib.machinery
 import importlib.util
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -104,6 +107,106 @@ class HelperTest(unittest.TestCase):
     def test_unclosed_fence_raises(self):
         with self.assertRaises(ValueError):
             checker.fenced_blocks("```sh\nnever closed\n")
+
+
+class MissingGuideTest(unittest.TestCase):
+    """A guide linked from every README must exist."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        for path in ROOT.rglob("*.md"):
+            destination = self.tmp / path.relative_to(ROOT)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, destination)
+        for name in (checker.SOURCE,) + checker.TRANSLATIONS:
+            text = (ROOT / name).read_text(encoding="utf-8")
+            (self.tmp / name).write_text(text + "\n[Guide](MISSING-GUIDE.md#setup)\n", encoding="utf-8")
+
+    def test_missing_guide_names_each_readme_and_path(self):
+        errors = checker.check_root(self.tmp)
+        for name in (checker.SOURCE,) + checker.TRANSLATIONS:
+            self.assertIn(f"{name}: linked guide not found: MISSING-GUIDE.md", errors)
+
+    def test_command_exits_nonzero_for_missing_guide(self):
+        out = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/check-readme-i18n"), "--root", str(self.tmp)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("README.fr.md: linked guide not found: MISSING-GUIDE.md", out.stdout)
+
+    def test_creating_the_guide_passes_again(self):
+        self.assertNotEqual(checker.check_root(self.tmp), [])
+        (self.tmp / "MISSING-GUIDE.md").write_text("# Guide\n", encoding="utf-8")
+        self.assertEqual(checker.check_root(self.tmp), [])
+
+    def test_links_in_fences_urls_and_fragments_are_ignored(self):
+        text = "[a](https://example.com/x.md) [b](#top)\n```md\n[c](nope.md)\n```\n"
+        self.assertEqual(checker.missing_local_guides(text, self.tmp), [])
+
+    def test_inline_code_and_percent_encoding(self):
+        (self.tmp / "my g.md").write_text("x", encoding="utf-8")
+        text = "`[a](nope.md)` [b](my%20g.md)"
+        self.assertEqual(checker.missing_local_guides(text, self.tmp), [])
+
+    def test_fragment_is_stripped_before_checking(self):
+        (self.tmp / "docs").mkdir(exist_ok=True)
+        (self.tmp / "docs/guide.md").write_text("x", encoding="utf-8")
+        self.assertEqual(checker.missing_local_guides("[g](docs/guide.md#setup)", self.tmp), [])
+
+
+class UnclosedFenceTest(unittest.TestCase):
+    """An unmatched fence is a validation message, not a traceback."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        for path in ROOT.rglob("*.md"):
+            destination = self.tmp / path.relative_to(ROOT)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, destination)
+        self.assertEqual(checker.check_root(self.tmp), [])
+
+    def append_fence(self, name):
+        path = self.tmp / name
+        text = path.read_text(encoding="utf-8")
+        path.write_text(text + "\n```\n", encoding="utf-8")
+        return len(text.splitlines()) + 2
+
+    def test_fence_error_reports_line_number(self):
+        with self.assertRaisesRegex(ValueError, "opened on line 2"):
+            checker.fenced_blocks("text\n```sh\nnever closed\n")
+
+    def test_unclosed_fence_in_translation_names_file_and_line(self):
+        line = self.append_fence("README.fr.md")
+        self.assertEqual(
+            checker.check_root(self.tmp),
+            [f"README.fr.md: unclosed fenced code block opened on line {line}"],
+        )
+
+    def test_unclosed_fence_in_source_names_file_and_line(self):
+        line = self.append_fence("README.md")
+        self.assertEqual(
+            checker.check_root(self.tmp),
+            [f"README.md: unclosed fenced code block opened on line {line}"],
+        )
+
+    def test_command_exits_nonzero_without_traceback(self):
+        self.append_fence("README.fr.md")
+        out = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/check-readme-i18n"), "--root", str(self.tmp)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("README.fr.md: unclosed fenced code block opened on line", out.stdout)
+        self.assertNotIn("Traceback", out.stdout + out.stderr)
+
+    def test_closing_the_fence_passes_again(self):
+        self.append_fence("README.de.md")
+        self.assertNotEqual(checker.check_root(self.tmp), [])
+        shutil.copy(ROOT / "README.de.md", self.tmp / "README.de.md")
+        self.assertEqual(checker.check_root(self.tmp), [])
 
 
 class RepoTest(unittest.TestCase):
