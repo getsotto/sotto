@@ -50,7 +50,7 @@ class RefreshTest(unittest.TestCase):
             markdown = (root / f"README.{lang}.md").read_text(encoding="utf-8")
             self.assertIn(f"> [!WARNING]\n> {change}", markdown)
 
-    def test_installation_fallback_preserves_spanish_reader_links(self):
+    def test_installation_fallback_preserves_localised_reader_links(self):
         source = self.root / "INSTALLING.md"
         source.write_text(source.read_text().replace(
             "The normal checksum", "The documented checksum", 1
@@ -58,23 +58,27 @@ class RefreshTest(unittest.TestCase):
         command = self.root / "scripts/refresh-readme-i18n"
         stale = subprocess.run([command, "--check"], capture_output=True, text=True)
         self.assertEqual(stale.returncode, 1, stale.stderr)
-        self.assertIn("i18n/po/installing/es.po is stale", stale.stdout)
-        self.assertIn("INSTALLING.es.md is stale", stale.stdout)
-        self.assertNotIn("README.es.md is stale", stale.stdout)
-
         updated = subprocess.run([command], check=True, capture_output=True, text=True)
-        self.assertIn("es needs review:", updated.stdout)
-        guide = (self.root / "INSTALLING.es.md").read_text()
-        self.assertIn("The documented checksum", guide)
-        readme = (self.root / "README.es.md").read_text()
-        self.assertIn("](INSTALLING.es.md)", readme)
-        for lang in ("de", "fr", "pt-BR"):
+        for lang, expected_anchors in (
+            ("es", {"instalación", "homebrew-versión-preliminar"}),
+            ("fr", {"installation", "homebrew-aperçu"}),
+        ):
+            with self.subTest(lang=lang):
+                self.assertIn(f"i18n/po/installing/{lang}.po is stale", stale.stdout)
+                self.assertIn(f"INSTALLING.{lang}.md is stale", stale.stdout)
+                self.assertNotIn(f"README.{lang}.md is stale", stale.stdout)
+                self.assertIn(f"{lang} needs review:", updated.stdout)
+                guide = (self.root / f"INSTALLING.{lang}.md").read_text()
+                self.assertIn("The documented checksum", guide)
+                readme = (self.root / f"README.{lang}.md").read_text()
+                self.assertIn(f"](INSTALLING.{lang}.md)", readme)
+                anchors = re.findall(rf"\]\(README\.{lang}\.md#([^)]+)\)", guide)
+                headings = re.findall(r"^#{1,6} (.+)$", readme, re.MULTILINE)
+                slugs = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
+                self.assertEqual(set(anchors), expected_anchors)
+                self.assertTrue(expected_anchors <= slugs)
+        for lang in ("de", "pt-BR"):
             self.assertIn("](INSTALLING.md)", (self.root / f"README.{lang}.md").read_text())
-        anchors = re.findall(r"\]\(README\.es\.md#([^)]+)\)", guide)
-        headings = re.findall(r"^#{1,6} (.+)$", readme, re.MULTILINE)
-        slugs = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
-        self.assertEqual(set(anchors), {"instalación", "homebrew-versión-preliminar"})
-        self.assertTrue(set(anchors) <= slugs)
         subprocess.run([command, "--check"], check=True, capture_output=True)
 
     def test_scripting_reference_keeps_exit_codes_and_reports_changed_meanings(self):

@@ -48,7 +48,7 @@ class HelperTest(unittest.TestCase):
         examples = f"\n\n`{link}`\n\n```md\n{link}\n```"
         self.assertEqual(checker.localise_links(link + examples, "README.es.md"),
                          "[guide](INSTALLING.es.md)" + examples)
-        self.assertEqual(checker.localise_links(link + examples, "README.fr.md"), link + examples)
+        self.assertEqual(checker.localise_links(link + examples, "README.de.md"), link + examples)
 
     def test_installation_link_to_wrong_readme_section_fails(self):
         errors = checker.check_translation(
