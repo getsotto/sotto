@@ -23,6 +23,16 @@ TRANSLATIONS = (
     "README.de.md",
     "README.pt-BR.md",
 )
+# Document links with a published Spanish destination. Keep the two README
+# fragments explicit so a link to a different section fails the parity check.
+LOCALISED_LINKS = {
+    "README.es.md": {"INSTALLING.md": "INSTALLING.es.md"},
+    "INSTALLING.es.md": {
+        "README.md#install": "README.es.md#instalación",
+        "README.md#homebrew-preview": "README.es.md#homebrew-versión-preliminar",
+    },
+}
+
 NAV_FILES = frozenset((SOURCE,) + TRANSLATIONS)
 
 FENCE_RE = re.compile(r"^```")
@@ -30,6 +40,29 @@ HEADING_RE = re.compile(r"^(#{1,6})\s")
 URL_RE = re.compile(r"https?://[^\s)<>\]`\"']+")
 LINK_DST_RE = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
 CODE_SPAN_RE = re.compile(r"`([^`\n]+)`")
+
+
+FENCED_BLOCK_RE = re.compile(r"^```[^\n]*\n.*?^```[ \t]*$", re.MULTILINE | re.DOTALL)
+# Skip fenced examples and inline code before looking for a prose link.
+PROSE_LINK_RE = re.compile(
+    "|".join((FENCED_BLOCK_RE.pattern, r"`[^`\n]+`", LINK_DST_RE.pattern)),
+    FENCED_BLOCK_RE.flags,
+)
+
+
+def localise_links(text, name):
+    links = LOCALISED_LINKS.get(name, {})
+    if not links:
+        return text
+
+    def replace(match):
+        destination = match[1]
+        if destination in links:
+            label, _ = match[0].rsplit("](", 1)
+            return f"{label}]({links[destination]})"
+        return match[0]
+
+    return PROSE_LINK_RE.sub(replace, text)
 
 
 def read(path):
@@ -68,14 +101,14 @@ def urls(text):
     return Counter(u.rstrip(".,;:!?)") for u in URL_RE.findall(text))
 
 
-def link_destinations(text):
+def link_destinations(text, *, ignore_nav=True):
     """Non-fragment, non-nav link destinations (translated anchors and the
     language nav bar legitimately differ between files)."""
     dsts = []
     for dst in LINK_DST_RE.findall(text):
         if dst.startswith("#"):
             continue
-        if dst.split("#")[0] in NAV_FILES:
+        if ignore_nav and dst.split("#")[0] in NAV_FILES:
             continue
         dsts.append(dst)
     return Counter(dsts)
@@ -139,40 +172,42 @@ def admonitions(text):
     return text.count("[!WARNING]")
 
 
-def check_translation(source_text, trans_text, name):
+def check_translation(source_text, trans_text, name, source_name=SOURCE):
     errors = []
 
     if fenced_blocks(source_text) != fenced_blocks(trans_text):
         errors.append(
-            f"{name}: fenced code blocks differ from {SOURCE} "
+            f"{name}: fenced code blocks differ from {source_name} "
             "(must be byte-identical)"
         )
 
     if urls(source_text) != urls(trans_text):
-        errors.append(f"{name}: URLs differ from {SOURCE}")
+        errors.append(f"{name}: URLs differ from {source_name}")
 
-    if link_destinations(source_text) != link_destinations(trans_text):
-        errors.append(f"{name}: link destinations differ from {SOURCE}")
+    readme = source_name == SOURCE
+    expected = link_destinations(localise_links(source_text, name), ignore_nav=readme)
+    if expected != link_destinations(trans_text, ignore_nav=readme):
+        errors.append(f"{name}: link destinations differ from {source_name}")
 
     if code_spans(source_text) != code_spans(trans_text):
         only_src = code_spans(source_text) - code_spans(trans_text)
         only_tr = code_spans(trans_text) - code_spans(source_text)
         errors.append(
-            f"{name}: inline code spans differ from {SOURCE} "
+            f"{name}: inline code spans differ from {source_name} "
             f"(missing {sorted(only_src)!r}, added {sorted(only_tr)!r})"
         )
 
     if heading_levels(source_text) != heading_levels(trans_text):
-        errors.append(f"{name}: heading structure differs from {SOURCE}")
+        errors.append(f"{name}: heading structure differs from {source_name}")
 
     if table_rows(source_text) != table_rows(trans_text):
-        errors.append(f"{name}: table row count differs from {SOURCE}")
+        errors.append(f"{name}: table row count differs from {source_name}")
 
     if admonitions(source_text) != admonitions(trans_text):
-        errors.append(f"{name}: admonition markers differ from {SOURCE}")
+        errors.append(f"{name}: admonition markers differ from {source_name}")
 
-    if f"({SOURCE})" not in trans_text:
-        errors.append(f"{name}: missing link back to {SOURCE}")
+    if readme and f"({source_name})" not in trans_text:
+        errors.append(f"{name}: missing link back to {source_name}")
 
     return errors
 
