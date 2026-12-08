@@ -60,7 +60,7 @@ Les installateurs, la formule Homebrew et l'action GitHub installent tous des ve
 
 Consultez [COMPATIBILITY.md](COMPATIBILITY.md) pour connaître les versions requises par les intégrations, les plateformes annoncées et les tests actuellement disponibles.
 
-Pour choisir une version ou un dossier d'installation, consultez les [options et exemples de l'installateur (en anglais)](INSTALLING.md).
+Pour choisir une version ou un dossier d'installation, consultez les [options et exemples de l'installateur](INSTALLING.fr.md).
 
 ### Homebrew (aperçu)
 
