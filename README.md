@@ -10,7 +10,7 @@
 
 # Sotto
 
-End-to-end encrypted secret sync for developer teams. Stop Slacking your `.env`.
+Open-source, zero-knowledge secret manager and end-to-end encrypted secret sync for developer teams. Stop Slacking your `.env`.
 
 > [!WARNING]
 > Sotto is pre-1.0 and has **not** had a third-party cryptographic audit. It works end to end, but
@@ -293,6 +293,34 @@ sotto env copy dev staging --confirm  # apply the copy; never delete destination
 environment) or `>` (only in the second). Without `--confirm`, copying is a dry-run. A confirmed
 copy adds and updates secrets but leaves keys that exist only in the destination untouched.
 
+For scripts, use JSON instead of reading the listing's active marker:
+
+```sh
+sotto env ls --json
+```
+
+Illustrative output for a project with two local environments:
+
+```json
+[{"active":true,"name":"dev"},{"active":false,"name":"staging"}]
+```
+
+Each object has an environment `name` and an `active` flag. An empty list is `[]`.
+To select staging for this command only:
+
+```sh
+sotto --env staging env ls --json
+```
+
+Here, `active` marks staging instead of dev. This does not save a new default;
+use `sotto env use` for that, as described above. If the selected name is absent
+from the local list, every flag is false. The flag compares names; it does not
+prove access to an environment or successful decryption.
+
+This reads the configured project's local environment metadata without unlocking
+the vault or contacting the server. Unlike `sotto ls --json`, it lists environments,
+not secret names. Stdout contains the JSON result; diagnostics go to stderr.
+
 ### Project configuration
 
 `sotto init` and `sotto clone` write a `sotto.toml` in the current directory. It binds that
@@ -341,6 +369,42 @@ and leaves the file unchanged. See [Environments](#environments).
 theme, and the encrypted `store.db` that holds your vault. Neither belongs in a repository. See
 [Environment variables](#environment-variables) for `SOTTO_DATA_DIR`, and
 [Output themes](#output-themes) for each platform's default location.
+
+### List secret names
+
+From a configured project with an unlocked local identity, list the selected
+environment's secret names:
+
+```sh
+sotto ls
+```
+
+Example output for two synthetic names, sorted with one name per line:
+
+```text
+API_URL
+REGION
+```
+
+For scripts, use JSON. To select a different environment for just this command:
+
+```sh
+sotto ls --json
+sotto --env staging ls --json
+```
+
+Example JSON output for the same names:
+
+```json
+["API_URL","REGION"]
+```
+
+An empty environment prints no name lines, or `[]` with JSON. Removed secrets are
+omitted. This lists names only, not values or version numbers. `sotto env ls` lists
+environments instead; `sotto export` includes plaintext values.
+
+Listing reads the local store. It does not contact the server or pull newer changes.
+See [syncing another device](#another-device) if you need to update the local copy.
 
 ### Import a dotenv file
 
@@ -507,6 +571,24 @@ history.
 Revoking stops future retrievals through the link. It cannot undo a retrieval that has already
 happened, so if the recipient may already have revealed the secret, change it at its source.
 
+A recipient needs no Sotto account, only the complete link, including the part after `#`. If you
+created the link with `--passphrase`, send the passphrase by a different route from the link.
+Opening the page does not fetch the secret. The page fetches the encrypted payload only when the
+recipient chooses `Reveal secret`, and that fetch can use one of the link's views before decryption
+succeeds, so a missing or wrong passphrase may still cost a view.
+
+If the passphrase is missing or wrong, the recipient can correct it and choose `Reveal secret`
+again on the same page. The page keeps the payload it already fetched and retries decryption
+locally, without another retrieval. This works only for the current page session: reloading,
+closing or leaving the page discards the payload, and if the link then no longer works, ask the
+sender for a fresh link. It does not cover every failure, such as a network or server error, or a
+link that has run out of views, expired or been revoked.
+
+After a successful reveal the page shows the secret and a `Copy secret` button. If the browser
+refuses clipboard access, the page says so, and the recipient can select the displayed value and
+copy it manually. Viewing or copying does not erase your secret or the ciphertext held by the
+server.
+
 ### Work with a team
 
 Teams share environments through an organisation. Each member receives their own sealed copy of an
@@ -661,6 +743,27 @@ environment's local secrets, `c` to copy it to the clipboard, and `q` to quit. `
 current search or dialog; from the main view, it clears an active search or quits.
 
 Press `h` to [browse and restore local secret history](LOCAL-HISTORY.md) (English guide).
+
+To create a secret from normal dashboard navigation (not while typing a search or
+editing a field):
+
+1. Press `n` to open New Secret.
+2. Enter a synthetic name such as `DEMO_API_KEY`, then press Tab to move to the value.
+3. Enter a dummy value such as `demo-only`, or press `Ctrl+G` to generate a replacement.
+4. Press `Enter` to save.
+
+In New mode, Tab and Shift+Tab move between the name and value fields. Select an
+existing secret and press `e` to edit its value; Edit does not rename it.
+New rejects an existing live name and leaves the dialogue open, so use Edit to update it.
+
+Values start masked. `Ctrl+R` shows or hides the draft value. `Ctrl+G` replaces it
+with a generated 32-character string, but does not save it. `Enter` saves the
+dialogue even from the name field; `Esc` discards the unsaved draft and closes it.
+This text editor cannot edit non-UTF-8 values; see [file-backed secrets](README.md#file-backed-secrets).
+
+Saving changes the selected local environment only. It does not sync to the server.
+To sync later, follow [the push guidance](README.md#quick-start) and use the same
+environment explicitly if you switched environments in the dashboard.
 
 Press `t` to browse themes with a live preview. Use the arrow keys to preview each theme, then
 press `Enter` to save your choice or `Esc` to cancel. The [theme precedence rules](#output-themes)
