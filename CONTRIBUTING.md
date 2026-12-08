@@ -157,9 +157,18 @@ for security wording.
 Translate prose only. Preserve commands, fenced and inline code, URLs, links,
 heading levels, tables, warning markers and the first-line language navigation.
 Links to translated headings should use the heading in that language.
-To add a language, register its README in `TRANSLATIONS` in
-`scripts/check-readme-i18n`, add its link to the English language navigation,
-and initialise its PO catalogue with the appropriate language and plural forms.
+
+To add a README language, register its filename in `TRANSLATIONS` in
+`scripts/check-readme-i18n` and add its link to the first line of `README.md`.
+Initialise the catalogue from the current English README. For example, for Italian run
+
+```sh
+scripts/refresh-readme-i18n --readme-pot |
+  msginit --no-translator --no-wrap --locale=it --input=- -o i18n/po/it.po
+```
+
+Set the project and translator details in the new catalogue, translate the
+entries and run the refresh and checks above to generate the published README.
 
 ## Tests
 
