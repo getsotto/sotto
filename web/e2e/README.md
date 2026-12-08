@@ -7,6 +7,33 @@ layer is already covered by `crates/server/tests/` and `crates/cli/tests/e2e.rs`
 gate merges via `ci.yml`'s `server` job - this suite covers what those can't reach: login,
 unlock, TeamPanel, and Stripe checkout, exercised in a real browser.
 
+## Adding browser tests
+
+Name ordinary local browser tests `*.spec.ts` under `web/e2e/` (including subdirectories).
+The default `npm run e2e` command and pull-request CI discover them automatically; no
+filename list needs updating. Keep these tests on local fixtures and mocked external services.
+
+Check discovery without starting browsers or servers, from `web/`:
+
+```sh
+npm run e2e -- --list catalogue-focus.spec.ts
+```
+
+Replace `catalogue-focus.spec.ts` with your new spec's name. The default config explicitly
+excludes `stripe.spec.ts` and `stripe-test-clock.spec.ts`, which use real Stripe test-mode
+services. They remain opt-in through `playwright.stripe.config.ts`; setting the test-clock
+flag alone does not include them in the default suite. List their inventories with:
+
+```sh
+npm run e2e -- --config=playwright.stripe.config.ts --list
+SOTTO_E2E_TEST_CLOCK_CHECKOUT_ENABLED=1 npm run e2e -- --config=playwright.stripe.config.ts --list
+```
+
+Keep real Stripe cases in those excluded files. A new spec that needs an external service
+must have an explicit default exclusion and a separate opt-in configuration before it is added.
+Listing an existing spec may still require its imported local fixtures; listing does not run
+global setup or seed the database.
+
 ## What it needs
 
 - A Postgres reachable via `DATABASE_URL` (e.g. `docker compose up -d` from the repo root).
