@@ -60,7 +60,7 @@ Die Installer, die Homebrew-Formel und die GitHub-Action installieren veröffent
 
 In [COMPATIBILITY.md](COMPATIBILITY.md) findest du die Versionsanforderungen der Integrationen, die angegebenen Plattformen und die derzeit verfügbaren Testergebnisse.
 
-Für eine bestimmte Version oder einen anderen Installationsordner siehe die [Installationsoptionen und Beispiele (Englisch)](INSTALLING.md).
+Für eine bestimmte Version oder einen anderen Installationsordner siehe die [Installationsoptionen und Beispiele](INSTALLING.de.md).
 
 ### Homebrew (Vorschau)
 
@@ -702,7 +702,7 @@ Jede Zeile enthält `version`, `readable` (ob der Wert entschlüsselt werden kon
 
 Wenn kein Serververlauf vorliegt, prüfe die ausgewählte Umgebung und ob sie hochgeladen wurde. Ein jetziger Push kann ältere, nie synchronisierte Werte nicht wiederherstellen. Bei einer unlesbaren Version empfiehlt die CLI, `sotto pull` auszuführen und es erneut zu versuchen; ein Pull garantiert nicht, dass die verfügbaren Schlüssel diese Version entschlüsseln können.
 
-Für Shell-Skripte und CI siehe die [Referenz zu CLI-Skripten und Exit-Status](CLI-SCRIPTING.md).
+Für Shell-Skripte und CI siehe die [Referenz zu CLI-Skripten und Exit-Status](CLI-SCRIPTING.de.md).
 
 ### Umgebungsvariablen
 

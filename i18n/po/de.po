@@ -149,7 +149,7 @@ msgstr "In [COMPATIBILITY.md](COMPATIBILITY.md) findest du die Versionsanforderu
 
 #: src/README.md
 msgid "To choose a release or install folder, see [installer options and examples](INSTALLING.md)."
-msgstr "Für eine bestimmte Version oder einen anderen Installationsordner siehe die [Installationsoptionen und Beispiele (Englisch)](INSTALLING.md)."
+msgstr "Für eine bestimmte Version oder einen anderen Installationsordner siehe die [Installationsoptionen und Beispiele](INSTALLING.md)."
 
 #: src/README.md
 msgid "Homebrew (preview)"
