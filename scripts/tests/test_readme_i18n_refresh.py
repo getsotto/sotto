@@ -60,6 +60,7 @@ class RefreshTest(unittest.TestCase):
         self.assertEqual(stale.returncode, 1, stale.stderr)
         updated = subprocess.run([command], check=True, capture_output=True, text=True)
         for lang, expected_anchors in (
+            ("de", {"installation", "homebrew-vorschau"}),
             ("es", {"instalación", "homebrew-versión-preliminar"}),
             ("fr", {"installation", "homebrew-aperçu"}),
         ):
@@ -77,8 +78,7 @@ class RefreshTest(unittest.TestCase):
                 slugs = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
                 self.assertEqual(set(anchors), expected_anchors)
                 self.assertTrue(expected_anchors <= slugs)
-        for lang in ("de", "pt-BR"):
-            self.assertIn("](INSTALLING.md)", (self.root / f"README.{lang}.md").read_text())
+        self.assertIn("](INSTALLING.md)", (self.root / "README.pt-BR.md").read_text())
         subprocess.run([command, "--check"], check=True, capture_output=True)
 
     def test_scripting_reference_keeps_exit_codes_and_reports_changed_meanings(self):
@@ -87,13 +87,12 @@ class RefreshTest(unittest.TestCase):
         english = source.read_text()
         codes = re.compile(r"^\|\s*(\d+)\s*\|", re.MULTILINE)
         expected_stale = set()
-        for lang in ("es", "de"):
+        for lang in ("es", "fr", "de"):
             guide = self.root / f"CLI-SCRIPTING.{lang}.md"
             self.assertIn(f"]({guide.name})", (self.root / f"README.{lang}.md").read_text())
             self.assertEqual(codes.findall(guide.read_text()), codes.findall(english))
             expected_stale.update((f"i18n/po/cli-scripting/{lang}.po", guide.name))
-        for lang in ("fr", "pt-BR"):
-            self.assertIn("](CLI-SCRIPTING.md)", (self.root / f"README.{lang}.md").read_text())
+        self.assertIn("](CLI-SCRIPTING.md)", (self.root / "README.pt-BR.md").read_text())
 
         # Change only the meaning of exit code 6 in the temporary English table.
         change = "An updated conflict description."
@@ -103,7 +102,7 @@ class RefreshTest(unittest.TestCase):
         stale_files = {line.split(" is stale.")[0] for line in stale.stdout.splitlines() if " is stale." in line}
         self.assertEqual(stale_files, expected_stale)
         updated = subprocess.run([command], check=True, capture_output=True, text=True)
-        for lang in ("es", "de"):
+        for lang in ("es", "fr", "de"):
             self.assertIn(f'{lang} needs review: "{change}"', updated.stdout)
             guide = self.root / f"CLI-SCRIPTING.{lang}.md"
             self.assertIn(f"|6|{change}|", guide.read_text())
