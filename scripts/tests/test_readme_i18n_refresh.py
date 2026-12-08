@@ -24,6 +24,19 @@ class RefreshTest(unittest.TestCase):
         for document in (*ROOT.glob("README*.md"), *ROOT.glob("INSTALLING*.md"), *ROOT.glob("CLI-SCRIPTING*.md")):
             shutil.copyfile(document, self.root / document.name)
 
+    def test_rejects_catalogue_filed_under_another_language(self):
+        catalogues = self.root / "i18n/po"
+        shutil.copyfile(catalogues / "fr.po", catalogues / "de.po")
+        readme = self.root / "README.de.md"
+        original = readme.read_bytes()
+        for args in ([], ["--check"]):
+            with self.subTest(args=args):
+                result = subprocess.run([self.root / "scripts/refresh-readme-i18n", *args],
+                                        capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("i18n/po/de.po: expected language 'de', found 'fr'", result.stderr)
+                self.assertEqual(readme.read_bytes(), original)
+
     def test_english_change_can_merge_before_translation(self):
         root = self.root
         command = root / "scripts/refresh-readme-i18n"
