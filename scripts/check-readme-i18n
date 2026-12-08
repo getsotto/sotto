@@ -35,6 +35,11 @@ LOCALISED_LINKS = {
         "README.md#install": "README.fr.md#installation",
         "README.md#homebrew-preview": "README.fr.md#homebrew-aperçu",
     },
+    "README.de.md": {"INSTALLING.md": "INSTALLING.de.md"},
+    "INSTALLING.de.md": {
+        "README.md#install": "README.de.md#installation",
+        "README.md#homebrew-preview": "README.de.md#homebrew-vorschau",
+    },
     "INSTALLING.es.md": {
         "README.md#install": "README.es.md#instalación",
         "README.md#homebrew-preview": "README.es.md#homebrew-versión-preliminar",
