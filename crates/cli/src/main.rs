@@ -5,6 +5,8 @@
 //! All logic lives in the `sotto_cli` library.
 
 use std::io::{self, IsTerminal, Read, Write};
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -337,6 +339,12 @@ Values are imported literally: $OTHER and ${OTHER} are not expanded, and an inli
         #[command(subcommand)]
         command: Option<ThemeCommand>,
     },
+    /// Print the data directory holding global config, themes and the local store.
+    #[command(
+        name = "data-dir",
+        long_about = "Print the data directory holding global config, themes and the local store.\n\nThe path is SOTTO_DATA_DIR when set, otherwise the operating system default. It is printed on its own line and works before a project is initialised; the directory is not created."
+    )]
+    DataDir,
 }
 
 #[derive(Subcommand)]
@@ -532,6 +540,12 @@ fn run() -> Result<()> {
     if let Some(Command::Completions { shell }) = &cli.command {
         clap_complete::generate(*shell, &mut Cli::command(), "sotto", &mut io::stdout());
         return Ok(());
+    }
+
+    // The data directory lookup is pure path resolution: handle it before the store, keychain or
+    // theme config are touched, so it works in a fresh environment and never creates the directory.
+    if let Some(Command::DataDir) = &cli.command {
+        return print_data_dir(&sotto_cli::paths::data_dir()?);
     }
 
     // Task declaration listing and validation need only the project config and task file. Handle
@@ -1028,7 +1042,23 @@ fn run() -> Result<()> {
         },
         Command::Completions { .. } => unreachable!("completions are handled before store init"),
         Command::Theme { .. } => unreachable!("theme commands are handled before store init"),
+        Command::DataDir => unreachable!("data-dir is handled before store init"),
     }
+}
+
+/// Prints `dir` on its own line. On Unix the raw bytes are written, so a path that is not valid
+/// UTF-8 is reproduced exactly instead of being lossily converted.
+fn print_data_dir(dir: &Path) -> Result<()> {
+    #[cfg(unix)]
+    let mut line = dir.as_os_str().as_bytes().to_vec();
+    #[cfg(not(unix))]
+    let mut line = dir.display().to_string().into_bytes();
+    line.push(b'\n');
+    let mut stdout = io::stdout().lock();
+    stdout
+        .write_all(&line)
+        .and_then(|()| stdout.flush())
+        .map_err(|error| Error::Io(error.to_string()))
 }
 
 fn run_approved_task_cli(app: &App, cwd: &Path, task_name: &str, environment: &str) -> Result<()> {
