@@ -105,8 +105,10 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         po = ROOT / "i18n/po"
         outputs = generate(ROOT, Path(work) / "readme", "README.md", CHECKER["TRANSLATIONS"], po)
-        outputs.update(generate(ROOT, Path(work) / "install", "INSTALLING.md",
-                                ["INSTALLING.es.md"], po / "installing"))
+        for guide in ("INSTALLING", "CLI-SCRIPTING"):
+            directory = guide.lower()
+            outputs.update(generate(ROOT, Path(work) / directory, f"{guide}.md",
+                                    [f"{guide}.es.md"], po / directory))
     stale = False
     for path, data in outputs.items():
         if path.exists() and path.read_bytes() == data:

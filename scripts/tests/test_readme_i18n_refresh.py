@@ -21,7 +21,7 @@ class RefreshTest(unittest.TestCase):
         (self.root / "scripts").mkdir()
         for script in ("refresh-readme-i18n", "check-readme-i18n"):
             shutil.copy2(ROOT / "scripts" / script, self.root / "scripts" / script)
-        for document in (*ROOT.glob("README*.md"), *ROOT.glob("INSTALLING*.md")):
+        for document in (*ROOT.glob("README*.md"), *ROOT.glob("INSTALLING*.md"), *ROOT.glob("CLI-SCRIPTING*.md")):
             shutil.copyfile(document, self.root / document.name)
 
     def test_english_change_can_merge_before_translation(self):
@@ -75,4 +75,28 @@ class RefreshTest(unittest.TestCase):
         slugs = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
         self.assertEqual(set(anchors), {"instalación", "homebrew-versión-preliminar"})
         self.assertTrue(set(anchors) <= slugs)
+        subprocess.run([command, "--check"], check=True, capture_output=True)
+
+    def test_scripting_reference_keeps_exit_codes_and_reports_changed_meanings(self):
+        command = self.root / "scripts/refresh-readme-i18n"
+        source = self.root / "CLI-SCRIPTING.md"
+        guide = self.root / "CLI-SCRIPTING.es.md"
+        english = source.read_text()
+        spanish = guide.read_text()
+        codes = re.compile(r"^\|\s*(\d+)\s*\|", re.MULTILINE)
+        self.assertEqual(codes.findall(spanish), codes.findall(english))
+        self.assertIn("](CLI-SCRIPTING.es.md)", (self.root / "README.es.md").read_text())
+        for lang in ("de", "fr", "pt-BR"):
+            self.assertIn("](CLI-SCRIPTING.md)", (self.root / f"README.{lang}.md").read_text())
+
+        # Change only the meaning of exit code 6 in the temporary English table.
+        change = "An updated conflict description."
+        source.write_text(re.sub(r"^\| 6 \| .*? \|$", f"| 6 | {change} |", english, flags=re.MULTILINE))
+        stale = subprocess.run([command, "--check"], capture_output=True, text=True)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        stale_files = {line.split(" is stale.")[0] for line in stale.stdout.splitlines() if " is stale." in line}
+        self.assertEqual(stale_files, {"i18n/po/cli-scripting/es.po", guide.name})
+        updated = subprocess.run([command], check=True, capture_output=True, text=True)
+        self.assertIn(f'es needs review: "{change}"', updated.stdout)
+        self.assertIn(f"|6|{change}|", guide.read_text())
         subprocess.run([command, "--check"], check=True, capture_output=True)
