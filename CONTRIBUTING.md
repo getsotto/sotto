@@ -119,11 +119,14 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-## Translating the README
+## Translating the README and installation guide
 
 Edit the root `README.md` for British English and `i18n/po/{es,fr,de,pt-BR}.po`
 for Spanish, French, German and Brazilian Portuguese. English is authoritative.
-The root `README.<language>.md` files are generated for readers on GitHub.
+For the Spanish installation guide, edit `i18n/po/installing/es.po`.
+The refresh command generates `README.<language>.md` and `INSTALLING.es.md`
+for readers on GitHub. Keep the English file destinations in the installation
+guide catalogue. The generator points links at the published Spanish sections.
 
 Install GNU Gettext (`gettext` on Ubuntu or Homebrew) and the same mdBook tools as CI:
 
@@ -139,8 +142,8 @@ scripts/refresh-readme-i18n
 scripts/check-readme-i18n
 ```
 
-The refresh command merges English passages into each catalogue and rebuilds all
-four READMEs. Commit the changed catalogues and Markdown together. CI runs
+The refresh command merges English passages into each catalogue and rebuilds the
+translated documents. Commit the changed catalogues and Markdown together. CI runs
 `scripts/refresh-readme-i18n --check` to detect stale files and reports the
 language and English passage for each outstanding translation.
 

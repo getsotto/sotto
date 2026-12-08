@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Merge the English README into the PO catalogues and render the GitHub READMEs."""
+"""Refresh the Gettext catalogues and render the translated GitHub documentation."""
 
 import argparse
 import json
@@ -16,17 +16,19 @@ ROOT = Path(__file__).resolve().parents[1]
 CHECKER = runpy.run_path(str(ROOT / "scripts/check-readme-i18n"))
 NOTICE = "*Translation of [README.md](README.md). The English original is authoritative.*"
 SKIP = "<!-- mdbook-xgettext:skip -->"
-FENCES = re.compile(r"^```[^\n]*\n.*?^```[ \t]*$", re.MULTILINE | re.DOTALL)
+FENCES = CHECKER["FENCED_BLOCK_RE"]
 
 
-def stage_source(source):
-    nav, body = source.split("\n\n", 1)
+def stage_source(source, source_name):
     # The translated edition has an additional notice immediately below the nav.
-    text = f"{nav}\n\n{NOTICE}\n\n{body}"
-    return FENCES.sub(lambda block: f"{SKIP}\n{block[0]}", text)
+    if source_name == "README.md":
+        nav, body = source.split("\n\n", 1)
+        source = f"{nav}\n\n{NOTICE}\n\n{body}"
+    return FENCES.sub(lambda block: f"{SKIP}\n{block[0]}", source)
 
 
-def github_markdown(text):
+def github_markdown(text, name):
+    text = CHECKER["localise_links"](text, name)
     text = text.replace(f"{SKIP}\n\n", "")
     # mdbook-gettext 0.4.0 serialises GitHub alerts as ordinary quoted prose.
     text = re.sub(
@@ -53,15 +55,17 @@ def report_pending(catalogue):
                 print(f"{catalogue.stem} needs review: {line[6:]}")
 
 
-def generate(root, book, names):
-    source = (root / "README.md").read_text(encoding="utf-8")
+def generate(root, book, source_name, names, catalogues):
+    book.mkdir()
+    source = (root / source_name).read_text(encoding="utf-8")
     CHECKER["fenced_blocks"](source)
     src = book / "src"
     src.mkdir()
     (book / "po").mkdir()
     shutil.copyfile(root / "i18n/book.toml", book / "book.toml")
-    (src / "SUMMARY.md").write_text("- [Sotto](README.md)\n", encoding="utf-8")
-    (src / "README.md").write_text(stage_source(source), encoding="utf-8")
+    title = "Sotto" if source_name == "README.md" else source.splitlines()[0].removeprefix("# ")
+    (src / "SUMMARY.md").write_text(f"- [{title}]({source_name})\n", encoding="utf-8")
+    (src / source_name).write_text(stage_source(source, source_name), encoding="utf-8")
     template = build(book, "xgettext", "en") / "messages.pot"
     # xgettext timestamps each extraction. A stable header makes rebuilds reproducible.
     pot = re.sub(
@@ -72,8 +76,8 @@ def generate(root, book, names):
     template.write_text(pot, encoding="utf-8")
     outputs = {}
     for name in names:
-        locale = name.removeprefix("README.").removesuffix(".md")
-        catalogue = root / "i18n/po" / f"{locale}.po"
+        locale = name.split(".")[-2]
+        catalogue = catalogues / f"{locale}.po"
         merged = book / "po" / catalogue.name
         subprocess.run(
             ["msgmerge", "--quiet", "--no-wrap", "--add-location=file",
@@ -82,10 +86,11 @@ def generate(root, book, names):
         )
         subprocess.run(["msgfmt", "--check", "-o", os.devnull, merged], check=True)
         report_pending(merged)
-        rendered = (build(book, "markdown", locale) / "README.md").read_text(encoding="utf-8")
-        markdown = github_markdown(rendered)
-        errors = CHECKER["check_translation"](source, markdown, name)
-        errors += CHECKER["check_language_nav"](markdown, name)
+        rendered = (build(book, "markdown", locale) / source_name).read_text(encoding="utf-8")
+        markdown = github_markdown(rendered, name)
+        errors = CHECKER["check_translation"](source, markdown, name, source_name)
+        if source_name == "README.md":
+            errors += CHECKER["check_language_nav"](markdown, name)
         if errors:
             raise ValueError("\n".join(errors))
         outputs[catalogue] = merged.read_bytes()
@@ -98,7 +103,10 @@ def main():
     parser.add_argument("--check", action="store_true", help="report stale files without writing")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
-        outputs = generate(ROOT, Path(work), CHECKER["TRANSLATIONS"])
+        po = ROOT / "i18n/po"
+        outputs = generate(ROOT, Path(work) / "readme", "README.md", CHECKER["TRANSLATIONS"], po)
+        outputs.update(generate(ROOT, Path(work) / "install", "INSTALLING.md",
+                                ["INSTALLING.es.md"], po / "installing"))
     stale = False
     for path, data in outputs.items():
         if path.exists() and path.read_bytes() == data:
