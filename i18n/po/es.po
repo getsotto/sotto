@@ -149,7 +149,7 @@ msgstr "Consulta [COMPATIBILITY.md](COMPATIBILITY.md) para ver los requisitos de
 
 #: src/README.md
 msgid "To choose a release or install folder, see [installer options and examples](INSTALLING.md)."
-msgstr "Para elegir una versión o carpeta de instalación, consulta las [opciones y ejemplos del instalador (en inglés)](INSTALLING.md)."
+msgstr "Para elegir una versión o carpeta de instalación, consulta las [opciones y ejemplos del instalador](INSTALLING.md)."
 
 #: src/README.md
 msgid "Homebrew (preview)"

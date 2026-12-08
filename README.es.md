@@ -60,7 +60,7 @@ Los instaladores, la fórmula de Homebrew y la acción de GitHub instalan versio
 
 Consulta [COMPATIBILITY.md](COMPATIBILITY.md) para ver los requisitos de versión de las integraciones, las plataformas declaradas y las pruebas disponibles actualmente.
 
-Para elegir una versión o carpeta de instalación, consulta las [opciones y ejemplos del instalador (en inglés)](INSTALLING.md).
+Para elegir una versión o carpeta de instalación, consulta las [opciones y ejemplos del instalador](INSTALLING.es.md).
 
 ### Homebrew (versión preliminar)
 

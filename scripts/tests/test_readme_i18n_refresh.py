@@ -1,6 +1,7 @@
 """Exercise the English fallback and the read-only CI check through the contributor command."""
 
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -12,36 +13,66 @@ TOOLS = ("mdbook", "mdbook-gettext", "mdbook-xgettext", "msgmerge", "msgfmt", "m
 
 @unittest.skipUnless(all(shutil.which(tool) for tool in TOOLS), "requires README translation tools")
 class RefreshTest(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        shutil.copytree(ROOT / "i18n", self.root / "i18n")
+        (self.root / "scripts").mkdir()
+        for script in ("refresh-readme-i18n", "check-readme-i18n"):
+            shutil.copy2(ROOT / "scripts" / script, self.root / "scripts" / script)
+        for document in (*ROOT.glob("README*.md"), *ROOT.glob("INSTALLING*.md")):
+            shutil.copyfile(document, self.root / document.name)
+
     def test_english_change_can_merge_before_translation(self):
-        with tempfile.TemporaryDirectory() as work:
-            root = Path(work)
-            shutil.copytree(ROOT / "i18n", root / "i18n")
-            (root / "scripts").mkdir()
-            for script in ("refresh-readme-i18n", "check-readme-i18n"):
-                shutil.copy2(ROOT / "scripts" / script, root / "scripts" / script)
-            for readme in ROOT.glob("README*.md"):
-                shutil.copyfile(readme, root / readme.name)
+        root = self.root
+        command = root / "scripts/refresh-readme-i18n"
+        source = root / "README.md"
+        change = "A new English warning for this test."
+        original = source.read_text(encoding="utf-8")
+        self.assertIn("> [!WARNING]\n", original)
+        source.write_text(original.replace("> [!WARNING]\n> ", f"> [!WARNING]\n> {change} "), encoding="utf-8")
+        files = [*root.glob("README.*.md"), *(root / "i18n/po").glob("*.po")]
+        before = {path: path.read_bytes() for path in files}
 
-            command = root / "scripts/refresh-readme-i18n"
-            source = root / "README.md"
-            change = "A new English warning for this test."
-            original = source.read_text(encoding="utf-8")
-            self.assertIn("> [!WARNING]\n", original)
-            source.write_text(original.replace("> [!WARNING]\n> ", f"> [!WARNING]\n> {change} "), encoding="utf-8")
-            files = [*root.glob("README.*.md"), *(root / "i18n/po").glob("*.po")]
-            before = {path: path.read_bytes() for path in files}
+        stale = subprocess.run([command, "--check"], capture_output=True, text=True)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        for path, data in before.items():
+            self.assertIn(path.name, stale.stdout)
+            self.assertEqual(path.read_bytes(), data)
 
-            stale = subprocess.run([command, "--check"], capture_output=True, text=True)
-            self.assertEqual(stale.returncode, 1, stale.stderr)
-            for path, data in before.items():
-                self.assertIn(path.name, stale.stdout)
-                self.assertEqual(path.read_bytes(), data)
+        subprocess.run([command], check=True, capture_output=True)
+        clean = subprocess.run([command, "--check"], check=True, capture_output=True, text=True)
+        for catalogue in (root / "i18n/po").glob("*.po"):
+            lang = catalogue.stem
+            report = [line for line in clean.stdout.splitlines() if line.startswith(f"{lang} needs review")]
+            self.assertTrue(any(change in line for line in report), clean.stdout)
+            markdown = (root / f"README.{lang}.md").read_text(encoding="utf-8")
+            self.assertIn(f"> [!WARNING]\n> {change}", markdown)
 
-            subprocess.run([command], check=True, capture_output=True)
-            clean = subprocess.run([command, "--check"], check=True, capture_output=True, text=True)
-            for catalogue in (root / "i18n/po").glob("*.po"):
-                lang = catalogue.stem
-                report = [line for line in clean.stdout.splitlines() if line.startswith(f"{lang} needs review")]
-                self.assertTrue(any(change in line for line in report), clean.stdout)
-                markdown = (root / f"README.{lang}.md").read_text(encoding="utf-8")
-                self.assertIn(f"> [!WARNING]\n> {change}", markdown)
+    def test_installation_fallback_preserves_spanish_reader_links(self):
+        source = self.root / "INSTALLING.md"
+        source.write_text(source.read_text().replace(
+            "The normal checksum", "The documented checksum", 1
+        ))
+        command = self.root / "scripts/refresh-readme-i18n"
+        stale = subprocess.run([command, "--check"], capture_output=True, text=True)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        self.assertIn("i18n/po/installing/es.po is stale", stale.stdout)
+        self.assertIn("INSTALLING.es.md is stale", stale.stdout)
+        self.assertNotIn("README.es.md is stale", stale.stdout)
+
+        updated = subprocess.run([command], check=True, capture_output=True, text=True)
+        self.assertIn("es needs review:", updated.stdout)
+        guide = (self.root / "INSTALLING.es.md").read_text()
+        self.assertIn("The documented checksum", guide)
+        readme = (self.root / "README.es.md").read_text()
+        self.assertIn("](INSTALLING.es.md)", readme)
+        for lang in ("de", "fr", "pt-BR"):
+            self.assertIn("](INSTALLING.md)", (self.root / f"README.{lang}.md").read_text())
+        anchors = re.findall(r"\]\(README\.es\.md#([^)]+)\)", guide)
+        headings = re.findall(r"^#{1,6} (.+)$", readme, re.MULTILINE)
+        slugs = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
+        self.assertEqual(set(anchors), {"instalación", "homebrew-versión-preliminar"})
+        self.assertTrue(set(anchors) <= slugs)
+        subprocess.run([command, "--check"], check=True, capture_output=True)
