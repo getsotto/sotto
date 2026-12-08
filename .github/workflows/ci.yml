@@ -477,8 +477,10 @@ jobs:
         # Discovers every test under scripts/tests, not only the audit policy ones, so a new
         # script's tests are picked up here the day they are written.
         run: python3 -B -m unittest discover -s scripts/tests -v
-      - name: Audit lockfile and verify dormant exceptions
+      - name: Audit workspace lockfile and verify dormant exceptions
         run: scripts/check-cargo-audit
+      - name: Audit standalone fuzz lockfile
+        run: scripts/check-cargo-audit --fuzz
       - name: cargo-deny (advisories, bans, licences, sources)
         uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
 
