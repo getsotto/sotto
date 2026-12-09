@@ -380,12 +380,18 @@ enum EnvCommand {
     },
     /// Copy secrets from one environment to another (promotion). Dry-run by default;
     /// adds and updates only - never deletes destination keys.
+    #[command(
+        after_help = "Examples:\n  sotto env copy dev staging\n  sotto env copy dev staging --confirm\n  sotto env copy dev staging --only FEATURE_ENDPOINT\n  sotto env copy dev staging --only FEATURE_ENDPOINT --confirm"
+    )]
     Copy {
         src: String,
         dst: String,
         /// Actually apply the copy (otherwise only the plan is printed).
         #[arg(long)]
         confirm: bool,
+        /// Copy only this named secret from the source environment.
+        #[arg(long, value_name = "NAME")]
+        only: Option<String>,
     },
 }
 
@@ -1034,10 +1040,15 @@ fn run() -> Result<()> {
                 ensure_unlocked(&store, &keychain)?;
                 env_diff(&app, &config, &left, &right, reveal)
             }
-            EnvCommand::Copy { src, dst, confirm } => {
+            EnvCommand::Copy {
+                src,
+                dst,
+                confirm,
+                only,
+            } => {
                 let config = effective_config(&cwd, cli.env.as_deref())?;
                 ensure_unlocked(&store, &keychain)?;
-                env_copy(&app, &config, &src, &dst, confirm)
+                env_copy(&app, &config, &src, &dst, confirm, only.as_deref())
             }
         },
         Command::Completions { .. } => unreachable!("completions are handled before store init"),
@@ -2311,8 +2322,15 @@ fn env_diff(app: &App, config: &Config, left: &str, right: &str, reveal: bool) -
 }
 
 /// Render (and with --confirm, apply) an environment copy plan.
-fn env_copy(app: &App, config: &Config, src: &str, dst: &str, confirm: bool) -> Result<()> {
-    let plan = app.env_copy(config, src, dst, confirm)?;
+fn env_copy(
+    app: &App,
+    config: &Config,
+    src: &str,
+    dst: &str,
+    confirm: bool,
+    only: Option<&str>,
+) -> Result<()> {
+    let plan = app.env_copy(config, src, dst, confirm, only)?;
     for name in &plan.create {
         println!("create {name}");
     }
