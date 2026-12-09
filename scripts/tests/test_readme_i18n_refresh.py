@@ -25,23 +25,28 @@ class RefreshTest(unittest.TestCase):
             for document in ROOT.glob(pattern):
                 shutil.copyfile(document, self.root / document.name)
 
-    def test_spanish_billing_guide_preserves_controls_and_reports_source_changes(self):
+    def test_billing_guides_preserve_controls_and_report_source_changes(self):
         source = self.root / "CLOUD-BILLING-TRANSFER.md"
         english = source.read_text()
         source.write_text(english + "\n\nA new notice for the current payer.\n")
         command = self.root / "scripts/refresh-readme-i18n"
         stale = subprocess.run([command, "--check"], capture_output=True, text=True)
         self.assertEqual(stale.returncode, 1, stale.stderr)
-        self.assertIn("CLOUD-BILLING-TRANSFER.es.md is stale", stale.stdout)
-        self.assertIn("i18n/po/cloud-billing-transfer/es.po is stale", stale.stdout)
         subprocess.run([command], capture_output=True, check=True)
-        guide = (self.root / "CLOUD-BILLING-TRANSFER.es.md").read_text()
-        self.assertIn("A new notice for the current payer.", guide)
-        for label in re.findall(r"\*\*(.*?)\*\*", english, re.DOTALL):
-            self.assertIn("**" + " ".join(label.split()) + "**", guide)
-        for message in re.findall(r'"([^"]+)"', english):
-            self.assertIn(" ".join(message.split()), guide)
-        self.assertIn("](CLOUD-BILLING-TRANSFER.es.md)", (self.root / "README.es.md").read_text())
+        labels = re.findall(r"\*\*(.*?)\*\*", english, re.DOTALL)
+        messages = re.findall(r'"([^"]+)"', english)
+        for lang in ("es", "fr"):
+            with self.subTest(lang=lang):
+                name = f"CLOUD-BILLING-TRANSFER.{lang}.md"
+                self.assertIn(f"{name} is stale", stale.stdout)
+                self.assertIn(f"i18n/po/cloud-billing-transfer/{lang}.po is stale", stale.stdout)
+                guide = (self.root / name).read_text()
+                self.assertIn("A new notice for the current payer.", guide)
+                for label in labels:
+                    self.assertIn("**" + " ".join(label.split()) + "**", guide)
+                for message in messages:
+                    self.assertIn(" ".join(message.split()), guide)
+                self.assertIn(f"]({name})", (self.root / f"README.{lang}.md").read_text())
 
     def test_rejects_catalogue_filed_under_another_language(self):
         catalogues = self.root / "i18n/po"
