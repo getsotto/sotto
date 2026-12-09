@@ -21,9 +21,25 @@ class RefreshTest(unittest.TestCase):
         (self.root / "scripts").mkdir()
         for script in ("refresh-readme-i18n", "check-readme-i18n"):
             shutil.copy2(ROOT / "scripts" / script, self.root / "scripts" / script)
-        for pattern in ("README*.md", "INSTALLING*.md", "CLI-SCRIPTING*.md", "CLOUD-BILLING-TRANSFER*.md"):
+        for pattern in ("README*.md", "AGENT-WORKFLOWS*.md", "INSTALLING*.md", "CLI-SCRIPTING*.md", "CLOUD-BILLING-TRANSFER*.md"):
             for document in ROOT.glob(pattern):
                 shutil.copyfile(document, self.root / document.name)
+
+    def test_agent_guide_tracks_approval_warnings_and_task_examples(self):
+        source = self.root / "AGENT-WORKFLOWS.md"
+        warning = "Review the executable before approving the task."
+        source.write_text(source.read_text().replace("## Security boundary", "## Security boundary\n\n" + warning)
+                          .replace("timeout_seconds = 600", "timeout_seconds = 300"))
+        refresh = self.root / "scripts/refresh-readme-i18n"
+        stale = subprocess.run([refresh, "--check"], capture_output=True, text=True)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        self.assertIn("i18n/po/agent-workflows/es.po is stale", stale.stdout)
+        self.assertIn("AGENT-WORKFLOWS.es.md is stale", stale.stdout)
+        subprocess.run([refresh], capture_output=True, check=True)
+        guide = (self.root / "AGENT-WORKFLOWS.es.md").read_text()
+        self.assertIn(warning, guide)
+        self.assertIn("timeout_seconds = 300", guide)
+        self.assertIn("](AGENT-WORKFLOWS.es.md)", (self.root / "README.es.md").read_text())
 
     def test_billing_guides_preserve_controls_and_report_source_changes(self):
         source = self.root / "CLOUD-BILLING-TRANSFER.md"
