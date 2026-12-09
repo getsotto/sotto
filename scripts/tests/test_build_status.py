@@ -13,7 +13,9 @@ import importlib.machinery
 import importlib.util
 import io
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -267,6 +269,34 @@ class Rendering(unittest.TestCase):
         self.assertIn("sampled, not measured continuously", out)
         self.assertIn("shown blank rather than green", out)
 
+    def test_sampling_note_describes_sub_daily_checks(self):
+        bursts = [{"date": "2026-08-10", "ok": 2, "total": 2},
+                  {"date": "2026-09-09", "ok": 2, "total": 2}]
+        cases = [
+            (bursts, "fewer than one check a day per component"),
+            ([{"date": "2026-09-06", "ok": 3, "total": 3}],
+             "fewer than one check a day per component"),
+            ([], "No checks have been recorded yet."),
+            ([{"date": "2026-09-09", "ok": 1, "total": 1}],
+             "about 1 check a day per component"),
+        ]
+        now = dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc)
+        for days, expected in cases:
+            with self.subTest(days=days):
+                model = page.build({"components": [component("ok", days)]}, [], TODAY)
+                self.assertIn(expected, page.render(model, now))
+
+    def test_sampling_note_stays_singular_at_an_exact_one_check_average(self):
+        components = []
+        for index, (checks, elapsed) in enumerate(((2, 7), (17, 14), (1, 14), (17, 7))):
+            date = (TODAY - dt.timedelta(days=elapsed - 1)).isoformat()
+            days = [{"date": date, "ok": checks, "total": checks}]
+            components.append(component("ok", days, id=f"component-{index}",
+                                        name=f"Component {index}"))
+        now = dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc)
+        model = page.build({"components": components}, [], TODAY)
+        self.assertIn("about 1 check a day per component", page.render(model, now))
+
     def test_the_page_carries_its_icon_rather_than_linking_to_one(self):
         out = page.render(page.build(self.summary(), [], TODAY),
                           dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc))
@@ -357,6 +387,84 @@ class Rendering(unittest.TestCase):
         out = page.render(model, dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc))
         self.assertIn("Status unknown", out)
         self.assertNotIn("All systems operational", out)
+
+
+class CommandLine(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        self.summary = self.root / "summary.json"
+        self.summary.write_text('{"components": []}', encoding="utf-8")
+        self.out = self.root / "site"
+        self.page = self.out / "index.html"
+
+    def run_builder(self, *args):
+        return subprocess.run(
+            [sys.executable, str(ROOT / "scripts/build-status"),
+             "--summary", str(self.summary), "--out", str(self.out), *args],
+            capture_output=True, text=True, check=False,
+        )
+
+    def test_missing_incidents_file_preserves_existing_page(self):
+        self.out.mkdir()
+        previous = b"previous status page\n"
+        self.page.write_bytes(previous)
+        missing = self.root / "missing incidents.json"
+        result = self.run_builder("--incidents", str(missing))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(missing), result.stderr)
+        self.assertEqual(self.page.read_bytes(), previous)
+
+    def test_missing_incidents_file_does_not_create_output(self):
+        missing = self.root / "missing.json"
+        result = self.run_builder("--incidents", str(missing))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(missing), result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_incidents_path_that_is_a_directory_is_rejected(self):
+        directory = self.root / "incidents"
+        directory.mkdir()
+        result = self.run_builder("--incidents", str(directory))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(directory), result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_omitting_incidents_keeps_the_optional_default(self):
+        result = self.run_builder()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = self.page.read_text(encoding="utf-8")
+        self.assertIn("No incidents in the last 90 days", rendered)
+        self.assertNotIn("The incident log could not be read", rendered)
+
+    def test_empty_incidents_file_is_a_measured_empty_log(self):
+        incidents = self.root / "incidents.json"
+        incidents.write_text("[]", encoding="utf-8")
+        result = self.run_builder("--incidents", str(incidents))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = self.page.read_text(encoding="utf-8")
+        self.assertIn("No incidents in the last 90 days", rendered)
+        self.assertNotIn("The incident log could not be read", rendered)
+
+    def test_unavailable_incidents_mode_still_renders_notice(self):
+        result = self.run_builder("--incidents-unavailable")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = self.page.read_text(encoding="utf-8")
+        self.assertIn("The incident log could not be read", rendered)
+        self.assertNotIn("No incidents in the last 90 days", rendered)
+
+    def test_supplied_incidents_are_still_rendered(self):
+        incidents = self.root / "incidents.json"
+        incidents.write_text(
+            '[{"title": "Fixture outage", "state": "OPEN", '
+            '"createdAt": "2026-09-08T10:00:00Z"}]', encoding="utf-8",
+        )
+        result = self.run_builder("--incidents", str(incidents))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = self.page.read_text(encoding="utf-8")
+        self.assertIn("Fixture outage", rendered)
+        self.assertNotIn("No incidents in the last 90 days", rendered)
 
 
 if __name__ == "__main__":
