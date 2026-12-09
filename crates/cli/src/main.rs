@@ -353,6 +353,12 @@ enum ThemeCommand {
     Ls,
     /// Set the active theme.
     Set { name: String },
+    /// Check a theme file without installing or selecting it.
+    #[command(after_help = "Examples:\n  sotto theme validate ./themes/dusk.toml")]
+    Validate {
+        /// Path to the theme TOML file to check.
+        path: PathBuf,
+    },
     /// Show the current active theme.
     Current,
 }
@@ -2136,6 +2142,12 @@ fn theme_command(
                 );
                 println!("{marker} {styled_name} {sample}");
             }
+            Ok(())
+        }
+        ThemeCommand::Validate { path } => {
+            let theme = sotto_cli::theme::parse_theme_file(path)
+                .map_err(|e| Error::Input(format!("{}: {e}", path.display())))?;
+            println!("{} is a valid theme (name: {})", path.display(), theme.name);
             Ok(())
         }
         ThemeCommand::Current => {
