@@ -125,7 +125,7 @@ def main():
         for guide, locales in (
             ("INSTALLING", ("es", "fr", "de", "pt-BR")),
             ("CLI-SCRIPTING", ("es", "fr", "de", "pt-BR")),
-            ("CLOUD-EMAIL", ("es", "fr", "de")),
+            ("CLOUD-EMAIL", ("es", "fr", "de", "pt-BR")),
         ):
             directory = guide.lower()
             outputs.update(generate(ROOT, Path(work) / directory, f"{guide}.md",
