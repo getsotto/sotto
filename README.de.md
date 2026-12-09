@@ -644,7 +644,7 @@ Das Beispiel ist synthetisch; `actions` und die optionalen Zeitwerte stammen aus
 
 Zum Hinzufügen oder Entfernen einer E-Mail-Adresse für Cloud-Mitteilungen siehe die [Anleitung für E-Mail-Kontakte](CLOUD-EMAIL.de.md).
 
-Wie du die persönliche Abrechnung auf der Sotto-Cloud-Kontoseite an eine Organisation übergibst, steht in der [Anleitung zur Abrechnungsübertragung](CLOUD-BILLING-TRANSFER.md).
+Wie du die persönliche Abrechnung auf der Sotto-Cloud-Kontoseite an eine Organisation übergibst, steht in der [Anleitung zur Abrechnungsübertragung](CLOUD-BILLING-TRANSFER.de.md).
 
 ### Ausgabe-Themes
 

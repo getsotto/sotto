@@ -644,7 +644,7 @@ El ejemplo es sintético; `actions` y las fechas opcionales proceden del estado 
 
 Para añadir o quitar una dirección de correo para los avisos de Cloud, consulta la [guía de contactos de correo](CLOUD-EMAIL.es.md).
 
-Para trasladar la facturación personal a una organización desde la página de cuenta de Sotto Cloud, consulta la [guía de traslado de facturación](CLOUD-BILLING-TRANSFER.md).
+Para trasladar la facturación personal a una organización desde la página de cuenta de Sotto Cloud, consulta la [guía de traslado de facturación](CLOUD-BILLING-TRANSFER.es.md).
 
 ### Temas de salida
 
