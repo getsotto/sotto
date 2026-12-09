@@ -258,6 +258,32 @@ describe("TeamPanel organisation names", () => {
     expect(vault.decryptOrgName).toHaveBeenCalledExactlyOnceWith(orgKey, "org-with-key", encName);
   });
 
+  it("orders organisations alphabetically by displayed name including fallback IDs", async () => {
+    vi.mocked(api.fetchOrgs).mockResolvedValue([
+      { ...org("org-01"), encOrgKey, encName },
+      org("org-02"),
+      { ...org("org-03"), encOrgKey, encName },
+    ]);
+    vi.mocked(vault.openOrgKey).mockReturnValue(orgKey);
+    vi.mocked(vault.decryptOrgName)
+      .mockReturnValueOnce("Zebra Studio")
+      .mockReturnValueOnce("Atlas Studio");
+
+    render(<TeamPanel master={master} encPrivateKeys={encPrivateKeys} />);
+
+    await screen.findByRole("button", { name: /Atlas Studio/ });
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      "Atlas Studiomember",
+      "org-02member",
+      "Zebra Studiomember",
+    ]);
+
+    fireEvent.click(buttons[0]);
+    expect(screen.getByRole("heading", { name: "Members of Atlas Studio" })).toBeInTheDocument();
+    expect(api.fetchMembers).toHaveBeenLastCalledWith("org-03");
+  });
+
   it("keeps an organisation selectable when its key cannot be opened", async () => {
     vi.mocked(api.fetchOrgs).mockResolvedValue([{ ...org("org-a"), encOrgKey }]);
     vi.mocked(vault.openOrgKey).mockImplementation(() => {
