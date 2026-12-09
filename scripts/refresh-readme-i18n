@@ -123,12 +123,13 @@ def main():
         po = ROOT / "i18n/po"
         outputs = generate(ROOT, Path(work) / "readme", "README.md", CHECKER["TRANSLATIONS"], po)
         for guide, locales in (
+            ("AGENT-WORKFLOWS", ("es", "fr", "de", "pt-BR")),
             ("COMPATIBILITY", ("es",)),
             ("INSTALLING", ("es", "fr", "de", "pt-BR")),
             ("CLI-SCRIPTING", ("es", "fr", "de", "pt-BR")),
             ("LOCAL-HISTORY", ("es", "fr", "de", "pt-BR")),
             ("CLOUD-BILLING-TRANSFER", ("es", "fr", "de", "pt-BR")),
-            ("CLOUD-EMAIL", ("es", "fr", "de")),
+            ("CLOUD-EMAIL", ("es", "fr", "de", "pt-BR")),
         ):
             directory = guide.lower()
             outputs.update(generate(ROOT, Path(work) / directory, f"{guide}.md",

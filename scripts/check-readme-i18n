@@ -27,6 +27,7 @@ TRANSLATIONS = (
 # fragments explicit so a link to a different section fails the parity check.
 LOCALISED_LINKS = {
     "README.es.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.es.md",
         "COMPATIBILITY.md": "COMPATIBILITY.es.md",
         "INSTALLING.md": "INSTALLING.es.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.es.md",
@@ -41,6 +42,7 @@ LOCALISED_LINKS = {
         "README.md#quick-start": "README.es.md#inicio-rápido",
     },
     "README.fr.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.fr.md",
         "INSTALLING.md": "INSTALLING.fr.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.fr.md",
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.fr.md",
@@ -58,6 +60,7 @@ LOCALISED_LINKS = {
         "README.md#homebrew-preview": "README.fr.md#homebrew-aperçu",
     },
     "README.de.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.de.md",
         "INSTALLING.md": "INSTALLING.de.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.de.md",
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.de.md",
@@ -75,8 +78,10 @@ LOCALISED_LINKS = {
         "README.md#homebrew-preview": "README.de.md#homebrew-vorschau",
     },
     "README.pt-BR.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.pt-BR.md",
         "INSTALLING.md": "INSTALLING.pt-BR.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.pt-BR.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.pt-BR.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.pt-BR.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.pt-BR.md",
     },
