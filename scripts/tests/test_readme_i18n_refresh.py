@@ -121,26 +121,28 @@ class RefreshTest(unittest.TestCase):
             self.assertIn(f"|6|{change}|", guide.read_text())
         subprocess.run([command, "--check"], check=True, capture_output=True)
 
-    def test_local_history_fallback_keeps_the_spanish_dashboard_link(self):
+    def test_local_history_fallback_keeps_localised_dashboard_links(self):
         source = self.root / "LOCAL-HISTORY.md"
         source.write_text(source.read_text().replace("The dashboard can show", "The dashboard lists"))
         command = self.root / "scripts/refresh-readme-i18n"
         stale = subprocess.run([command, "--check"], capture_output=True, text=True)
         self.assertEqual(stale.returncode, 1, stale.stderr)
-        self.assertIn("LOCAL-HISTORY.es.md is stale", stale.stdout)
-        self.assertIn("i18n/po/local-history/es.po is stale", stale.stdout)
-
         subprocess.run([command], capture_output=True, check=True)
-        guide = (self.root / "LOCAL-HISTORY.es.md").read_text()
-        self.assertIn("The dashboard lists earlier versions", guide)
-        self.assertIn("[opening the dashboard](README.es.md#panel-interactivo)", guide)
-        readme = (self.root / "README.es.md").read_text()
-        self.assertIn("](LOCAL-HISTORY.es.md)", readme)
-        anchors = re.findall(r"\]\(README\.es\.md#([^)]+)\)", guide)
-        self.assertEqual(len(anchors), 4)
-        headings = re.findall(r"^#{1,6} (.+)$", readme, re.MULTILINE)
-        slugs = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
-        self.assertTrue(set(anchors) <= slugs)
+        for lang, dashboard in (("es", "panel-interactivo"), ("fr", "tableau-de-bord-interactif")):
+            with self.subTest(lang=lang):
+                name = f"LOCAL-HISTORY.{lang}.md"
+                self.assertIn(f"{name} is stale", stale.stdout)
+                self.assertIn(f"i18n/po/local-history/{lang}.po is stale", stale.stdout)
+                guide = (self.root / name).read_text()
+                self.assertIn("The dashboard lists earlier versions", guide)
+                self.assertIn(f"[opening the dashboard](README.{lang}.md#{dashboard})", guide)
+                readme = (self.root / f"README.{lang}.md").read_text()
+                self.assertIn(f"]({name})", readme)
+                anchors = re.findall(rf"\]\(README\.{lang}\.md#([^)]+)\)", guide)
+                self.assertEqual(len(anchors), 4)
+                headings = re.findall(r"^#{1,6} (.+)$", readme, re.MULTILINE)
+                slugs = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
+                self.assertTrue(set(anchors) <= slugs)
 
     @unittest.skipUnless(shutil.which("msginit"), "requires GNU msginit")
     def test_exported_template_can_initialise_a_readme_catalogue(self):
