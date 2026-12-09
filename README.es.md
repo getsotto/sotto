@@ -183,7 +183,7 @@ No expongas públicamente el receptor de bucle local. Para iniciar sesión en tu
 
 ## Flujos de trabajo con agentes
 
-Los agentes de código locales pueden descubrir y ejecutar tareas declaradas por el proyecto mediante el servidor MCP local de Sotto. Consulta la [guía de tareas para agentes](AGENT-WORKFLOWS.md) para ver la configuración, las aprobaciones y los límites de seguridad.
+Los agentes de código locales pueden descubrir y ejecutar tareas declaradas por el proyecto mediante el servidor MCP local de Sotto. Consulta la [guía de tareas para agentes](AGENT-WORKFLOWS.es.md) para ver la configuración, las aprobaciones y los límites de seguridad.
 
 ## Uso de Sotto
 

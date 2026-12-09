@@ -183,7 +183,7 @@ N'exposez pas publiquement l'écouteur de bouclage. Pour vous connecter à votre
 
 ## Flux de travail avec des agents
 
-Les agents de programmation locaux peuvent découvrir et exécuter les tâches déclarées par le projet via le serveur MCP local de Sotto. Consultez le [guide des tâches pour agents](AGENT-WORKFLOWS.md) pour la configuration, les approbations et les limites de sécurité.
+Les agents de programmation locaux peuvent découvrir et exécuter les tâches déclarées par le projet via le serveur MCP local de Sotto. Consultez le [guide des tâches pour agents](AGENT-WORKFLOWS.fr.md) pour la configuration, les approbations et les limites de sécurité.
 
 ## Utiliser Sotto
 
