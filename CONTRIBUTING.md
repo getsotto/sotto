@@ -125,7 +125,7 @@ Edit the root `README.md` for British English and `i18n/po/{es,fr,de,pt-BR}.po`
 for Spanish, French, German and Brazilian Portuguese. English is authoritative.
 For installation, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/installing/`.
 For scripting, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/cli-scripting/`.
-For billing transfers, edit `es.po`, `fr.po` or `de.po` under `i18n/po/cloud-billing-transfer/`.
+For billing transfers, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/cloud-billing-transfer/`.
 Keep button labels and quoted messages as they appear on the Cloud page.
 The refresh command generates the translated READMEs and guides for readers on
 GitHub. Keep the English file destinations in the installation
