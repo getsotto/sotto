@@ -100,12 +100,11 @@ class RefreshTest(unittest.TestCase):
         english = source.read_text()
         codes = re.compile(r"^\|\s*(\d+)\s*\|", re.MULTILINE)
         expected_stale = set()
-        for lang in ("es", "fr", "de"):
+        for lang in ("es", "fr", "de", "pt-BR"):
             guide = self.root / f"CLI-SCRIPTING.{lang}.md"
             self.assertIn(f"]({guide.name})", (self.root / f"README.{lang}.md").read_text())
             self.assertEqual(codes.findall(guide.read_text()), codes.findall(english))
             expected_stale.update((f"i18n/po/cli-scripting/{lang}.po", guide.name))
-        self.assertIn("](CLI-SCRIPTING.md)", (self.root / "README.pt-BR.md").read_text())
 
         # Change only the meaning of exit code 6 in the temporary English table.
         change = "An updated conflict description."
@@ -115,7 +114,7 @@ class RefreshTest(unittest.TestCase):
         stale_files = {line.split(" is stale.")[0] for line in stale.stdout.splitlines() if " is stale." in line}
         self.assertEqual(stale_files, expected_stale)
         updated = subprocess.run([command], check=True, capture_output=True, text=True)
-        for lang in ("es", "fr", "de"):
+        for lang in ("es", "fr", "de", "pt-BR"):
             self.assertIn(f'{lang} needs review: "{change}"', updated.stdout)
             guide = self.root / f"CLI-SCRIPTING.{lang}.md"
             self.assertIn(f"|6|{change}|", guide.read_text())

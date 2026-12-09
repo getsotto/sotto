@@ -702,7 +702,7 @@ Cada linha contém `version`, `readable` (se foi possível descriptografar o val
 
 Se não houver histórico no servidor, confira o ambiente selecionado e se ele já foi enviado. Enviar agora não recupera valores antigos que nunca foram sincronizados. Para uma versão ilegível, siga a sugestão da CLI: execute `sotto pull` e tente novamente; isso não garante que as chaves disponíveis permitam descriptografar essa versão.
 
-Para scripts de shell e CI, consulte a [referência de scripts e códigos de saída da CLI](CLI-SCRIPTING.md).
+Para scripts de shell e CI, consulte a [referência de scripts e códigos de saída da CLI](CLI-SCRIPTING.pt-BR.md).
 
 ### Variáveis de ambiente
 
