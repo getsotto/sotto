@@ -38,10 +38,21 @@ LOCALISED_LINKS = {
         "README.md#install": "README.fr.md#installation",
         "README.md#homebrew-preview": "README.fr.md#homebrew-aperçu",
     },
-    "README.de.md": {"INSTALLING.md": "INSTALLING.de.md"},
+    "README.de.md": {
+        "INSTALLING.md": "INSTALLING.de.md",
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.de.md",
+    },
     "INSTALLING.de.md": {
         "README.md#install": "README.de.md#installation",
         "README.md#homebrew-preview": "README.de.md#homebrew-vorschau",
+    },
+    "README.pt-BR.md": {
+        "INSTALLING.md": "INSTALLING.pt-BR.md",
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.pt-BR.md",
+    },
+    "INSTALLING.pt-BR.md": {
+        "README.md#install": "README.pt-BR.md#instalação",
+        "README.md#homebrew-preview": "README.pt-BR.md#homebrew-prévia",
     },
     "INSTALLING.es.md": {
         "README.md#install": "README.es.md#instalación",
