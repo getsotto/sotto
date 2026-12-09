@@ -123,7 +123,7 @@ def main():
         po = ROOT / "i18n/po"
         outputs = generate(ROOT, Path(work) / "readme", "README.md", CHECKER["TRANSLATIONS"], po)
         for guide, locales in (
-            ("AGENT-WORKFLOWS", ("es", "fr", "de")),
+            ("AGENT-WORKFLOWS", ("es", "fr", "de", "pt-BR")),
             ("INSTALLING", ("es", "fr", "de", "pt-BR")),
             ("CLI-SCRIPTING", ("es", "fr", "de", "pt-BR")),
             ("CLOUD-BILLING-TRANSFER", ("es", "fr", "de", "pt-BR")),

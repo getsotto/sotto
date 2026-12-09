@@ -1,0 +1,106 @@
+# Como executar tarefas do projeto com um agente local
+
+O Sotto disponibiliza as tarefas declaradas pelo projeto a um agente de programação local por meio de um servidor MCP que se comunica pela entrada e pela saída padrão. O agente pode consultar os nomes das tarefas e pedir a execução de uma tarefa aprovada. Ele não pode fornecer comandos, argumentos, nomes de segredos nem seus valores. Este guia descreve o comportamento atual da CLI. Se um comando estiver ausente, consulte `sotto --help` para ver quais comandos a versão instalada do Sotto oferece.
+
+## Limites de segurança
+
+Ao aprovar uma tarefa, você autoriza o código atual do projeto a ser executado com os segredos em texto claro de um ambiente específico do Sotto. A tarefa pode ler, enviar, exibir, transformar ou divulgar esses segredos de outras formas. O Sotto não executa a tarefa em um ambiente isolado. Só aprove a tarefa se você confiar na cópia de trabalho do projeto, no código e nas dependências.
+
+O Sotto armazena as aprovações nos dados locais do usuário, fora da cópia de trabalho do projeto. Cada aprovação vale para um projeto, uma declaração de tarefa, o caminho do executável encontrado e um ambiente específico. Se você alterar campos que afetam a execução ou se o executável for encontrado em outro caminho, será preciso aprovar a tarefa novamente. O arquivo de tarefas no repositório declara quais tarefas podem ser solicitadas. A presença do arquivo por si só não concede acesso aos segredos.
+
+O processo que executa a tarefa recebe os segredos do ambiente selecionado como variáveis de ambiente. O Sotto descarta a saída padrão e a saída de erro da tarefa e gera seu próprio resumo do resultado. Isso não oculta os segredos: o código do projeto ainda pode divulgá-los por outros meios. Nunca armazene valores de segredos no arquivo de tarefas nem no banco de dados de aprovações.
+
+## Declare uma tarefa
+
+Se o diretório ainda não for um projeto Sotto, execute primeiro `sotto init`. Crie o arquivo `sotto.tasks.toml` na raiz do projeto. Neste exemplo, a tarefa disponibiliza o script `npm test` já existente no projeto para o ambiente `dev`.
+
+```toml
+version = 1
+
+[[task]]
+name = "test"
+description = "Run the project test suite"
+executable = "npm"
+args = ["test"]
+environments = ["dev"]
+timeout_seconds = 600
+```
+
+O arquivo usa o formato TOML e contém `version = 1` e uma ou mais entradas `[[task]]`. Cada tarefa tem um nome exclusivo em minúsculas, uma descrição, um executável fixo, uma lista ordenada de argumentos (`args`) e pelo menos um ambiente permitido (`environments`). O campo opcional `working_directory` aceita um caminho absoluto ou relativo à raiz do projeto Sotto. Por padrão, a tarefa usa a raiz do projeto como diretório de trabalho. O campo opcional `timeout_seconds` aceita valores de 1 a 3600. Se você o omitir, a tarefa poderá ser executada por até 600 segundos. A validação rejeita campos desconhecidos e declarações inválidas. Mantenha os comandos e argumentos visíveis para quem revisa o código. Nunca inclua segredos nesse arquivo.
+
+Valide a declaração antes de aprovar a tarefa.
+
+```sh
+sotto task validate
+```
+
+Liste as tarefas declaradas no projeto.
+
+```sh
+sotto task ls
+```
+
+## Aprove e execute tarefas pela CLI
+
+A aprovação é local e interativa. Antes de pedir sua confirmação, o Sotto mostra a identidade do projeto, o caminho do executável encontrado, cada argumento, o diretório de trabalho, o ambiente e o tempo limite. Confira essas informações e leia o aviso de segurança antes de aprovar.
+
+```sh
+sotto task approve test --env dev
+```
+
+Desbloqueie o Sotto em outro terminal e execute a tarefa pelo nome.
+
+```sh
+sotto unlock
+sotto task run test --env dev
+```
+
+O ambiente selecionado deve constar na declaração da tarefa. A CLI exibe o status e o resumo gerados pelo Sotto e descarta a saída do processo filho. A CLI informa que a tarefa falhou se o processo terminar com código diferente de zero, exceder o tempo limite, for cancelado ou não conseguir iniciar.
+
+No diretório do projeto, você pode consultar e revogar as aprovações locais.
+
+```sh
+sotto task approvals
+sotto task approvals --env dev
+sotto task approvals --json
+sotto task approvals --json --env staging
+sotto task revoke test --env dev
+```
+
+Com `--json`, a CLI exibe um único array das aprovações armazenadas, com os campos `task` e `environment`. Se nenhum registro corresponder aos filtros, o resultado será `[]`. Sem `--env`, a lista abrange todos os ambientes com registros neste projeto, inclusive os que não são o padrão. A saída padrão contém apenas JSON. As mensagens de diagnóstico são enviadas para a saída de erro. Os registros correspondem ao identificador do projeto e ao caminho canônico da sua raiz. A lista é ordenada pelo nome da tarefa e depois pelo ambiente. A presença de uma aprovação na lista não garante que a tarefa possa ser executada naquele momento.
+
+Ao revogar uma aprovação, você impede que a CLI ou o servidor MCP execute a tarefa naquele ambiente até que ela seja aprovada novamente. A aprovação anterior também perde a validade se a declaração da tarefa ou o caminho do executável mudar.
+
+## Conecte um host MCP
+
+Configure o host MCP local para iniciar `sotto mcp` usando a raiz do projeto Sotto como diretório de trabalho. O formato da configuração varia conforme o host. Os parâmetros de execução são os seguintes.
+
+```text
+command: sotto
+arguments: ["mcp"]
+working directory: /absolute/path/to/your/project
+transport: stdio
+```
+
+Inicie o host no projeto que contém `sotto.tasks.toml`. Antes de pedir ao agente que execute uma tarefa, execute `sotto unlock` em outro terminal. O servidor não lê senhas pelo fluxo de entrada do MCP. Você pode consultar as tarefas mesmo com a sessão bloqueada. Se a sessão estiver bloqueada ou tiver expirado, a execução falhará e o Sotto indicará como desbloqueá-la.
+
+O Sotto oferece duas ferramentas.
+
+- `list_tasks` retorna os nomes, as descrições e os ambientes permitidos das tarefas declaradas. A ferramenta não revela o status das aprovações nem os nomes ou valores dos segredos.
+- `run_task` aceita uma tarefa declarada (`task`) e um ambiente permitido (`environment`). Não aceita comandos, argumentos nem valores de segredos. Em caso de sucesso, a resposta contém `task`, `environment`, `status`, `exit_code` e um resumo gerado pelo Sotto no campo `summary`. A saída do processo filho é descartada.
+
+O servidor usa a entrada e a saída padrão para as mensagens do protocolo MCP. Evite iniciá-lo por meio de um programa que escreva suas próprias mensagens na saída padrão. Para encerrar o servidor, pressione Ctrl+C ou pare o host. O Sotto cancela as tarefas em andamento e aguarda o encerramento delas antes de sair.
+
+## Solução de problemas
+
+- **Projeto Sotto não encontrado.** Execute o comando no diretório do projeto ou em um de seus subdiretórios. Confira se `sotto init` criou a configuração do projeto.
+- **Arquivo de tarefas ausente ou inválido.** Crie ou corrija `sotto.tasks.toml` e execute `sotto task validate` ou `sotto task ls`. O Sotto rejeita campos desconhecidos, nomes duplicados e versões de arquivo incompatíveis.
+- **Como consultar declarações e aprovações.** Use `sotto task ls` para listar as tarefas declaradas em `sotto.tasks.toml`. Use `sotto task approvals` para ver quais delas receberam aprovação local de um desenvolvedor e para quais ambientes.
+- **Ambiente não permitido.** Adicione o ambiente à lista `environments` da tarefa, revise a alteração e aprove a tarefa novamente para esse ambiente.
+- **Nenhuma aprovação válida.** Confira o comando exibido e execute `sotto task approve <name> --env <environment>` em um terminal interativo. Se a declaração ou o caminho do executável mudar, será preciso aprovar a tarefa novamente.
+- **Cofre bloqueado ou sessão expirada.** Execute `sotto unlock` em outro terminal e tente novamente. O MCP não pode solicitar a senha pelo canal do protocolo.
+- **O comando de aprovação não tem acesso a um terminal.** Execute o comando diretamente em um terminal interativo. O Sotto não cria aprovações a partir de comandos não interativos nem de solicitações MCP.
+- **A tarefa excedeu o tempo limite.** O limite padrão é de 600 segundos e o máximo é de 3600 segundos. Se a tarefa precisar de outro limite, ajuste `timeout_seconds` na declaração. Revise a alteração e aprove a tarefa novamente.
+- **O host MCP não encontra o projeto ou o executável.** Defina a raiz do projeto como diretório de trabalho do host. Se você indicar apenas o nome do executável, por exemplo `npm`, confira se o host consegue encontrá-lo usando o próprio `PATH`.
+
+A CLI e o executor de tarefas são compatíveis com as plataformas indicadas para a versão atual do Sotto. O servidor MCP usa a entrada e a saída padrão locais. Este guia não certifica a compatibilidade de nenhum host gráfico específico para agentes. No Unix, o executor encerra o grupo de processos. No Windows, ele encerra o processo filho direto e aguarda seu término. O encerramento dos processos descendentes não é garantido.
