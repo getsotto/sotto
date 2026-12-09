@@ -70,6 +70,13 @@ LOCALISED_LINKS = {
     "README.pt-BR.md": {
         "INSTALLING.md": "INSTALLING.pt-BR.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.pt-BR.md",
+        "LOCAL-HISTORY.md": "LOCAL-HISTORY.pt-BR.md",
+    },
+    "LOCAL-HISTORY.pt-BR.md": {
+        "README.md#interactive-dashboard": "README.pt-BR.md#painel-interativo",
+        "README.md#restore-an-earlier-secret-version": "README.pt-BR.md#restaurar-uma-versão-anterior-de-um-segredo",
+        "README.md#environments": "README.pt-BR.md#ambientes",
+        "README.md#quick-start": "README.pt-BR.md#início-rápido",
     },
     "INSTALLING.pt-BR.md": {
         "README.md#install": "README.pt-BR.md#instalação",

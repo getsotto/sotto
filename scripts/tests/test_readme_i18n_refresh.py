@@ -132,6 +132,7 @@ class RefreshTest(unittest.TestCase):
             ("es", "panel-interactivo"),
             ("fr", "tableau-de-bord-interactif"),
             ("de", "interaktives-dashboard"),
+            ("pt-BR", "painel-interativo"),
         ):
             with self.subTest(lang=lang):
                 name = f"LOCAL-HISTORY.{lang}.md"
