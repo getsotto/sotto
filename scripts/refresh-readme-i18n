@@ -56,7 +56,7 @@ def report_pending(catalogue):
                 print(f"{catalogue.stem} needs review: {line[6:]}")
 
 
-def generate(root, book, source_name, names, catalogues):
+def extract_template(root, book, source_name):
     book.mkdir()
     source = (root / source_name).read_text(encoding="utf-8")
     CHECKER["fenced_blocks"](source)
@@ -75,6 +75,11 @@ def generate(root, book, source_name, names, catalogues):
         template.read_text(encoding="utf-8"),
     )
     template.write_text(pot, encoding="utf-8")
+    return source, template
+
+
+def generate(root, book, source_name, names, catalogues):
+    source, template = extract_template(root, book, source_name)
     outputs = {}
     for name in names:
         locale = name.split(".")[-2]
@@ -106,9 +111,15 @@ def generate(root, book, source_name, names, catalogues):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="report stale files without writing")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="report stale files without writing")
+    mode.add_argument("--readme-pot", action="store_true", help="write the English README Gettext template to stdout")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
+        if args.readme_pot:
+            _, template = extract_template(ROOT, Path(work) / "readme", "README.md")
+            sys.stdout.buffer.write(template.read_bytes())
+            return 0
         po = ROOT / "i18n/po"
         outputs = generate(ROOT, Path(work) / "readme", "README.md", CHECKER["TRANSLATIONS"], po)
         for guide, locales in (("INSTALLING", ("es", "fr", "de", "pt-BR")), ("CLI-SCRIPTING", ("es", "fr", "de", "pt-BR"))):

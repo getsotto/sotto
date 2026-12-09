@@ -119,3 +119,20 @@ class RefreshTest(unittest.TestCase):
             guide = self.root / f"CLI-SCRIPTING.{lang}.md"
             self.assertIn(f"|6|{change}|", guide.read_text())
         subprocess.run([command, "--check"], check=True, capture_output=True)
+
+    @unittest.skipUnless(shutil.which("msginit"), "requires GNU msginit")
+    def test_exported_template_can_initialise_a_readme_catalogue(self):
+        source = self.root / "README.md"
+        with source.open("a", encoding="utf-8") as readme:
+            readme.write("\nA new passage for translators.\n\n```sh\nsotto example-command\n```\n")
+        command = self.root / "scripts/refresh-readme-i18n"
+        export = subprocess.run([command, "--readme-pot"], capture_output=True)
+        self.assertEqual(export.returncode, 0, export.stderr)
+        catalogue = self.root / "i18n/po/it.po"
+        subprocess.run(["msginit", "--no-translator", "--no-wrap", "--locale=it", "--input=-", "-o", catalogue],
+                       input=export.stdout, capture_output=True, check=True)
+        text = catalogue.read_text(encoding="utf-8")
+        self.assertIn('msgid "A new passage for translators."', text)
+        self.assertIn("The English original is authoritative.", text)
+        self.assertNotIn("sotto example-command", text)
+        self.assertIn("Language: it", text)
