@@ -40,7 +40,9 @@ class RefreshTest(unittest.TestCase):
                 name = f"COMPATIBILITY.{lang}.md"
                 self.assertIn(f"i18n/po/compatibility/{lang}.po is stale", stale.stdout)
                 self.assertIn(f"{name} is stale", stale.stdout)
-                self.assertIn(evidence, (self.root / name).read_text())
+                guide = (self.root / name).read_text()
+                self.assertIn(evidence, guide)
+                self.assertIn(f"](AGENT-WORKFLOWS.{lang}.md)", guide)
                 self.assertIn(f"]({name})", (self.root / f"README.{lang}.md").read_text())
 
     def test_cloud_email_guides_keep_interface_labels_and_report_source_changes(self):

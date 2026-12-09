@@ -35,6 +35,9 @@ LOCALISED_LINKS = {
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.es.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.es.md",
     },
+    "COMPATIBILITY.es.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.es.md",
+    },
     "LOCAL-HISTORY.es.md": {
         "README.md#interactive-dashboard": "README.es.md#panel-interactivo",
         "README.md#restore-an-earlier-secret-version": "README.es.md#restaurar-una-versión-anterior-de-un-secreto",
@@ -49,6 +52,9 @@ LOCALISED_LINKS = {
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.fr.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.fr.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.fr.md",
+    },
+    "COMPATIBILITY.fr.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.fr.md",
     },
     "LOCAL-HISTORY.fr.md": {
         "README.md#interactive-dashboard": "README.fr.md#tableau-de-bord-interactif",
@@ -69,6 +75,9 @@ LOCALISED_LINKS = {
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.de.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.de.md",
     },
+    "COMPATIBILITY.de.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.de.md",
+    },
     "LOCAL-HISTORY.de.md": {
         "README.md#interactive-dashboard": "README.de.md#interaktives-dashboard",
         "README.md#restore-an-earlier-secret-version": "README.de.md#eine-frühere-secret-version-wiederherstellen",
@@ -87,6 +96,9 @@ LOCALISED_LINKS = {
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.pt-BR.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.pt-BR.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.pt-BR.md",
+    },
+    "COMPATIBILITY.pt-BR.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.pt-BR.md",
     },
     "LOCAL-HISTORY.pt-BR.md": {
         "README.md#interactive-dashboard": "README.pt-BR.md#painel-interativo",
