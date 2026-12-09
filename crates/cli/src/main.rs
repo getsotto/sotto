@@ -225,7 +225,7 @@ changes."#)]
     },
     /// Print a secret's value. Refuses to print to a terminal without --reveal.
     #[command(
-        after_help = "Interactive selection:\n  Omitting NAME opens a picker when stdin, stdout, and stderr are terminals, TERM is not dumb, and CI is not active. Scripts must supply NAME. A picker selection is copied to the clipboard automatically unless --no-copy is used. --no-copy does not allow plaintext terminal output; use --reveal to print it. Supplying NAME alone does not copy.\n\nExamples:\n  sotto get\n  sotto get DATABASE_URL --copy\n  sotto get DATABASE_URL --reveal"
+        after_help = "Interactive selection:\n  Omitting NAME opens a picker when stdin, stdout, and stderr are terminals, TERM is not dumb, and CI is not active. Scripts must supply NAME. A picker selection is copied to the clipboard automatically unless --no-copy is used. --no-copy does not allow plaintext terminal output; use --reveal to print it. Supplying NAME alone does not copy.\n\nExamples:\n  sotto get\n  sotto get DATABASE_URL --copy\n  sotto get DATABASE_URL --reveal\n  sotto get BUILD_CERT --at-version 1 | openssl dgst -sha256"
     )]
     Get {
         name: Option<String>,
@@ -238,6 +238,9 @@ changes."#)]
         /// Do not copy the secret to the clipboard in an interactive terminal.
         #[arg(long, conflicts_with = "copy")]
         no_copy: bool,
+        /// Read this version from the local history instead of the current value (1 or greater).
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(i64).range(1..))]
+        at_version: Option<i64>,
     },
     /// List secret names in the active environment.
     Ls {
@@ -883,7 +886,13 @@ fn run() -> Result<()> {
             reveal,
             copy,
             no_copy,
+            at_version,
         } => {
+            if at_version.is_some() && name.is_none() {
+                return Err(Error::Input(
+                    "--at-version needs a secret name; it cannot use the picker".into(),
+                ));
+            }
             if no_copy && !reveal && io::stdout().is_terminal() {
                 return Err(Error::Input(
                     "refusing to print a secret to a terminal; use --reveal or pipe the output"
@@ -904,7 +913,10 @@ fn run() -> Result<()> {
                     }
                 },
             };
-            let mut value = app.get(&config, &name)?;
+            let mut value = match at_version {
+                Some(version) => local_version(&app, &config, &name, version)?,
+                None => app.get(&config, &name)?,
+            };
             let automatic_copy = is_interactive
                 && !reveal
                 && !no_copy
@@ -2541,6 +2553,15 @@ fn read_value(value: Option<String>, stdin: bool) -> Result<Vec<u8>> {
 
 /// Write a secret value to stdout. Refuses a terminal unless `reveal` is set; appends a newline
 /// only for human (terminal) output so piped output stays byte-exact.
+/// Read one locally retained version without writing a new current version or touching history.
+fn local_version(app: &App, config: &Config, name: &str, version: i64) -> Result<Vec<u8>> {
+    app.secret_history(config, name)?
+        .into_iter()
+        .find(|item| item.version == version)
+        .and_then(|item| item.value)
+        .ok_or_else(|| Error::NotFound(format!("`{name}` has no readable version {version}")))
+}
+
 fn write_value(value: &[u8], reveal: bool) -> Result<()> {
     let is_tty = io::stdout().is_terminal();
     if is_tty && !reveal {
@@ -2767,9 +2788,9 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        display_secret, env_list_json, history_json, history_line, import_dotenv, login_config,
-        machine_token_list_json, org_members_json, set_confirmation, Cli, CloudCommand, Command,
-        EnvCommand, OrgCommand, SharesCommand, ThemeCommand, TokenCommand,
+        display_secret, env_list_json, history_json, history_line, import_dotenv, local_version,
+        login_config, machine_token_list_json, org_members_json, set_confirmation, Cli,
+        CloudCommand, Command, EnvCommand, OrgCommand, SharesCommand, ThemeCommand, TokenCommand,
     };
     use super::{exec_or_replace, run_with_entries, Error};
 
@@ -3279,6 +3300,77 @@ mod tests {
     }
 
     #[test]
+    fn get_at_version_parser_accepts_positive_versions_and_rejects_non_positive() {
+        for version in [1_i64, 7, i64::MAX] {
+            let value = version.to_string();
+            let cli = Cli::try_parse_from(["sotto", "get", "DATABASE_URL", "--at-version", &value])
+                .unwrap_or_else(|err| panic!("version {version} should parse: {err}"));
+            assert!(matches!(
+                cli.command,
+                Some(Command::Get {
+                    at_version: Some(parsed),
+                    ..
+                }) if parsed == version
+            ));
+        }
+        for args in [
+            vec!["sotto", "get", "DATABASE_URL", "--at-version", "0"],
+            vec!["sotto", "get", "DATABASE_URL", "--at-version", "-1"],
+        ] {
+            assert!(
+                Cli::try_parse_from(&args).is_err(),
+                "non-positive version should fail: {args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn local_version_reads_exact_bytes_without_changing_the_current_value() {
+        let (store, keychain, config) = unlocked_project();
+        let app = App::new(&store, &keychain);
+        app.set(&config, "BUILD_CERT", &[0xff, 0x00, 0x0a])
+            .expect("v1");
+        app.set(&config, "BUILD_CERT", b"").expect("v2");
+        app.set(&config, "BUILD_CERT", b"current\n").expect("v3");
+
+        let before: Vec<_> = app
+            .secret_history(&config, "BUILD_CERT")
+            .expect("history before")
+            .into_iter()
+            .map(|item| (item.version, item.value))
+            .collect();
+        assert_eq!(
+            local_version(&app, &config, "BUILD_CERT", 1).expect("v1 bytes"),
+            vec![0xff, 0x00, 0x0a],
+            "binary and trailing bytes must round-trip"
+        );
+        assert_eq!(
+            local_version(&app, &config, "BUILD_CERT", 2).expect("v2 empty"),
+            Vec::<u8>::new(),
+            "an empty version must stay empty"
+        );
+        assert_eq!(
+            app.get(&config, "BUILD_CERT").expect("current value"),
+            b"current\n",
+            "reading an old version must not change the active value"
+        );
+        let after: Vec<_> = app
+            .secret_history(&config, "BUILD_CERT")
+            .expect("history after")
+            .into_iter()
+            .map(|item| (item.version, item.value))
+            .collect();
+        assert_eq!(after, before, "history must not change");
+        assert!(
+            matches!(
+                local_version(&app, &config, "BUILD_CERT", 99),
+                Err(Error::NotFound(_))
+            ),
+            "a missing version must fail with NotFound"
+        );
+    }
+
+    #[test]
     fn rollback_parser_accepts_positive_versions_and_rejects_non_positive() {
         for version in [1_i64, 42, i64::MAX] {
             let value = version.to_string();
@@ -3475,6 +3567,8 @@ mod tests {
 
         for expected in [
             "Omitting NAME opens a picker",
+            "--at-version",
+            "at-version 1 | openssl dgst -sha256",
             "Scripts must supply NAME",
             "copied to the clipboard automatically unless --no-copy is used",
             "--no-copy does not allow plaintext terminal output",
