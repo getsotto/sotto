@@ -30,12 +30,14 @@ LOCALISED_LINKS = {
         "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.es.md",
         "INSTALLING.md": "INSTALLING.es.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.es.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.es.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.es.md",
     },
     "README.fr.md": {
         "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.fr.md",
         "INSTALLING.md": "INSTALLING.fr.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.fr.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.fr.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.fr.md",
     },
     "INSTALLING.fr.md": {
@@ -46,6 +48,7 @@ LOCALISED_LINKS = {
         "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.de.md",
         "INSTALLING.md": "INSTALLING.de.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.de.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.de.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.de.md",
     },
     "INSTALLING.de.md": {
