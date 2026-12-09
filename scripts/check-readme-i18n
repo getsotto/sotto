@@ -43,6 +43,7 @@ LOCALISED_LINKS = {
     "README.de.md": {
         "INSTALLING.md": "INSTALLING.de.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.de.md",
+        "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.de.md",
     },
     "INSTALLING.de.md": {
         "README.md#install": "README.de.md#installation",
