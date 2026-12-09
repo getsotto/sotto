@@ -653,7 +653,7 @@ msgstr "Use as setas ou `j` e `k` para navegar. Pressione `/` para buscar, `?` p
 
 #: src/README.md
 msgid "Press `h` to [browse and restore local secret history](LOCAL-HISTORY.md) (English guide)."
-msgstr "Pressione `h` para [ver e restaurar o histórico local de um segredo](LOCAL-HISTORY.md) (guia em inglês)."
+msgstr "Pressione `h` para [consultar e restaurar versões locais de um segredo](LOCAL-HISTORY.md)."
 
 #: src/README.md
 msgid "To create a secret from normal dashboard navigation (not while typing a search or editing a field):"
