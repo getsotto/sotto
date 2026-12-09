@@ -193,7 +193,7 @@ changes."#)]
     Lock,
     /// Manage project-declared tasks for local agent workflows.
     #[command(
-        after_help = "Examples:\n  sotto task validate\n  sotto task approve test --env dev\n  sotto task approvals\n  sotto task run test --env dev\n  sotto task revoke test --env dev\n\nTask approval requires a local interactive terminal. Running a task requires a current approval and an unlocked Sotto session. Approved project code receives plaintext secrets from the selected environment; Sotto is not a sandbox."
+        after_help = "Examples:\n  sotto task show build-docs\n  sotto task validate\n  sotto task approve test --env dev\n  sotto task approvals\n  sotto task run test --env dev\n  sotto task revoke test --env dev\n\nTask approval requires a local interactive terminal. Running a task requires a current approval and an unlocked Sotto session. Approved project code receives plaintext secrets from the selected environment; Sotto is not a sandbox."
     )]
     Task {
         #[command(subcommand)]
@@ -393,6 +393,8 @@ enum EnvCommand {
 enum TaskCommand {
     /// List declared tasks from the current project's manifest.
     Ls,
+    /// Show one declared task's executable, arguments, working directory and timeout.
+    Show { name: String },
     /// Validate `sotto.tasks.toml` without opening the local secret store.
     Validate,
     /// Approve one declared task for one environment after reviewing its full command.
@@ -563,6 +565,18 @@ fn run() -> Result<()> {
                 }
                 return Ok(());
             }
+            TaskCommand::Show { name } => {
+                let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
+                let (project_root, manifest) =
+                    sotto_cli::agent_tasks::TaskManifest::discover(&cwd)?;
+                let task = manifest
+                    .tasks()
+                    .iter()
+                    .find(|task| task.name() == name)
+                    .ok_or_else(|| Error::NotFound(format!("agent task `{name}`")))?;
+                print_task_declaration(task, &project_root);
+                return Ok(());
+            }
             TaskCommand::Validate => {
                 let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
                 let (_, manifest) = sotto_cli::agent_tasks::TaskManifest::discover(&cwd)?;
@@ -605,7 +619,7 @@ fn run() -> Result<()> {
                     )
                 })?;
             }
-            TaskCommand::Ls | TaskCommand::Validate => {}
+            TaskCommand::Ls | TaskCommand::Show { .. } | TaskCommand::Validate => {}
         }
     }
 
@@ -847,6 +861,7 @@ fn run() -> Result<()> {
         }
         Command::Task { command } => match command {
             TaskCommand::Ls
+            | TaskCommand::Show { .. }
             | TaskCommand::Validate
             | TaskCommand::Approve { .. }
             | TaskCommand::Approvals { .. }
@@ -1126,6 +1141,28 @@ fn run_mcp_server() -> Result<()> {
         .build()
         .map_err(|error| Error::Io(format!("starting MCP runtime: {error}")))?;
     runtime.block_on(sotto_cli::agent_mcp::serve_stdio(server))
+}
+
+fn print_task_declaration(task: &sotto_cli::agent_tasks::TaskDeclaration, project_root: &Path) {
+    println!("Task: {:?}", task.name());
+    println!("Description: {}", task.description());
+    println!("Executable: {:?}", task.executable());
+    if task.args().is_empty() {
+        println!("Arguments: (none)");
+    } else {
+        for (index, argument) in task.args().iter().enumerate() {
+            println!("Argument {index}: {argument:?}");
+        }
+    }
+    println!(
+        "Working directory: {:?}",
+        task.working_directory(project_root)
+    );
+    let timeout = task
+        .timeout_seconds()
+        .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
+    println!("Execution timeout: {timeout} seconds");
+    println!("Environments: {}", task.environments().join(", "));
 }
 
 fn approve_task(name: &str, environment: &str) -> Result<()> {

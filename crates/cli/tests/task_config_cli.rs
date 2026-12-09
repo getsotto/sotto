@@ -378,6 +378,102 @@ fn task_ls_fails_when_manifest_is_invalid_without_partial_output_or_source_echo(
     assert!(!data.exists());
 }
 
+#[test]
+fn task_show_prints_the_full_declaration_from_a_nested_directory_without_local_state() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    let nested = project.join("deep/nested/subdir");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(
+        project.join("sotto.toml"),
+        "project_id = \"11111111-1111-1111-1111-111111111111\"\nproject = \"example\"\nenvironment = \"dev\"\n",
+    )
+    .unwrap();
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        r#"version = 1
+
+[[task]]
+name = "build-docs"
+description = "Build the documentation"
+executable = "sample-doc-builder"
+args = ["build", "getting started.md"]
+environments = ["dev", "staging"]
+working_directory = "docs"
+timeout_seconds = 45
+"#,
+    )
+    .unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .args(["task", "show", "build-docs"])
+        .current_dir(&nested)
+        .env("SOTTO_DATA_DIR", &data)
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let root = std::fs::canonicalize(&project).unwrap();
+    let expected = format!(
+        "Task: \"build-docs\"\nDescription: Build the documentation\nExecutable: \"sample-doc-builder\"\nArgument 0: \"build\"\nArgument 1: \"getting started.md\"\nWorking directory: {:?}\nExecution timeout: 45 seconds\nEnvironments: dev, staging\n",
+        root.join("docs")
+    );
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+    assert!(!data.exists(), "task show must not initialise local state");
+}
+
+#[test]
+fn task_show_uses_defaults_and_fails_clearly_for_an_unknown_task() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(
+        project.join("sotto.toml"),
+        "project_id = \"11111111-1111-1111-1111-111111111111\"\nproject = \"example\"\nenvironment = \"dev\"\n",
+    )
+    .unwrap();
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        "version = 1\n\n[[task]]\nname = \"test\"\ndescription = \"Run the test suite\"\nexecutable = \"missing-tool-12345\"\nenvironments = [\"dev\"]\n",
+    )
+    .unwrap();
+
+    let shown = Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .args(["task", "show", "test"])
+        .current_dir(&project)
+        .env("SOTTO_DATA_DIR", &data)
+        .output()
+        .unwrap();
+    assert!(
+        shown.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&shown.stderr)
+    );
+    let root = std::fs::canonicalize(&project).unwrap();
+    let expected = format!(
+        "Task: \"test\"\nDescription: Run the test suite\nExecutable: \"missing-tool-12345\"\nArguments: (none)\nWorking directory: {:?}\nExecution timeout: 600 seconds\nEnvironments: dev\n",
+        root
+    );
+    assert_eq!(String::from_utf8(shown.stdout).unwrap(), expected);
+
+    let unknown = Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .args(["task", "show", "absent"])
+        .current_dir(&project)
+        .env("SOTTO_DATA_DIR", &data)
+        .output()
+        .unwrap();
+    assert!(!unknown.status.success());
+    let stderr = String::from_utf8(unknown.stderr).unwrap();
+    assert!(stderr.contains("agent task `absent`"), "{stderr}");
+    assert!(!data.exists(), "task show must not initialise local state");
+}
+
 #[cfg(unix)]
 mod interactive_approval_tests {
     use super::*;
