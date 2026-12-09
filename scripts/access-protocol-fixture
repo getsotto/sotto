@@ -236,6 +236,17 @@ class Client:
         signature = base64.b64encode(self.sign(base.encode(), key)).decode()
         return {**headers, "Signature-Input": f"fixture={params}", "Signature": f"fixture=:{signature}:"}
 
+    def signed_post(self, path, payload, status, outcome=None, **proof_options):
+        body = json.dumps(payload).encode()
+        signature = self.proof("POST", path, body, **proof_options)
+        headers, content = self.request(path, status, "POST", signature, body)
+        if outcome is not None:
+            assert headers["X-Sotto-Error-Code"] == outcome
+        if status == 200:
+            assert headers["Cache-Control"] == "no-store"
+            return json.loads(content)
+        return None
+
 
 def redirect_query(headers):
     return urllib.parse.parse_qs(urllib.parse.urlsplit(headers["Location"]).query)
@@ -336,6 +347,15 @@ def check(client, container, issuer_key_overlap):
     print("passed: Caddy routing, two mock identities, OIDC, signed requests and confirmation retry")
 
 
+def fixture_sql(container, statement, **variables):
+    command = ["docker", "exec", "-i", container, "psql", "-U", "postgres", "-d", "postgres",
+               "-Atq", "-v", "ON_ERROR_STOP=1"]
+    for name, value in variables.items():
+        command += ["-v", f"{name}={value}"]
+    return output(*command, input=statement.encode()).decode().strip()
+
+
+
 def check_connections(client, container):
     owner, owner_id = client.login("fixture-owner")
     admin, admin_id = client.login("fixture-admin")
@@ -345,11 +365,7 @@ def check_connections(client, container):
     attempts = base + "/connection-attempts"
 
     def db(statement, **variables):
-        command = ["docker", "exec", "-i", container, "psql", "-U", "postgres", "-d", "postgres",
-                   "-Atq", "-v", "ON_ERROR_STOP=1"]
-        for name, value in variables.items():
-            command += ["-v", f"{name}={value}"]
-        return output(*command, input=statement.encode()).decode().strip()
+        return fixture_sql(container, statement, **variables)
 
     db("""
         INSERT INTO organizations (id, enc_name) VALUES (:'org', decode('00', 'hex'));
@@ -365,16 +381,7 @@ def check_connections(client, container):
         assert url.path == "/access/setup" and not url.query and data["expires_in"] == 600
         return data["attempt_id"], urllib.parse.parse_qs(url.fragment)["code"][0]
 
-    def signed(path, payload, status, outcome=None, **proof_options):
-        body = json.dumps(payload).encode()
-        signature = client.proof("POST", path, body, **proof_options)
-        headers, content = client.request(path, status, "POST", signature, body)
-        if outcome is not None:
-            assert headers["X-Sotto-Error-Code"] == outcome
-        if status == 200:
-            assert headers["Cache-Control"] == "no-store"
-            return json.loads(content)
-        return None
+    signed = client.signed_post
 
     def check_credential(credential, expected, scope=org_id):
         client.request(f"{base}/orgs/{scope}/members/{owner_id}", expected, headers={
@@ -695,6 +702,260 @@ def check_workflow_metadata(client, db, org, other_org, owner, owner_id, member_
     print("passed: scoped membership, ownership, readiness and grant status through Caddy")
 
 
+def check_upgrade(client, configured, restart):
+    owner, owner_id = client.login("fixture-alice")
+    member, member_id = client.login("fixture-bob")
+    org, project, env = (str(uuid.uuid4()) for _ in range(3))
+
+    def post(path, status, payload):
+        return client.request(path, status, "POST", {**owner, "Content-Type": "application/json"},
+                              json.dumps(payload).encode())
+
+    post("/orgs", 201, {"id": org, "enc_name": "AQID", "enc_org_key": "AQID"})
+    post(f"/orgs/{org}/members", 201, {"user_id": member_id, "role": "member"})
+    post("/projects", 201, {"id": project, "org_id": org, "enc_name": "AQID"})
+    post(f"/projects/{project}/environments", 201, {"id": env, "enc_name": "AQID", "enc_vault_key": "AQID"})
+    post(f"/environments/{env}/grants", 200, {"user_id": member_id, "enc_vault_key": "BAUG"})
+
+    discovery = PRODUCTION_PREFIX + "/.well-known/openid-configuration"
+    base = "/integrations/access/v1"
+    if configured:
+        _, reply = client.request(f"{base}/orgs/{org}/connection/enable", 200, "POST", owner)
+        handoff = json.loads(reply)
+        code = urllib.parse.parse_qs(urllib.parse.urlsplit(handoff["handoff_url"]).fragment)["code"][0]
+        attempts = base + "/connection-attempts"
+        staged = client.signed_post(attempts + "/redeem", {"code": code}, 200)
+        assert staged["org_id"] == org and staged["attempt_id"] == handoff["attempt_id"]
+        attempt = attempts + "/" + staged["attempt_id"]
+        credential = {"credential": staged["credential"]}
+        client.signed_post(attempt + "/verify", credential, 204)
+        receipt = client.signed_post(attempt + "/confirm", credential, 200)
+
+    restart()
+
+    _, me = client.request("/auth/me", 200, headers=member)
+    assert json.loads(me)["user_id"] == member_id
+    _, grant = client.request(f"/environments/{env}/grant", 200, headers=member)
+    assert json.loads(grant)["enc_vault_key"] == "BAUG"
+    assert client.login("fixture-alice")[1] == owner_id
+    post(f"/environments/{env}/grants", 200, {"user_id": member_id, "enc_vault_key": "BwgJ"})
+    _, grant = client.request(f"/environments/{env}/grant", 200, headers=member)
+    assert json.loads(grant)["enc_vault_key"] == "BwgJ"
+    if configured:
+        _, document = client.request(discovery, 200)
+        assert json.loads(document)["issuer"] == client.issuer
+        assert client.signed_post(attempt + "/confirm", credential, 200) == receipt
+        check_status(client, org, "connected")
+        _, role = client.request(f"{base}/orgs/{org}/members/{member_id}", 200,
+                                 headers={"Authorization": "Bearer " + credential["credential"]})
+        assert json.loads(role)["role"] == "member"
+        print("passed: configured upgrade retained the connection receipt, credential and member scope")
+    else:
+        client.request(discovery, 404)
+        client.request(f"{base}/orgs/{org}/connection", 404, headers=owner)
+    print("passed: pre-upgrade session and direct grant survived, fresh login and direct sharing succeeded")
+
+
+def check_activation_waits_for_current_coverage(client, container, org, owner, attempt, proof):
+    # Hold the organisation lock until confirmation is waiting, then commit a newer coverage
+    # revision. Confirmation must evaluate it before activating the verified credential.
+    command = ["docker", "exec", "-i", container, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
+               "-v", f"org={org}", "-v", f"owner={owner}", "-U", "postgres", "-d", "postgres"]
+    with ThreadPoolExecutor(max_workers=1) as workers, subprocess.Popen(
+            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as db:
+        db.stdin.write("BEGIN;\nSELECT id FROM organizations WHERE id=:'org' FOR UPDATE;\nSELECT pg_backend_pid();\n")
+        db.stdin.flush()
+        assert db.stdout.readline().strip() == org
+        blocker = db.stdout.readline().strip()
+        confirmation = workers.submit(client.signed_post, attempt + "/confirm", proof, 402)
+        try:
+            wait_for("confirmation to acquire the organisation lock", lambda: fixture_sql(container, """
+                SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                  WHERE :'blocker'::int = ANY(pg_blocking_pids(pid)));
+            """, blocker=blocker) == "t", timeout=3)
+            db.stdin.write("""
+                INSERT INTO cloud_coverage_revisions
+                  (beneficiary_id, revision, operation_id, evidence_reference, status, fact_count)
+                VALUES (:'owner', 2, 'expired-fixture', 'fixture', 'complete', 1);
+                INSERT INTO cloud_coverage_revision_facts
+                  (beneficiary_id, revision, coverage_id, source_id, starts_at, paid_until)
+                SELECT beneficiary_id, 2, coverage_id, source_id, starts_at,
+                       extract(epoch FROM now() - interval '1 day')::bigint
+                FROM cloud_coverage_revision_facts WHERE beneficiary_id = :'owner' AND revision = 1;
+                UPDATE cloud_coverage_heads SET current_revision = 2 WHERE beneficiary_id = :'owner';
+                COMMIT;
+            """)
+        finally:
+            # Close stdin on failures too so PostgreSQL releases the lock before the worker exits.
+            db.stdin.close()
+        assert db.wait(timeout=5) == 0
+        confirmation.result(timeout=5)
+
+    # Publish a new paid revision before testing the ordinary confirmation and receipt retry.
+    fixture_sql(container, """
+        BEGIN;
+        INSERT INTO cloud_coverage_revisions
+          (beneficiary_id, revision, operation_id, evidence_reference, status, fact_count)
+        VALUES (:'owner', 3, 'renewed-fixture', 'fixture', 'complete', 1);
+        INSERT INTO cloud_coverage_revision_facts
+          (beneficiary_id, revision, coverage_id, source_id, starts_at, paid_until)
+        SELECT beneficiary_id, 3, coverage_id, source_id, starts_at, paid_until
+        FROM cloud_coverage_revision_facts WHERE beneficiary_id = :'owner' AND revision = 1;
+        UPDATE cloud_coverage_heads SET current_revision = 3 WHERE beneficiary_id = :'owner';
+        COMMIT;
+    """, owner=owner)
+    print("passed: Cloud activation honours coverage published while waiting for the organisation lock")
+
+
+def check_cloud_eligibility(client, container, restart_cloud):
+    owner, owner_id = client.login("cloud-access-owner")
+    admin, admin_id = client.login("cloud-access-admin")
+    member, member_id = client.login("cloud-access-member")
+    outsider, outsider_id = client.login("cloud-access-outsider")
+    org_id = str(uuid.uuid4())
+    other_org = str(uuid.uuid4())
+    root = "/integrations/access/v1"
+    org = f"{root}/orgs/{org_id}"
+    connection = org + "/connection"
+    attempts = root + "/connection-attempts"
+
+    def db(statement, **variables):
+        return fixture_sql(container, statement, **variables)
+
+    db("""
+        INSERT INTO organizations (id, enc_name)
+        VALUES (:'org', decode('00', 'hex')), (:'other', decode('00', 'hex'));
+        INSERT INTO organization_memberships (org_id, user_id, role)
+        VALUES (:'org', :'owner', 'owner'), (:'org', :'admin', 'admin'),
+               (:'org', :'member', 'member'), (:'other', :'outsider', 'owner');
+        INSERT INTO cloud_coverage_revisions
+          (beneficiary_id, revision, operation_id, evidence_reference, status, fact_count)
+        SELECT id, 1, 'fixture', 'fixture', 'complete', 1 FROM users
+        WHERE id IN (:'owner', :'admin', :'member', :'outsider');
+        INSERT INTO cloud_coverage_heads (beneficiary_id, current_revision)
+        SELECT beneficiary_id, 1 FROM cloud_coverage_revisions
+        WHERE beneficiary_id IN (:'owner', :'admin', :'member', :'outsider');
+        INSERT INTO cloud_coverage_revision_facts
+          (beneficiary_id, revision, coverage_id, source_id, starts_at, paid_until)
+        SELECT beneficiary_id, 1, 'fixture', 'fixture',
+               extract(epoch FROM now() - interval '100 days')::bigint,
+               extract(epoch FROM now() + interval '1 day')::bigint
+        FROM cloud_coverage_heads WHERE beneficiary_id IN (:'owner', :'admin', :'member', :'outsider');
+    """, org=org_id, other=other_org, owner=owner_id, admin=admin_id, member=member_id, outsider=outsider_id)
+
+    entry = org + "/entry"
+    client.request(entry, 404, headers=member)
+    restart_cloud([])
+    client.request(entry, 404, headers=member)
+    client.request(connection + "/enable", 403, "POST", owner)
+    restart_cloud([org_id])
+    client.request(entry, 404, headers=member)
+    client.request(connection + "/enable", 403, "POST", admin)
+    client.request(connection + "/enable", 404, "POST", outsider)
+    client.request(f"{root}/orgs/{other_org}/connection/enable", 403, "POST", outsider)
+    db("""UPDATE cloud_coverage_revision_facts
+          SET paid_until = extract(epoch FROM now() - interval '1 day')::bigint
+          WHERE beneficiary_id = :'owner';""", owner=owner_id)
+    client.request(connection + "/enable", 402, "POST", owner)
+    db("""UPDATE cloud_coverage_revision_facts
+          SET paid_until = extract(epoch FROM now() + interval '1 day')::bigint
+          WHERE beneficiary_id = :'owner';""", owner=owner_id)
+
+    _, response = client.request(connection + "/enable", 200, "POST", owner)
+    url = urllib.parse.urlsplit(json.loads(response)["handoff_url"])
+    code = urllib.parse.parse_qs(url.fragment)["code"][0]
+    staged = client.signed_post(attempts + "/redeem", {"code": code}, 200)
+    proof = {"credential": staged["credential"]}
+    attempt = f"{attempts}/{staged['attempt_id']}"
+    client.signed_post(attempt + "/verify", proof, 204)
+    client.request(entry, 404, headers=member)
+    check_activation_waits_for_current_coverage(client, container, org_id, owner_id, attempt, proof)
+    db("UPDATE organization_memberships SET role = 'admin' WHERE org_id = :'org' AND user_id = :'owner';",
+       org=org_id, owner=owner_id)
+    client.signed_post(attempt + "/confirm", proof, 403)
+    db("UPDATE organization_memberships SET role = 'owner' WHERE org_id = :'org' AND user_id = :'owner';",
+       org=org_id, owner=owner_id)
+    receipt = client.signed_post(attempt + "/confirm", proof, 200)
+    assert client.signed_post(attempt + "/confirm", proof, 200) == receipt
+    credential = {"Authorization": f"Bearer {staged['credential']}"}
+    response_headers, body = client.request(entry, 200, headers=member)
+    launch_url = urllib.parse.urljoin(client.callback, f"/orgs/{org_id}/connection")
+    assert response_headers["Cache-Control"] == "no-store"
+    assert json.loads(body) == {"launch_url": launch_url}
+    client.request(entry, 401)
+    client.request(entry, 404, headers=outsider)
+    client.request(f"{root}/orgs/{other_org}/entry", 404, headers=member)
+    _, body = client.request(connection, 200, headers=owner)
+    assert json.loads(body) == dict(connection="active", pending=None, pilot_admitted=True, launch_url=launch_url)
+    verifier, nonce = secrets.token_urlsafe(40), secrets.token_urlsafe(20)
+    code = client.authorise(member, verifier, nonce)
+    tokens = client.exchange(code, verifier, client.assertion(client.issuer), 200)
+    claims = json.loads(from_b64url(tokens["id_token"].split(".")[1]))
+    assert claims["sub"] == member_id and claims["nonce"] == nonce
+
+    def query(person, status, headers=credential, organisation=org):
+        path = f"{organisation}/members/{person}/eligibility"
+        response_headers, body = client.request(path, status, headers=headers)
+        return response_headers, body
+
+    def decisions(person, submit, review, read_history, withdraw_own):
+        headers, body = query(person, 200)
+        assert headers["Cache-Control"] == "no-store"
+        assert json.loads(body) == dict(submit=submit, review=review, read_history=read_history,
+                                        withdraw_own=withdraw_own)
+
+    for headers in ({}, owner, {"Authorization": "Bearer sac_invalid"}):
+        response_headers, _ = query(member_id, 401, headers)
+        assert response_headers["WWW-Authenticate"] == "Bearer"
+        assert response_headers["Cache-Control"] == "no-store"
+    query(outsider_id, 401, organisation=f"{root}/orgs/{other_org}")
+    query(outsider_id, 404)
+    decisions(member_id, True, False, True, True)
+    decisions(admin_id, True, True, True, True)
+    db("""UPDATE organization_memberships SET role = 'member'
+          WHERE org_id = :'org' AND user_id = :'admin';""", org=org_id, admin=admin_id)
+    decisions(admin_id, True, False, True, True)
+    db("""UPDATE organization_memberships SET role = 'admin'
+          WHERE org_id = :'org' AND user_id = :'admin';""", org=org_id, admin=admin_id)
+
+    db("""UPDATE cloud_coverage_revision_facts
+          SET paid_until = extract(epoch FROM now() - interval '1 day')::bigint
+          WHERE beneficiary_id IN (:'owner', :'admin', :'member');""",
+       owner=owner_id, admin=admin_id, member=member_id)
+    for person in (owner_id, admin_id, member_id):
+        decisions(person, False, False, True, True)
+
+    db("""UPDATE cloud_coverage_revision_facts
+          SET paid_until = extract(epoch FROM now() - interval '31 days')::bigint
+          WHERE beneficiary_id IN (:'owner', :'admin', :'member');""",
+       owner=owner_id, admin=admin_id, member=member_id)
+    for person in (owner_id, admin_id, member_id):
+        decisions(person, False, False, False, False)
+
+    db("""DELETE FROM cloud_coverage_revision_facts WHERE beneficiary_id = :'member';
+          UPDATE cloud_coverage_revisions SET status = 'unavailable',
+            unavailable_reason = 'needs_reconciliation', fact_count = 0 WHERE beneficiary_id = :'member';
+          """, member=member_id)
+    unavailable, _ = query(member_id, 503)
+    assert unavailable["Cache-Control"] == "no-store"
+    db("""DELETE FROM organization_memberships WHERE org_id = :'org' AND user_id = :'member';""",
+       org=org_id, member=member_id)
+    query(member_id, 404)
+    client.request("/projects", 402, headers=owner)
+    client.request(connection, 403, "DELETE", admin)
+    decisions(owner_id, False, False, False, False)
+    client.request(connection + "/rotate", 402, "POST", owner)
+    restart_cloud([])
+    client.request(entry, 404, headers=admin)
+    query(owner_id, 401)
+    _, body = client.request(connection, 200, headers=owner)
+    assert json.loads(body) == dict(connection="active", pending=None, pilot_admitted=False)
+    client.request(connection, 204, "DELETE", owner)
+    client.request(entry, 404, headers=admin)
+    check_status(client, org_id, "disconnected")
+    print("passed: Cloud admission, owner enrolment, member entry and sign-in, eligibility and offline disconnect")
+
+
 def terminate(signum, _frame):
     raise SystemExit(128 + signum)
 
@@ -710,16 +971,22 @@ def main():
     parser.add_argument("--connection-lifecycle", action="store_true", help="exercise owner-managed production connections")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="exercise the fixture through Caddy and exit")
+    mode.add_argument("--check-cloud-eligibility", action="store_true",
+                      help="exercise Cloud opt-in, member navigation and the eligibility policy")
     mode.add_argument("--check-default", action="store_true", help="prove the default build has no fixture routes")
+    mode.add_argument("--check-upgrade", type=Path, metavar="PREVIOUS_SERVER",
+                      help="seed the previous mock OAuth binary and upgrade its database in place")
     args = parser.parse_args()
     if args.connection_lifecycle and not (args.production_issuer and args.check):
         parser.error("--connection-lifecycle requires --production-issuer --check")
+    if args.check_cloud_eligibility and not args.production_issuer:
+        parser.error("--check-cloud-eligibility requires --production-issuer")
     if args.issuer_key_overlap and not args.production_issuer:
         parser.error("--issuer-key-overlap requires --production-issuer")
     if args.production_issuer and args.check_default:
         parser.error("--check-default must run without issuer configuration")
-    if args.check and not __debug__:
-        parser.error("--check requires Python assertions to be enabled")
+    if (args.check or args.check_upgrade or args.check_cloud_eligibility) and not __debug__:
+        parser.error("protocol checks require Python assertions to be enabled")
 
     signal.signal(signal.SIGTERM, terminate)
     with tempfile.TemporaryDirectory(prefix="sotto-access-protocol-") as temp, contextlib.ExitStack() as stack:
@@ -751,11 +1018,13 @@ def main():
                 "SOTTO_ACCESS_ISSUER_PREVIOUS_PUBLIC_KEY_FILE":
                     str(directory / "previous-issuer.pub.pem") if args.issuer_key_overlap else "",
             })
-        if args.connection_lifecycle:
+        if args.connection_lifecycle or args.check_cloud_eligibility or (args.check_upgrade and args.production_issuer):
             env["SOTTO_ACCESS_SETUP_CALLBACK_URL"] = urllib.parse.urljoin(args.callback, "/access/setup")
+        if args.connection_lifecycle:
             env["SOTTO_ORGANISATION_DELETION_WORKER_ENABLED"] = "1"
         config = edge_config(args.caddy, directory, env, edge_port)
-        server = start(stack, [str(args.server.resolve())], env, directory / "server.log")
+        initial = args.check_upgrade or args.server
+        server = start(stack, [str(initial.resolve())], env, directory / "server.log")
         caddy = start(stack, [args.caddy, "run", "--config", str(config)], env, directory / "caddy.log")
 
         def ready():
@@ -769,7 +1038,33 @@ def main():
                 return False
 
         wait_for("Sotto and Caddy", ready)
-        if args.check_default:
+        if args.check_upgrade:
+            def restart():
+                nonlocal server
+                server.terminate()
+                server.wait(timeout=10)
+                server = start(stack, [str(args.server.resolve())], env, directory / "candidate.log")
+                wait_for("upgraded Sotto", ready)
+                applied = output("docker", "exec", container, "psql", "-U", "postgres", "-Atc",
+                                 "SELECT count(*) FROM _sqlx_migrations WHERE version BETWEEN 77 AND 79 AND success")
+                assert applied.strip() == b"3", "Access migrations were not applied"
+
+            check_upgrade(client, args.production_issuer, restart)
+        elif args.check_cloud_eligibility:
+            def restart_cloud(organisations):
+                nonlocal server
+                server.terminate()
+                server.wait(timeout=10)
+                cloud = {**env, "SOTTO_DEPLOYMENT_MODE": "cloud", "SOTTO_CLOUD_ACTION_ENFORCEMENT": "1"}
+                refused = subprocess.run([str(args.server.resolve())], env=cloud, capture_output=True, timeout=10)
+                assert refused.returncode != 0 and b"SOTTO_CLOUD_ACCESS_PILOT=1" in refused.stderr
+                cloud["SOTTO_CLOUD_ACCESS_PILOT"] = "1"
+                cloud["SOTTO_CLOUD_ACCESS_PILOT_ORGS"] = ",".join(organisations)
+                server = start(stack, [str(args.server.resolve())], cloud, directory / "cloud-server.log")
+                wait_for("Cloud Sotto and Caddy", ready)
+
+            check_cloud_eligibility(client, container, restart_cloud)
+        elif args.check_default:
             client.request(PREFIX + "/.well-known/openid-configuration", 404)
             client.request(PREFIX + "/jwks", 404)
             client.request(PREFIX + "/authorize", 404)

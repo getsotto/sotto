@@ -61,3 +61,63 @@ Omit `--check` to feed the emitted connection file and fixture certificate to th
 The default production check starts with an empty previous-key setting and verifies that JWKS contains only the active key. Add `--issuer-key-overlap` to publish a previous key and check both keys while new tokens still use the active key. The Sotto server CI job runs both variants.
 
 Use `--production-issuer --connection-lifecycle --check` to exercise the owner connection routes, signed handoffs, staged verification, rotation and disconnect. This mode also checks the organisation credential validator through a route compiled only with the mock OAuth test feature.
+
+## Rehearse a server upgrade
+
+Build the previous and candidate server binaries from their respective checkouts with
+`cargo build --locked -p sotto-server --features e2e-mock-oauth`. Keep each binary at a
+distinct path. The fixture starts the previous binary, creates two users, an organisation
+and a direct grant, then starts the candidate on the same database behind the same Caddy
+endpoint. Use the Caddy binary described above.
+
+```sh
+scripts/access-protocol-fixture --server "$candidate" --caddy "$caddy" \
+  --check-upgrade "$previous"
+```
+
+This checks that the original session and grant survive, a fresh login succeeds and an
+owner can still share directly with Access disabled. For a previous build that already
+supports Access, run the configured variant too.
+
+```sh
+scripts/access-protocol-fixture --server "$candidate" --caddy "$caddy" \
+  --production-issuer --check-upgrade "$previous_with_access"
+```
+
+The owner establishes a connection on the previous build. After restart the fixture
+checks issuer discovery, the original signed confirmation receipt, signed status and
+member metadata using the original credential. Both variants require successful database
+migrations 77 through 79. Supply `--postgres-image` to select the pinned PostgreSQL
+image used in CI.
+
+## Rehearse Cloud Access eligibility
+
+Build the server with mock GitHub OAuth and run the Cloud scenario through the
+same Caddy edge and disposable PostgreSQL instance.
+
+```sh
+cargo build --locked -p sotto-server --features e2e-mock-oauth
+scripts/access-protocol-fixture --server target/debug/sotto-server \
+  --caddy /path/to/caddy --production-issuer --check-cloud-eligibility
+```
+
+The check establishes a self hosted connection, then restarts the server in
+Cloud pilot mode with the same registration and database. It exercises paid,
+export only, expired and unavailable coverage, revoked membership, wrong
+organisation and owner disconnect with Access offline.
+
+## Rehearse Cloud enrolment and entry
+
+Run the production issuer check with the opt-in scenario.
+
+```sh
+cargo build --locked -p sotto-server --features e2e-mock-oauth
+scripts/access-protocol-fixture --server target/debug/sotto-server \
+  --caddy /tmp/sotto-fixture-caddy --production-issuer --check-cloud-eligibility
+```
+
+The disposable fixture starts with an empty list and then admits one of two
+organisations. It checks owner enrolment, current eligibility at confirmation,
+the member entry URL and OpenID Connect exchange. The signed setup requests
+use the same protocol as Access. Removing the organisation from the list
+pauses the entry and metadata calls while preserving owner disconnect.

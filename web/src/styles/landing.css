@@ -124,6 +124,35 @@
   margin-bottom: var(--space-3);
 }
 
+/* ---- At a glance: scannable technical facts ------------------------------- */
+
+.landing dl.facts {
+  margin: 0;
+  border-top: var(--border-hairline);
+  max-width: var(--measure);
+}
+
+.landing dl.facts > div {
+  display: grid;
+  grid-template-columns: minmax(140px, 185px) 1fr;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: var(--border-hairline);
+}
+
+.landing dl.facts dt {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--ink);
+}
+
+.landing dl.facts dd {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
 /* ---- Pricing: two hairline boxes, no theatrics ---------------------------- */
 
 .landing .plans {
@@ -171,6 +200,11 @@
 @media (max-width: 620px) {
   .landing .plans {
     grid-template-columns: 1fr;
+  }
+
+  .landing dl.facts > div {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
   }
 
   .landing h1 {
