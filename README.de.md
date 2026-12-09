@@ -58,7 +58,7 @@ Der Installer prüft die SHA-256-Prüfsumme des Archivs, und wenn `cosign` insta
 
 Die Installer, die Homebrew-Formel und die GitHub-Action installieren veröffentlichte Releases, diese README folgt dagegen dem Branch `main`, der dem neuesten Release voraus sein kann. Ein hier beschriebener Befehl existiert in deiner installierten Version daher möglicherweise noch nicht. `sotto --help` listet die Befehle auf, die deine Version unterstützt.
 
-In [COMPATIBILITY.md](COMPATIBILITY.md) findest du die Versionsanforderungen der Integrationen, die angegebenen Plattformen und die derzeit verfügbaren Testergebnisse.
+Im [Leitfaden zur Kompatibilität](COMPATIBILITY.de.md) findest du die Versionsanforderungen der Integrationen, die angegebenen Plattformen und die derzeit verfügbaren Testergebnisse.
 
 Für eine bestimmte Version oder einen anderen Installationsordner siehe die [Installationsoptionen und Beispiele](INSTALLING.de.md).
 

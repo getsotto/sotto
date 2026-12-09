@@ -43,6 +43,7 @@ LOCALISED_LINKS = {
     },
     "README.fr.md": {
         "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.fr.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.fr.md",
         "INSTALLING.md": "INSTALLING.fr.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.fr.md",
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.fr.md",
@@ -61,6 +62,7 @@ LOCALISED_LINKS = {
     },
     "README.de.md": {
         "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.de.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.de.md",
         "INSTALLING.md": "INSTALLING.de.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.de.md",
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.de.md",
@@ -79,6 +81,7 @@ LOCALISED_LINKS = {
     },
     "README.pt-BR.md": {
         "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.pt-BR.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.pt-BR.md",
         "INSTALLING.md": "INSTALLING.pt-BR.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.pt-BR.md",
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.pt-BR.md",

@@ -58,7 +58,7 @@ L'installateur vérifie la somme de contrôle SHA-256 de l'archive, ainsi que sa
 
 Les installateurs, la formule Homebrew et l'action GitHub installent tous des versions publiées, alors que ce README suit la branche `main`, qui peut être en avance sur la dernière version. Une commande décrite ici n'existe donc peut-être pas encore dans la version que vous avez installée ; `sotto --help` liste les commandes qu'elle prend en charge.
 
-Consultez [COMPATIBILITY.md](COMPATIBILITY.md) pour connaître les versions requises par les intégrations, les plateformes annoncées et les tests actuellement disponibles.
+Consultez le [guide de compatibilité](COMPATIBILITY.fr.md) pour connaître les versions requises par les intégrations, les plateformes annoncées et les tests actuellement disponibles.
 
 Pour choisir une version ou un dossier d'installation, consultez les [options et exemples de l'installateur](INSTALLING.fr.md).
 

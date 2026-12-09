@@ -58,7 +58,7 @@ O instalador verifica a soma de verificação SHA-256 do arquivo compactado, e s
 
 Os instaladores, a fórmula do Homebrew e a action do GitHub instalam releases publicadas, enquanto este README acompanha a branch `main`, que pode estar à frente da release mais recente. Por isso, um comando descrito aqui pode ainda não existir na versão que você instalou. `sotto --help` lista os comandos que a sua versão suporta.
 
-Consulte [COMPATIBILITY.md](COMPATIBILITY.md) para ver os requisitos de versão das integrações, as plataformas declaradas e as evidências de teste disponíveis atualmente.
+Consulte o [guia de compatibilidade](COMPATIBILITY.pt-BR.md) para ver os requisitos de versão das integrações, as plataformas declaradas e as evidências de teste disponíveis atualmente.
 
 Para escolher uma versão ou pasta de instalação, consulte as [opções e exemplos do instalador](INSTALLING.pt-BR.md).
 

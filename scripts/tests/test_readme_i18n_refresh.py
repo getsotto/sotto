@@ -34,11 +34,14 @@ class RefreshTest(unittest.TestCase):
         refresh = self.root / "scripts/refresh-readme-i18n"
         stale = subprocess.run([refresh, "--check"], capture_output=True, text=True)
         self.assertEqual(stale.returncode, 1, stale.stderr)
-        self.assertIn("i18n/po/compatibility/es.po is stale", stale.stdout)
-        self.assertIn("COMPATIBILITY.es.md is stale", stale.stdout)
         subprocess.run([refresh], capture_output=True, check=True)
-        self.assertIn(evidence, (self.root / "COMPATIBILITY.es.md").read_text())
-        self.assertIn("](COMPATIBILITY.es.md)", (self.root / "README.es.md").read_text())
+        for lang in ("es", "fr", "de", "pt-BR"):
+            with self.subTest(lang=lang):
+                name = f"COMPATIBILITY.{lang}.md"
+                self.assertIn(f"i18n/po/compatibility/{lang}.po is stale", stale.stdout)
+                self.assertIn(f"{name} is stale", stale.stdout)
+                self.assertIn(evidence, (self.root / name).read_text())
+                self.assertIn(f"]({name})", (self.root / f"README.{lang}.md").read_text())
 
     def test_cloud_email_guides_keep_interface_labels_and_report_source_changes(self):
         source = self.root / "CLOUD-EMAIL.md"
