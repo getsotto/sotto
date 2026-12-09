@@ -21,9 +21,24 @@ class RefreshTest(unittest.TestCase):
         (self.root / "scripts").mkdir()
         for script in ("refresh-readme-i18n", "check-readme-i18n"):
             shutil.copy2(ROOT / "scripts" / script, self.root / "scripts" / script)
-        for pattern in ("README*.md", "INSTALLING*.md", "CLI-SCRIPTING*.md", "CLOUD-EMAIL*.md", "CLOUD-BILLING-TRANSFER*.md"):
+        for pattern in ("README*.md", "COMPATIBILITY*.md", "INSTALLING*.md", "CLI-SCRIPTING*.md", "CLOUD-EMAIL*.md", "CLOUD-BILLING-TRANSFER*.md"):
             for document in ROOT.glob(pattern):
                 shutil.copyfile(document, self.root / document.name)
+
+    def test_compatibility_guide_tracks_changes_to_platform_evidence(self):
+        source = self.root / "COMPATIBILITY.md"
+        evidence = "A new platform check ran on the release candidate."
+        english = source.read_text()
+        row = next(line for line in reversed(english.splitlines()) if line.startswith("|"))
+        source.write_text(english.replace(row, row.rsplit("|", 1)[0] + evidence + " |"))
+        refresh = self.root / "scripts/refresh-readme-i18n"
+        stale = subprocess.run([refresh, "--check"], capture_output=True, text=True)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        self.assertIn("i18n/po/compatibility/es.po is stale", stale.stdout)
+        self.assertIn("COMPATIBILITY.es.md is stale", stale.stdout)
+        subprocess.run([refresh], capture_output=True, check=True)
+        self.assertIn(evidence, (self.root / "COMPATIBILITY.es.md").read_text())
+        self.assertIn("](COMPATIBILITY.es.md)", (self.root / "README.es.md").read_text())
 
     def test_cloud_email_guides_keep_interface_labels_and_report_source_changes(self):
         source = self.root / "CLOUD-EMAIL.md"

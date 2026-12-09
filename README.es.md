@@ -58,7 +58,7 @@ El instalador verifica la suma de comprobación SHA-256 del archivo comprimido, 
 
 Los instaladores, la fórmula de Homebrew y la acción de GitHub instalan versiones publicadas, mientras que este README sigue la rama `main`, que puede ir por delante de la última versión. Por eso es posible que un comando descrito aquí aún no exista en la versión que tienes instalada; `sotto --help` muestra los comandos que admite tu versión.
 
-Consulta [COMPATIBILITY.md](COMPATIBILITY.md) para ver los requisitos de versión de las integraciones, las plataformas declaradas y las pruebas disponibles actualmente.
+Consulta la [guía de compatibilidad](COMPATIBILITY.es.md) para ver los requisitos de versión de las integraciones, las plataformas declaradas y las pruebas disponibles actualmente.
 
 Para elegir una versión o carpeta de instalación, consulta las [opciones y ejemplos del instalador](INSTALLING.es.md).
 

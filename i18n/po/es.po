@@ -145,7 +145,7 @@ msgstr "Los instaladores, la fórmula de Homebrew y la acción de GitHub instala
 
 #: src/README.md
 msgid "See [COMPATIBILITY.md](COMPATIBILITY.md) for integration version requirements, platform claims, and the evidence currently available for them."
-msgstr "Consulta [COMPATIBILITY.md](COMPATIBILITY.md) para ver los requisitos de versión de las integraciones, las plataformas declaradas y las pruebas disponibles actualmente."
+msgstr "Consulta la [guía de compatibilidad](COMPATIBILITY.md) para ver los requisitos de versión de las integraciones, las plataformas declaradas y las pruebas disponibles actualmente."
 
 #: src/README.md
 msgid "To choose a release or install folder, see [installer options and examples](INSTALLING.md)."
