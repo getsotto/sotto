@@ -60,7 +60,7 @@ Die Installer, die Homebrew-Formel und die GitHub-Action installieren veröffent
 
 In [COMPATIBILITY.md](COMPATIBILITY.md) findest du die Versionsanforderungen der Integrationen, die angegebenen Plattformen und die derzeit verfügbaren Testergebnisse.
 
-Für eine bestimmte Version oder einen anderen Installationsordner siehe die [Installationsoptionen und Beispiele (Englisch)](INSTALLING.md).
+Für eine bestimmte Version oder einen anderen Installationsordner siehe die [Installationsoptionen und Beispiele](INSTALLING.de.md).
 
 ### Homebrew (Vorschau)
 

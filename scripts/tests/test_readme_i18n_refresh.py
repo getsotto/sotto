@@ -73,6 +73,7 @@ class RefreshTest(unittest.TestCase):
         self.assertEqual(stale.returncode, 1, stale.stderr)
         updated = subprocess.run([command], check=True, capture_output=True, text=True)
         for lang, expected_anchors in (
+            ("de", {"installation", "homebrew-vorschau"}),
             ("es", {"instalación", "homebrew-versión-preliminar"}),
             ("fr", {"installation", "homebrew-aperçu"}),
         ):
@@ -90,8 +91,7 @@ class RefreshTest(unittest.TestCase):
                 slugs = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
                 self.assertEqual(set(anchors), expected_anchors)
                 self.assertTrue(expected_anchors <= slugs)
-        for lang in ("de", "pt-BR"):
-            self.assertIn("](INSTALLING.md)", (self.root / f"README.{lang}.md").read_text())
+        self.assertIn("](INSTALLING.md)", (self.root / "README.pt-BR.md").read_text())
         subprocess.run([command, "--check"], check=True, capture_output=True)
 
     def test_scripting_reference_keeps_exit_codes_and_reports_changed_meanings(self):
