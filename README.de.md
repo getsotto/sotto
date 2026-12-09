@@ -183,7 +183,7 @@ Mache den Loopback-Listener nicht öffentlich zugänglich. Um dich an deinem eig
 
 ## Agent-Workflows
 
-Lokale Coding-Agenten können projektdefinierte Aufgaben über den lokalen MCP-Server von Sotto finden und ausführen. Die [Anleitung für Agent-Aufgaben](AGENT-WORKFLOWS.md) erklärt Einrichtung, Freigaben und Sicherheitsgrenzen.
+Lokale Coding-Agenten können projektdefinierte Aufgaben über den lokalen MCP-Server von Sotto finden und ausführen. Die [Anleitung für Agent-Aufgaben](AGENT-WORKFLOWS.de.md) erklärt Einrichtung, Freigaben und Sicherheitsgrenzen.
 
 ## Sotto verwenden
 

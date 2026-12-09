@@ -43,6 +43,7 @@ LOCALISED_LINKS = {
         "README.md#homebrew-preview": "README.fr.md#homebrew-aperçu",
     },
     "README.de.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.de.md",
         "INSTALLING.md": "INSTALLING.de.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.de.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.de.md",
