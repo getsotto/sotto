@@ -21,30 +21,9 @@ class RefreshTest(unittest.TestCase):
         (self.root / "scripts").mkdir()
         for script in ("refresh-readme-i18n", "check-readme-i18n"):
             shutil.copy2(ROOT / "scripts" / script, self.root / "scripts" / script)
-        for pattern in ("README*.md", "INSTALLING*.md", "CLI-SCRIPTING*.md", "CLOUD-EMAIL*.md", "CLOUD-BILLING-TRANSFER*.md"):
+        for pattern in ("README*.md", "INSTALLING*.md", "CLI-SCRIPTING*.md", "LOCAL-HISTORY*.md", "CLOUD-BILLING-TRANSFER*.md", "CLOUD-EMAIL*.md"):
             for document in ROOT.glob(pattern):
                 shutil.copyfile(document, self.root / document.name)
-
-    def test_cloud_email_guides_keep_interface_labels_and_report_source_changes(self):
-        source = self.root / "CLOUD-EMAIL.md"
-        english = source.read_text()
-        source.write_text(english + "\nA new notice for account holders.\n")
-        command = self.root / "scripts/refresh-readme-i18n"
-        stale = subprocess.run([command, "--check"], capture_output=True, text=True)
-        self.assertEqual(stale.returncode, 1, stale.stderr)
-        subprocess.run([command], capture_output=True, check=True)
-        labels = re.findall(r"\*\*(.*?)\*\*", english, re.DOTALL)
-        for lang in ("es", "fr", "de"):
-            with self.subTest(lang=lang):
-                name = f"CLOUD-EMAIL.{lang}.md"
-                self.assertIn(f"{name} is stale", stale.stdout)
-                self.assertIn(f"i18n/po/cloud-email/{lang}.po is stale", stale.stdout)
-                guide = (self.root / name).read_text()
-                self.assertIn("A new notice for account holders.", guide)
-                for label in labels:
-                    self.assertIn("**" + " ".join(label.split()) + "**", guide)
-                self.assertIn("](deploy/README.md#cloud-lifecycle-email-contacts)", guide)
-                self.assertIn(f"]({name})", (self.root / f"README.{lang}.md").read_text())
 
     def test_billing_guides_preserve_controls_and_report_source_changes(self):
         source = self.root / "CLOUD-BILLING-TRANSFER.md"
@@ -165,7 +144,34 @@ class RefreshTest(unittest.TestCase):
             self.assertIn(f"|6|{change}|", guide.read_text())
         subprocess.run([command, "--check"], check=True, capture_output=True)
 
-    @unittest.skipUnless(shutil.which("msginit"), "requires GNU msginit")
+    def test_local_history_fallback_keeps_localised_dashboard_links(self):
+        source = self.root / "LOCAL-HISTORY.md"
+        source.write_text(source.read_text().replace("The dashboard can show", "The dashboard lists"))
+        command = self.root / "scripts/refresh-readme-i18n"
+        stale = subprocess.run([command, "--check"], capture_output=True, text=True)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        subprocess.run([command], capture_output=True, check=True)
+        for lang, dashboard in (
+            ("es", "panel-interactivo"),
+            ("fr", "tableau-de-bord-interactif"),
+            ("de", "interaktives-dashboard"),
+            ("pt-BR", "painel-interativo"),
+        ):
+            with self.subTest(lang=lang):
+                name = f"LOCAL-HISTORY.{lang}.md"
+                self.assertIn(f"{name} is stale", stale.stdout)
+                self.assertIn(f"i18n/po/local-history/{lang}.po is stale", stale.stdout)
+                guide = (self.root / name).read_text()
+                self.assertIn("The dashboard lists earlier versions", guide)
+                self.assertIn(f"[opening the dashboard](README.{lang}.md#{dashboard})", guide)
+                readme = (self.root / f"README.{lang}.md").read_text()
+                self.assertIn(f"]({name})", readme)
+                anchors = re.findall(rf"\]\(README\.{lang}\.md#([^)]+)\)", guide)
+                self.assertEqual(len(anchors), 4)
+                headings = re.findall(r"^#{1,6} (.+)$", readme, re.MULTILINE)
+                slugs = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
+                self.assertTrue(set(anchors) <= slugs)
+
     def test_exported_template_can_initialise_a_readme_catalogue(self):
         source = self.root / "README.md"
         with source.open("a", encoding="utf-8") as readme:
@@ -181,3 +187,24 @@ class RefreshTest(unittest.TestCase):
         self.assertIn("The English original is authoritative.", text)
         self.assertNotIn("sotto example-command", text)
         self.assertIn("Language: it", text)
+
+    def test_cloud_email_guides_keep_interface_labels_and_report_source_changes(self):
+        source = self.root / "CLOUD-EMAIL.md"
+        english = source.read_text()
+        source.write_text(english + "\nA new notice for account holders.\n")
+        command = self.root / "scripts/refresh-readme-i18n"
+        stale = subprocess.run([command, "--check"], capture_output=True, text=True)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        subprocess.run([command], capture_output=True, check=True)
+        labels = re.findall(r"\*\*(.*?)\*\*", english, re.DOTALL)
+        for lang in ("es", "fr", "de"):
+            with self.subTest(lang=lang):
+                name = f"CLOUD-EMAIL.{lang}.md"
+                self.assertIn(f"{name} is stale", stale.stdout)
+                self.assertIn(f"i18n/po/cloud-email/{lang}.po is stale", stale.stdout)
+                guide = (self.root / name).read_text()
+                self.assertIn("A new notice for account holders.", guide)
+                for label in labels:
+                    self.assertIn("**" + " ".join(label.split()) + "**", guide)
+                self.assertIn("](deploy/README.md#cloud-lifecycle-email-contacts)", guide)
+                self.assertIn(f"]({name})", (self.root / f"README.{lang}.md").read_text())
