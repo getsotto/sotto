@@ -761,7 +761,7 @@ msgstr "El ejemplo es sintético; `actions` y las fechas opcionales proceden del
 
 #: src/README.md
 msgid "To add or remove an email contact for Cloud notices, see the [email contact guide](CLOUD-EMAIL.md)."
-msgstr "Para añadir o quitar una dirección de correo para los avisos de Cloud, consulta la [guía de contactos de correo (en inglés)](CLOUD-EMAIL.md)."
+msgstr "Para añadir o quitar una dirección de correo para los avisos de Cloud, consulta la [guía de contactos de correo](CLOUD-EMAIL.md)."
 
 #: src/README.md
 msgid "To move personal billing to an organisation from the Sotto Cloud account page, see the [billing transfer guide](CLOUD-BILLING-TRANSFER.md)."

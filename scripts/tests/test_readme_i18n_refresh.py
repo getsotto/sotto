@@ -21,8 +21,27 @@ class RefreshTest(unittest.TestCase):
         (self.root / "scripts").mkdir()
         for script in ("refresh-readme-i18n", "check-readme-i18n"):
             shutil.copy2(ROOT / "scripts" / script, self.root / "scripts" / script)
-        for document in (*ROOT.glob("README*.md"), *ROOT.glob("INSTALLING*.md"), *ROOT.glob("CLI-SCRIPTING*.md")):
-            shutil.copyfile(document, self.root / document.name)
+        for pattern in ("README*.md", "INSTALLING*.md", "CLI-SCRIPTING*.md", "CLOUD-EMAIL*.md"):
+            for document in ROOT.glob(pattern):
+                shutil.copyfile(document, self.root / document.name)
+
+    def test_spanish_cloud_email_guide_keeps_interface_labels_and_reports_source_changes(self):
+        source = self.root / "CLOUD-EMAIL.md"
+        english = source.read_text()
+        source.write_text(english + "\nA new notice for account holders.\n")
+        command = self.root / "scripts/refresh-readme-i18n"
+        stale = subprocess.run([command, "--check"], capture_output=True, text=True)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        self.assertIn("CLOUD-EMAIL.es.md is stale", stale.stdout)
+        self.assertIn("i18n/po/cloud-email/es.po is stale", stale.stdout)
+
+        subprocess.run([command], capture_output=True, check=True)
+        guide = (self.root / "CLOUD-EMAIL.es.md").read_text()
+        self.assertIn("A new notice for account holders.", guide)
+        for label in re.findall(r"\*\*(.*?)\*\*", english, re.DOTALL):
+            self.assertIn("**" + " ".join(label.split()) + "**", guide)
+        self.assertIn("](deploy/README.md#cloud-lifecycle-email-contacts)", guide)
+        self.assertIn("](CLOUD-EMAIL.es.md)", (self.root / "README.es.md").read_text())
 
     def test_rejects_catalogue_filed_under_another_language(self):
         catalogues = self.root / "i18n/po"
