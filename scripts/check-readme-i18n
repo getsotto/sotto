@@ -45,6 +45,7 @@ LOCALISED_LINKS = {
         "README.md#homebrew-preview": "README.fr.md#homebrew-aperçu",
     },
     "README.de.md": {
+        "COMPATIBILITY.md": "COMPATIBILITY.de.md",
         "INSTALLING.md": "INSTALLING.de.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.de.md",
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.de.md",
