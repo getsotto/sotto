@@ -2,6 +2,7 @@
 """Refresh the Gettext catalogues and render the translated GitHub documentation."""
 
 import argparse
+import gettext
 import json
 import os
 from pathlib import Path
@@ -84,7 +85,12 @@ def generate(root, book, source_name, names, catalogues):
              "--previous", "-o", merged, catalogue, template],
             check=True,
         )
-        subprocess.run(["msgfmt", "--check", "-o", os.devnull, merged], check=True)
+        compiled = book / "messages.mo"
+        subprocess.run(["msgfmt", "--check", "-o", compiled, merged], check=True)
+        with compiled.open("rb") as stream:
+            language = gettext.GNUTranslations(stream).info().get("language", "")
+        if language.replace("_", "-").casefold() != locale.casefold():
+            raise ValueError(f"{catalogue.relative_to(root)}: expected language {locale!r}, found {language!r}")
         report_pending(merged)
         rendered = (build(book, "markdown", locale) / source_name).read_text(encoding="utf-8")
         markdown = github_markdown(rendered, name)
