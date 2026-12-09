@@ -34,7 +34,7 @@ class RefreshTest(unittest.TestCase):
         self.assertEqual(stale.returncode, 1, stale.stderr)
         subprocess.run([command], capture_output=True, check=True)
         labels = re.findall(r"\*\*(.*?)\*\*", english, re.DOTALL)
-        for lang in ("es", "fr"):
+        for lang in ("es", "fr", "de"):
             with self.subTest(lang=lang):
                 name = f"CLOUD-EMAIL.{lang}.md"
                 self.assertIn(f"{name} is stale", stale.stdout)
