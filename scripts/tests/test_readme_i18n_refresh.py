@@ -35,7 +35,7 @@ class RefreshTest(unittest.TestCase):
         subprocess.run([command], capture_output=True, check=True)
         labels = re.findall(r"\*\*(.*?)\*\*", english, re.DOTALL)
         messages = re.findall(r'"([^"]+)"', english)
-        for lang in ("es", "fr"):
+        for lang in ("es", "fr", "de", "pt-BR"):
             with self.subTest(lang=lang):
                 name = f"CLOUD-BILLING-TRANSFER.{lang}.md"
                 self.assertIn(f"{name} is stale", stale.stdout)
