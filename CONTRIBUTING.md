@@ -124,7 +124,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 Edit the root `README.md` for British English and `i18n/po/{es,fr,de,pt-BR}.po`
 for Spanish, French, German and Brazilian Portuguese. English is authoritative.
 For installation, edit `es.po`, `fr.po` or `de.po` under `i18n/po/installing/`.
-For scripting, edit `es.po` or `fr.po` under `i18n/po/cli-scripting/`.
+For scripting, edit `es.po`, `fr.po` or `de.po` under `i18n/po/cli-scripting/`.
 The refresh command generates the translated READMEs and guides for readers on
 GitHub. Keep the English file destinations in the installation
 guide catalogues. The generator links to the README sections in the same language.
