@@ -33,13 +33,16 @@ class RefreshTest(unittest.TestCase):
         refresh = self.root / "scripts/refresh-readme-i18n"
         stale = subprocess.run([refresh, "--check"], capture_output=True, text=True)
         self.assertEqual(stale.returncode, 1, stale.stderr)
-        self.assertIn("i18n/po/agent-workflows/es.po is stale", stale.stdout)
-        self.assertIn("AGENT-WORKFLOWS.es.md is stale", stale.stdout)
         subprocess.run([refresh], capture_output=True, check=True)
-        guide = (self.root / "AGENT-WORKFLOWS.es.md").read_text()
-        self.assertIn(warning, guide)
-        self.assertIn("timeout_seconds = 300", guide)
-        self.assertIn("](AGENT-WORKFLOWS.es.md)", (self.root / "README.es.md").read_text())
+        for lang in ("es", "fr"):
+            with self.subTest(lang=lang):
+                name = f"AGENT-WORKFLOWS.{lang}.md"
+                self.assertIn(f"i18n/po/agent-workflows/{lang}.po is stale", stale.stdout)
+                self.assertIn(f"{name} is stale", stale.stdout)
+                guide = (self.root / name).read_text()
+                self.assertIn(warning, guide)
+                self.assertIn("timeout_seconds = 300", guide)
+                self.assertIn(f"]({name})", (self.root / f"README.{lang}.md").read_text())
 
     def test_billing_guides_preserve_controls_and_report_source_changes(self):
         source = self.root / "CLOUD-BILLING-TRANSFER.md"
