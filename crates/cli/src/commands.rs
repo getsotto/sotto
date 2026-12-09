@@ -156,6 +156,20 @@ impl<'a> App<'a> {
         self.store.list_environments(&config.project_id)
     }
 
+    /// Report whether `name` (exact, case-sensitive) is present in each local environment of the
+    /// current project, in the same order as `env_list`. Uses `Vault::list_names()` so secret
+    /// values are never decrypted.
+    pub fn env_locate(&self, config: &Config, name: &str) -> Result<Vec<(String, bool)>> {
+        let environments = self.env_list(config)?;
+        let mut results = Vec::with_capacity(environments.len());
+        for env in environments {
+            let names = self.vault_for(config, &env)?.list_names()?;
+            let present = names.iter().any(|existing| existing == name);
+            results.push((env, present));
+        }
+        Ok(results)
+    }
+
     /// Compare two environments of the configured project, key by key. Returns one entry per key
     /// in the union of both environments, sorted by name, with both (decrypted) values so the
     /// caller decides whether to display them (`--reveal`) or only the markers.
@@ -415,6 +429,48 @@ mod tests {
         // Sorted by name.
         let names: Vec<&str> = diff.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["CHANGED", "DEV_ONLY", "SHARED", "STG_ONLY"]);
+    }
+
+    #[test]
+    fn env_locate_reports_exact_presence_and_handles_empty_deleted_and_binary() {
+        let (store, keychain, config) = seeded_for_promotion();
+        let app = App::new(&store, &keychain);
+
+        // dev: empty value + similarly named key; prod: set then deleted; staging: binary value.
+        app.set(&config, "PAYMENTS_URL", b"").unwrap();
+        app.set(&config, "PAYMENTS_URL_OLD", b"https://old.example")
+            .unwrap();
+        let prod_cfg = Config {
+            environment: "prod".into(),
+            ..config.clone()
+        };
+        app.set(&prod_cfg, "PAYMENTS_URL", b"https://prod.example")
+            .unwrap();
+        app.delete(&prod_cfg, "PAYMENTS_URL").unwrap();
+        let stg_cfg = Config {
+            environment: "staging".into(),
+            ..config.clone()
+        };
+        app.set(&stg_cfg, "PAYMENTS_URL", b"\x00\xffbinary").unwrap();
+
+        let located = app.env_locate(&config, "PAYMENTS_URL").unwrap();
+        assert_eq!(
+            located,
+            vec![
+                ("dev".to_string(), true),
+                ("prod".to_string(), false),
+                ("staging".to_string(), true),
+            ]
+        );
+        // Case-sensitive exact match only.
+        assert_eq!(
+            app.env_locate(&config, "payments_url").unwrap(),
+            vec![
+                ("dev".to_string(), false),
+                ("prod".to_string(), false),
+                ("staging".to_string(), false),
+            ]
+        );
     }
 
     #[test]
