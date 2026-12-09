@@ -76,6 +76,7 @@ class RefreshTest(unittest.TestCase):
             ("de", {"installation", "homebrew-vorschau"}),
             ("es", {"instalación", "homebrew-versión-preliminar"}),
             ("fr", {"installation", "homebrew-aperçu"}),
+            ("pt-BR", {"instalação", "homebrew-prévia"}),
         ):
             with self.subTest(lang=lang):
                 self.assertIn(f"i18n/po/installing/{lang}.po is stale", stale.stdout)
@@ -91,7 +92,6 @@ class RefreshTest(unittest.TestCase):
                 slugs = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
                 self.assertEqual(set(anchors), expected_anchors)
                 self.assertTrue(expected_anchors <= slugs)
-        self.assertIn("](INSTALLING.md)", (self.root / "README.pt-BR.md").read_text())
         subprocess.run([command, "--check"], check=True, capture_output=True)
 
     def test_scripting_reference_keeps_exit_codes_and_reports_changed_meanings(self):

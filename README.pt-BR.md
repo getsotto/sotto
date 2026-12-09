@@ -60,7 +60,7 @@ Os instaladores, a fórmula do Homebrew e a action do GitHub instalam releases p
 
 Consulte [COMPATIBILITY.md](COMPATIBILITY.md) para ver os requisitos de versão das integrações, as plataformas declaradas e as evidências de teste disponíveis atualmente.
 
-Para escolher uma versão ou pasta de instalação, consulte as [opções e exemplos do instalador (em inglês)](INSTALLING.md).
+Para escolher uma versão ou pasta de instalação, consulte as [opções e exemplos do instalador](INSTALLING.pt-BR.md).
 
 ### Homebrew (prévia)
 
