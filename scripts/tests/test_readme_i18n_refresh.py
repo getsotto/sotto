@@ -151,7 +151,12 @@ class RefreshTest(unittest.TestCase):
         stale = subprocess.run([command, "--check"], capture_output=True, text=True)
         self.assertEqual(stale.returncode, 1, stale.stderr)
         subprocess.run([command], capture_output=True, check=True)
-        for lang, dashboard in (("es", "panel-interactivo"), ("fr", "tableau-de-bord-interactif")):
+        for lang, dashboard in (
+            ("es", "panel-interactivo"),
+            ("fr", "tableau-de-bord-interactif"),
+            ("de", "interaktives-dashboard"),
+            ("pt-BR", "painel-interativo"),
+        ):
             with self.subTest(lang=lang):
                 name = f"LOCAL-HISTORY.{lang}.md"
                 self.assertIn(f"{name} is stale", stale.stdout)
