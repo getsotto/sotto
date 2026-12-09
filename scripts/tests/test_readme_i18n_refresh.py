@@ -21,7 +21,7 @@ class RefreshTest(unittest.TestCase):
         (self.root / "scripts").mkdir()
         for script in ("refresh-readme-i18n", "check-readme-i18n"):
             shutil.copy2(ROOT / "scripts" / script, self.root / "scripts" / script)
-        for pattern in ("README*.md", "AGENT-WORKFLOWS*.md", "INSTALLING*.md", "CLI-SCRIPTING*.md", "CLOUD-BILLING-TRANSFER*.md"):
+        for pattern in ("README*.md", "AGENT-WORKFLOWS*.md", "INSTALLING*.md", "CLI-SCRIPTING*.md", "CLOUD-BILLING-TRANSFER*.md", "CLOUD-EMAIL*.md"):
             for document in ROOT.glob(pattern):
                 shutil.copyfile(document, self.root / document.name)
 
@@ -163,7 +163,6 @@ class RefreshTest(unittest.TestCase):
             self.assertIn(f"|6|{change}|", guide.read_text())
         subprocess.run([command, "--check"], check=True, capture_output=True)
 
-    @unittest.skipUnless(shutil.which("msginit"), "requires GNU msginit")
     def test_exported_template_can_initialise_a_readme_catalogue(self):
         source = self.root / "README.md"
         with source.open("a", encoding="utf-8") as readme:
@@ -179,3 +178,24 @@ class RefreshTest(unittest.TestCase):
         self.assertIn("The English original is authoritative.", text)
         self.assertNotIn("sotto example-command", text)
         self.assertIn("Language: it", text)
+
+    def test_cloud_email_guides_keep_interface_labels_and_report_source_changes(self):
+        source = self.root / "CLOUD-EMAIL.md"
+        english = source.read_text()
+        source.write_text(english + "\nA new notice for account holders.\n")
+        command = self.root / "scripts/refresh-readme-i18n"
+        stale = subprocess.run([command, "--check"], capture_output=True, text=True)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        subprocess.run([command], capture_output=True, check=True)
+        labels = re.findall(r"\*\*(.*?)\*\*", english, re.DOTALL)
+        for lang in ("es", "fr", "de"):
+            with self.subTest(lang=lang):
+                name = f"CLOUD-EMAIL.{lang}.md"
+                self.assertIn(f"{name} is stale", stale.stdout)
+                self.assertIn(f"i18n/po/cloud-email/{lang}.po is stale", stale.stdout)
+                guide = (self.root / name).read_text()
+                self.assertIn("A new notice for account holders.", guide)
+                for label in labels:
+                    self.assertIn("**" + " ".join(label.split()) + "**", guide)
+                self.assertIn("](deploy/README.md#cloud-lifecycle-email-contacts)", guide)
+                self.assertIn(f"]({name})", (self.root / f"README.{lang}.md").read_text())
