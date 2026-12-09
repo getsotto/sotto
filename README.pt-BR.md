@@ -183,7 +183,7 @@ Não exponha o listener de loopback publicamente. Para entrar no seu próprio se
 
 ## Fluxos de trabalho com agentes
 
-Agentes de programação locais podem descobrir e executar tarefas declaradas pelo projeto usando o servidor MCP local do Sotto. Consulte o [guia de tarefas para agentes](AGENT-WORKFLOWS.md) para configuração, aprovações e limites de segurança.
+Agentes de programação locais podem descobrir e executar tarefas declaradas pelo projeto usando o servidor MCP local do Sotto. Consulte o [guia de tarefas para agentes](AGENT-WORKFLOWS.pt-BR.md) para configuração, aprovações e limites de segurança.
 
 ## Usando o Sotto
 
