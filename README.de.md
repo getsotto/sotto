@@ -532,7 +532,7 @@ Eine lokale Identität muss vorhanden und entsperrt sein, bevor sich das Dashboa
 
 Navigiere mit den Pfeiltasten oder `j` und `k`. Drücke `/` zum Suchen, `?` für die Hilfe, Tab zum Wechsel zur nächsten Umgebung und Shift+Tab zum Wechsel zur vorherigen. Der Wechsel gilt nur für die Dashboard-Sitzung; `sotto env use` ändert die Standardumgebung des Projekts. Mit `r` zeigst du den ausgewählten Wert an oder verbirgst ihn, mit `R` lädst du die lokalen Geheimnisse der aktuellen Umgebung neu, mit `c` kopierst du ihn in die Zwischenablage und mit `q` beendest du das Dashboard. `Esc` schließt die aktuelle Suche oder ein Dialogfenster; in der Hauptansicht löscht es eine aktive Suche oder beendet das Dashboard.
 
-Drücke `h`, um den [lokalen Verlauf eines Secrets anzusehen und wiederherzustellen](LOCAL-HISTORY.md) (Anleitung auf Englisch).
+Drücke `h`, um [frühere Versionen eines Secrets auf diesem Gerät anzusehen und wiederherzustellen](LOCAL-HISTORY.de.md).
 
 So erstellst du ein Secret in der normalen Dashboard-Navigation (nicht während einer Suche oder beim Bearbeiten eines Felds):
 
