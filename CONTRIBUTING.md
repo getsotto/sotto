@@ -128,6 +128,7 @@ For scripting, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/cli-s
 For local history, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/local-history/`.
 For billing transfers, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/cloud-billing-transfer/`.
 Keep button labels and quoted messages as they appear on the Cloud page.
+For Cloud email contacts, edit `es.po`, `fr.po` or `de.po` under `i18n/po/cloud-email/`. Keep interface labels as they appear on the Cloud page.
 The refresh command generates the translated READMEs and guides for readers on
 GitHub. Keep the English file destinations in the guide catalogues. The generator links to the README sections in the same language.
 

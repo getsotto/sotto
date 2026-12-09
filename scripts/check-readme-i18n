@@ -29,6 +29,7 @@ LOCALISED_LINKS = {
     "README.es.md": {
         "INSTALLING.md": "INSTALLING.es.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.es.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.es.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.es.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.es.md",
     },
@@ -41,6 +42,7 @@ LOCALISED_LINKS = {
     "README.fr.md": {
         "INSTALLING.md": "INSTALLING.fr.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.fr.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.fr.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.fr.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.fr.md",
     },
@@ -57,6 +59,7 @@ LOCALISED_LINKS = {
     "README.de.md": {
         "INSTALLING.md": "INSTALLING.de.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.de.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.de.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.de.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.de.md",
     },
