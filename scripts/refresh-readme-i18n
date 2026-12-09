@@ -126,6 +126,7 @@ def main():
             ("INSTALLING", ("es", "fr", "de", "pt-BR")),
             ("CLI-SCRIPTING", ("es", "fr", "de", "pt-BR")),
             ("LOCAL-HISTORY", ("es", "fr")),
+            ("CLOUD-BILLING-TRANSFER", ("es", "fr", "de", "pt-BR")),
         ):
             directory = guide.lower()
             outputs.update(generate(ROOT, Path(work) / directory, f"{guide}.md",

@@ -21,9 +21,32 @@ class RefreshTest(unittest.TestCase):
         (self.root / "scripts").mkdir()
         for script in ("refresh-readme-i18n", "check-readme-i18n"):
             shutil.copy2(ROOT / "scripts" / script, self.root / "scripts" / script)
-        for pattern in ("README*.md", "INSTALLING*.md", "CLI-SCRIPTING*.md", "LOCAL-HISTORY*.md"):
+        for pattern in ("README*.md", "INSTALLING*.md", "CLI-SCRIPTING*.md", "LOCAL-HISTORY*.md", "CLOUD-BILLING-TRANSFER*.md"):
             for document in ROOT.glob(pattern):
                 shutil.copyfile(document, self.root / document.name)
+
+    def test_billing_guides_preserve_controls_and_report_source_changes(self):
+        source = self.root / "CLOUD-BILLING-TRANSFER.md"
+        english = source.read_text()
+        source.write_text(english + "\n\nA new notice for the current payer.\n")
+        command = self.root / "scripts/refresh-readme-i18n"
+        stale = subprocess.run([command, "--check"], capture_output=True, text=True)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        subprocess.run([command], capture_output=True, check=True)
+        labels = re.findall(r"\*\*(.*?)\*\*", english, re.DOTALL)
+        messages = re.findall(r'"([^"]+)"', english)
+        for lang in ("es", "fr", "de", "pt-BR"):
+            with self.subTest(lang=lang):
+                name = f"CLOUD-BILLING-TRANSFER.{lang}.md"
+                self.assertIn(f"{name} is stale", stale.stdout)
+                self.assertIn(f"i18n/po/cloud-billing-transfer/{lang}.po is stale", stale.stdout)
+                guide = (self.root / name).read_text()
+                self.assertIn("A new notice for the current payer.", guide)
+                for label in labels:
+                    self.assertIn("**" + " ".join(label.split()) + "**", guide)
+                for message in messages:
+                    self.assertIn(" ".join(message.split()), guide)
+                self.assertIn(f"]({name})", (self.root / f"README.{lang}.md").read_text())
 
     def test_rejects_catalogue_filed_under_another_language(self):
         catalogues = self.root / "i18n/po"

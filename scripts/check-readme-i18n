@@ -29,6 +29,7 @@ LOCALISED_LINKS = {
     "README.es.md": {
         "INSTALLING.md": "INSTALLING.es.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.es.md",
+        "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.es.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.es.md",
     },
     "LOCAL-HISTORY.es.md": {
@@ -40,6 +41,7 @@ LOCALISED_LINKS = {
     "README.fr.md": {
         "INSTALLING.md": "INSTALLING.fr.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.fr.md",
+        "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.fr.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.fr.md",
     },
     "LOCAL-HISTORY.fr.md": {
@@ -55,6 +57,7 @@ LOCALISED_LINKS = {
     "README.de.md": {
         "INSTALLING.md": "INSTALLING.de.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.de.md",
+        "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.de.md",
     },
     "INSTALLING.de.md": {
         "README.md#install": "README.de.md#installation",
@@ -63,6 +66,7 @@ LOCALISED_LINKS = {
     "README.pt-BR.md": {
         "INSTALLING.md": "INSTALLING.pt-BR.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.pt-BR.md",
+        "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.pt-BR.md",
     },
     "INSTALLING.pt-BR.md": {
         "README.md#install": "README.pt-BR.md#instalação",
