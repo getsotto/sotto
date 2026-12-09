@@ -893,6 +893,14 @@ export async function fetchProjects(): Promise<Project[]> {
   }));
 }
 
+export async function fetchEnvironmentProject(orgId: string, envId: string): Promise<string> {
+  const path = `/orgs/${encodeURIComponent(orgId)}/environments/${encodeURIComponent(envId)}/project`;
+  const response = await request(path);
+  if (response.status === 404) throw new Error("Environment unavailable for this account.");
+  if (!response.ok) throw new Error(`Could not open the environment (${response.status}).`);
+  return readBody(() => response.json());
+}
+
 export interface Environment {
   id: string;
   encName: Uint8Array;
@@ -1197,6 +1205,19 @@ export async function fetchMembers(orgId: string): Promise<Member[]> {
   }));
 }
 
+export async function promoteMember(orgId: string, userId: string): Promise<void> {
+  const resp = await request(`/orgs/${encodeURIComponent(orgId)}/members/${encodeURIComponent(userId)}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ role: "admin", expected_role: "member" }),
+    ...CREDS,
+  });
+  if (resp.status === 409) {
+    throw new Error("The organisation or role has changed. Reload the member list before trying again.");
+  }
+  if (!resp.ok) throw new Error(`Could not change the member’s role (${resp.status}).`);
+}
+
 export interface InvitedMember {
   userId: string;
   /// Their public key (for sealing the org key to them), or `null` if they haven't set up yet.
@@ -1466,4 +1487,59 @@ export async function fetchCommunity(): Promise<Community | null> {
   } catch {
     return null;
   }
+}
+
+export interface AccessConnectionStatus {
+  connection: "disconnected" | "active" | "registration_changed";
+  pilot_admitted?: boolean;
+  launch_url?: string;
+  pending: {
+    attempt_id: string;
+    kind: "enable" | "rotate";
+    state: "issued" | "staged" | "verified" | "expired";
+  } | null;
+}
+
+function accessConnectionPath(orgId: string): string {
+  return `/integrations/access/v1/orgs/${encodeURIComponent(orgId)}/connection`;
+}
+
+export async function fetchAccessConnection(orgId: string): Promise<AccessConnectionStatus | null> {
+  const response = await request(accessConnectionPath(orgId), CREDS);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("Could not load the Access connection. Try again.");
+  const status = await readBody(() => response.json()) as AccessConnectionStatus;
+  if (status.launch_url) status.launch_url = safeAccessUrl(status.launch_url);
+  return status;
+}
+
+function safeAccessUrl(value: string): string {
+  const url = new URL(value);
+  if (url.protocol !== "https:" || url.username || url.password) {
+    throw new Error("The Access link must use HTTPS and contain no credentials.");
+  }
+  return url.href;
+}
+
+export async function fetchAccessPilotEntry(orgId: string): Promise<string | null> {
+  const response = await request(`/integrations/access/v1/orgs/${encodeURIComponent(orgId)}/entry`, CREDS);
+  if (!response.ok) return null;
+  const data = await readBody(() => response.json()) as { launch_url: string };
+  return safeAccessUrl(data.launch_url);
+}
+
+export async function startAccessConnection(
+  orgId: string,
+  action: "enable" | "rotate",
+): Promise<{ attemptId: string; url: string }> {
+  const response = await request(`${accessConnectionPath(orgId)}/${action}`, { ...CREDS, method: "POST" });
+  if (response.status === 402) throw new Error("Your current Sotto Cloud eligibility does not allow this setup change.");
+  if (!response.ok) throw new Error("Could not start Access setup. Refresh the connection and try again.");
+  const data = await readBody(() => response.json()) as { attempt_id: string; handoff_url: string };
+  return { attemptId: data.attempt_id, url: safeAccessUrl(data.handoff_url) };
+}
+
+export async function disconnectAccessConnection(orgId: string): Promise<void> {
+  const response = await request(accessConnectionPath(orgId), { ...CREDS, method: "DELETE" });
+  if (!response.ok) throw new Error("Could not disconnect Access. Refresh the connection and try again.");
 }

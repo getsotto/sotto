@@ -450,6 +450,10 @@ fn draw_help_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
             Span::styled("Toggle secret reveal / mask", styles.text()),
         ]),
         Line::from(vec![
+            Span::styled("  R           ", styles.bold_accent()),
+            Span::styled("Reload local secrets", styles.text()),
+        ]),
+        Line::from(vec![
             Span::styled("  t           ", styles.bold_accent()),
             Span::styled("Open live theme switcher modal", styles.text()),
         ]),
@@ -489,6 +493,7 @@ fn draw_theme_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
     let max_visible = (popup_height.saturating_sub(5) as usize)
         .max(1)
         .min(total_themes);
+    app.theme_modal_page_size.set(max_visible);
 
     // Compute the scrolling window so selected_theme_index is always visible
     let start_idx = if app.selected_theme_index >= max_visible {
@@ -1430,6 +1435,7 @@ mod tests {
         assert!(content.contains("Next environment"));
         assert!(content.contains("Previous environment"));
         assert!(content.contains("Shift+Tab"));
+        assert!(content.contains("Reload local secrets"));
     }
 
     #[test]

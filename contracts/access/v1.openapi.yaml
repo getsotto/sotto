@@ -1,0 +1,540 @@
+openapi: 3.1.0
+info:
+  title: Sotto Access integration
+  version: 0.1.0
+  description: >
+    Access connections and read-only workflow metadata. Configure a setup callback to enable these routes.
+    Cloud pilot eligibility requires separate deployment configuration.
+    Sotto issues identity through its separate OpenID Connect issuer.
+servers:
+  - url: /integrations/access/v1
+
+paths:
+  /orgs/{org_id}/connection:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+    get:
+      operationId: getAccessConnection
+      security:
+        - sottoSession: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Current connection and pending attempt, if present.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConnectionStatus' }
+        default: { $ref: '#/components/responses/Failure' }
+    delete:
+      operationId: disconnectAccess
+      security:
+        - sottoSession: []
+        - sessionCookie: []
+      responses:
+        '204':
+          description: Active and staged credentials are revoked by a current owner, including after Cloud eligibility ends.
+        default: { $ref: '#/components/responses/Failure' }
+  /orgs/{org_id}/entry:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+    get:
+      operationId: getAccessPilotEntry
+      description: Returns the registered Access destination for a current member of an admitted organisation with an active connection.
+      security:
+        - sottoSession: []
+        - sessionCookie: []
+      responses:
+        '200':
+          description: The organisation's Access connection page.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [launch_url]
+                properties:
+                  launch_url: { type: string, format: uri }
+        '401':
+          description: A valid Sotto session is required.
+        '404':
+          description: The Access entry is unavailable to the caller.
+        default: { $ref: '#/components/responses/Failure' }
+  /orgs/{org_id}/connection-status:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+    get:
+      operationId: getAccessConnectionStatus
+      description: >-
+        Signed and bodyless. Each request needs a fresh proof covering @method and @target-uri.
+        The current registration must have previously confirmed a connection for this organisation.
+        Only purged authorises deletion of Access records. Errors supply no lifecycle fact.
+      security:
+        - deploymentProof: []
+      parameters:
+        - $ref: '#/components/parameters/SignatureInput'
+      responses:
+        '200':
+          description: Verified lifecycle outcome for a previously linked organisation.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConnectionLifecycleStatus' }
+        '401':
+          description: Invalid, stale or reused deployment proof.
+        '404':
+          description: No prior link or purge evidence for this registration and organisation.
+        '503':
+          description: The prior link exists and its current outcome is unavailable.
+        default:
+          description: Status lookup failed. Retry with a fresh proof.
+  /orgs/{org_id}/connection/enable:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+    post:
+      operationId: enableAccess
+      security:
+        - sottoSession: []
+        - sessionCookie: []
+      responses:
+        '200': { $ref: '#/components/responses/Handoff' }
+        default: { $ref: '#/components/responses/Failure' }
+  /orgs/{org_id}/connection/rotate:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+    post:
+      operationId: rotateAccessCredential
+      security:
+        - sottoSession: []
+        - sessionCookie: []
+      responses:
+        '200': { $ref: '#/components/responses/Handoff' }
+        default: { $ref: '#/components/responses/Failure' }
+  /connection-attempts/redeem:
+    post:
+      operationId: redeemAccessHandoff
+      security:
+        - deploymentProof: []
+      parameters:
+        - $ref: '#/components/parameters/SignatureInput'
+        - $ref: '#/components/parameters/ContentDigest'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, writeOnly: true }
+      responses:
+        '200':
+          description: Single-use redemption returned a staged credential.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StagedCredential' }
+        default: { $ref: '#/components/responses/Failure' }
+  /connection-attempts/{attempt_id}/verify:
+    parameters:
+      - $ref: '#/components/parameters/Attempt'
+    post:
+      operationId: verifyStagedAccessCredential
+      security:
+        - deploymentProof: []
+      parameters:
+        - $ref: '#/components/parameters/SignatureInput'
+        - $ref: '#/components/parameters/ContentDigest'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [credential]
+              properties:
+                credential: { type: string, writeOnly: true }
+      responses:
+        '204':
+          description: Sotto verified possession of the staged credential.
+        default: { $ref: '#/components/responses/Failure' }
+  /connection-attempts/{attempt_id}/confirm:
+    parameters:
+      - $ref: '#/components/parameters/Attempt'
+    post:
+      operationId: confirmAccessConnection
+      security:
+        - deploymentProof: []
+      parameters:
+        - $ref: '#/components/parameters/SignatureInput'
+        - $ref: '#/components/parameters/ContentDigest'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [credential]
+              properties:
+                credential: { type: string, writeOnly: true }
+      responses:
+        '200':
+          description: The credential is active. A new proof for the current attempt returns the same receipt.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Receipt' }
+        default: { $ref: '#/components/responses/Failure' }
+
+  /orgs/{org_id}/members/{user_id}:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+      - $ref: '#/components/parameters/User'
+    get:
+      operationId: getAccessMembership
+      security:
+        - accessCredential: []
+      responses:
+        '200':
+          description: Current organisation role, or null if membership is absent.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Membership' }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        default: { $ref: '#/components/responses/MetadataFailure' }
+  /orgs/{org_id}/members/{user_id}/eligibility:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+      - $ref: '#/components/parameters/User'
+    get:
+      operationId: getAccessCloudEligibility
+      description: >-
+        Available on a configured Cloud pilot deployment with an active organisation connection.
+        Returns the current decision for the named member. Access must also authorise the specific
+        request, including current role, requester identity and whether it is open. Evaluate
+        again before each protected read or change. Errors supply no permission.
+      security:
+        - accessCredential: []
+      responses:
+        '200':
+          description: Decisions for the current member.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CloudEligibility' }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        '404':
+          description: Actor is outside the organisation or Cloud pilot eligibility is unconfigured.
+        '503': { $ref: '#/components/responses/MetadataFailure' }
+        default: { $ref: '#/components/responses/MetadataFailure' }
+  /orgs/{org_id}/environments/{env_id}:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+      - $ref: '#/components/parameters/Environment'
+    get:
+      operationId: getAccessEnvironmentOwnership
+      security:
+        - accessCredential: []
+      responses:
+        '200':
+          description: The environment belongs to this organisation.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnvironmentOwnership' }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        '404': { $ref: '#/components/responses/MetadataOutOfScope' }
+        default: { $ref: '#/components/responses/MetadataFailure' }
+  /orgs/{org_id}/environments/{env_id}/members/{user_id}/readiness:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+      - $ref: '#/components/parameters/Environment'
+      - $ref: '#/components/parameters/User'
+    get:
+      operationId: getAccessReadiness
+      security:
+        - accessCredential: []
+      responses:
+        '200':
+          description: Current workflow facts from one database snapshot.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Readiness' }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        '404': { $ref: '#/components/responses/MetadataOutOfScope' }
+        default: { $ref: '#/components/responses/MetadataFailure' }
+  /orgs/{org_id}/environments/{env_id}/members/{user_id}/grant-status:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+      - $ref: '#/components/parameters/Environment'
+      - $ref: '#/components/parameters/User'
+    get:
+      operationId: getAccessGrantStatus
+      security:
+        - accessCredential: []
+      responses:
+        '200':
+          description: Current membership and grant presence for reconciliation.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GrantStatus' }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        '404': { $ref: '#/components/responses/MetadataOutOfScope' }
+        default: { $ref: '#/components/responses/MetadataFailure' }
+
+components:
+  securitySchemes:
+    sottoSession:
+      type: http
+      scheme: bearer
+      description: The actor must be a current organisation owner.
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: sotto_session
+      description: The actor must be a current organisation owner.
+    accessCredential:
+      type: http
+      scheme: bearer
+      description: Active read-only credential for the path organisation and the current Access registration.
+    deploymentProof:
+      type: apiKey
+      in: header
+      name: Signature
+      description: >
+        RFC 9421 proof using ecdsa-p256-sha256 with the registered client ID as keyid.
+        Covers @method and @target-uri in order, followed by content-digest on requests with
+        a body. Sign the external HTTPS URL.
+        Include created, expires and a unique nonce. The maximum lifetime is 120 seconds.
+  parameters:
+    Organisation:
+      name: org_id
+      in: path
+      required: true
+      schema: { type: string }
+    Environment:
+      name: env_id
+      in: path
+      required: true
+      schema: { type: string }
+    User:
+      name: user_id
+      in: path
+      required: true
+      schema: { type: string }
+    Attempt:
+      name: attempt_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    SignatureInput:
+      name: Signature-Input
+      in: header
+      required: true
+      schema: { type: string }
+    ContentDigest:
+      name: Content-Digest
+      in: header
+      required: true
+      description: RFC 9530 SHA-256 digest of the exact JSON bytes.
+      schema: { type: string }
+  schemas:
+    CloudEligibility:
+      type: object
+      required: [submit, review, read_history, withdraw_own]
+      properties:
+        submit:
+          type: boolean
+          description: The actor can submit while eligible for collaboration.
+        review:
+          type: boolean
+          description: The actor is eligible for collaboration and has a current admin or owner role.
+        read_history:
+          type: boolean
+          description: The actor can read authorised history during collaboration or the export window.
+        withdraw_own:
+          type: boolean
+          description: The actor can withdraw their own open request during collaboration or the export window.
+    Membership:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role:
+          type: [string, 'null']
+          enum: [owner, admin, member, null]
+          description: Null confirms the user has no membership in this organisation.
+      examples:
+        - { role: admin }
+        - { role: null }
+    EnvironmentOwnership:
+      type: object
+      additionalProperties: false
+      required: [environment_belongs]
+      properties:
+        environment_belongs: { type: boolean, const: true }
+      examples:
+        - { environment_belongs: true }
+    Readiness:
+      type: object
+      additionalProperties: false
+      required: [member, environment_belongs, grant_present, reviewer_available]
+      properties:
+        member: { type: boolean }
+        environment_belongs: { type: boolean, const: true }
+        grant_present:
+          type: boolean
+          description: True when the current member has a stored environment grant.
+        reviewer_available:
+          type: boolean
+          description: >-
+            True when another current admin or owner can review. The requested user is
+            excluded and the reviewer's possession of a vault key is irrelevant.
+      examples:
+        - { member: true, environment_belongs: true, grant_present: false, reviewer_available: true }
+        - { member: false, environment_belongs: true, grant_present: false, reviewer_available: true }
+    GrantStatus:
+      type: object
+      additionalProperties: false
+      required: [member, grant_present]
+      properties:
+        member: { type: boolean }
+        grant_present:
+          type: boolean
+          description: True when the current member has a stored environment grant.
+      examples:
+        - { member: true, grant_present: true }
+        - { member: true, grant_present: false }
+        - { member: false, grant_present: false }
+    ConnectionLifecycleStatus:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [connected, disconnected, deletion_pending, purged]
+          description: >-
+            Connected and disconnected confirm a surviving organisation and its current connection.
+            The deletion_pending status covers an ongoing deletion or recovery. Purged confirms completed
+            permanent deletion, including when the receipt was recovered from the Sotto journal.
+      examples:
+        - { status: disconnected }
+        - { status: deletion_pending }
+        - { status: purged }
+    ConnectionStatus:
+      type: object
+      required: [connection, pending]
+      properties:
+        connection:
+          enum: [disconnected, active, registration_changed]
+        pilot_admitted:
+          type: boolean
+          description: Whether the organisation is currently admitted to the Cloud pilot. Omitted on self hosted Sotto.
+        launch_url:
+          type: string
+          format: uri
+          description: Present when the owner can open an active Cloud pilot connection.
+        pending:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [attempt_id, kind, state]
+              properties:
+                attempt_id: { type: string, format: uuid }
+                kind: { enum: [enable, rotate] }
+                state: { enum: [issued, staged, verified, expired] }
+    StagedCredential:
+      type: object
+      required: [attempt_id, org_id, credential, expires_in]
+      properties:
+        attempt_id: { type: string, format: uuid }
+        org_id: { type: string }
+        credential: { type: string }
+        expires_in: { type: integer, const: 600 }
+    Receipt:
+      type: object
+      required: [attempt_id, connection_id]
+      properties:
+        attempt_id: { type: string, format: uuid }
+        connection_id: { type: string, format: uuid }
+  responses:
+    Handoff:
+      description: Short-lived owner handoff. Use the URL fragment to read the code.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [attempt_id, handoff_url, expires_in]
+            properties:
+              attempt_id: { type: string, format: uuid }
+              handoff_url: { type: string, format: uri }
+              expires_in: { type: integer, const: 600 }
+    MetadataUnauthorised:
+      description: >-
+        The credential is missing, invalid or no longer active, including after disconnect.
+        Use the signed connection status operation, when supported, to confirm a disconnect.
+      headers:
+        Cache-Control:
+          schema: { type: string, const: no-store }
+        WWW-Authenticate:
+          schema: { type: string, const: Bearer }
+        X-Sotto-Error-Code:
+          schema: { type: string, const: unauthorized }
+      content:
+        text/plain:
+          schema: { type: string }
+          example: unauthorised
+    MetadataOutOfScope:
+      description: >-
+        With the not_found code, the target environment is outside this organisation's scope.
+        Missing, personal and foreign environments give the same response. A 404 without
+        that code may indicate that the routes are unconfigured.
+      headers:
+        Cache-Control:
+          schema: { type: string, const: no-store }
+        X-Sotto-Error-Code:
+          schema: { type: string, const: not_found }
+      content:
+        text/plain:
+          schema: { type: string }
+          example: environment not found
+    MetadataFailure:
+      description: Lookup unavailable. An upstream or server failure supplies no workflow facts.
+      headers:
+        Cache-Control:
+          schema: { type: string, const: no-store }
+        X-Sotto-Error-Code:
+          schema: { type: string, examples: [internal_error, unavailable] }
+      content:
+        text/plain:
+          schema: { type: string }
+          example: internal error
+    Failure:
+      description: >
+        400 malformed request, 401 invalid proof or credential, 403 actor is no longer an owner,
+        404 unavailable route or organisation, 409 expired, revoked, superseded or incompatible attempt.
+        An identified attempt may return access_attempt_expired, access_attempt_revoked,
+        access_attempt_superseded or access_attempt_unavailable in X-Sotto-Error-Code.
+        An unavailable handoff requires a fresh owner action.
+      headers:
+        X-Sotto-Error-Code:
+          description: Stable error code. Attempt-specific codes are returned on conflict.
+          schema: { type: string }
+      content:
+        text/plain:
+          schema: { type: string }
