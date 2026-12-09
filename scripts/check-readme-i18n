@@ -34,6 +34,7 @@ LOCALISED_LINKS = {
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.es.md",
     },
     "README.fr.md": {
+        "COMPATIBILITY.md": "COMPATIBILITY.fr.md",
         "INSTALLING.md": "INSTALLING.fr.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.fr.md",
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.fr.md",
