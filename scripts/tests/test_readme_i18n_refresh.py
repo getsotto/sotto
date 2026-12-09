@@ -21,7 +21,7 @@ class RefreshTest(unittest.TestCase):
         (self.root / "scripts").mkdir()
         for script in ("refresh-readme-i18n", "check-readme-i18n"):
             shutil.copy2(ROOT / "scripts" / script, self.root / "scripts" / script)
-        for pattern in ("README*.md", "AGENT-WORKFLOWS*.md", "INSTALLING*.md", "CLI-SCRIPTING*.md", "CLOUD-BILLING-TRANSFER*.md", "CLOUD-EMAIL*.md"):
+        for pattern in ("README*.md", "AGENT-WORKFLOWS*.md", "INSTALLING*.md", "CLI-SCRIPTING*.md", "CLOUD-BILLING-TRANSFER*.md", "CLOUD-EMAIL*.md", "LOCAL-HISTORY*.md"):
             for document in ROOT.glob(pattern):
                 shutil.copyfile(document, self.root / document.name)
 
@@ -199,3 +199,31 @@ class RefreshTest(unittest.TestCase):
                     self.assertIn("**" + " ".join(label.split()) + "**", guide)
                 self.assertIn("](deploy/README.md#cloud-lifecycle-email-contacts)", guide)
                 self.assertIn(f"]({name})", (self.root / f"README.{lang}.md").read_text())
+
+    def test_local_history_fallback_keeps_localised_dashboard_links(self):
+        source = self.root / "LOCAL-HISTORY.md"
+        source.write_text(source.read_text().replace("The dashboard can show", "The dashboard lists"))
+        command = self.root / "scripts/refresh-readme-i18n"
+        stale = subprocess.run([command, "--check"], capture_output=True, text=True)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        subprocess.run([command], capture_output=True, check=True)
+        for lang, dashboard in (
+            ("es", "panel-interactivo"),
+            ("fr", "tableau-de-bord-interactif"),
+            ("de", "interaktives-dashboard"),
+            ("pt-BR", "painel-interativo"),
+        ):
+            with self.subTest(lang=lang):
+                name = f"LOCAL-HISTORY.{lang}.md"
+                self.assertIn(f"{name} is stale", stale.stdout)
+                self.assertIn(f"i18n/po/local-history/{lang}.po is stale", stale.stdout)
+                guide = (self.root / name).read_text()
+                self.assertIn("The dashboard lists earlier versions", guide)
+                self.assertIn(f"[opening the dashboard](README.{lang}.md#{dashboard})", guide)
+                readme = (self.root / f"README.{lang}.md").read_text()
+                self.assertIn(f"]({name})", readme)
+                anchors = re.findall(rf"\]\(README\.{lang}\.md#([^)]+)\)", guide)
+                self.assertEqual(len(anchors), 4)
+                headings = re.findall(r"^#{1,6} (.+)$", readme, re.MULTILINE)
+                slugs = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
+                self.assertTrue(set(anchors) <= slugs)

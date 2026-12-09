@@ -32,6 +32,13 @@ LOCALISED_LINKS = {
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.es.md",
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.es.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.es.md",
+        "LOCAL-HISTORY.md": "LOCAL-HISTORY.es.md",
+    },
+    "LOCAL-HISTORY.es.md": {
+        "README.md#interactive-dashboard": "README.es.md#panel-interactivo",
+        "README.md#restore-an-earlier-secret-version": "README.es.md#restaurar-una-versión-anterior-de-un-secreto",
+        "README.md#environments": "README.es.md#entornos",
+        "README.md#quick-start": "README.es.md#inicio-rápido",
     },
     "README.fr.md": {
         "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.fr.md",
@@ -39,6 +46,13 @@ LOCALISED_LINKS = {
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.fr.md",
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.fr.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.fr.md",
+        "LOCAL-HISTORY.md": "LOCAL-HISTORY.fr.md",
+    },
+    "LOCAL-HISTORY.fr.md": {
+        "README.md#interactive-dashboard": "README.fr.md#tableau-de-bord-interactif",
+        "README.md#restore-an-earlier-secret-version": "README.fr.md#restaurer-une-ancienne-version-dun-secret",
+        "README.md#environments": "README.fr.md#environnements",
+        "README.md#quick-start": "README.fr.md#démarrage-rapide",
     },
     "INSTALLING.fr.md": {
         "README.md#install": "README.fr.md#installation",
@@ -49,6 +63,13 @@ LOCALISED_LINKS = {
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.de.md",
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.de.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.de.md",
+        "LOCAL-HISTORY.md": "LOCAL-HISTORY.de.md",
+    },
+    "LOCAL-HISTORY.de.md": {
+        "README.md#interactive-dashboard": "README.de.md#interaktives-dashboard",
+        "README.md#restore-an-earlier-secret-version": "README.de.md#eine-frühere-secret-version-wiederherstellen",
+        "README.md#environments": "README.de.md#umgebungen",
+        "README.md#quick-start": "README.de.md#schnellstart",
     },
     "INSTALLING.de.md": {
         "README.md#install": "README.de.md#installation",
@@ -58,6 +79,13 @@ LOCALISED_LINKS = {
         "INSTALLING.md": "INSTALLING.pt-BR.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.pt-BR.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.pt-BR.md",
+        "LOCAL-HISTORY.md": "LOCAL-HISTORY.pt-BR.md",
+    },
+    "LOCAL-HISTORY.pt-BR.md": {
+        "README.md#interactive-dashboard": "README.pt-BR.md#painel-interativo",
+        "README.md#restore-an-earlier-secret-version": "README.pt-BR.md#restaurar-uma-versão-anterior-de-um-segredo",
+        "README.md#environments": "README.pt-BR.md#ambientes",
+        "README.md#quick-start": "README.pt-BR.md#início-rápido",
     },
     "INSTALLING.pt-BR.md": {
         "README.md#install": "README.pt-BR.md#instalação",

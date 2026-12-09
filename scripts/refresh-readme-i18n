@@ -126,6 +126,7 @@ def main():
             ("AGENT-WORKFLOWS", ("es", "fr")),
             ("INSTALLING", ("es", "fr", "de", "pt-BR")),
             ("CLI-SCRIPTING", ("es", "fr", "de", "pt-BR")),
+            ("LOCAL-HISTORY", ("es", "fr", "de", "pt-BR")),
             ("CLOUD-BILLING-TRANSFER", ("es", "fr", "de", "pt-BR")),
             ("CLOUD-EMAIL", ("es", "fr", "de")),
         ):

@@ -532,7 +532,7 @@ Vous devez disposer d'une identité locale déverrouillée avant d'ouvrir le tab
 
 Utilisez les flèches ou `j` et `k` pour naviguer. Appuyez sur `/` pour rechercher, `?` pour afficher l'aide, Tab pour passer à l'environnement suivant et Shift+Tab pour revenir au précédent. Ce changement ne dure que pendant la session du tableau de bord ; `sotto env use` modifie l'environnement par défaut du projet. Appuyez sur `r` pour afficher ou masquer la valeur sélectionnée, `R` pour recharger les secrets locaux de l'environnement actuel, `c` pour la copier dans le presse-papiers et `q` pour quitter. `Esc` ferme la recherche ou la boîte de dialogue en cours ; dans la vue principale, il efface une recherche active ou quitte.
 
-Appuyez sur `h` pour [consulter et restaurer l'historique local d'un secret](LOCAL-HISTORY.md) (guide en anglais).
+Appuyez sur `h` pour [consulter et restaurer l'historique local d'un secret](LOCAL-HISTORY.fr.md).
 
 Pour créer un secret depuis la navigation normale du tableau de bord (pas pendant une recherche ou la saisie dans un champ) :
 
