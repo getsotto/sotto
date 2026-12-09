@@ -35,7 +35,7 @@ class RefreshTest(unittest.TestCase):
         stale = subprocess.run([refresh, "--check"], capture_output=True, text=True)
         self.assertEqual(stale.returncode, 1, stale.stderr)
         subprocess.run([refresh], capture_output=True, check=True)
-        for lang in ("es", "fr"):
+        for lang in ("es", "fr", "de", "pt-BR"):
             with self.subTest(lang=lang):
                 name = f"COMPATIBILITY.{lang}.md"
                 self.assertIn(f"i18n/po/compatibility/{lang}.po is stale", stale.stdout)
