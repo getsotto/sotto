@@ -76,6 +76,7 @@ LOCALISED_LINKS = {
     "README.pt-BR.md": {
         "INSTALLING.md": "INSTALLING.pt-BR.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.pt-BR.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.pt-BR.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.pt-BR.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.pt-BR.md",
     },

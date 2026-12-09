@@ -25,6 +25,27 @@ class RefreshTest(unittest.TestCase):
             for document in ROOT.glob(pattern):
                 shutil.copyfile(document, self.root / document.name)
 
+    def test_cloud_email_guides_keep_interface_labels_and_report_source_changes(self):
+        source = self.root / "CLOUD-EMAIL.md"
+        english = source.read_text()
+        source.write_text(english + "\nA new notice for account holders.\n")
+        command = self.root / "scripts/refresh-readme-i18n"
+        stale = subprocess.run([command, "--check"], capture_output=True, text=True)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        subprocess.run([command], capture_output=True, check=True)
+        labels = re.findall(r"\*\*(.*?)\*\*", english, re.DOTALL)
+        for lang in ("es", "fr", "de", "pt-BR"):
+            with self.subTest(lang=lang):
+                name = f"CLOUD-EMAIL.{lang}.md"
+                self.assertIn(f"{name} is stale", stale.stdout)
+                self.assertIn(f"i18n/po/cloud-email/{lang}.po is stale", stale.stdout)
+                guide = (self.root / name).read_text()
+                self.assertIn("A new notice for account holders.", guide)
+                for label in labels:
+                    self.assertIn("**" + " ".join(label.split()) + "**", guide)
+                self.assertIn("](deploy/README.md#cloud-lifecycle-email-contacts)", guide)
+                self.assertIn(f"]({name})", (self.root / f"README.{lang}.md").read_text())
+
     def test_billing_guides_preserve_controls_and_report_source_changes(self):
         source = self.root / "CLOUD-BILLING-TRANSFER.md"
         english = source.read_text()
@@ -144,6 +165,22 @@ class RefreshTest(unittest.TestCase):
             self.assertIn(f"|6|{change}|", guide.read_text())
         subprocess.run([command, "--check"], check=True, capture_output=True)
 
+    def test_exported_template_can_initialise_a_readme_catalogue(self):
+        source = self.root / "README.md"
+        with source.open("a", encoding="utf-8") as readme:
+            readme.write("\nA new passage for translators.\n\n```sh\nsotto example-command\n```\n")
+        command = self.root / "scripts/refresh-readme-i18n"
+        export = subprocess.run([command, "--readme-pot"], capture_output=True)
+        self.assertEqual(export.returncode, 0, export.stderr)
+        catalogue = self.root / "i18n/po/it.po"
+        subprocess.run(["msginit", "--no-translator", "--no-wrap", "--locale=it", "--input=-", "-o", catalogue],
+                       input=export.stdout, capture_output=True, check=True)
+        text = catalogue.read_text(encoding="utf-8")
+        self.assertIn('msgid "A new passage for translators."', text)
+        self.assertIn("The English original is authoritative.", text)
+        self.assertNotIn("sotto example-command", text)
+        self.assertIn("Language: it", text)
+
     def test_local_history_fallback_keeps_localised_dashboard_links(self):
         source = self.root / "LOCAL-HISTORY.md"
         source.write_text(source.read_text().replace("The dashboard can show", "The dashboard lists"))
@@ -171,40 +208,3 @@ class RefreshTest(unittest.TestCase):
                 headings = re.findall(r"^#{1,6} (.+)$", readme, re.MULTILINE)
                 slugs = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
                 self.assertTrue(set(anchors) <= slugs)
-
-    def test_exported_template_can_initialise_a_readme_catalogue(self):
-        source = self.root / "README.md"
-        with source.open("a", encoding="utf-8") as readme:
-            readme.write("\nA new passage for translators.\n\n```sh\nsotto example-command\n```\n")
-        command = self.root / "scripts/refresh-readme-i18n"
-        export = subprocess.run([command, "--readme-pot"], capture_output=True)
-        self.assertEqual(export.returncode, 0, export.stderr)
-        catalogue = self.root / "i18n/po/it.po"
-        subprocess.run(["msginit", "--no-translator", "--no-wrap", "--locale=it", "--input=-", "-o", catalogue],
-                       input=export.stdout, capture_output=True, check=True)
-        text = catalogue.read_text(encoding="utf-8")
-        self.assertIn('msgid "A new passage for translators."', text)
-        self.assertIn("The English original is authoritative.", text)
-        self.assertNotIn("sotto example-command", text)
-        self.assertIn("Language: it", text)
-
-    def test_cloud_email_guides_keep_interface_labels_and_report_source_changes(self):
-        source = self.root / "CLOUD-EMAIL.md"
-        english = source.read_text()
-        source.write_text(english + "\nA new notice for account holders.\n")
-        command = self.root / "scripts/refresh-readme-i18n"
-        stale = subprocess.run([command, "--check"], capture_output=True, text=True)
-        self.assertEqual(stale.returncode, 1, stale.stderr)
-        subprocess.run([command], capture_output=True, check=True)
-        labels = re.findall(r"\*\*(.*?)\*\*", english, re.DOTALL)
-        for lang in ("es", "fr", "de"):
-            with self.subTest(lang=lang):
-                name = f"CLOUD-EMAIL.{lang}.md"
-                self.assertIn(f"{name} is stale", stale.stdout)
-                self.assertIn(f"i18n/po/cloud-email/{lang}.po is stale", stale.stdout)
-                guide = (self.root / name).read_text()
-                self.assertIn("A new notice for account holders.", guide)
-                for label in labels:
-                    self.assertIn("**" + " ".join(label.split()) + "**", guide)
-                self.assertIn("](deploy/README.md#cloud-lifecycle-email-contacts)", guide)
-                self.assertIn(f"]({name})", (self.root / f"README.{lang}.md").read_text())
