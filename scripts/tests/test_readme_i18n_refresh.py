@@ -21,27 +21,49 @@ class RefreshTest(unittest.TestCase):
         (self.root / "scripts").mkdir()
         for script in ("refresh-readme-i18n", "check-readme-i18n"):
             shutil.copy2(ROOT / "scripts" / script, self.root / "scripts" / script)
-        for pattern in ("README*.md", "AGENT-WORKFLOWS*.md", "INSTALLING*.md", "CLI-SCRIPTING*.md", "CLOUD-BILLING-TRANSFER*.md", "CLOUD-EMAIL*.md", "LOCAL-HISTORY*.md"):
+        for pattern in ("README*.md", "COMPATIBILITY*.md", "INSTALLING*.md", "CLI-SCRIPTING*.md", "CLOUD-EMAIL*.md", "CLOUD-BILLING-TRANSFER*.md", "LOCAL-HISTORY*.md", "AGENT-WORKFLOWS*.md"):
             for document in ROOT.glob(pattern):
                 shutil.copyfile(document, self.root / document.name)
 
-    def test_agent_guide_tracks_approval_warnings_and_task_examples(self):
-        source = self.root / "AGENT-WORKFLOWS.md"
-        warning = "Review the executable before approving the task."
-        source.write_text(source.read_text().replace("## Security boundary", "## Security boundary\n\n" + warning)
-                          .replace("timeout_seconds = 600", "timeout_seconds = 300"))
+    def test_compatibility_guide_tracks_changes_to_platform_evidence(self):
+        source = self.root / "COMPATIBILITY.md"
+        evidence = "A new platform check ran on the release candidate."
+        english = source.read_text()
+        row = next(line for line in reversed(english.splitlines()) if line.startswith("|"))
+        source.write_text(english.replace(row, row.rsplit("|", 1)[0] + evidence + " |"))
         refresh = self.root / "scripts/refresh-readme-i18n"
         stale = subprocess.run([refresh, "--check"], capture_output=True, text=True)
         self.assertEqual(stale.returncode, 1, stale.stderr)
         subprocess.run([refresh], capture_output=True, check=True)
         for lang in ("es", "fr", "de", "pt-BR"):
             with self.subTest(lang=lang):
-                name = f"AGENT-WORKFLOWS.{lang}.md"
-                self.assertIn(f"i18n/po/agent-workflows/{lang}.po is stale", stale.stdout)
+                name = f"COMPATIBILITY.{lang}.md"
+                self.assertIn(f"i18n/po/compatibility/{lang}.po is stale", stale.stdout)
                 self.assertIn(f"{name} is stale", stale.stdout)
                 guide = (self.root / name).read_text()
-                self.assertIn(warning, guide)
-                self.assertIn("timeout_seconds = 300", guide)
+                self.assertIn(evidence, guide)
+                self.assertIn(f"](AGENT-WORKFLOWS.{lang}.md)", guide)
+                self.assertIn(f"]({name})", (self.root / f"README.{lang}.md").read_text())
+
+    def test_cloud_email_guides_keep_interface_labels_and_report_source_changes(self):
+        source = self.root / "CLOUD-EMAIL.md"
+        english = source.read_text()
+        source.write_text(english + "\nA new notice for account holders.\n")
+        command = self.root / "scripts/refresh-readme-i18n"
+        stale = subprocess.run([command, "--check"], capture_output=True, text=True)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        subprocess.run([command], capture_output=True, check=True)
+        labels = re.findall(r"\*\*(.*?)\*\*", english, re.DOTALL)
+        for lang in ("es", "fr", "de", "pt-BR"):
+            with self.subTest(lang=lang):
+                name = f"CLOUD-EMAIL.{lang}.md"
+                self.assertIn(f"{name} is stale", stale.stdout)
+                self.assertIn(f"i18n/po/cloud-email/{lang}.po is stale", stale.stdout)
+                guide = (self.root / name).read_text()
+                self.assertIn("A new notice for account holders.", guide)
+                for label in labels:
+                    self.assertIn("**" + " ".join(label.split()) + "**", guide)
+                self.assertIn("](deploy/README.md#cloud-lifecycle-email-contacts)", guide)
                 self.assertIn(f"]({name})", (self.root / f"README.{lang}.md").read_text())
 
     def test_billing_guides_preserve_controls_and_report_source_changes(self):
@@ -179,27 +201,6 @@ class RefreshTest(unittest.TestCase):
         self.assertNotIn("sotto example-command", text)
         self.assertIn("Language: it", text)
 
-    def test_cloud_email_guides_keep_interface_labels_and_report_source_changes(self):
-        source = self.root / "CLOUD-EMAIL.md"
-        english = source.read_text()
-        source.write_text(english + "\nA new notice for account holders.\n")
-        command = self.root / "scripts/refresh-readme-i18n"
-        stale = subprocess.run([command, "--check"], capture_output=True, text=True)
-        self.assertEqual(stale.returncode, 1, stale.stderr)
-        subprocess.run([command], capture_output=True, check=True)
-        labels = re.findall(r"\*\*(.*?)\*\*", english, re.DOTALL)
-        for lang in ("es", "fr", "de", "pt-BR"):
-            with self.subTest(lang=lang):
-                name = f"CLOUD-EMAIL.{lang}.md"
-                self.assertIn(f"{name} is stale", stale.stdout)
-                self.assertIn(f"i18n/po/cloud-email/{lang}.po is stale", stale.stdout)
-                guide = (self.root / name).read_text()
-                self.assertIn("A new notice for account holders.", guide)
-                for label in labels:
-                    self.assertIn("**" + " ".join(label.split()) + "**", guide)
-                self.assertIn("](deploy/README.md#cloud-lifecycle-email-contacts)", guide)
-                self.assertIn(f"]({name})", (self.root / f"README.{lang}.md").read_text())
-
     def test_local_history_fallback_keeps_localised_dashboard_links(self):
         source = self.root / "LOCAL-HISTORY.md"
         source.write_text(source.read_text().replace("The dashboard can show", "The dashboard lists"))
@@ -227,3 +228,22 @@ class RefreshTest(unittest.TestCase):
                 headings = re.findall(r"^#{1,6} (.+)$", readme, re.MULTILINE)
                 slugs = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
                 self.assertTrue(set(anchors) <= slugs)
+
+    def test_agent_guide_tracks_approval_warnings_and_task_examples(self):
+        source = self.root / "AGENT-WORKFLOWS.md"
+        warning = "Review the executable before approving the task."
+        source.write_text(source.read_text().replace("## Security boundary", "## Security boundary\n\n" + warning)
+                          .replace("timeout_seconds = 600", "timeout_seconds = 300"))
+        refresh = self.root / "scripts/refresh-readme-i18n"
+        stale = subprocess.run([refresh, "--check"], capture_output=True, text=True)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        subprocess.run([refresh], capture_output=True, check=True)
+        for lang in ("es", "fr", "de", "pt-BR"):
+            with self.subTest(lang=lang):
+                name = f"AGENT-WORKFLOWS.{lang}.md"
+                self.assertIn(f"i18n/po/agent-workflows/{lang}.po is stale", stale.stdout)
+                self.assertIn(f"{name} is stale", stale.stdout)
+                guide = (self.root / name).read_text()
+                self.assertIn(warning, guide)
+                self.assertIn("timeout_seconds = 300", guide)
+                self.assertIn(f"]({name})", (self.root / f"README.{lang}.md").read_text())

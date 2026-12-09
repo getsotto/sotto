@@ -28,11 +28,15 @@ TRANSLATIONS = (
 LOCALISED_LINKS = {
     "README.es.md": {
         "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.es.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.es.md",
         "INSTALLING.md": "INSTALLING.es.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.es.md",
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.es.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.es.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.es.md",
+    },
+    "COMPATIBILITY.es.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.es.md",
     },
     "LOCAL-HISTORY.es.md": {
         "README.md#interactive-dashboard": "README.es.md#panel-interactivo",
@@ -42,11 +46,15 @@ LOCALISED_LINKS = {
     },
     "README.fr.md": {
         "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.fr.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.fr.md",
         "INSTALLING.md": "INSTALLING.fr.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.fr.md",
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.fr.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.fr.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.fr.md",
+    },
+    "COMPATIBILITY.fr.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.fr.md",
     },
     "LOCAL-HISTORY.fr.md": {
         "README.md#interactive-dashboard": "README.fr.md#tableau-de-bord-interactif",
@@ -60,11 +68,15 @@ LOCALISED_LINKS = {
     },
     "README.de.md": {
         "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.de.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.de.md",
         "INSTALLING.md": "INSTALLING.de.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.de.md",
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.de.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.de.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.de.md",
+    },
+    "COMPATIBILITY.de.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.de.md",
     },
     "LOCAL-HISTORY.de.md": {
         "README.md#interactive-dashboard": "README.de.md#interaktives-dashboard",
@@ -78,11 +90,15 @@ LOCALISED_LINKS = {
     },
     "README.pt-BR.md": {
         "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.pt-BR.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.pt-BR.md",
         "INSTALLING.md": "INSTALLING.pt-BR.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.pt-BR.md",
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.pt-BR.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.pt-BR.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.pt-BR.md",
+    },
+    "COMPATIBILITY.pt-BR.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.pt-BR.md",
     },
     "LOCAL-HISTORY.pt-BR.md": {
         "README.md#interactive-dashboard": "README.pt-BR.md#painel-interativo",

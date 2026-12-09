@@ -124,6 +124,7 @@ def main():
         outputs = generate(ROOT, Path(work) / "readme", "README.md", CHECKER["TRANSLATIONS"], po)
         for guide, locales in (
             ("AGENT-WORKFLOWS", ("es", "fr", "de", "pt-BR")),
+            ("COMPATIBILITY", ("es", "fr", "de", "pt-BR")),
             ("INSTALLING", ("es", "fr", "de", "pt-BR")),
             ("CLI-SCRIPTING", ("es", "fr", "de", "pt-BR")),
             ("LOCAL-HISTORY", ("es", "fr", "de", "pt-BR")),
