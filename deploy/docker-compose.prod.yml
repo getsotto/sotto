@@ -47,6 +47,8 @@ services:
       # Deployment identity is explicit and independent of Stripe configuration. Keep this as
       # self_hosted for customer-operated deployments; the operated Sotto service sets cloud.
       SOTTO_DEPLOYMENT_MODE: ${SOTTO_DEPLOYMENT_MODE:-self_hosted}
+      SOTTO_CLOUD_ACCESS_PILOT: ${SOTTO_CLOUD_ACCESS_PILOT:-0}
+      SOTTO_CLOUD_ACCESS_PILOT_ORGS: ${SOTTO_CLOUD_ACCESS_PILOT_ORGS:-}
       # Human hosted action enforcement is a deliberate rollout switch; keep it shadow-only by
       # default until the Cloud transition and export gates are approved.
       SOTTO_CLOUD_ACTION_ENFORCEMENT: ${SOTTO_CLOUD_ACTION_ENFORCEMENT:-0}
