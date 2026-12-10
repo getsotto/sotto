@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Accept exact audit findings only while Cargo proves their packages dormant.
+"""Audit the workspace or standalone fuzz lockfile.
 
 Usage: scripts/check-cargo-audit (from the repository root), or an absolute path
-to this script from any directory. No arguments are accepted.
+to this script from any directory. Pass --fuzz to require a clean fuzz audit.
 Requires Python 3.11 or newer (CI uses 3.12) and cargo-audit exactly 0.22.2.
 Exit 0: policy satisfied. Exit 1: rejected findings, invalid input or failed scan.
 
@@ -157,7 +157,7 @@ def check_dormant(root, packages):
                 )
 
 
-def verify_registry_scan(root, findings):
+def verify_registry_scan(root, lockfile, findings):
     # In 0.22.2 JSON mode silently hides failure to initialise the registry index.
     # A terminal pass exposes that failure, including when no yanks were reported.
     # This is an independent full scan, not proof that the earlier JSON scan
@@ -165,7 +165,7 @@ def verify_registry_scan(root, findings):
     # Keep this check when removing the last dormant exception.
     scan = subprocess.run(
         ["cargo", "audit", "--format", "terminal", "--color", "never", "--deny", "warnings",
-         "--file", str(root / "Cargo.lock")],
+         "--file", str(lockfile)],
         cwd=root, capture_output=True, text=True, timeout=300,
     )
     output = scan.stdout + "\n" + scan.stderr
@@ -256,7 +256,7 @@ def check(root):
     stale = allowed.keys() - findings
     if stale:
         raise PolicyError(f"stale exceptions; remove or re-evaluate: {sorted(stale)}")
-    verify_registry_scan(root, findings)
+    verify_registry_scan(root, root / "Cargo.lock", findings)
     if (root / "Cargo.lock").read_bytes() != lock_before:
         raise PolicyError("lockfile changed during auditing; repeat the complete check")
 
@@ -268,9 +268,15 @@ def check(root):
 
 if __name__ == "__main__":
     try:
-        if len(sys.argv) != 1:
-            raise PolicyError("usage: scripts/check-cargo-audit (no arguments)")
-        check(Path(__file__).resolve().parents[1])
+        root = Path(__file__).resolve().parents[1]
+        if sys.argv[1:] == ["--fuzz"]:
+            check_audit_version(root)
+            verify_registry_scan(root, root / "fuzz/Cargo.lock", set())
+            print("fuzz cargo audit passed")
+        elif len(sys.argv) == 1:
+            check(root)
+        else:
+            raise PolicyError("usage: scripts/check-cargo-audit [--fuzz]")
     except (
         PolicyError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError
     ) as error:
