@@ -58,6 +58,7 @@ jobs:
           # does not check out the tree, so name the repository explicitly.
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
           REPORT_JOB: report macOS test failures
           LABEL: macos-alert
           TITLE: macOS tests are failing on main
@@ -80,6 +81,17 @@ jobs:
             fi
             sleep "$delay"
           done
+
+          # Runs can finish out of order when an older one waits longer for a runner. A newer run
+          # that has already finished reported on newer code, so this result must not reopen or
+          # close the alert after it. Skipping loses nothing: a failure in this commit is still on
+          # main, so the next run reports it again.
+          newer="$(gh api "repos/$GH_REPO/actions/workflows/macos.yml/runs?branch=main&status=completed&per_page=20" \
+            --jq '.workflow_runs' | jq --argjson ours "$RUN_NUMBER" '[.[] | select(.run_number > $ours)] | length')"
+          if [ "$newer" -gt 0 ]; then
+            echo "::notice::A newer macOS run on main has already reported, so this run leaves the alert alone."
+            exit 0
+          fi
 
           # A job GitHub cancelled before any runner picked it up has no runner name and no steps.
           # That says nothing about the code, so only a job that ran and did not pass is a failure.
