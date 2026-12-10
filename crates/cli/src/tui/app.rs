@@ -192,12 +192,28 @@ impl<'a> TuiApp<'a> {
         Ok(app_state)
     }
 
-    /// Reload secrets from the active environment.
+    /// Reload secrets from the active environment, retaining the selected secret
+    /// when it still exists.
     pub fn refresh_secrets(&mut self) -> Result<()> {
+        let selected_name = self.selected_secret().map(|item| item.name.clone());
         let mut items = self.app.list_items(&self.config)?;
         items.sort_by(|a, b| a.name.cmp(&b.name));
         self.secrets = items;
         self.apply_filter();
+
+        // Keep the highlight on the same secret when entries above it are inserted or
+        // removed. A name that has disappeared keeps the clamped row from apply_filter.
+        if let Some(name) = selected_name {
+            if let Some(index) = self.filtered_indices.iter().position(|&item_index| {
+                self.secrets
+                    .get(item_index)
+                    .map(|item| item.name == name)
+                    .unwrap_or(false)
+            }) {
+                self.selected_filtered_index = index;
+            }
+        }
+
         self.reset_secret_view();
         Ok(())
     }

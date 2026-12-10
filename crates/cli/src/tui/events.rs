@@ -1563,6 +1563,45 @@ mod tests {
     }
 
     #[test]
+    fn uppercase_r_keeps_the_selected_secret_when_an_entry_is_inserted_above_it() {
+        with_dashboard(&["BETA", "GAMMA"], |app, _, tui| {
+            handle_key_event(tui, key(KeyCode::End)).unwrap();
+            assert_eq!(tui.selected_secret().unwrap().name, "GAMMA");
+            assert_eq!(tui.selected_filtered_index, 1);
+
+            app.set(&tui.config, "ALPHA", b"alpha").unwrap();
+            handle_key_event(tui, key(KeyCode::Char('R'))).unwrap();
+
+            assert_eq!(listed_names(tui), ["ALPHA", "BETA", "GAMMA"]);
+            assert_eq!(tui.selected_secret().unwrap().name, "GAMMA");
+            assert_eq!(tui.selected_filtered_index, 2);
+            assert!(tui.running);
+        });
+    }
+
+    #[test]
+    fn uppercase_r_keeps_the_selected_secret_when_an_entry_above_it_is_removed_under_a_filter() {
+        with_dashboard(&["API_A", "API_B", "API_C", "API_D"], |app, _, tui| {
+            search_for(tui, "API");
+            handle_key_event(tui, key(KeyCode::Enter)).unwrap();
+            handle_key_event(tui, key(KeyCode::Down)).unwrap();
+            handle_key_event(tui, key(KeyCode::Down)).unwrap();
+            assert_eq!(filtered_names(tui), ["API_A", "API_B", "API_C", "API_D"]);
+            assert_eq!(tui.selected_secret().unwrap().name, "API_C");
+            assert_eq!(tui.selected_filtered_index, 2);
+
+            app.remove(&tui.config, "API_A").unwrap();
+            handle_key_event(tui, key(KeyCode::Char('R'))).unwrap();
+
+            assert_eq!(tui.search_query, "API");
+            assert_eq!(filtered_names(tui), ["API_B", "API_C", "API_D"]);
+            assert_eq!(tui.selected_secret().unwrap().name, "API_C");
+            assert_eq!(tui.selected_filtered_index, 1);
+            assert!(tui.running);
+        });
+    }
+
+    #[test]
     fn uppercase_r_conceals_revealed_value_and_rereads_the_current_secret() {
         with_dashboard(&["TOKEN"], |app, _, tui| {
             handle_key_event(tui, key(KeyCode::Char('r'))).unwrap();
