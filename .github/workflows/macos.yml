@@ -61,6 +61,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           REPORT_JOB: report macOS test failures
+          # The macOS jobs above, as the Actions API names them. A run counts as passed only
+          # when every one of these concluded, so update this list with the jobs.
+          EXPECTED_JOBS: '["Core codec (macos-latest)", "action consumer (macos-latest) / install and verify"]'
           LABEL: macos-alert
           TITLE: macOS tests are failing on main
         run: |
@@ -87,13 +90,23 @@ jobs:
           # last report to run then leaves the alert matching the newest evidence.
           verdict=""
           runs="$(gh api "repos/$GH_REPO/actions/workflows/macos.yml/runs?branch=main&per_page=10" \
-            --jq '.workflow_runs | sort_by(.run_number) | reverse | .[] | [.id, .head_sha, .html_url] | @tsv')"
-          while IFS=$'\t' read -r run_id commit run_url; do
+            --jq '.workflow_runs | sort_by(.run_number) | reverse | .[] | [.id, .status, .head_sha, .html_url] | @tsv')"
+          while IFS=$'\t' read -r run_id status commit run_url; do
             jobs="$(gh api "repos/$GH_REPO/actions/runs/$run_id/jobs?filter=latest&per_page=100" --jq '.jobs' \
               | jq --arg report "$REPORT_JOB" '[.[] | select(.name != $report)]')"
-            if [ "$(jq '[.[] | select(.conclusion == null)] | length' <<<"$jobs")" -gt 0 ]; then
-              echo "::notice::$run_url is still running, so its own report will set the alert."
-              break
+            # A queued run can list no jobs at all, which would otherwise read as nothing failing.
+            # Count the expected jobs that are missing or have no conclusion yet.
+            unconcluded="$(jq --argjson expected "$EXPECTED_JOBS" '. as $jobs
+              | [$expected[] | select(. as $name
+                  | [$jobs[] | select(.name == $name and .conclusion != null)] | length == 0)]
+              | length' <<<"$jobs")"
+            if [ "$unconcluded" -gt 0 ]; then
+              if [ "$status" != completed ]; then
+                echo "::notice::$run_url is still running, so its own report will set the alert."
+                break
+              fi
+              echo "::notice::$run_url finished without every macOS job concluding, so the run before it decides."
+              continue
             fi
             # A job GitHub cancelled before any runner picked it up has no runner name and no
             # steps. That says nothing about the code, so only a job that ran and did not pass is
