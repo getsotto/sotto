@@ -58,9 +58,9 @@ Der Installer prüft die SHA-256-Prüfsumme des Archivs, und wenn `cosign` insta
 
 Die Installer, die Homebrew-Formel und die GitHub-Action installieren veröffentlichte Releases, diese README folgt dagegen dem Branch `main`, der dem neuesten Release voraus sein kann. Ein hier beschriebener Befehl existiert in deiner installierten Version daher möglicherweise noch nicht. `sotto --help` listet die Befehle auf, die deine Version unterstützt.
 
-In [COMPATIBILITY.md](COMPATIBILITY.md) findest du die Versionsanforderungen der Integrationen, die angegebenen Plattformen und die derzeit verfügbaren Testergebnisse.
+Im [Leitfaden zur Kompatibilität](COMPATIBILITY.de.md) findest du die Versionsanforderungen der Integrationen, die angegebenen Plattformen und die derzeit verfügbaren Testergebnisse.
 
-Für eine bestimmte Version oder einen anderen Installationsordner siehe die [Installationsoptionen und Beispiele (Englisch)](INSTALLING.md).
+Für eine bestimmte Version oder einen anderen Installationsordner siehe die [Installationsoptionen und Beispiele](INSTALLING.de.md).
 
 ### Homebrew (Vorschau)
 
@@ -183,7 +183,7 @@ Mache den Loopback-Listener nicht öffentlich zugänglich. Um dich an deinem eig
 
 ## Agent-Workflows
 
-Lokale Coding-Agenten können projektdefinierte Aufgaben über den lokalen MCP-Server von Sotto finden und ausführen. Die [Anleitung für Agent-Aufgaben](AGENT-WORKFLOWS.md) erklärt Einrichtung, Freigaben und Sicherheitsgrenzen.
+Lokale Coding-Agenten können projektdefinierte Aufgaben über den lokalen MCP-Server von Sotto finden und ausführen. Die [Anleitung für Agent-Aufgaben](AGENT-WORKFLOWS.de.md) erklärt Einrichtung, Freigaben und Sicherheitsgrenzen.
 
 ## Sotto verwenden
 
@@ -532,7 +532,7 @@ Eine lokale Identität muss vorhanden und entsperrt sein, bevor sich das Dashboa
 
 Navigiere mit den Pfeiltasten oder `j` und `k`. Drücke `/` zum Suchen, `?` für die Hilfe, Tab zum Wechsel zur nächsten Umgebung und Shift+Tab zum Wechsel zur vorherigen. Der Wechsel gilt nur für die Dashboard-Sitzung; `sotto env use` ändert die Standardumgebung des Projekts. Mit `r` zeigst du den ausgewählten Wert an oder verbirgst ihn, mit `R` lädst du die lokalen Geheimnisse der aktuellen Umgebung neu, mit `c` kopierst du ihn in die Zwischenablage und mit `q` beendest du das Dashboard. `Esc` schließt die aktuelle Suche oder ein Dialogfenster; in der Hauptansicht löscht es eine aktive Suche oder beendet das Dashboard.
 
-Drücke `h`, um den [lokalen Verlauf eines Secrets anzusehen und wiederherzustellen](LOCAL-HISTORY.md) (Anleitung auf Englisch).
+Drücke `h`, um [frühere Versionen eines Secrets auf diesem Gerät anzusehen und wiederherzustellen](LOCAL-HISTORY.de.md).
 
 So erstellst du ein Secret in der normalen Dashboard-Navigation (nicht während einer Suche oder beim Bearbeiten eines Felds):
 
@@ -642,9 +642,9 @@ Das JSON-Format eignet sich für Skripte. Die Struktur auf oberster Ebene sieht 
 
 Das Beispiel ist synthetisch; `actions` und die optionalen Zeitwerte stammen aus dem zurückgegebenen Kontostatus, und ältere Server können für einen der beiden Endpoints null liefern. `sotto cloud status` meldet nur den Status und kann eine Abrechnungs-URL ausgeben. Der Befehl startet keinen Kauf und ändert die Berechtigung nicht. Für Diagnosen des lokalen Tresors und der Umgebungen verwende `sotto status`; diese Ansicht ist von den Server- und Kontoinformationen oben getrennt.
 
-Zum Hinzufügen oder Entfernen einer E-Mail-Adresse für Cloud-Mitteilungen siehe die [Anleitung für E-Mail-Kontakte (Englisch)](CLOUD-EMAIL.md).
+Zum Hinzufügen oder Entfernen einer E-Mail-Adresse für Cloud-Mitteilungen siehe die [Anleitung für E-Mail-Kontakte](CLOUD-EMAIL.de.md).
 
-Wie du die persönliche Abrechnung auf der Sotto-Cloud-Kontoseite an eine Organisation übergibst, steht in der [Anleitung zur Abrechnungsübertragung](CLOUD-BILLING-TRANSFER.md).
+Wie du die persönliche Abrechnung auf der Sotto-Cloud-Kontoseite an eine Organisation übergibst, steht in der [Anleitung zur Abrechnungsübertragung](CLOUD-BILLING-TRANSFER.de.md).
 
 ### Ausgabe-Themes
 
@@ -702,7 +702,7 @@ Jede Zeile enthält `version`, `readable` (ob der Wert entschlüsselt werden kon
 
 Wenn kein Serververlauf vorliegt, prüfe die ausgewählte Umgebung und ob sie hochgeladen wurde. Ein jetziger Push kann ältere, nie synchronisierte Werte nicht wiederherstellen. Bei einer unlesbaren Version empfiehlt die CLI, `sotto pull` auszuführen und es erneut zu versuchen; ein Pull garantiert nicht, dass die verfügbaren Schlüssel diese Version entschlüsseln können.
 
-Für Shell-Skripte und CI siehe die [Referenz zu CLI-Skripten und Exit-Status](CLI-SCRIPTING.md).
+Für Shell-Skripte und CI siehe die [Referenz zu CLI-Skripten und Exit-Status](CLI-SCRIPTING.de.md).
 
 ### Umgebungsvariablen
 

@@ -58,7 +58,7 @@ L'installateur vérifie la somme de contrôle SHA-256 de l'archive, ainsi que sa
 
 Les installateurs, la formule Homebrew et l'action GitHub installent tous des versions publiées, alors que ce README suit la branche `main`, qui peut être en avance sur la dernière version. Une commande décrite ici n'existe donc peut-être pas encore dans la version que vous avez installée ; `sotto --help` liste les commandes qu'elle prend en charge.
 
-Consultez [COMPATIBILITY.md](COMPATIBILITY.md) pour connaître les versions requises par les intégrations, les plateformes annoncées et les tests actuellement disponibles.
+Consultez le [guide de compatibilité](COMPATIBILITY.fr.md) pour connaître les versions requises par les intégrations, les plateformes annoncées et les tests actuellement disponibles.
 
 Pour choisir une version ou un dossier d'installation, consultez les [options et exemples de l'installateur](INSTALLING.fr.md).
 
@@ -183,7 +183,7 @@ N'exposez pas publiquement l'écouteur de bouclage. Pour vous connecter à votre
 
 ## Flux de travail avec des agents
 
-Les agents de programmation locaux peuvent découvrir et exécuter les tâches déclarées par le projet via le serveur MCP local de Sotto. Consultez le [guide des tâches pour agents](AGENT-WORKFLOWS.md) pour la configuration, les approbations et les limites de sécurité.
+Les agents de programmation locaux peuvent découvrir et exécuter les tâches déclarées par le projet via le serveur MCP local de Sotto. Consultez le [guide des tâches pour agents](AGENT-WORKFLOWS.fr.md) pour la configuration, les approbations et les limites de sécurité.
 
 ## Utiliser Sotto
 
@@ -532,7 +532,7 @@ Vous devez disposer d'une identité locale déverrouillée avant d'ouvrir le tab
 
 Utilisez les flèches ou `j` et `k` pour naviguer. Appuyez sur `/` pour rechercher, `?` pour afficher l'aide, Tab pour passer à l'environnement suivant et Shift+Tab pour revenir au précédent. Ce changement ne dure que pendant la session du tableau de bord ; `sotto env use` modifie l'environnement par défaut du projet. Appuyez sur `r` pour afficher ou masquer la valeur sélectionnée, `R` pour recharger les secrets locaux de l'environnement actuel, `c` pour la copier dans le presse-papiers et `q` pour quitter. `Esc` ferme la recherche ou la boîte de dialogue en cours ; dans la vue principale, il efface une recherche active ou quitte.
 
-Appuyez sur `h` pour [consulter et restaurer l'historique local d'un secret](LOCAL-HISTORY.md) (guide en anglais).
+Appuyez sur `h` pour [consulter et restaurer l'historique local d'un secret](LOCAL-HISTORY.fr.md).
 
 Pour créer un secret depuis la navigation normale du tableau de bord (pas pendant une recherche ou la saisie dans un champ) :
 
@@ -642,9 +642,9 @@ Le format JSON est pratique pour les scripts. Sa structure de premier niveau est
 
 L'exemple est synthétique ; `actions` et les dates facultatives proviennent de l'état renvoyé du compte, et les serveurs anciens peuvent renvoyer null pour l'un ou l'autre endpoint. `sotto cloud status` ne fait que signaler l'état et peut afficher une URL de facturation. Il ne lance pas d'achat et ne modifie pas l'éligibilité. Pour diagnostiquer le coffre local et les environnements, utilisez `sotto status` ; cette vue est distincte des informations du serveur et du compte ci-dessus.
 
-Pour ajouter ou supprimer une adresse pour les notifications Cloud, consultez le [guide des contacts par e-mail (en anglais)](CLOUD-EMAIL.md).
+Pour ajouter ou supprimer une adresse pour les notifications Cloud, consultez le [guide des contacts par e-mail](CLOUD-EMAIL.fr.md).
 
-Pour transférer la facturation personnelle à une organisation depuis la page de compte Sotto Cloud, consultez le [guide du transfert de facturation](CLOUD-BILLING-TRANSFER.md).
+Pour transférer la facturation personnelle à une organisation depuis la page de compte Sotto Cloud, consultez le [guide du transfert de facturation](CLOUD-BILLING-TRANSFER.fr.md).
 
 ### Thèmes de sortie
 

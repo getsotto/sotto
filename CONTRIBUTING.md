@@ -119,14 +119,20 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-## Translating the README and CLI guides
+## Translating the README and guides
 
 Edit the root `README.md` for British English and `i18n/po/{es,fr,de,pt-BR}.po`
 for Spanish, French, German and Brazilian Portuguese. English is authoritative.
-For the Spanish and French CLI guides, edit `es.po` or `fr.po` under
-`i18n/po/installing/` for installation or `i18n/po/cli-scripting/` for scripting.
-The refresh command generates the translated READMEs and guides for readers on GitHub. Keep the English file destinations in the installation
-guide catalogues. The generator links to the README sections in the same language.
+For agent tasks, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/agent-workflows/`.
+For compatibility guides, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/compatibility/`.
+For installation, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/installing/`.
+For scripting, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/cli-scripting/`.
+For local history, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/local-history/`.
+For billing transfers, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/cloud-billing-transfer/`.
+Keep button labels and quoted messages as they appear on the Cloud page.
+For Cloud email contacts, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/cloud-email/`. Keep interface labels as they appear on the Cloud page.
+The refresh command generates the translated READMEs and guides for readers on
+GitHub. Keep the English file destinations in the guide catalogues. The generator links to the README sections in the same language.
 
 Install GNU Gettext (`gettext` on Ubuntu or Homebrew) and the same mdBook tools as CI:
 
@@ -157,9 +163,18 @@ for security wording.
 Translate prose only. Preserve commands, fenced and inline code, URLs, links,
 heading levels, tables, warning markers and the first-line language navigation.
 Links to translated headings should use the heading in that language.
-To add a language, register its README in `TRANSLATIONS` in
-`scripts/check-readme-i18n`, add its link to the English language navigation,
-and initialise its PO catalogue with the appropriate language and plural forms.
+
+To add a README language, register its filename in `TRANSLATIONS` in
+`scripts/check-readme-i18n` and add its link to the first line of `README.md`.
+Initialise the catalogue from the current English README. For example, for Italian run
+
+```sh
+scripts/refresh-readme-i18n --readme-pot |
+  msginit --no-translator --no-wrap --locale=it --input=- -o i18n/po/it.po
+```
+
+Set the project and translator details in the new catalogue, translate the
+entries and run the refresh and checks above to generate the published README.
 
 ## Tests
 

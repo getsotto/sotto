@@ -145,7 +145,7 @@ msgstr "Los instaladores, la fórmula de Homebrew y la acción de GitHub instala
 
 #: src/README.md
 msgid "See [COMPATIBILITY.md](COMPATIBILITY.md) for integration version requirements, platform claims, and the evidence currently available for them."
-msgstr "Consulta [COMPATIBILITY.md](COMPATIBILITY.md) para ver los requisitos de versión de las integraciones, las plataformas declaradas y las pruebas disponibles actualmente."
+msgstr "Consulta la [guía de compatibilidad](COMPATIBILITY.md) para ver los requisitos de versión de las integraciones, las plataformas declaradas y las pruebas disponibles actualmente."
 
 #: src/README.md
 msgid "To choose a release or install folder, see [installer options and examples](INSTALLING.md)."
@@ -653,7 +653,7 @@ msgstr "Usa las flechas o `j` y `k` para desplazarte. Pulsa `/` para buscar, `?`
 
 #: src/README.md
 msgid "Press `h` to [browse and restore local secret history](LOCAL-HISTORY.md) (English guide)."
-msgstr "Pulsa `h` para [ver y restaurar el historial local de un secreto](LOCAL-HISTORY.md) (guía en inglés)."
+msgstr "Pulsa `h` para [ver y restaurar el historial local de un secreto](LOCAL-HISTORY.md)."
 
 #: src/README.md
 msgid "To create a secret from normal dashboard navigation (not while typing a search or editing a field):"
@@ -761,7 +761,7 @@ msgstr "El ejemplo es sintético; `actions` y las fechas opcionales proceden del
 
 #: src/README.md
 msgid "To add or remove an email contact for Cloud notices, see the [email contact guide](CLOUD-EMAIL.md)."
-msgstr "Para añadir o quitar una dirección de correo para los avisos de Cloud, consulta la [guía de contactos de correo (en inglés)](CLOUD-EMAIL.md)."
+msgstr "Para añadir o quitar una dirección de correo para los avisos de Cloud, consulta la [guía de contactos de correo](CLOUD-EMAIL.md)."
 
 #: src/README.md
 msgid "To move personal billing to an organisation from the Sotto Cloud account page, see the [billing transfer guide](CLOUD-BILLING-TRANSFER.md)."
