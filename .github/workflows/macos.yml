@@ -137,10 +137,11 @@ jobs:
               fi
               ;;
             passed)
-              # Close every open alert, not only the newest. Tolerate the label not existing yet,
-              # since a healthy repository may never have created it.
+              # Close every open alert, not only the newest. A label nothing has created yet lists
+              # no issues and succeeds, so only a failed request fails the step, which leaves the
+              # alert open for a later report to close instead of passing as if there were none.
               open_alerts="$(gh issue list --state open --label "$LABEL" \
-                --json number --jq '.[].number' 2>/dev/null || true)"
+                --json number --jq '.[].number')"
               for number in $open_alerts; do
                 gh issue close "$number" --comment "macOS tests pass again on $commit in [this run]($run_url)."
               done
