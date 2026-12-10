@@ -14,9 +14,108 @@ import re
 import sys
 from collections import Counter
 from pathlib import Path
+from urllib.parse import unquote
 
 SOURCE = "README.md"
-TRANSLATIONS = ("README.es.md", "README.fr.md", "README.de.md", "README.pt-BR.md")
+TRANSLATIONS = (
+    "README.es.md",
+    "README.fr.md",
+    "README.de.md",
+    "README.pt-BR.md",
+)
+# Document links with a published translation. Keep the README
+# fragments explicit so a link to a different section fails the parity check.
+LOCALISED_LINKS = {
+    "README.es.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.es.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.es.md",
+        "INSTALLING.md": "INSTALLING.es.md",
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.es.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.es.md",
+        "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.es.md",
+        "LOCAL-HISTORY.md": "LOCAL-HISTORY.es.md",
+    },
+    "COMPATIBILITY.es.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.es.md",
+    },
+    "LOCAL-HISTORY.es.md": {
+        "README.md#interactive-dashboard": "README.es.md#panel-interactivo",
+        "README.md#restore-an-earlier-secret-version": "README.es.md#restaurar-una-versión-anterior-de-un-secreto",
+        "README.md#environments": "README.es.md#entornos",
+        "README.md#quick-start": "README.es.md#inicio-rápido",
+    },
+    "README.fr.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.fr.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.fr.md",
+        "INSTALLING.md": "INSTALLING.fr.md",
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.fr.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.fr.md",
+        "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.fr.md",
+        "LOCAL-HISTORY.md": "LOCAL-HISTORY.fr.md",
+    },
+    "COMPATIBILITY.fr.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.fr.md",
+    },
+    "LOCAL-HISTORY.fr.md": {
+        "README.md#interactive-dashboard": "README.fr.md#tableau-de-bord-interactif",
+        "README.md#restore-an-earlier-secret-version": "README.fr.md#restaurer-une-ancienne-version-dun-secret",
+        "README.md#environments": "README.fr.md#environnements",
+        "README.md#quick-start": "README.fr.md#démarrage-rapide",
+    },
+    "INSTALLING.fr.md": {
+        "README.md#install": "README.fr.md#installation",
+        "README.md#homebrew-preview": "README.fr.md#homebrew-aperçu",
+    },
+    "README.de.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.de.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.de.md",
+        "INSTALLING.md": "INSTALLING.de.md",
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.de.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.de.md",
+        "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.de.md",
+        "LOCAL-HISTORY.md": "LOCAL-HISTORY.de.md",
+    },
+    "COMPATIBILITY.de.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.de.md",
+    },
+    "LOCAL-HISTORY.de.md": {
+        "README.md#interactive-dashboard": "README.de.md#interaktives-dashboard",
+        "README.md#restore-an-earlier-secret-version": "README.de.md#eine-frühere-secret-version-wiederherstellen",
+        "README.md#environments": "README.de.md#umgebungen",
+        "README.md#quick-start": "README.de.md#schnellstart",
+    },
+    "INSTALLING.de.md": {
+        "README.md#install": "README.de.md#installation",
+        "README.md#homebrew-preview": "README.de.md#homebrew-vorschau",
+    },
+    "README.pt-BR.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.pt-BR.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.pt-BR.md",
+        "INSTALLING.md": "INSTALLING.pt-BR.md",
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.pt-BR.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.pt-BR.md",
+        "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.pt-BR.md",
+        "LOCAL-HISTORY.md": "LOCAL-HISTORY.pt-BR.md",
+    },
+    "COMPATIBILITY.pt-BR.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.pt-BR.md",
+    },
+    "LOCAL-HISTORY.pt-BR.md": {
+        "README.md#interactive-dashboard": "README.pt-BR.md#painel-interativo",
+        "README.md#restore-an-earlier-secret-version": "README.pt-BR.md#restaurar-uma-versão-anterior-de-um-segredo",
+        "README.md#environments": "README.pt-BR.md#ambientes",
+        "README.md#quick-start": "README.pt-BR.md#início-rápido",
+    },
+    "INSTALLING.pt-BR.md": {
+        "README.md#install": "README.pt-BR.md#instalação",
+        "README.md#homebrew-preview": "README.pt-BR.md#homebrew-prévia",
+    },
+    "INSTALLING.es.md": {
+        "README.md#install": "README.es.md#instalación",
+        "README.md#homebrew-preview": "README.es.md#homebrew-versión-preliminar",
+    },
+}
+
 NAV_FILES = frozenset((SOURCE,) + TRANSLATIONS)
 
 FENCE_RE = re.compile(r"^```")
@@ -26,24 +125,47 @@ LINK_DST_RE = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
 CODE_SPAN_RE = re.compile(r"`([^`\n]+)`")
 
 
+FENCED_BLOCK_RE = re.compile(r"^```[^\n]*\n.*?^```[ \t]*$", re.MULTILINE | re.DOTALL)
+# Skip fenced examples and inline code before looking for a prose link.
+PROSE_LINK_RE = re.compile(
+    "|".join((FENCED_BLOCK_RE.pattern, r"`[^`\n]+`", LINK_DST_RE.pattern)),
+    FENCED_BLOCK_RE.flags,
+)
+
+
+def localise_links(text, name):
+    links = LOCALISED_LINKS.get(name, {})
+    if not links:
+        return text
+
+    def replace(match):
+        destination = match[1]
+        if destination in links:
+            label, _ = match[0].rsplit("](", 1)
+            return f"{label}]({links[destination]})"
+        return match[0]
+
+    return PROSE_LINK_RE.sub(replace, text)
+
+
 def read(path):
     return Path(path).read_text(encoding="utf-8")
 
 
 def fenced_blocks(text):
     """Return [(fence_line, content_tuple)] for every fenced code block."""
-    blocks, current, fence = [], None, None
-    for line in text.splitlines():
+    blocks, current, fence, opened = [], None, None, 0
+    for number, line in enumerate(text.splitlines(), start=1):
         if FENCE_RE.match(line):
             if current is None:
-                current, fence = [], line.strip()
+                current, fence, opened = [], line.strip(), number
             else:
                 blocks.append((fence, tuple(current)))
                 current, fence = None, None
         elif current is not None:
             current.append(line)
     if current is not None:
-        raise ValueError("unclosed fenced code block")
+        raise ValueError(f"unclosed fenced code block opened on line {opened}")
     return blocks
 
 
@@ -62,17 +184,54 @@ def urls(text):
     return Counter(u.rstrip(".,;:!?)") for u in URL_RE.findall(text))
 
 
-def link_destinations(text):
+def link_destinations(text, *, ignore_nav=True):
     """Non-fragment, non-nav link destinations (translated anchors and the
     language nav bar legitimately differ between files)."""
     dsts = []
     for dst in LINK_DST_RE.findall(text):
         if dst.startswith("#"):
             continue
-        if dst.split("#")[0] in NAV_FILES:
+        if ignore_nav and dst.split("#")[0] in NAV_FILES:
             continue
         dsts.append(dst)
     return Counter(dsts)
+
+
+def missing_local_guides(text, base):
+    """Relative Markdown links outside fenced code whose file does not exist.
+
+    Offline only: external URLs and same-page fragments are skipped, and the
+    file part of `guide.md#section` is checked relative to the referring file."""
+    missing = []
+    for dst in LINK_DST_RE.findall(CODE_SPAN_RE.sub("", strip_fenced(text))):
+        path = unquote(dst.split("#")[0].split("?")[0])
+        if not path or "://" in path or path.startswith(("mailto:", "/")):
+            continue
+        if path.lower().endswith(".md") and not (base / path).is_file():
+            if path not in missing:
+                missing.append(path)
+    return missing
+
+def language_nav_destinations(text):
+    """Return supported README links from the first-line language navigation."""
+    lines = text.splitlines()
+    if not lines:
+        return set()
+
+    return {
+        dst
+        for dst in LINK_DST_RE.findall(lines[0])
+        if dst in NAV_FILES
+    }
+
+
+def check_language_nav(text, name):
+    """Ensure the first-line navigation links to every supported README."""
+    missing = NAV_FILES - language_nav_destinations(text)
+    return [
+        f"{name}: missing nav link to {destination}"
+        for destination in sorted(missing)
+    ]
 
 
 def code_spans(text):
@@ -96,60 +255,103 @@ def admonitions(text):
     return text.count("[!WARNING]")
 
 
-def check_translation(source_text, trans_text, name):
+def check_translation(source_text, trans_text, name, source_name=SOURCE):
     errors = []
+
     if fenced_blocks(source_text) != fenced_blocks(trans_text):
-        errors.append(f"{name}: fenced code blocks differ from {SOURCE} (must be byte-identical)")
+        errors.append(
+            f"{name}: fenced code blocks differ from {source_name} "
+            "(must be byte-identical)"
+        )
+
     if urls(source_text) != urls(trans_text):
-        errors.append(f"{name}: URLs differ from {SOURCE}")
-    if link_destinations(source_text) != link_destinations(trans_text):
-        errors.append(f"{name}: link destinations differ from {SOURCE}")
+        errors.append(f"{name}: URLs differ from {source_name}")
+
+    readme = source_name == SOURCE
+    expected = link_destinations(localise_links(source_text, name), ignore_nav=readme)
+    if expected != link_destinations(trans_text, ignore_nav=readme):
+        errors.append(f"{name}: link destinations differ from {source_name}")
+
     if code_spans(source_text) != code_spans(trans_text):
         only_src = code_spans(source_text) - code_spans(trans_text)
         only_tr = code_spans(trans_text) - code_spans(source_text)
         errors.append(
-            f"{name}: inline code spans differ from {SOURCE} "
+            f"{name}: inline code spans differ from {source_name} "
             f"(missing {sorted(only_src)!r}, added {sorted(only_tr)!r})"
         )
+
     if heading_levels(source_text) != heading_levels(trans_text):
-        errors.append(f"{name}: heading structure differs from {SOURCE}")
+        errors.append(f"{name}: heading structure differs from {source_name}")
+
     if table_rows(source_text) != table_rows(trans_text):
-        errors.append(f"{name}: table row count differs from {SOURCE}")
+        errors.append(f"{name}: table row count differs from {source_name}")
+
     if admonitions(source_text) != admonitions(trans_text):
-        errors.append(f"{name}: admonition markers differ from {SOURCE}")
-    if f"({SOURCE})" not in trans_text:
-        errors.append(f"{name}: missing link back to {SOURCE}")
+        errors.append(f"{name}: admonition markers differ from {source_name}")
+
+    if readme and f"({source_name})" not in trans_text:
+        errors.append(f"{name}: missing link back to {source_name}")
+
     return errors
 
 
 def check_root(root):
     root = Path(root)
     errors = []
+
     try:
         source_text = read(root / SOURCE)
     except OSError as exc:
         return [f"{SOURCE}: cannot read ({exc})"]
+    try:
+        fenced_blocks(source_text)
+    except ValueError as exc:
+        return [f"{SOURCE}: {exc}"]
+    for path in missing_local_guides(source_text, root):
+        errors.append(f"{SOURCE}: linked guide not found: {path}")
+
+    errors.extend(check_language_nav(source_text, SOURCE))
+
     for name in TRANSLATIONS:
-        if f"({name})" not in source_text:
-            errors.append(f"{SOURCE}: missing nav link to {name}")
         try:
             trans_text = read(root / name)
         except OSError:
             errors.append(f"{name}: file missing")
             continue
+        try:
+            fenced_blocks(trans_text)
+        except ValueError as exc:
+            errors.append(f"{name}: {exc}")
+            continue
+
+        errors.extend(check_language_nav(trans_text, name))
         errors.extend(check_translation(source_text, trans_text, name))
+        for path in missing_local_guides(trans_text, root):
+            errors.append(f"{name}: linked guide not found: {path}")
+
     return errors
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Check README translations are in sync.")
-    parser.add_argument("--root", default=Path(__file__).resolve().parents[1])
+    parser = argparse.ArgumentParser(
+        description="Check README translations are in sync."
+    )
+    parser.add_argument(
+        "--root",
+        default=Path(__file__).resolve().parents[1],
+    )
     args = parser.parse_args(argv)
+
     errors = check_root(args.root)
+
     if errors:
         print("\n".join(errors))
         return 1
-    print(f"README i18n OK: {len(TRANSLATIONS)} translations in sync with {SOURCE}")
+
+    print(
+        f"README i18n OK: {len(TRANSLATIONS)} "
+        f"translations in sync with {SOURCE}"
+    )
     return 0
 
 
