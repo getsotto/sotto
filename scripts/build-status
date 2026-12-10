@@ -23,6 +23,7 @@ import json
 import os
 import pathlib
 import sys
+from fractions import Fraction
 
 # The window the collector retains, and so the most the page can show.
 SPAN_DAYS = 90
@@ -77,7 +78,8 @@ def within_window(days: list[dict], today: dt.date, span: int = SPAN_DAYS) -> li
     was made from.
     """
     horizon = (today - dt.timedelta(days=span - 1)).isoformat()
-    return [d for d in days if d["date"] >= horizon]
+    end = today.isoformat()
+    return [d for d in days if horizon <= d["date"] <= end]
 
 
 def day_slots(days: list[dict], today: dt.date, span: int = SPAN_DAYS) -> list[dict]:
@@ -110,7 +112,7 @@ def uptime(days: list[dict]) -> dict | None:
     return {"ok": ok, "total": total, "percent": 100.0 * ok / total}
 
 
-def observed_cadence(days: list[dict], today: dt.date) -> float | None:
+def observed_cadence(days: list[dict], today: dt.date) -> Fraction | None:
     """Checks per day, measured rather than promised.
 
     The collector asks to run every ten minutes and does not: scheduled workflows are queued,
@@ -127,7 +129,7 @@ def observed_cadence(days: list[dict], today: dt.date) -> float | None:
         return None
     first = dt.date.fromisoformat(min(d["date"] for d in days))
     elapsed = max((today - first).days + 1, 1)
-    return sum(d["total"] for d in days) / elapsed
+    return Fraction(sum(d["total"] for d in days)) / elapsed
 
 
 def opened_at(item: dict) -> str:
@@ -176,7 +178,8 @@ def parse_incidents(issues: list[dict], today: dt.date, span: int = SPAN_DAYS) -
             # exactly when the order matters and exactly when a date-only sort gives up.
             "sort_key": opened_at(issue),
             "updates": [
-                {"at": opened_at(c)[:16].replace("T", " "), "body": c.get("body", "").strip()}
+                {"at": opened_at(c)[:16].replace("T", " "), "at_iso": opened_at(c),
+                 "body": c.get("body", "").strip()}
                 for c in updates
             ],
         })
@@ -475,6 +478,20 @@ a { color: var(--link); text-underline-offset: 2px; }
   font-family: var(--font-mono);
   margin-top: 0.375rem;
 }
+.day-results {
+  margin-top: 0.5rem;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+}
+.day-results summary {
+  cursor: pointer;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+.day-results ul { margin: 0.375rem 0 0; padding-left: 1.1rem; }
+.day-results li { margin: 0.125rem 0; }
+.day-results time { color: var(--ink-3); font-family: var(--font-mono); }
 
 /* ---- Incidents Section ---- */
 .incident {
@@ -678,11 +695,48 @@ def bar_style(tally) -> str:
             f' var(--ok) {failed:.0f}%)"')
 
 
-def bar_title(slot) -> str:
+def day_result(slot) -> str:
+    """What one day's bar says, in words.
+
+    Shared by the hover text and by the list written below the chart, so a reader without a
+    pointer reads exactly what a reader with one reads.
+    """
     tally = slot["tally"]
     if tally is None:
-        return f"{slot['date']}: not checked"
-    return f"{slot['date']}: {tally['ok']} of {tally['total']} checks passed"
+        return "not checked"
+    return f"{tally['ok']} of {tally['total']} checks passed"
+
+
+def bar_title(slot) -> str:
+    return f"{slot['date']}: {day_result(slot)}"
+
+
+def day_gaps(slots: list[dict]) -> list[tuple[str, str, str]]:
+    """The days worth spelling out, with consecutive unchecked days folded into a range.
+
+    A component that started reporting last week has eighty-odd unchecked days; listing each
+    one buries the two days that actually failed. A run of unchecked days is one entry.
+    """
+    gaps: list[tuple[str, str, str]] = []
+    run_start = None
+    previous = None
+    for slot in slots:
+        if bar_class(slot["tally"]) == "none":
+            run_start = run_start or slot
+            previous = slot
+            continue
+        if run_start is not None:
+            gaps.append((run_start["date"], previous["date"], "not checked"))
+            run_start = None
+        if bar_class(slot["tally"]):
+            gaps.append((slot["date"], slot["date"], day_result(slot)))
+    if run_start is not None:
+        gaps.append((run_start["date"], previous["date"], "not checked"))
+    return gaps
+
+
+def day_range(first: str, last: str) -> str:
+    return first if first == last else f"{first} to {last}"
 
 
 def render_component(row: dict) -> str:
@@ -691,6 +745,24 @@ def render_component(row: dict) -> str:
         f' title="{e(bar_title(s))}"></div>'
         for s in row["slots"]
     )
+    # A tooltip is reachable only with a pointer. The days that are not simply green are
+    # written out below the chart as well, so a keyboard or screen-reader user can read the
+    # same answer the hover text gives.
+    gaps = day_gaps(row["slots"])
+    if gaps:
+        items = "".join(
+            f'\n            <li><time>{e(day_range(first, last))}</time> {e(text)}</li>'
+            for first, last, text in gaps
+        )
+        written = (
+            f'\n        <details class="day-results">'
+            f'\n          <summary>{len(gaps)} {"entry" if len(gaps) == 1 else "entries"} '
+            f'for the last {len(row["slots"])} days not fully checked</summary>'
+            f'\n          <ul>{items}\n          </ul>'
+            f'\n        </details>'
+        )
+    else:
+        written = ""
     if row["uptime"]:
         up = row["uptime"]
         # The denominator is not decoration. At the cadence this actually achieves, "100%" can
@@ -719,14 +791,14 @@ def render_component(row: dict) -> str:
         </div>
         <div class="bars" role="img"
              aria-label="{e(row["name"])}: {e(summary)} over the last 90 days">{bars}</div>
-        <div class="scale"><span>90 days ago</span><span class="scale-summary">{e(summary)}</span><span>Today</span></div>
+        <div class="scale"><span>90 days ago</span><span class="scale-summary">{e(summary)}</span><span>Today</span></div>{written}
       </section>
 """
 
 
 def render_incident(incident: dict) -> str:
     updates = "".join(
-        f'          <div class="update"><time>{e(u["at"])}</time><p class="update-body">{e(u["body"])}</p></div>\n'
+        f'          <div class="update"><time datetime="{e(u["at_iso"])}">{e(u["at"])} UTC</time><p class="update-body">{e(u["body"])}</p></div>\n'
         for u in incident["updates"]
     )
     timeline = f'        <div class="timeline">\n{updates}        </div>\n' if updates else ""
@@ -794,12 +866,16 @@ def render(model: dict, now: dt.datetime) -> str:
 
     cadences = [r["cadence"] for r in model["rows"] if r["cadence"]]
     if cadences:
-        per_day = sum(cadences) / len(cadences)
         # Said plainly rather than as an interval. The collector asks for one every ten minutes
         # and does not get it, so a promised cadence here would be a number this page made up.
-        sampling = (f"Uptime is sampled, not measured continuously: about "
-                    f"{per_day:.0f} {'check' if round(per_day) == 1 else 'checks'} a day per "
-                    f"component so far. A day nobody checked is shown blank rather than green.")
+        # Compare the exact rates before rounding the daily estimate for display.
+        if sum(cadences) < len(cadences):
+            rate = "fewer than one check"
+        else:
+            count = round(sum(map(float, cadences)) / len(cadences))
+            rate = f"about {count} {'check' if count == 1 else 'checks'}"
+        sampling = (f"Uptime is sampled, not measured continuously: {rate} a day per "
+                    "component so far. A day nobody checked is shown blank rather than green.")
     else:
         sampling = "No checks have been recorded yet."
 
@@ -885,9 +961,14 @@ def main() -> int:
     with open(args.summary, encoding="utf-8") as f:
         summary = json.load(f)
     issues = []
-    if args.incidents and os.path.exists(args.incidents):
-        with open(args.incidents, encoding="utf-8") as f:
-            issues = json.load(f)
+    if args.incidents is not None:
+        try:
+            with open(args.incidents, encoding="utf-8") as f:
+                issues = json.load(f)
+        except OSError as error:
+            print(f"could not read incidents file '{args.incidents}': {error.strerror}",
+                  file=sys.stderr)
+            return 1
 
     now = dt.datetime.now(dt.timezone.utc)
     truncated = possibly_truncated(issues, args.fetch_limit)

@@ -521,6 +521,7 @@ fn draw_theme_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
     let max_visible = (popup_height.saturating_sub(5) as usize)
         .max(1)
         .min(total_themes);
+    app.theme_modal_page_size.set(max_visible);
 
     // Compute the scrolling window so selected_theme_index is always visible
     let start_idx = if app.selected_theme_index >= max_visible {
@@ -767,7 +768,11 @@ fn draw_secret_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
     lines.push(Line::from(vec![
         Span::styled("  [Tab] ", styles.bold_accent()),
         Span::styled("Switch Field   ", styles.muted()),
-        Span::styled("[Ctrl+G] ", styles.bold_accent()),
+        Span::styled("[Ctrl+U] ", styles.bold_accent()),
+        Span::styled("Clear", styles.muted()),
+    ]));
+    lines.push(Line::from(vec![
+        Span::styled("  [Ctrl+G] ", styles.bold_accent()),
         Span::styled("Generate   ", styles.muted()),
         Span::styled("[Ctrl+R] ", styles.bold_accent()),
         Span::styled("Mask/Reveal", styles.muted()),
@@ -1758,6 +1763,9 @@ mod tests {
         assert!(content.contains("(masked)"));
         assert!(content.contains("Save"));
         assert!(content.contains("Cancel"));
+        // Each hint must sit on one row at 80 columns rather than wrap mid-hint.
+        assert!(content.contains("[Ctrl+U] Clear"));
+        assert!(content.contains("[Ctrl+R] Mask/Reveal"));
         assert!(!content.contains("xxxxxxxx"));
         assert_eq!(tui_app.secret_modal_value.len(), 500);
     }
@@ -1783,6 +1791,7 @@ mod tests {
         assert!(content.contains("\u{258f}"));
         assert!(content.contains("Save"));
         assert!(content.contains("Cancel"));
+        assert!(content.contains("[Ctrl+U] Clear"));
         assert_eq!(tui_app.secret_modal_value.as_str(), value);
     }
 
