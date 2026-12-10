@@ -59,12 +59,35 @@ function route():
   return { name: "landing" };
 }
 
+function documentTitleFor(name: ReturnType<typeof route>["name"]): string | undefined {
+  switch (name) {
+    case "vault":
+      return "Vault | Sotto";
+    case "account":
+      return "Cloud account | Sotto";
+    case "recipient":
+      // Static only: never include the share token, fragment or secret material.
+      return "Shared secret | Sotto";
+    case "invalid-share":
+      return "Invalid share link | Sotto";
+    case "landing":
+    case "callback":
+    case "guide":
+      return undefined;
+    default: {
+      const _exhaustive: never = name;
+      return _exhaustive;
+    }
+  }
+}
+
 export function App() {
   const current = route();
   useEffect(() => {
-    if (current.name !== "vault" && current.name !== "account") return;
+    const title = documentTitleFor(current.name);
+    if (title === undefined) return;
     const previousTitle = document.title;
-    document.title = current.name === "vault" ? "Vault | Sotto" : "Cloud account | Sotto";
+    document.title = title;
     return () => {
       document.title = previousTitle;
     };
