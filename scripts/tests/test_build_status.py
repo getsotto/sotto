@@ -201,6 +201,18 @@ class Incidents(unittest.TestCase):
         self.assertEqual([u["body"] for u in updates], ["Looking into it", "Fixed"])
         self.assertEqual(updates[0]["at"], "2026-09-01 10:30")
 
+    def test_an_update_shows_its_utc_zone_and_full_instant(self):
+        # A late-night UTC update is the one a reader in another zone misreads: the
+        # bare clock does not say whose 23:45 it was, and without the full instant in
+        # the datetime attribute nothing downstream can recover it either.
+        issue = {"title": "Outage", "state": "OPEN", "createdAt": "2026-09-10T00:00:00Z",
+                 "labels": [], "comments": [
+                     {"createdAt": "2026-09-10T23:45:17Z", "body": "Service restored."}]}
+        incident = page.parse_incidents([issue], dt.date(2026, 9, 11))[0]
+        self.assertIn(
+            '<time datetime="2026-09-10T23:45:17Z">2026-09-10 23:45 UTC</time>',
+            page.render_incident(incident))
+
     def test_newest_first_even_on_the_same_day(self):
         # Two incidents on one bad day is exactly when the order matters, and exactly when
         # sorting on the date alone stops distinguishing them.
