@@ -78,7 +78,8 @@ def within_window(days: list[dict], today: dt.date, span: int = SPAN_DAYS) -> li
     was made from.
     """
     horizon = (today - dt.timedelta(days=span - 1)).isoformat()
-    return [d for d in days if d["date"] >= horizon]
+    end = today.isoformat()
+    return [d for d in days if horizon <= d["date"] <= end]
 
 
 def day_slots(days: list[dict], today: dt.date, span: int = SPAN_DAYS) -> list[dict]:

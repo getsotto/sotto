@@ -140,6 +140,36 @@ class Uptime(unittest.TestCase):
         self.assertEqual(row["uptime"], {"ok": 1, "total": 1, "percent": 100.0})
         self.assertEqual(len([s for s in row["slots"] if s["tally"]]), 1)
 
+    def test_future_checks_do_not_change_the_visible_history(self):
+        days = [{"date": "2026-09-09", "ok": 1, "total": 1},
+                {"date": "2026-09-10", "ok": 0, "total": 9}]
+        row = page.build({"components": [component("ok", days)]}, [], TODAY)["rows"][0]
+        self.assertEqual(row["uptime"], {"ok": 1, "total": 1, "percent": 100.0})
+        self.assertEqual(row["cadence"], 1.0)
+        self.assertEqual([s["tally"] for s in row["slots"] if s["tally"]], days[:1])
+
+    def test_the_window_includes_both_visible_boundaries(self):
+        oldest = TODAY - dt.timedelta(days=page.SPAN_DAYS - 1)
+        days = [{"date": (oldest - dt.timedelta(days=1)).isoformat(), "ok": 0, "total": 10},
+                {"date": oldest.isoformat(), "ok": 2, "total": 3},
+                {"date": TODAY.isoformat(), "ok": 1, "total": 1},
+                {"date": (TODAY + dt.timedelta(days=1)).isoformat(), "ok": 0, "total": 9}]
+        row = page.build({"components": [component("ok", days)]}, [], TODAY)["rows"][0]
+        self.assertEqual(row["uptime"], {"ok": 3, "total": 4, "percent": 75.0})
+        self.assertAlmostEqual(row["cadence"], 4 / page.SPAN_DAYS)
+        self.assertEqual(row["slots"][0]["tally"], days[1])
+        self.assertEqual(row["slots"][-1]["tally"], days[2])
+        self.assertEqual([s["tally"] for s in row["slots"] if s["tally"]], days[1:3])
+
+    def test_only_future_checks_leave_history_unmeasured(self):
+        days = [{"date": "2026-09-10", "ok": 0, "total": 9}]
+        row = page.build({"components": [component("ok", days)]}, [], TODAY)["rows"][0]
+        empty = page.build({"components": [component("ok")]}, [], TODAY)["rows"][0]
+        self.assertEqual(row, empty)
+        self.assertIsNone(row["uptime"])
+        self.assertIsNone(row["cadence"])
+        self.assertTrue(all(s["tally"] is None for s in row["slots"]))
+
     def test_no_checks_is_not_zero_percent(self):
         # Zero would read as a total outage. There is simply nothing to report.
         self.assertIsNone(page.uptime([]))
