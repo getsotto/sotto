@@ -15,7 +15,13 @@ pub fn handle_key_event(app: &mut TuiApp, key: KeyEvent) -> Result<()> {
     if app.show_help {
         match key.code {
             KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q') => {
-                app.show_help = false;
+                app.close_help();
+            }
+            KeyCode::Up => {
+                app.help_scroll_up();
+            }
+            KeyCode::Down => {
+                app.help_scroll_down();
             }
             _ => {}
         }
@@ -41,6 +47,12 @@ pub fn handle_key_event(app: &mut TuiApp, key: KeyEvent) -> Result<()> {
             }
             KeyCode::End => {
                 app.theme_end();
+            }
+            KeyCode::PageUp => {
+                app.theme_page_up();
+            }
+            KeyCode::PageDown => {
+                app.theme_page_down();
             }
             _ => {}
         }
@@ -104,6 +116,9 @@ pub fn handle_key_event(app: &mut TuiApp, key: KeyEvent) -> Result<()> {
             }
             (KeyModifiers::CONTROL, KeyCode::Char('r')) => {
                 app.toggle_secret_modal_mask();
+            }
+            (KeyModifiers::CONTROL, KeyCode::Char('u')) => {
+                app.secret_modal_clear_field();
             }
             (_, KeyCode::Esc) => {
                 app.close_secret_modal();
@@ -284,7 +299,7 @@ pub fn handle_mouse_event(app: &mut TuiApp, mouse: MouseEvent) -> Result<()> {
     if app.show_help || app.show_secret_modal || app.show_delete_modal || app.show_history_modal {
         if let MouseEventKind::Down(MouseButton::Left) = mouse.kind {
             if app.show_help {
-                app.show_help = false;
+                app.close_help();
             }
         }
         return Ok(());
@@ -308,6 +323,7 @@ pub fn handle_mouse_event(app: &mut TuiApp, mouse: MouseEvent) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tui::app::{SecretModalField, SecretModalMode};
     use crossterm::event::KeyEventState;
 
     fn key(code: KeyCode) -> KeyEvent {
@@ -1204,6 +1220,130 @@ mod tests {
         });
     }
 
+    fn ctrl(character: char) -> KeyEvent {
+        KeyEvent::new(KeyCode::Char(character), KeyModifiers::CONTROL)
+    }
+
+    /// Assert that the vault still holds only the seeded `KEEP_ME` secret at its first version.
+    fn assert_only_seed_is_stored(app: &crate::commands::App<'_>, tui_app: &TuiApp) {
+        assert_eq!(app.list(&tui_app.config).unwrap(), ["KEEP_ME"]);
+        assert_eq!(app.get(&tui_app.config, "KEEP_ME").unwrap(), b"keep-value");
+        let history = app.secret_history(&tui_app.config, "KEEP_ME").unwrap();
+        assert_eq!(history.len(), 1);
+    }
+
+    #[test]
+    fn ctrl_u_clears_only_the_focused_new_secret_name() {
+        with_unlocked_dashboard(&[("KEEP_ME", b"keep-value")], |app, tui_app| {
+            handle_key_event(tui_app, key(KeyCode::Char('n'))).unwrap();
+            // Clearing an already-empty field is harmless.
+            handle_key_event(tui_app, ctrl('u')).unwrap();
+            assert!(tui_app.show_secret_modal);
+            assert_eq!(tui_app.secret_modal_name, "");
+
+            type_chars(tui_app, "DRAFT_NAME");
+            handle_key_event(tui_app, key(KeyCode::Tab)).unwrap();
+            type_chars(tui_app, "draft-value");
+            handle_key_event(tui_app, shift_tab()).unwrap();
+            handle_key_event(tui_app, ctrl('u')).unwrap();
+
+            assert!(tui_app.show_secret_modal);
+            assert_eq!(tui_app.secret_modal_mode, SecretModalMode::New);
+            assert_eq!(tui_app.secret_modal_field, SecretModalField::Name);
+            assert_eq!(tui_app.secret_modal_name, "");
+            assert_eq!(tui_app.secret_modal_value.as_str(), "draft-value");
+            assert!(tui_app.secret_modal_masked);
+            assert_only_seed_is_stored(app, tui_app);
+
+            // Plain `u` is still typed into the focused field.
+            handle_key_event(tui_app, key(KeyCode::Char('u'))).unwrap();
+            assert_eq!(tui_app.secret_modal_name, "u");
+
+            handle_key_event(tui_app, key(KeyCode::Esc)).unwrap();
+            assert!(!tui_app.show_secret_modal);
+            assert_only_seed_is_stored(app, tui_app);
+        });
+    }
+
+    #[test]
+    fn ctrl_u_clears_only_the_focused_new_secret_value() {
+        with_unlocked_dashboard(&[("KEEP_ME", b"keep-value")], |app, tui_app| {
+            handle_key_event(tui_app, key(KeyCode::Char('n'))).unwrap();
+            type_chars(tui_app, "DRAFT_NAME");
+            handle_key_event(tui_app, key(KeyCode::Tab)).unwrap();
+            type_chars(tui_app, "draft-value");
+            handle_key_event(tui_app, ctrl('r')).unwrap();
+            handle_key_event(tui_app, ctrl('u')).unwrap();
+
+            assert!(tui_app.show_secret_modal);
+            assert_eq!(tui_app.secret_modal_field, SecretModalField::Value);
+            assert_eq!(tui_app.secret_modal_name, "DRAFT_NAME");
+            assert_eq!(tui_app.secret_modal_value.as_str(), "");
+            // The value stays revealed because Ctrl+U does not touch masking.
+            assert!(!tui_app.secret_modal_masked);
+            assert_only_seed_is_stored(app, tui_app);
+
+            // A second clear on the now-empty value is harmless.
+            handle_key_event(tui_app, ctrl('u')).unwrap();
+            assert!(tui_app.show_secret_modal);
+            assert_eq!(tui_app.secret_modal_value.as_str(), "");
+
+            handle_key_event(tui_app, key(KeyCode::Char('u'))).unwrap();
+            assert_eq!(tui_app.secret_modal_value.as_str(), "u");
+
+            handle_key_event(tui_app, key(KeyCode::Esc)).unwrap();
+            assert!(!tui_app.show_secret_modal);
+            assert_only_seed_is_stored(app, tui_app);
+        });
+    }
+
+    #[test]
+    fn ctrl_u_clears_edit_value_but_keeps_identity_and_vault_until_save() {
+        with_unlocked_dashboard(
+            &[("EXISTING", b"v1-value"), ("EXISTING", b"v2-value")],
+            |app, tui_app| {
+                handle_key_event(tui_app, key(KeyCode::Char('e'))).unwrap();
+                handle_key_event(tui_app, ctrl('u')).unwrap();
+
+                assert!(tui_app.show_secret_modal);
+                assert_eq!(tui_app.secret_modal_mode, SecretModalMode::Edit);
+                assert_eq!(tui_app.secret_modal_field, SecretModalField::Value);
+                assert_eq!(tui_app.secret_modal_name, "EXISTING");
+                assert_eq!(tui_app.secret_modal_value.as_str(), "");
+                assert!(tui_app.secret_modal_masked);
+
+                // Edit never clears the identity, even if focus were moved onto the name.
+                tui_app.secret_modal_field = SecretModalField::Name;
+                handle_key_event(tui_app, ctrl('u')).unwrap();
+                assert_eq!(tui_app.secret_modal_name, "EXISTING");
+                tui_app.secret_modal_field = SecretModalField::Value;
+
+                // Nothing reaches the vault before Save.
+                assert_eq!(app.get(&tui_app.config, "EXISTING").unwrap(), b"v2-value");
+                let history = app.secret_history(&tui_app.config, "EXISTING").unwrap();
+                assert_eq!(history.len(), 2);
+
+                handle_key_event(tui_app, key(KeyCode::Esc)).unwrap();
+                assert!(!tui_app.show_secret_modal);
+                assert_eq!(app.get(&tui_app.config, "EXISTING").unwrap(), b"v2-value");
+                let history = app.secret_history(&tui_app.config, "EXISTING").unwrap();
+                assert_eq!(history.len(), 2);
+                assert_eq!(tui_app.secrets[0].version, 2);
+
+                // Clearing, retyping and saving writes exactly one new version.
+                handle_key_event(tui_app, key(KeyCode::Char('e'))).unwrap();
+                handle_key_event(tui_app, ctrl('u')).unwrap();
+                type_chars(tui_app, "v3-value");
+                handle_key_event(tui_app, key(KeyCode::Enter)).unwrap();
+                assert!(!tui_app.show_secret_modal);
+                assert_eq!(app.get(&tui_app.config, "EXISTING").unwrap(), b"v3-value");
+                let history = app.secret_history(&tui_app.config, "EXISTING").unwrap();
+                assert_eq!(history.len(), 3);
+                assert_eq!(tui_app.secrets[0].version, 3);
+            },
+        );
+    }
+
     #[test]
     fn delete_modal_key_events() {
         let store = crate::store::Store::open_in_memory().unwrap();
@@ -1703,6 +1843,94 @@ mod tests {
             assert!(app.search_mode);
             assert_eq!(app.search_query, "api");
             assert_eq!(app.config.environment, "dev");
+        });
+    }
+
+    /// Redraw the theme picker on a 80x12 terminal, which shows five theme rows, and return the
+    /// rendered buffer so a test can check the highlighted theme is on screen.
+    fn draw_theme_picker(
+        terminal: &mut ratatui::Terminal<ratatui::backend::TestBackend>,
+        app: &TuiApp,
+    ) -> String {
+        terminal.draw(|f| crate::tui::ui::draw(f, app)).unwrap();
+        format!("{:?}", terminal.backend().buffer())
+    }
+
+    fn open_paged_theme_picker(app: &mut TuiApp) {
+        app.available_themes = (0..15)
+            .map(|i| {
+                let mut theme = crate::theme::Theme::nord();
+                theme.name = format!("custom-{i:02}");
+                theme
+            })
+            .collect();
+        app.selected_theme_index = 0;
+        app.preview_selected_theme();
+        app.show_theme_modal = true;
+    }
+
+    #[test]
+    fn theme_picker_page_keys_move_by_visible_page_and_clamp() {
+        with_unlocked_dashboard(&[], |_, tui_app| {
+            assert_eq!(tui_app.original_theme.name, "nord");
+            open_paged_theme_picker(tui_app);
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 12)).unwrap();
+            let content = draw_theme_picker(&mut terminal, tui_app);
+            assert!(content.contains("↓ more"));
+            assert_eq!(tui_app.theme_modal_page_size.get(), 5);
+
+            // 15 themes with five per page: two full pages, then a partial final page.
+            for expected in [5, 10, 14, 14] {
+                handle_key_event(tui_app, key(KeyCode::PageDown)).unwrap();
+                assert_eq!(tui_app.selected_theme_index, expected);
+                let name = format!("custom-{expected:02}");
+                assert_eq!(tui_app.current_theme.name, name);
+                assert!(draw_theme_picker(&mut terminal, tui_app).contains(&name));
+            }
+
+            for expected in [9, 4, 0, 0] {
+                handle_key_event(tui_app, key(KeyCode::PageUp)).unwrap();
+                assert_eq!(tui_app.selected_theme_index, expected);
+                let name = format!("custom-{expected:02}");
+                assert_eq!(tui_app.current_theme.name, name);
+                assert!(draw_theme_picker(&mut terminal, tui_app).contains(&name));
+            }
+            assert!(tui_app.show_theme_modal);
+
+            // Escape after paging restores the theme that was active when the picker opened.
+            handle_key_event(tui_app, key(KeyCode::PageDown)).unwrap();
+            assert_eq!(tui_app.current_theme.name, "custom-05");
+            handle_key_event(tui_app, key(KeyCode::Esc)).unwrap();
+            assert!(!tui_app.show_theme_modal);
+            assert_eq!(tui_app.current_theme.name, "nord");
+        });
+    }
+
+    #[test]
+    fn theme_picker_enter_after_paging_applies_highlighted_theme() {
+        with_unlocked_dashboard(&[], |_, tui_app| {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let isolated_config = temp_dir.path().join("config.toml");
+            tui_app.config_path = Some(isolated_config.clone());
+
+            open_paged_theme_picker(tui_app);
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 12)).unwrap();
+            draw_theme_picker(&mut terminal, tui_app);
+
+            handle_key_event(tui_app, key(KeyCode::PageDown)).unwrap();
+            handle_key_event(tui_app, key(KeyCode::PageDown)).unwrap();
+            handle_key_event(tui_app, key(KeyCode::PageUp)).unwrap();
+            assert_eq!(tui_app.selected_theme_index, 5);
+            handle_key_event(tui_app, key(KeyCode::Enter)).unwrap();
+
+            assert!(!tui_app.show_theme_modal);
+            assert_eq!(tui_app.current_theme.name, "custom-05");
+            let loaded = crate::remote::config::GlobalConfig::load_from(&isolated_config)
+                .unwrap()
+                .unwrap();
+            assert_eq!(loaded.theme.as_deref(), Some("custom-05"));
         });
     }
 }

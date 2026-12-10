@@ -13,7 +13,7 @@ import { VaultApp } from "./VaultApp";
 // Minimal path routing (no router dependency):
 //   /app            → the vault app (login → unlock → view secrets)
 //   /cloud          → Cloud billing, recovery and export controls (no vault unlock)
-//   /s/:token       → the share recipient page (no account)
+//   /s/:token       → the share recipient page (no account; one trailing slash is accepted)
 //   /auth/callback  → the post-OAuth landing (SPA; the API endpoints are proxied elsewhere)
 //   /<guide-slug>   → an indexable guide page (see web/src/seo/pages.ts)
 //   / and the rest  → the landing page (the anonymous marketing surface)
@@ -34,7 +34,7 @@ function route():
   if (path === "/cloud" || path === "/cloud/") {
     return { name: "account" };
   }
-  const share = /^\/s\/([^/]+)$/.exec(path);
+  const share = /^\/s\/([^/]+)\/?$/.exec(path);
   if (share !== null) {
     let token: string;
     try {

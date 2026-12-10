@@ -1,0 +1,156 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Sotto\n"
+"POT-Creation-Date: 1970-01-01 00:00+0000\n"
+"PO-Revision-Date: 2026-12-08 00:00+0000\n"
+"Last-Translator: Sotto contributors\n"
+"Language-Team: pt-BR\n"
+"Language: pt-BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#: src/SUMMARY.md src/CLI-SCRIPTING.md
+msgid "CLI scripting and exit status"
+msgstr "Como usar a CLI em scripts e interpretar os códigos de saída"
+
+#: src/CLI-SCRIPTING.md
+msgid "This reference describes the current CLI behaviour. The Sotto error mapping lives in [`Error::exit_code`](crates/cli/src/error.rs); argument parsing and process execution are handled in [`main.rs`](crates/cli/src/main.rs)."
+msgstr "Esta referência descreve o comportamento atual da CLI. A função [`Error::exit_code`](crates/cli/src/error.rs) associa os erros do Sotto aos códigos de saída. A análise dos argumentos e a execução de processos ficam em [`main.rs`](crates/cli/src/main.rs)."
+
+#: src/CLI-SCRIPTING.md
+msgid "Sotto exit codes"
+msgstr "Códigos de saída do Sotto"
+
+#: src/CLI-SCRIPTING.md
+msgid "For commands handled by Sotto itself, use the process status to distinguish broad error categories. Several causes share a code, so a code does not identify one exact failure."
+msgstr "Quando o próprio Sotto executa um comando, o código de saída do processo indica a categoria geral do erro. Como várias causas têm o mesmo código, consulte o diagnóstico para identificar a falha específica."
+
+#: src/CLI-SCRIPTING.md
+msgid "Code"
+msgstr "Código"
+
+#: src/CLI-SCRIPTING.md
+msgid "Meaning"
+msgstr "Significado"
+
+#: src/CLI-SCRIPTING.md
+msgid "0"
+msgstr "0"
+
+#: src/CLI-SCRIPTING.md
+msgid "The command completed without an error. This includes help/version output and some cancelled interactive prompts; it does not necessarily mean data changed."
+msgstr "O comando terminou sem erro. Isso inclui exibir a ajuda ou a versão e cancelar algumas solicitações interativas. Os dados podem ter permanecido inalterados."
+
+#: src/CLI-SCRIPTING.md
+msgid "1"
+msgstr "1"
+
+#: src/CLI-SCRIPTING.md
+msgid "Invalid input or configuration, an identity that is already initialised, or a quota/feature-gate rejection."
+msgstr "A entrada ou a configuração é inválida, a identidade já foi inicializada ou a operação foi recusada por causa de uma cota ou de um recurso não habilitado."
+
+#: src/CLI-SCRIPTING.md
+msgid "2"
+msgstr "2"
+
+#: src/CLI-SCRIPTING.md
+msgid "Command-line usage or missing-argument errors. Bare `sotto` also exits with 2 in a non-interactive session and prints help to stderr."
+msgstr "O comando foi usado incorretamente ou faltou um argumento obrigatório. Em uma sessão não interativa, executar `sotto` sem argumentos também retorna 2 e exibe a ajuda na saída de erro padrão (stderr)."
+
+#: src/CLI-SCRIPTING.md
+msgid "3"
+msgstr "3"
+
+#: src/CLI-SCRIPTING.md
+msgid "No project configuration (`sotto.toml`) was found, or a requested project, environment or secret was not found."
+msgstr "Não foi possível encontrar a configuração do projeto (`sotto.toml`) ou o projeto, ambiente ou segredo solicitado."
+
+#: src/CLI-SCRIPTING.md
+msgid "4"
+msgstr "4"
+
+#: src/CLI-SCRIPTING.md
+msgid "The store is locked, no identity is set up, or a cryptographic operation failed."
+msgstr "O armazenamento está bloqueado, nenhuma identidade foi configurada ou uma operação criptográfica falhou."
+
+#: src/CLI-SCRIPTING.md
+msgid "5"
+msgstr "5"
+
+#: src/CLI-SCRIPTING.md
+msgid "Storage, I/O, OS keychain, network/transport or server errors; a forbidden action; a legacy login response incompatible with the CLI; or an unavailable optional server capability."
+msgstr "Erro de armazenamento, de entrada e saída, do chaveiro do sistema operacional, de rede, de transporte ou do servidor. Esse código também pode indicar uma ação proibida, uma resposta de login antiga e incompatível com a CLI ou um recurso opcional indisponível no servidor."
+
+#: src/CLI-SCRIPTING.md
+msgid "6"
+msgstr "6"
+
+#: src/CLI-SCRIPTING.md
+msgid "A concurrent-modification conflict."
+msgstr "Houve um conflito entre alterações simultâneas."
+
+#: src/CLI-SCRIPTING.md
+msgid "7"
+msgstr "7"
+
+#: src/CLI-SCRIPTING.md
+msgid "Hosted Cloud eligibility is required, or the server rate-limited the request."
+msgstr "A operação exige que a conta atenda aos requisitos do Sotto Cloud ou o servidor limitou a taxa de requisições."
+
+#: src/CLI-SCRIPTING.md
+msgid "Normal argument-parser usage errors exit with 2; explicitly requesting `--help` or `--version` succeeds with 0. Commands that offer interactive selection require arguments in scripts rather than opening a picker when prompting is unavailable."
+msgstr "Erros de uso detectados na análise dos argumentos normalmente retornam 2. Pedir explicitamente `--help` ou `--version` retorna 0. Se o comando costuma abrir um seletor interativo, passe os argumentos no script quando não for possível solicitar uma escolha ao usuário."
+
+#: src/CLI-SCRIPTING.md
+msgid "Runtime errors returned to the CLI's main handler are printed to stderr as `error: <diagnostic>`. Argument-parser diagnostics also use stderr for usage errors; explicit help/version output uses stdout. Other warnings and progress messages may appear on stderr even when the command succeeds."
+msgstr "O manipulador principal da CLI escreve os erros de execução em stderr no formato `error: <diagnostic>`. O analisador de argumentos também escreve em stderr quando há erro de uso. Quando você pede a ajuda ou a versão, a resposta vai para a saída padrão (stdout). Avisos e mensagens de progresso podem aparecer em stderr mesmo quando o comando termina com sucesso."
+
+#: src/CLI-SCRIPTING.md
+msgid "Keep diagnostics available for troubleshooting errors that share a code, but do not parse their human-readable wording as a stable machine protocol. Where a command provides `--json`, use that for its documented structured output; it does not replace checking the process status."
+msgstr "Guarde os diagnósticos para investigar erros que compartilham um código. O texto dessas mensagens pode mudar, então evite basear a lógica do script nele. Quando um comando oferecer `--json`, use essa opção para obter a saída estruturada documentada e verifique também o código de saída do processo."
+
+#: src/CLI-SCRIPTING.md
+msgid "Capture the status immediately"
+msgstr "Como capturar o código de saída imediatamente"
+
+#: src/CLI-SCRIPTING.md
+msgid "This POSIX shell example lists environment metadata and discards stdout. It does not request secret values or enable plaintext output. It expects an existing Sotto project and whatever local access the command normally requires."
+msgstr "Este exemplo para shell POSIX lista os metadados dos ambientes e descarta stdout. Ele não solicita os valores dos segredos nem habilita a saída em texto simples. É preciso ter um projeto do Sotto já configurado e o acesso local que o comando normalmente exige."
+
+#: src/CLI-SCRIPTING.md
+msgid "Capture `$?` before running another command, which would replace it. The `if` form also allows the failure to be handled when the surrounding script uses `set -e`. Avoid `if ! sotto ...; then status=$?; fi`: inside that branch, `$?` is the status of the negation, not the original command."
+msgstr "Guarde `$?` antes de executar outro comando, pois esse comando substituirá o valor. A estrutura `if` permite tratar a falha mesmo quando o script usa `set -e`. Evite `if ! sotto ...; then status=$?; fi`: dentro desse bloco, `$?` contém o resultado da negação e o código de saída original se perde."
+
+#: src/CLI-SCRIPTING.md
+msgid "Do not retry automatically solely because the status is 5 or 7. Code 5 includes permission and local storage errors as well as transport failures; code 7 includes eligibility failures as well as rate limiting. Choose recovery from the operation and its diagnostic, with an explicit retry policy where appropriate."
+msgstr "Um código de saída 5 ou 7, por si só, não justifica uma nova tentativa automática. O código 5 abrange erros de permissão e de armazenamento local, além de falhas de transporte. O código 7 pode indicar tanto uma restrição de acesso ao serviço quanto um limite na taxa de requisições. Decida como proceder com base na operação e no diagnóstico. Se fizer sentido tentar novamente, defina uma política explícita para isso."
+
+#: src/CLI-SCRIPTING.md
+msgid "`sotto run` and the launched program"
+msgstr "`sotto run` e o programa iniciado"
+
+#: src/CLI-SCRIPTING.md
+msgid "`sotto run -- <command> [args...]` first prepares the secret environment and launches the requested program. Configuration, unlock, environment preparation and launch failures still use Sotto's mapping above. For example, an I/O error while launching the program maps to 5."
+msgstr "O comando `sotto run -- <command> [args...]` prepara o ambiente com os segredos e inicia o programa solicitado. Falhas na configuração, no desbloqueio, na preparação do ambiente ou na inicialização do programa seguem a tabela de códigos do Sotto acima. Por exemplo, um erro de entrada e saída ao iniciar o programa retorna 5."
+
+#: src/CLI-SCRIPTING.md
+msgid "Once the program launches, its exit behaviour takes precedence:"
+msgstr "Depois que o programa inicia, o resultado depende de como ele termina:"
+
+#: src/CLI-SCRIPTING.md
+msgid "**Unix:** Sotto replaces its process with the program using `exec`. The program's status and signal behaviour pass through. If `exec` fails, Sotto reports the launch error instead. Do not assume a universal numeric encoding for signal termination; the observing shell or process API determines how it is represented."
+msgstr "**Unix:** o Sotto usa `exec` para substituir seu próprio processo pelo programa. Isso preserva o código de saída e o comportamento do programa diante de sinais. Se `exec` falhar, o Sotto informa o erro de inicialização. Quando um sinal encerra o programa, a representação numérica depende do shell ou da API de processos que observa o encerramento."
+
+#: src/CLI-SCRIPTING.md
+msgid "**Other platforms:** Sotto starts the program, waits for it and exits with its numeric status. If the process API supplies no numeric status, the current implementation falls back to 1. A spawn/wait I/O failure is reported as a Sotto error."
+msgstr "**Outras plataformas:** o Sotto inicia o programa, espera que ele termine e sai com o código numérico retornado. Se a API de processos não fornecer um código numérico, a implementação atual retorna 1. Uma falha de entrada e saída ao iniciar o processo ou aguardar seu término é informada como erro do Sotto."
+
+#: src/CLI-SCRIPTING.md
+msgid "For example, in a configured and accessible project on a system with `sh`:"
+msgstr "Por exemplo, em um projeto configurado e acessível em um sistema com `sh`:"
+
+#: src/CLI-SCRIPTING.md
+msgid "After a successful launch, 42 is the program's status, not an undocumented Sotto error category. A program may also return 1-7 for its own reasons. The number alone cannot tell you whether Sotto failed before launch or the program returned that number. Keep this distinction when handling failures in build scripts and CI jobs."
+msgstr "Se o programa iniciar com sucesso, 42 é o código de saída dele. Não existe uma categoria de erro do Sotto com esse número. Um programa também pode retornar códigos de 1 a 7 por motivos próprios. Só pelo número não dá para saber se o Sotto falhou antes de iniciar o programa ou se o próprio programa retornou aquele código. Leve isso em conta ao tratar falhas em scripts de build e tarefas de CI."
