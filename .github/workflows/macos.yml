@@ -1,0 +1,118 @@
+name: macOS
+
+# Hosted macOS arm64 runners are often short of capacity. A job can wait about fifteen minutes and
+# then be cancelled without ever starting, which in the pull request gate failed changes whose
+# tests had all passed. The macOS jobs therefore run here, after merge, where a missing runner
+# only means the next run tries again. A macOS test failure opens an issue instead of blocking.
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Nightly, so a run that never got a runner is retried even on a day with nothing merged. An
+    # odd minute, away from the other scheduled workflows, because GitHub delays and can drop runs
+    # queued at the top of the hour.
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core-platform:
+    name: Core codec (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: Core tests
+        run: cargo test -p sotto-core --all-targets
+
+  action-consumer:
+    name: action consumer (macos-latest)
+    uses: ./.github/workflows/action-consumer.yml
+    with:
+      os: macos-latest
+
+  report:
+    name: report macOS test failures
+    needs: [core-platform, action-consumer]
+    # Only a run on main says anything about main, so a manual run on another branch must neither
+    # open nor close the alert.
+    if: always() && github.repository == 'getsotto/sotto' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      issues: write
+    # One report at a time, so two runs finishing together cannot both open an issue.
+    concurrency:
+      group: macos-report
+      cancel-in-progress: false
+    steps:
+      - name: Open, update or close the alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # gh resolves the repository from a git remote and ignores GITHUB_REPOSITORY. This job
+          # does not check out the tree, so name the repository explicitly.
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          REPORT_JOB: report macOS test failures
+          LABEL: macos-alert
+          TITLE: macOS tests are failing on main
+          COMMIT: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          # The Actions API can publish job conclusions a little after `needs` lets this job
+          # start, so wait for every macOS job to have one before reading them.
+          for delay in 2 4 8 16 32 64 0; do
+            jobs="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" --jq '.jobs')"
+            jobs="$(jq --arg report "$REPORT_JOB" '[.[] | select(.name != $report)]' <<<"$jobs")"
+            pending="$(jq '[.[] | select(.conclusion == null)] | length' <<<"$jobs")"
+            if [ "$pending" -eq 0 ]; then
+              break
+            fi
+            if [ "$delay" -eq 0 ]; then
+              echo "GitHub did not publish every macOS job conclusion in time" >&2
+              exit 1
+            fi
+            sleep "$delay"
+          done
+
+          # A job GitHub cancelled before any runner picked it up has no runner name and no steps.
+          # That says nothing about the code, so only a job that ran and did not pass is a failure.
+          failed="$(jq -r '.[]
+            | select(.conclusion != "success" and ((.runner_name // "") != "" or (.steps | length) > 0))
+            | "- \(.name)"' <<<"$jobs")"
+          unstarted="$(jq -r '.[]
+            | select(.conclusion != "success" and (.runner_name // "") == "" and (.steps | length) == 0)
+            | .name' <<<"$jobs")"
+
+          if [ -n "$failed" ]; then
+            # Identify our own alert by label, which only this job applies. --force makes creating
+            # the label idempotent, so the workflow carries its own dependency.
+            gh label create "$LABEL" --force \
+              --color B60205 --description "Raised automatically when macOS tests fail on main"
+            body="$(printf 'These macOS jobs failed on %s:\n\n%s\n\nSee [this run](%s).' \
+              "$COMMIT" "$failed" "$RUN_URL")"
+            existing="$(gh issue list --state open --label "$LABEL" \
+              --json number --jq '.[0].number // empty')"
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --body "$body"
+            else
+              gh issue create --title "$TITLE" --label "$LABEL" --body "$body"
+            fi
+          elif [ -n "$unstarted" ]; then
+            # Leave any open alert as it is: macOS has not been shown to pass again.
+            echo "::notice::No runner picked up $(paste -sd, - <<<"$unstarted"). The next run will try again."
+          else
+            # Close every open alert, not only the newest. Tolerate the label not existing yet,
+            # since a healthy repository may never have created it.
+            open_alerts="$(gh issue list --state open --label "$LABEL" \
+              --json number --jq '.[].number' 2>/dev/null || true)"
+            for number in $open_alerts; do
+              gh issue close "$number" --comment "macOS tests pass again on $COMMIT in [this run]($RUN_URL)."
+            done
+          fi
