@@ -13,7 +13,9 @@ import importlib.machinery
 import importlib.util
 import io
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -397,6 +399,84 @@ class Rendering(unittest.TestCase):
         out = page.render(model, dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc))
         self.assertIn("Status unknown", out)
         self.assertNotIn("All systems operational", out)
+
+
+class CommandLine(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+        self.summary = self.root / "summary.json"
+        self.summary.write_text('{"components": []}', encoding="utf-8")
+        self.out = self.root / "site"
+        self.page = self.out / "index.html"
+
+    def run_builder(self, *args):
+        return subprocess.run(
+            [sys.executable, str(ROOT / "scripts/build-status"),
+             "--summary", str(self.summary), "--out", str(self.out), *args],
+            capture_output=True, text=True, check=False,
+        )
+
+    def test_missing_incidents_file_preserves_existing_page(self):
+        self.out.mkdir()
+        previous = b"previous status page\n"
+        self.page.write_bytes(previous)
+        missing = self.root / "missing incidents.json"
+        result = self.run_builder("--incidents", str(missing))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(missing), result.stderr)
+        self.assertEqual(self.page.read_bytes(), previous)
+
+    def test_missing_incidents_file_does_not_create_output(self):
+        missing = self.root / "missing.json"
+        result = self.run_builder("--incidents", str(missing))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(missing), result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_incidents_path_that_is_a_directory_is_rejected(self):
+        directory = self.root / "incidents"
+        directory.mkdir()
+        result = self.run_builder("--incidents", str(directory))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(directory), result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_omitting_incidents_keeps_the_optional_default(self):
+        result = self.run_builder()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = self.page.read_text(encoding="utf-8")
+        self.assertIn("No incidents in the last 90 days", rendered)
+        self.assertNotIn("The incident log could not be read", rendered)
+
+    def test_empty_incidents_file_is_a_measured_empty_log(self):
+        incidents = self.root / "incidents.json"
+        incidents.write_text("[]", encoding="utf-8")
+        result = self.run_builder("--incidents", str(incidents))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = self.page.read_text(encoding="utf-8")
+        self.assertIn("No incidents in the last 90 days", rendered)
+        self.assertNotIn("The incident log could not be read", rendered)
+
+    def test_unavailable_incidents_mode_still_renders_notice(self):
+        result = self.run_builder("--incidents-unavailable")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = self.page.read_text(encoding="utf-8")
+        self.assertIn("The incident log could not be read", rendered)
+        self.assertNotIn("No incidents in the last 90 days", rendered)
+
+    def test_supplied_incidents_are_still_rendered(self):
+        incidents = self.root / "incidents.json"
+        incidents.write_text(
+            '[{"title": "Fixture outage", "state": "OPEN", '
+            '"createdAt": "2026-09-08T10:00:00Z"}]', encoding="utf-8",
+        )
+        result = self.run_builder("--incidents", str(incidents))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rendered = self.page.read_text(encoding="utf-8")
+        self.assertIn("Fixture outage", rendered)
+        self.assertNotIn("No incidents in the last 90 days", rendered)
 
 
 if __name__ == "__main__":

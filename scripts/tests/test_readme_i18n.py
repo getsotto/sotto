@@ -43,6 +43,20 @@ TRANSLATION = SOURCE.replace("# Title", "# Título").replace(
 
 
 class HelperTest(unittest.TestCase):
+    def test_installation_link_mapping_preserves_examples_and_english_links(self):
+        link = "[guide](INSTALLING.md)"
+        examples = f"\n\n`{link}`\n\n```md\n{link}\n```"
+        self.assertEqual(checker.localise_links(link + examples, "README.es.md"),
+                         "[guide](INSTALLING.es.md)" + examples)
+        self.assertEqual(checker.localise_links(link + examples, "README.md"), link + examples)
+
+    def test_installation_link_to_wrong_readme_section_fails(self):
+        errors = checker.check_translation(
+            "[Install](README.md#install)", "[Instalación](README.es.md#otro)",
+            "INSTALLING.es.md", "INSTALLING.md",
+        )
+        self.assertIn("INSTALLING.es.md: link destinations differ from INSTALLING.md", errors)
+
     def test_identical_translation_passes(self):
         self.assertEqual(checker.check_translation(SOURCE, TRANSLATION, "T"), [])
 
@@ -109,14 +123,63 @@ class HelperTest(unittest.TestCase):
             checker.fenced_blocks("```sh\nnever closed\n")
 
 
+class MissingGuideTest(unittest.TestCase):
+    """A guide linked from every README must exist."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        for path in ROOT.rglob("*.md"):
+            destination = self.tmp / path.relative_to(ROOT)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, destination)
+        for name in (checker.SOURCE,) + checker.TRANSLATIONS:
+            text = (ROOT / name).read_text(encoding="utf-8")
+            (self.tmp / name).write_text(text + "\n[Guide](MISSING-GUIDE.md#setup)\n", encoding="utf-8")
+
+    def test_missing_guide_names_each_readme_and_path(self):
+        errors = checker.check_root(self.tmp)
+        for name in (checker.SOURCE,) + checker.TRANSLATIONS:
+            self.assertIn(f"{name}: linked guide not found: MISSING-GUIDE.md", errors)
+
+    def test_command_exits_nonzero_for_missing_guide(self):
+        out = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/check-readme-i18n"), "--root", str(self.tmp)],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("README.fr.md: linked guide not found: MISSING-GUIDE.md", out.stdout)
+
+    def test_creating_the_guide_passes_again(self):
+        self.assertNotEqual(checker.check_root(self.tmp), [])
+        (self.tmp / "MISSING-GUIDE.md").write_text("# Guide\n", encoding="utf-8")
+        self.assertEqual(checker.check_root(self.tmp), [])
+
+    def test_links_in_fences_urls_and_fragments_are_ignored(self):
+        text = "[a](https://example.com/x.md) [b](#top)\n```md\n[c](nope.md)\n```\n"
+        self.assertEqual(checker.missing_local_guides(text, self.tmp), [])
+
+    def test_inline_code_and_percent_encoding(self):
+        (self.tmp / "my g.md").write_text("x", encoding="utf-8")
+        text = "`[a](nope.md)` [b](my%20g.md)"
+        self.assertEqual(checker.missing_local_guides(text, self.tmp), [])
+
+    def test_fragment_is_stripped_before_checking(self):
+        (self.tmp / "docs").mkdir(exist_ok=True)
+        (self.tmp / "docs/guide.md").write_text("x", encoding="utf-8")
+        self.assertEqual(checker.missing_local_guides("[g](docs/guide.md#setup)", self.tmp), [])
+
+
 class UnclosedFenceTest(unittest.TestCase):
     """An unmatched fence is a validation message, not a traceback."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        for name in (checker.SOURCE,) + checker.TRANSLATIONS:
-            shutil.copy(ROOT / name, self.tmp / name)
+        for path in ROOT.rglob("*.md"):
+            destination = self.tmp / path.relative_to(ROOT)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, destination)
         self.assertEqual(checker.check_root(self.tmp), [])
 
     def append_fence(self, name):
