@@ -546,6 +546,7 @@ export function VaultView({
         Everything you can decrypt on this device. Names are metadata; values stay sealed until you
         reveal them.
       </p>
+      <p><a href="/cloud">Manage Cloud billing and recovery</a></p>
       {error !== null && <p role="alert">{error}</p>}
       <div role="status" aria-live="polite" aria-atomic="true">
         {notice !== null && <p className="notice">{notice}</p>}

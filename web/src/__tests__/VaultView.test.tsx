@@ -1570,4 +1570,18 @@ describe("VaultView empty states", () => {
       await screen.findByText("No environments are available in this project."),
     ).toBeInTheDocument();
   });
+
+  it("keeps the Cloud billing and recovery link available with no projects or organisations", async () => {
+    vi.resetAllMocks();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([]);
+    vi.mocked(api.fetchProjects).mockResolvedValue([]);
+    renderVault();
+
+    expect(
+      await screen.findByText(/No synced projects are available for this account/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Manage Cloud billing and recovery" }),
+    ).toHaveAttribute("href", "/cloud");
+  });
 });
