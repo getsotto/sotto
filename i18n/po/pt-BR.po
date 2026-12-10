@@ -1,0 +1,1060 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Sotto\n"
+"POT-Creation-Date: 1970-01-01 00:00+0000\n"
+"PO-Revision-Date: 2026-12-08 00:00+0000\n"
+"Last-Translator: Sotto contributors\n"
+"Language-Team: pt-BR\n"
+"Language: pt-BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#: src/SUMMARY.md src/README.md
+msgid "Sotto"
+msgstr "Sotto"
+
+#: src/README.md
+msgid "[English](README.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Português (BR)](README.pt-BR.md)"
+msgstr "[English](README.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Português (BR)](README.pt-BR.md)"
+
+#: src/README.md
+msgid "_Translation of [README.md](README.md). The English original is authoritative._"
+msgstr "_Tradução para o português (Brasil) do [README.md](README.md). O texto original em inglês é a versão oficial e prevalece em caso de divergência._"
+
+#: src/README.md
+msgid "Open-source, zero-knowledge secret manager and end-to-end encrypted secret sync for developer teams. Stop Slacking your `.env`."
+msgstr "Gerenciador de segredos de código aberto com conhecimento zero e sincronização criptografada de ponta a ponta para equipes de desenvolvimento. Pare de enviar seu `.env` pelo Slack."
+
+#: src/README.md
+msgid "\\[!WARNING\\] Sotto is pre-1.0 and has **not** had a third-party cryptographic audit. It works end to end, but should not yet be trusted with critical production secrets. See [SECURITY.md](SECURITY.md)."
+msgstr "\\[!WARNING\\] O Sotto é pré-1.0 e **não** passou por uma auditoria criptográfica de terceiros. Funciona de ponta a ponta, mas você ainda não deve confiar a ele segredos críticos de produção. Consulte [SECURITY.md](SECURITY.md)."
+
+#: src/README.md
+msgid "Sotto is built around one Rust crypto implementation shared by the native CLI and the browser client through WebAssembly. The server stores and synchronises encrypted data without ever receiving plaintext secrets or usable keys."
+msgstr "O Sotto se baseia em uma única implementação criptográfica em Rust compartilhada pela CLI nativa e pelo cliente do navegador via WebAssembly. O servidor armazena e sincroniza dados criptografados sem nunca receber segredos em texto puro nem chaves utilizáveis."
+
+#: src/README.md
+msgid "Ways to run Sotto"
+msgstr "Formas de usar o Sotto"
+
+#: src/README.md
+msgid "Sotto is one open-source product that you can run three ways. Whichever you choose, the server only ever stores ciphertext."
+msgstr "O Sotto é um único produto de código aberto que você pode usar de três formas. Seja qual for a sua escolha, o servidor só armazena texto cifrado."
+
+#: src/README.md
+msgid "Mode"
+msgstr "Modo"
+
+#: src/README.md
+msgid "What you get"
+msgstr "O que você recebe"
+
+#: src/README.md
+msgid "Local"
+msgstr "Local"
+
+#: src/README.md
+msgid "The CLI and an encrypted vault on your own machine. No account and no server."
+msgstr "A CLI e um cofre criptografado na sua própria máquina. Sem conta e sem servidor."
+
+#: src/README.md
+msgid "Self-hosted"
+msgstr "Auto-hospedado"
+
+#: src/README.md
+msgid "The same Apache-2.0 server on infrastructure you operate. It applies no plan limits and no hosted-service checks; see [Self-hosting](#self-hosting)."
+msgstr "O mesmo servidor Apache-2.0 em uma infraestrutura que você opera. Ele não aplica limites de plano nem verificações do serviço hospedado; consulte [Auto-hospedagem](#auto-hospedagem)."
+
+#: src/README.md
+msgid "Sotto Cloud"
+msgstr "Sotto Cloud"
+
+#: src/README.md
+msgid "The server Sotto operates at [getsotto.co.uk](https://getsotto.co.uk), for when you would rather not run one. `sotto login` uses it by default. Plans and limits are on the [pricing page](https://getsotto.co.uk/#pricing), and service status is at [status.getsotto.co.uk](https://status.getsotto.co.uk)."
+msgstr "O servidor que o Sotto opera em [getsotto.co.uk](https://getsotto.co.uk), para quando você prefere não manter um. `sotto login` usa esse servidor por padrão. Os planos e limites estão na [página de preços](https://getsotto.co.uk/#pricing), e o status do serviço em [status.getsotto.co.uk](https://status.getsotto.co.uk)."
+
+#: src/README.md
+msgid "You can start locally and add a server later: after `sotto login`, `sotto push` uploads the active environment as it stands."
+msgstr "Você pode começar localmente e adicionar um servidor depois: após `sotto login`, `sotto push` envia o ambiente ativo do jeito que está."
+
+#: src/README.md
+msgid "Current status"
+msgstr "Status atual"
+
+#: src/README.md
+msgid "The end-to-end flow works: encrypt locally, sync ciphertext, decrypt on another device or in the browser, and share a single secret via a one-time link. Teams work end to end too: organisations with roles, per-member environment grants, key rotation on member removal, machine tokens for CI, an organisation audit log, and an account reset for a lost Emergency Kit."
+msgstr "O fluxo de ponta a ponta funciona: criptografe localmente, sincronize texto cifrado, descriptografe em outro dispositivo ou no navegador e compartilhe um único segredo com um link de uso único. Equipes também funcionam de ponta a ponta: organizações com papéis, concessões de ambiente por membro, rotação de chaves ao remover um membro, tokens de máquina para CI, um log de auditoria da organização e a redefinição da conta em caso de perda do Emergency Kit."
+
+#: src/README.md
+msgid "Component"
+msgstr "Componente"
+
+#: src/README.md
+msgid "Available now"
+msgstr "Disponível agora"
+
+#: src/README.md
+msgid "Crypto core"
+msgstr "Núcleo criptográfico"
+
+#: src/README.md
+msgid "KDF, XChaCha20-Poly1305 AEAD + AAD, key wrapping, X25519 sealed-box grants, the environment vault hierarchy, data-key rewrap (rotation), share-link crypto, and key encoding - with native↔WASM golden vectors, codec fuzzing, and Kani proofs for envelope-header and key-symbol parsing"
+msgstr "KDF, AEAD XChaCha20-Poly1305 + AAD, encapsulamento de chaves, concessões via sealed box X25519, a hierarquia de cofres de ambiente, reencapsulamento de chaves de dados (rotação), criptografia de links de compartilhamento e codificação de chaves, com vetores de referência nativo↔WASM, fuzzing dos codecs e provas Kani para a análise de cabeçalhos de envelope e de símbolos de chave"
+
+#: src/README.md
+msgid "CLI"
+msgstr "CLI"
+
+#: src/README.md
+msgid "Local secrets (`init`, `set`, `get`, `ls`, `rm`, `import`, `export`, `run`), environments (`env ls/use/diff/copy`), an interactive dashboard, `login`/`push`/`pull` sync, new-device `setup`, `history` and `rollback`, one-time links (`share`, `shares ls/revoke`); teams: `org create/ls/invite/members/remove/plan/audit`, `grant`, `clone`, `rotate`, expiring machine `token create/ls/revoke` (with `SOTTO_TOKEN` mode for CI); `status`, `cloud status`, lost-kit `reset`, themes, and shell completions"
+msgstr "Segredos locais (`init`, `set`, `get`, `ls`, `rm`, `import`, `export`, `run`), ambientes (`env ls/use/diff/copy`), um painel interativo, sincronização `login`/`push`/`pull`, `setup` para novos dispositivos, `history` e `rollback`, links de uso único (`share`, `shares ls/revoke`); equipes: `org create/ls/invite/members/remove/plan/audit`, `grant`, `clone`, `rotate`, `token create/ls/revoke` de máquina com expiração (com modo `SOTTO_TOKEN` para CI); `status`, `cloud status`, `reset` para kit de emergência perdido, temas e autocompletar do shell"
+
+#: src/README.md
+msgid "Server"
+msgstr "Servidor"
+
+#: src/README.md
+msgid "OAuth login + sessions, account + snapshot sync (versioned writes, ETag), orgs + memberships + roles, per-member vault-key grants, transactional key rotation, expiring machine tokens, secret history, an organisation audit log, opt-in organisation deletion with a recovery window, account reset, and one-time links - ciphertext only. A Sotto Cloud deployment also enforces plan limits and can bill through Stripe"
+msgstr "Login OAuth + sessões, sincronização de conta + snapshots (escritas versionadas, ETag), organizações + membros + papéis, concessões de chaves de cofre por membro, rotação transacional de chaves, tokens de máquina com expiração, histórico de segredos, um log de auditoria da organização, exclusão opcional de organizações com um período de recuperação, redefinição de conta e links de uso único - apenas texto cifrado. Uma implantação do Sotto Cloud também aplica limites de plano e pode cobrar via Stripe"
+
+#: src/README.md
+msgid "Web"
+msgstr "Web"
+
+#: src/README.md
+msgid "A landing page and guides; the vault at `/app`, which unlocks in the browser to browse, search, reveal, and copy secrets, create one-time links, share an environment with a member, and rotate an environment key; a team panel with organisations, members, email invites, the plan, the audit log, and organisation deletion; the one-time link recipient page; and a Sotto Cloud account page at `/cloud`"
+msgstr "Uma página inicial e guias; o cofre em `/app`, que é desbloqueado no navegador para navegar, buscar, mostrar e copiar segredos, criar links de uso único, compartilhar um ambiente com um membro e rotacionar a chave de um ambiente; um painel de equipe com organizações, membros, convites por e-mail, o plano, o log de auditoria e a exclusão de organizações; a página de recebimento de links de uso único; e uma página de conta do Sotto Cloud em `/cloud`"
+
+#: src/README.md
+msgid "Install"
+msgstr "Instalação"
+
+#: src/README.md
+msgid "Prebuilt, signed binaries for macOS (Apple Silicon + Intel), Linux (x86_64 + ARM64), and Windows x86_64:"
+msgstr "Binários pré-compilados e assinados para macOS (Apple Silicon + Intel), Linux (x86_64 + ARM64) e Windows x86_64:"
+
+#: src/README.md
+msgid "The installer verifies the archive's SHA-256 checksum - and its Sigstore signature, when `cosign` is installed - before installing (`~/.local/bin` on macOS/Linux, `%LOCALAPPDATA%\\sotto\\bin` on Windows). Prefer to look first? Grab an archive from the [releases page](https://github.com/getsotto/sotto/releases) and verify it manually per [SECURITY.md](SECURITY.md), or build from source (see [Developing](#developing))."
+msgstr "O instalador verifica a soma de verificação SHA-256 do arquivo compactado, e sua assinatura Sigstore quando `cosign` está instalado, antes de instalar (`~/.local/bin` no macOS/Linux, `%LOCALAPPDATA%\\sotto\\bin` no Windows). Prefere conferir antes? Baixe um arquivo compactado na [página de releases](https://github.com/getsotto/sotto/releases) e verifique manualmente conforme [SECURITY.md](SECURITY.md), ou compile do código-fonte (consulte [Desenvolvimento](#desenvolvimento))."
+
+#: src/README.md
+msgid "The installers, the Homebrew formula and the GitHub Action all install published releases, while this README follows the `main` branch, which can be ahead of the latest release. A command described here may therefore not exist in your installed version yet; `sotto --help` lists the commands your version supports."
+msgstr "Os instaladores, a fórmula do Homebrew e a action do GitHub instalam releases publicadas, enquanto este README acompanha a branch `main`, que pode estar à frente da release mais recente. Por isso, um comando descrito aqui pode ainda não existir na versão que você instalou. `sotto --help` lista os comandos que a sua versão suporta."
+
+#: src/README.md
+msgid "See [COMPATIBILITY.md](COMPATIBILITY.md) for integration version requirements, platform claims, and the evidence currently available for them."
+msgstr "Consulte o [guia de compatibilidade](COMPATIBILITY.md) para ver os requisitos de versão das integrações, as plataformas declaradas e as evidências de teste disponíveis atualmente."
+
+#: src/README.md
+msgid "To choose a release or install folder, see [installer options and examples](INSTALLING.md)."
+msgstr "Para escolher uma versão ou pasta de instalação, consulte as [opções e exemplos do instalador](INSTALLING.md)."
+
+#: src/README.md
+msgid "Homebrew (preview)"
+msgstr "Homebrew (prévia)"
+
+#: src/README.md
+msgid "The [Sotto tap](https://github.com/getsotto/homebrew-tap) provides another installation route for macOS. The formula packages reviewed CLI releases and requires macOS 15 or later. Apple Silicon is the primary platform; Intel is best-effort and Homebrew Tier 3, with Homebrew planning to end Intel support in or after September 2027. Check the tap's [support and installation guidance](https://github.com/getsotto/homebrew-tap#readme) and [release-readiness record](https://github.com/getsotto/homebrew-tap/blob/main/releases/READINESS.md) before using it. Avoid this preview for critical production secrets."
+msgstr "O [tap do Sotto](https://github.com/getsotto/homebrew-tap) oferece outra forma de instalação no macOS. A fórmula distribui versões revisadas da CLI e exige macOS 15 ou posterior. Apple Silicon é a plataforma principal; Intel tem suporte de melhor esforço e está no Tier 3 do Homebrew. O Homebrew planeja encerrar o suporte a Intel em setembro de 2027 ou depois. Consulte as [orientações de instalação e suporte do tap](https://github.com/getsotto/homebrew-tap#readme) e o [registro de prontidão para lançamento](https://github.com/getsotto/homebrew-tap/blob/main/releases/READINESS.md) antes de usar. Evite esta prévia para segredos críticos de produção."
+
+#: src/README.md
+msgid "Install and upgrade the formula with:"
+msgstr "Instale e atualize a fórmula com:"
+
+#: src/README.md
+msgid "If another `sotto` installation is on your `PATH`, inspect the resolved executables and the Homebrew-managed binary before choosing which one to use:"
+msgstr "Se houver outra instalação do `sotto` no seu `PATH`, confira os executáveis encontrados e o binário gerenciado pelo Homebrew antes de escolher qual usar:"
+
+#: src/README.md
+msgid "To remove only the Homebrew formula, run:"
+msgstr "Para remover apenas a fórmula do Homebrew, execute:"
+
+#: src/README.md
+msgid "Uninstalling the formula leaves project files, local Sotto data, Keychain entries, and other `sotto` installations in place. Confirm the selected binary and preserve your Emergency Kit before removing or switching an existing installation."
+msgstr "Desinstalar a fórmula preserva os arquivos do projeto, os dados locais do Sotto, os itens do app Acesso às Chaves e outras instalações do `sotto`. Confirme o binário selecionado e guarde seu Kit de Emergência antes de remover ou trocar uma instalação existente."
+
+#: src/README.md
+msgid "Shell completions"
+msgstr "Autocompletar do shell"
+
+#: src/README.md
+msgid "`sotto completions <shell>` prints a completion script to stdout. For example:"
+msgstr "`sotto completions <shell>` imprime um script de autocompletar na saída padrão. Por exemplo:"
+
+#: src/README.md
+msgid "Release tarballs and zips also contain the matching `completions/sotto.*` files if you prefer to copy them directly."
+msgstr "Os tarballs e zips das releases também contêm os arquivos correspondentes `completions/sotto.*` se você preferir copiá-los diretamente."
+
+#: src/README.md
+msgid "GitHub Actions"
+msgstr "GitHub Actions"
+
+#: src/README.md
+msgid "For GitHub Actions, use the [Sotto Setup action](https://github.com/getsotto/sotto-action) to install an exact CLI release and verify its checksum and Sigstore bundles before making `sotto` available to later steps:"
+msgstr "Para GitHub Actions, use a [action Sotto Setup](https://github.com/getsotto/sotto-action) para instalar uma versão exata da CLI e verificar sua soma de verificação e bundles Sigstore antes de deixar o `sotto` disponível para as etapas seguintes:"
+
+#: src/README.md
+msgid "The action ref and `sotto-version` are independent. Keep `sotto-version` as an exact `vX.Y.Z` release. Set the `SOTTO_SERVER` repository variable to your server's URL, including `https://getsotto.co.uk` for Sotto Cloud: with `SOTTO_TOKEN` set, `sotto run` and `sotto export` never fall back to a default server, so the token only goes to a server you named. See the [action documentation](https://github.com/getsotto/sotto-action#readme) for matrix, Windows, and reusable-workflow examples."
+msgstr "A referência da action e `sotto-version` são independentes. Mantenha `sotto-version` como uma versão exata `vX.Y.Z`. Defina a variável de repositório `SOTTO_SERVER` com a URL do seu servidor, inclusive `https://getsotto.co.uk` para o Sotto Cloud: com `SOTTO_TOKEN` definido, `sotto run` e `sotto export` nunca recorrem a um servidor padrão, então o token só vai para um servidor que você indicou. Consulte a [documentação da action](https://github.com/getsotto/sotto-action#readme) para exemplos de matriz, Windows e workflows reutilizáveis."
+
+#: src/README.md
+msgid "Quick start"
+msgstr "Início rápido"
+
+#: src/README.md
+msgid "Want a runnable demo? [**sotto-example**](https://github.com/getsotto/sotto-example) walks through local secret injection with a Python GIF and copyable steps, plus tiny examples in JavaScript, TypeScript, Java, C#, PHP, Go, Rust, and C++. No account required; instructions cover macOS, Linux, and Windows."
+msgstr "Quer uma demo funcional? O [**sotto-example**](https://github.com/getsotto/sotto-example) mostra a injeção local de segredos com um GIF de Python e passos copiáveis, além de pequenos exemplos em JavaScript, TypeScript, Java, C#, PHP, Go, Rust e C++. Não precisa de conta; as instruções cobrem macOS, Linux e Windows."
+
+#: src/README.md
+msgid "`sotto init` creates `dev`, `staging` and `prod` environments and selects `dev`. Export writes plaintext, so it needs `--reveal` on a terminal, just like `sotto get`; `--format` also takes `shell` and `json`. Clipboard clearing is best-effort: replacing the clipboard protects the newer content, while clipboard managers, suspension, or a terminated helper may retain a history copy."
+msgstr "`sotto init` cria os ambientes `dev`, `staging` e `prod` e seleciona `dev`. A exportação escreve texto puro, portanto precisa de `--reveal` em um terminal, assim como `sotto get`; `--format` também aceita `shell` e `json`. A limpeza da área de transferência é uma medida de melhor esforço: substituir o conteúdo protege o novo valor, enquanto gerenciadores da área de transferência, suspensão ou encerramento do processo auxiliar podem manter uma cópia."
+
+#: src/README.md
+msgid "`sotto run` starts the command with your current environment plus the selected environment's secrets. A secret replaces an inherited variable of the same name, and unrelated variables are kept. When that happens Sotto writes `warning: overriding inherited environment variable NAME` to stderr, never the value. Only the command and its descendants see the secrets; your shell's environment is unchanged afterwards. To use another environment, put `--env` before the `--` (see [Environments](#environments); [Import a dotenv file](#import-a-dotenv-file) covers filling one)."
+msgstr "`sotto run` inicia o comando com o seu ambiente atual mais os segredos do ambiente selecionado. Um segredo substitui uma variável herdada de mesmo nome, e as variáveis sem relação são mantidas. Quando isso acontece, o Sotto escreve `warning: overriding inherited environment variable NAME` no stderr, nunca o valor. Somente o comando e seus descendentes veem os segredos; o ambiente do seu shell não muda depois. Para usar outro ambiente, coloque `--env` antes de `--` (veja [Ambientes](#ambientes); [Importar um arquivo dotenv](#importar-um-arquivo-dotenv) mostra como preencher um)."
+
+#: src/README.md
+msgid "Sotto runs the program directly, so it does not expand variables or interpret pipes and redirects in its arguments. Your own shell still processes its syntax before Sotto starts: `sotto run -- echo \"$EXAMPLE\"` prints the parent shell's value of `EXAMPLE`, not the injected one. To expand a variable inside the child, run a shell as the command and quote the script with single quotes (POSIX shells). In this synthetic example, suppose `EXAMPLE` is stored in Sotto with the value `demo-only`:"
+msgstr "O Sotto executa o programa diretamente, então não expande variáveis nem interpreta pipes ou redirecionamentos nos seus argumentos. O seu próprio shell ainda processa a sintaxe dele antes de o Sotto iniciar: `sotto run -- echo \"$EXAMPLE\"` imprime o valor de `EXAMPLE` no shell pai, não o injetado. Para expandir uma variável dentro do processo filho, execute um shell como comando e coloque o script entre aspas simples (shells POSIX). Neste exemplo fictício, suponha que `EXAMPLE` esteja armazenado no Sotto com o valor `demo-only`:"
+
+#: src/README.md
+msgid "Everything so far stays on your machine. To sync another device, work with a team or run CI, log in to a server:"
+msgstr "Até aqui, tudo fica na sua máquina. Para sincronizar outro dispositivo, trabalhar em equipe ou usar CI, faça login em um servidor:"
+
+#: src/README.md
+msgid "`sotto login` opens a browser to sign in with GitHub. It uses Sotto Cloud at [getsotto.co.uk](https://getsotto.co.uk) unless you pass `--server <url>` (see [Self-hosting](#self-hosting) to run your own), and later commands reuse the server you chose. Either way the server only ever stores ciphertext - the web vault at `/app` on the same server decrypts in your browser, with keys that never leave your devices."
+msgstr "`sotto login` abre um navegador para entrar com o GitHub. Ele usa o Sotto Cloud em [getsotto.co.uk](https://getsotto.co.uk), a menos que você passe `--server <url>` (consulte [Auto-hospedagem](#auto-hospedagem) para hospedar o seu), e os comandos seguintes reutilizam o servidor escolhido. De todo modo, o servidor só armazena texto cifrado: o cofre web em `/app` no mesmo servidor descriptografa no seu navegador, com chaves que nunca saem dos seus dispositivos."
+
+#: src/README.md
+msgid "To browse secrets interactively, see the [dashboard guide](#interactive-dashboard). To store a whole file as one secret, see [File-backed secrets](#file-backed-secrets)."
+msgstr "Para explorar os segredos interativamente, consulte o [guia do painel](#painel-interativo). Para guardar um arquivo inteiro como um único segredo, consulte [Segredos a partir de arquivos](#segredos-a-partir-de-arquivos)."
+
+#: src/README.md
+msgid "If the browser does not open or sign-in times out, see [Troubleshooting login](#troubleshooting-login)."
+msgstr "Se o navegador não abrir ou o login expirar, consulte [Solução de problemas do login](#solução-de-problemas-do-login)."
+
+#: src/README.md
+msgid "Troubleshooting login"
+msgstr "Solução de problemas do login"
+
+#: src/README.md
+msgid "`sotto login` starts a short-lived listener on `127.0.0.1` (the loopback address) on an available port, opens your browser to sign in, and waits for the browser to return to that listener."
+msgstr "`sotto login` inicia um listener de curta duração em `127.0.0.1` (o endereço de loopback) em uma porta disponível, abre o navegador para você entrar e espera o navegador voltar a esse listener."
+
+#: src/README.md
+msgid "**The browser does not open.** Open the URL that this `sotto login` run printed after \"If it doesn't open, visit:\" in a browser on the same machine. Leave the command running, because it is waiting for the sign-in to finish."
+msgstr "**O navegador não abre.** Abra, em um navegador da mesma máquina, a URL que essa execução de `sotto login` imprimiu depois de \"If it doesn't open, visit:\". Deixe o comando em execução, pois ele está esperando o login terminar."
+
+#: src/README.md
+msgid "**Use the same machine.** The browser must be able to reach the listener on the loopback address. Opening the URL on a different machine or a phone does not complete the normal flow. A remote SSH or container session is not guaranteed to work like a local desktop session, so log in from a local terminal where you can."
+msgstr "**Use a mesma máquina.** O navegador precisa conseguir alcançar o listener no endereço de loopback. Abrir a URL em outra máquina ou em um celular não conclui o fluxo normal. Uma sessão remota por SSH ou em contêiner não necessariamente funciona como um desktop local; faça o login a partir de um terminal local sempre que puder."
+
+#: src/README.md
+msgid "**The wait times out.** The command waits five minutes for the browser to return. After that, run `sotto login` again and use the newly printed URL. Each attempt starts a fresh listener with fresh state, so an old URL or callback link will not work."
+msgstr "**A espera expira.** O comando espera cinco minutos pela volta do navegador. Depois disso, execute `sotto login` de novo e use a URL recém-impressa. Cada tentativa inicia um novo listener com um novo estado, então uma URL ou um link de callback antigos não funcionarão."
+
+#: src/README.md
+msgid "Do not expose the loopback listener publicly. To sign in to your own server, pass the same `--server <url>` as before; see [Self-hosting](#self-hosting)."
+msgstr "Não exponha o listener de loopback publicamente. Para entrar no seu próprio servidor, use o mesmo `--server <url>` de antes; consulte [Auto-hospedagem](#auto-hospedagem)."
+
+#: src/README.md
+msgid "Agent workflows"
+msgstr "Fluxos de trabalho com agentes"
+
+#: src/README.md
+msgid "Local coding agents can discover and run project-declared tasks through Sotto's local MCP server. Read the [agent task guide](AGENT-WORKFLOWS.md) for setup, approval, and the security boundary."
+msgstr "Agentes de programação locais podem descobrir e executar tarefas declaradas pelo projeto usando o servidor MCP local do Sotto. Consulte o [guia de tarefas para agentes](AGENT-WORKFLOWS.md) para configuração, aprovações e limites de segurança."
+
+#: src/README.md
+msgid "Using Sotto"
+msgstr "Usando o Sotto"
+
+#: src/README.md
+msgid "Another device"
+msgstr "Outro dispositivo"
+
+#: src/README.md
+msgid "You need the Emergency Kit printed by `sotto init`; without it, a new device cannot decrypt the vault."
+msgstr "Você precisa do Emergency Kit exibido por `sotto init`; sem ele, um novo dispositivo não consegue descriptografar o cofre."
+
+#: src/README.md
+msgid "If you lose the Emergency Kit, `sotto reset` gives your account fresh keys. It is a reset, not a recovery: everything encrypted under the old keys becomes permanently unreadable, and organisation admins must grant your shared environments again. If a device can still unlock the vault, export what you need from it first."
+msgstr "Se você perder o Emergency Kit, `sotto reset` dá chaves novas à sua conta. É uma redefinição, não uma recuperação: tudo o que foi criptografado com as chaves antigas fica ilegível para sempre, e os administradores da organização precisam conceder de novo os ambientes compartilhados. Se algum dispositivo ainda consegue desbloquear o cofre, exporte antes o que você precisa."
+
+#: src/README.md
+msgid "Environments"
+msgstr "Ambientes"
+
+#: src/README.md
+msgid "Use `--env` to select an environment for one command without changing the project's default:"
+msgstr "Use `--env` para selecionar um ambiente para um único comando sem alterar o padrão do projeto:"
+
+#: src/README.md
+msgid "`--env` lasts for that command only; `sotto env use` changes the default saved in the project's `sotto.toml` (see [Project configuration](#project-configuration))."
+msgstr "`--env` vale apenas para esse comando; `sotto env use` altera o ambiente padrão salvo no `sotto.toml` do projeto (veja [Configuração do projeto](#configuração-do-projeto))."
+
+#: src/README.md
+msgid "List environments, switch the default, compare two, or preview a copy between them:"
+msgstr "Liste os ambientes, altere o padrão, compare dois ou visualize uma cópia entre eles:"
+
+#: src/README.md
+msgid "`env diff` marks each key `=` (same value), `!` (different values), `<` (only in the first environment) or `>` (only in the second). Without `--confirm`, copying is a dry-run. A confirmed copy adds and updates secrets but leaves keys that exist only in the destination untouched."
+msgstr "`env diff` marca cada chave com `=` (mesmo valor), `!` (valores diferentes), `<` (só no primeiro ambiente) ou `>` (só no segundo). Sem `--confirm`, a cópia é uma simulação. Uma cópia confirmada adiciona e atualiza segredos, mas mantém intactas as chaves que existem apenas no destino."
+
+#: src/README.md
+msgid "For scripts, use JSON instead of reading the listing's active marker:"
+msgstr "Para scripts, use JSON em vez de ler o marcador de ambiente ativo:"
+
+#: src/README.md
+msgid "Illustrative output for a project with two local environments:"
+msgstr "Exemplo de saída para um projeto com dois ambientes locais:"
+
+#: src/README.md
+msgid "Each object has an environment `name` and an `active` flag. An empty list is `[]`. To select staging for this command only:"
+msgstr "Cada objeto tem um nome de ambiente `name` e um indicador `active`. Uma lista vazia é `[]`. Para selecionar staging apenas para este comando:"
+
+#: src/README.md
+msgid "Here, `active` marks staging instead of dev. This does not save a new default; use `sotto env use` for that, as described above. If the selected name is absent from the local list, every flag is false. The flag compares names; it does not prove access to an environment or successful decryption."
+msgstr "Aqui, `active` marca staging em vez de dev. Isso não salva um novo padrão; use `sotto env use` para isso, como explicado acima. Se o nome selecionado não estiver na lista local, todos os indicadores serão falsos. O indicador compara nomes; não comprova acesso a um ambiente nem uma descriptografia bem-sucedida."
+
+#: src/README.md
+msgid "This reads the configured project's local environment metadata without unlocking the vault or contacting the server. Unlike `sotto ls --json`, it lists environments, not secret names. Stdout contains the JSON result; diagnostics go to stderr."
+msgstr "O comando lê os metadados locais dos ambientes do projeto configurado sem desbloquear o cofre nem contatar o servidor. Ao contrário de `sotto ls --json`, ele lista ambientes, não nomes de segredos. A saída padrão contém JSON; os diagnósticos vão para a saída de erro padrão."
+
+#: src/README.md
+msgid "Project configuration"
+msgstr "Configuração do projeto"
+
+#: src/README.md
+msgid "`sotto init` and `sotto clone` write a `sotto.toml` in the current directory. It binds that directory to a local project and a default environment. This illustrative example uses made-up identifiers:"
+msgstr "`sotto init` e `sotto clone` gravam um `sotto.toml` no diretório atual. Ele vincula esse diretório a um projeto local e a um ambiente padrão. Este exemplo ilustrativo usa identificadores inventados:"
+
+#: src/README.md
+msgid "`project_id` (required): the project's stable id."
+msgstr "`project_id` (obrigatório): o identificador estável do projeto."
+
+#: src/README.md
+msgid "`project` (required): the project's human-readable name."
+msgstr "`project` (obrigatório): o nome legível do projeto."
+
+#: src/README.md
+msgid "`environment` (required): the default environment for commands run under this directory."
+msgstr "`environment` (obrigatório): o ambiente padrão para comandos executados neste diretório."
+
+#: src/README.md
+msgid "`org_id` (optional): the organisation that owns the project. Leave it out for a personal project."
+msgstr "`org_id` (opcional): a organização dona do projeto. Omita-o em um projeto pessoal."
+
+#: src/README.md
+msgid "The file holds project metadata, not secret values, and is meant to be committed. It is not a vault and does not grant access to any secrets: a teammate who checks it out still needs their own grant. Writing a file with invented ids does not create a project. Run `sotto init` to create one, or follow [Work with a team](#work-with-a-team) to clone a shared environment."
+msgstr "O arquivo guarda metadados do projeto, não valores secretos, e foi feito para ser commitado. Ele não é um cofre e não concede acesso a nenhum segredo: um colega que o baixar ainda precisa da própria concessão. Escrever um arquivo com identificadores inventados não cria um projeto. Execute `sotto init` para criar um, ou siga [Trabalhar em equipe](#trabalhar-em-equipe) para clonar um ambiente compartilhado."
+
+#: src/README.md
+msgid "Commands look for `sotto.toml` in the current directory, then in each parent directory, and use the nearest one they find, as `git` does with `.git`. In a nested project, the inner file wins:"
+msgstr "Os comandos procuram `sotto.toml` no diretório atual e depois em cada diretório pai, e usam o mais próximo que encontrarem, como o `git` faz com `.git`. Em um projeto aninhado, o arquivo interno vence:"
+
+#: src/README.md
+msgid "If the nearest `sotto.toml` is malformed or unreadable, the command fails with an error naming that file. It does not fall back to a parent project."
+msgstr "Se o `sotto.toml` mais próximo estiver inválido ou ilegível, o comando falha com um erro que nomeia esse arquivo. Ele não recorre a um projeto pai."
+
+#: src/README.md
+msgid "`sotto env use staging` saves `staging` as the `environment` in the discovered `sotto.toml`, so it applies to later commands too. A per-command `--env staging` reads that environment for one command and leaves the file unchanged. See [Environments](#environments)."
+msgstr "`sotto env use staging` salva `staging` como `environment` no `sotto.toml` encontrado, então ele vale também para os comandos seguintes. Um `--env staging` por comando lê esse ambiente para um único comando e deixa o arquivo sem alterações. Veja [Ambientes](#ambientes)."
+
+#: src/README.md
+msgid "`sotto.toml` belongs to a project directory. Separately, the Sotto data directory holds the global `config.toml`, with machine-wide settings such as the server saved by `sotto login` and your theme, and the encrypted `store.db` that holds your vault. Neither belongs in a repository. See [Environment variables](#environment-variables) for `SOTTO_DATA_DIR`, and [Output themes](#output-themes) for each platform's default location."
+msgstr "`sotto.toml` pertence a um diretório de projeto. Separadamente, o diretório de dados do Sotto contém o `config.toml` global, com configurações da máquina inteira como o servidor salvo pelo `sotto login` e o seu tema, e o `store.db` criptografado que guarda o seu cofre. Nenhum dos dois deve ir para um repositório. Veja [Variáveis de ambiente](#variáveis-de-ambiente) para `SOTTO_DATA_DIR`, e [Temas de saída](#temas-de-saída) para o local padrão em cada plataforma."
+
+#: src/README.md
+msgid "List secret names"
+msgstr "Listar nomes de segredos"
+
+#: src/README.md
+msgid "From a configured project with an unlocked local identity, list the selected environment's secret names:"
+msgstr "Em um projeto configurado com uma identidade local desbloqueada, liste os nomes dos segredos do ambiente selecionado:"
+
+#: src/README.md
+msgid "Example output for two synthetic names, sorted with one name per line:"
+msgstr "Exemplo com dois nomes fictícios, ordenados e com um nome por linha:"
+
+#: src/README.md
+msgid "For scripts, use JSON. To select a different environment for just this command:"
+msgstr "Para scripts, use JSON. Para escolher outro ambiente apenas para este comando:"
+
+#: src/README.md
+msgid "Example JSON output for the same names:"
+msgstr "Exemplo de saída JSON para os mesmos nomes:"
+
+#: src/README.md
+msgid "An empty environment prints no name lines, or `[]` with JSON. Removed secrets are omitted. This lists names only, not values or version numbers. `sotto env ls` lists environments instead; `sotto export` includes plaintext values."
+msgstr "Um ambiente vazio não imprime linhas de nomes, ou imprime `[]` com JSON. Segredos removidos não aparecem. A lista contém apenas nomes, sem valores ou números de versão. `sotto env ls` lista ambientes; `sotto export` inclui valores em texto simples."
+
+#: src/README.md
+msgid "Listing reads the local store. It does not contact the server or pull newer changes. See [syncing another device](#another-device) if you need to update the local copy."
+msgstr "A lista vem do armazenamento local. O comando não contata o servidor nem baixa alterações recentes. Veja [a sincronização de outro dispositivo](#outro-dispositivo) para atualizar a cópia local."
+
+#: src/README.md
+msgid "Import a dotenv file"
+msgstr "Importar um arquivo dotenv"
+
+#: src/README.md
+msgid "`sotto import` reads a dotenv file and sets each assignment in one environment, encrypting every value locally. It writes to the active environment unless you name another with `--env`:"
+msgstr "`sotto import` lê um arquivo dotenv e define cada atribuição em um ambiente, criptografando cada valor localmente. Ele grava no ambiente ativo, a menos que você indique outro com `--env`:"
+
+#: src/README.md
+msgid "An import merges into what is already there. Suppose `staging` already holds `API_URL` and `REGION`, and `.env.staging` contains:"
+msgstr "Uma importação é mesclada ao que já existe. Suponha que `staging` já tenha `API_URL` e `REGION`, e que `.env.staging` contenha:"
+
+#: src/README.md
+msgid "After importing it into `staging`:"
+msgstr "Depois de importá-lo em `staging`:"
+
+#: src/README.md
+msgid "`API_URL` takes the value from the file, because an existing name is updated."
+msgstr "`API_URL` recebe o valor do arquivo, porque um nome existente é atualizado."
+
+#: src/README.md
+msgid "`FEATURE_FLAG` is added, because a new name is created."
+msgstr "`FEATURE_FLAG` é adicionado, porque um novo nome é criado."
+
+#: src/README.md
+msgid "`REGION` is kept, because a name that is missing from the file is never removed."
+msgstr "`REGION` é mantido, porque um nome ausente do arquivo nunca é removido."
+
+#: src/README.md
+msgid "Import writes to your local store only. After `sotto login`, upload the result as a separate step:"
+msgstr "A importação grava apenas no seu armazenamento local. Depois de `sotto login`, envie o resultado em uma etapa separada:"
+
+#: src/README.md
+msgid "The dotenv file is only read: import does not change, consume or delete it, so protect or remove it yourself if it holds real values. A file that does not parse changes nothing, but a failure while writing does not undo the assignments already stored, so check `sotto ls --env staging` after an interrupted import."
+msgstr "O arquivo dotenv é apenas lido: a importação não o altera, não o consome nem o apaga, então proteja-o ou apague-o você mesmo se ele tiver valores reais. Um arquivo que não pode ser analisado não altera nada, mas uma falha durante a gravação não desfaz as atribuições já armazenadas; por isso, confira `sotto ls --env staging` após uma importação interrompida."
+
+#: src/README.md
+msgid "To get an earlier value back, see [Restore an earlier secret version](#restore-an-earlier-secret-version). That history comes from the server, so it only helps for values you had already pushed. Run `sotto import --help` for the quoting and literal-value rules instead of repeating them here."
+msgstr "Para recuperar um valor anterior, veja [Restaurar uma versão anterior de um segredo](#restaurar-uma-versão-anterior-de-um-segredo). Esse histórico vem do servidor, então só ajuda com valores que você já havia enviado. Execute `sotto import --help` para ver as regras de aspas e de valores literais em vez de repeti-las aqui."
+
+#: src/README.md
+msgid "File-backed secrets"
+msgstr "Segredos a partir de arquivos"
+
+#: src/README.md
+msgid "A secret value is bytes, not only text, so you can keep a whole file (a certificate, a key file or a small binary) as one secret. You need an initialised project and an unlocked local vault. This POSIX-shell example uses a synthetic file and checks the round-trip byte for byte without printing the value:"
+msgstr "O valor de um segredo são bytes, não apenas texto, então você pode guardar um arquivo inteiro (um certificado, um arquivo de chave ou um binário pequeno) como um único segredo. Você precisa de um projeto inicializado e de um cofre local desbloqueado. Este exemplo para shell POSIX usa um arquivo sintético e confere a ida e volta byte a byte sem imprimir o valor:"
+
+#: src/README.md
+msgid "`--stdin` reads until end of file and keeps every byte: nothing is trimmed, including a trailing newline. The whole input becomes one secret value; it is not parsed as dotenv, so use [`sotto import`](#import-a-dotenv-file) for a file of assignments. When the output of `sotto get` is redirected or piped, it writes the stored bytes exactly and does not add a newline. The output file holds plaintext, so delete it when you are done and never commit it, even as a test fixture."
+msgstr "`--stdin` lê até o fim do arquivo e mantém cada byte: nada é cortado, nem mesmo uma quebra de linha final. Toda a entrada vira um único valor; ela não é lida como dotenv, então use [`sotto import`](#importar-um-arquivo-dotenv) para um arquivo de atribuições. Quando a saída de `sotto get` é redirecionada ou enviada por um pipe, ele grava exatamente os bytes armazenados e não adiciona quebra de linha. O arquivo de saída contém texto puro, então apague-o ao terminar e nunca o envie ao repositório, nem como fixture de teste."
+
+#: src/README.md
+msgid "Only `set --stdin` and redirected `get` handle arbitrary bytes. Commands that treat secrets as text need valid UTF-8:"
+msgstr "Só `set --stdin` e `get` redirecionado lidam com bytes arbitrários. Os comandos que tratam segredos como texto precisam de UTF-8 válido:"
+
+#: src/README.md
+msgid "`sotto run` and plaintext `sotto export`, in every `--format`, read every entry in the selected environment. One value that is not valid UTF-8 stops the whole command with an error; the value is not skipped and is not converted to Base64."
+msgstr "`sotto run` e `sotto export` em texto puro, em qualquer `--format`, leem todas as entradas do ambiente selecionado. Um único valor que não seja UTF-8 válido interrompe o comando inteiro com um erro; o valor não é ignorado nem convertido para Base64."
+
+#: src/README.md
+msgid "`sotto get NAME --copy` also needs valid UTF-8. Use redirected `get` to retrieve arbitrary bytes."
+msgstr "`sotto get NAME --copy` também precisa de UTF-8 válido. Use `get` redirecionado para recuperar bytes arbitrários."
+
+#: src/README.md
+msgid "Keep binary values in a separate environment if you also inject that environment with `sotto run`. This plaintext file retrieval is not a backup: for an encrypted copy of your account, use the encrypted export on the Sotto Cloud account page at `/cloud`, and see [Restore an earlier secret version](#restore-an-earlier-secret-version) for history."
+msgstr "Guarde valores binários em um ambiente separado se você também injeta esse ambiente com `sotto run`. Essa recuperação para um arquivo em texto puro não é um backup: para uma cópia criptografada da sua conta, use a exportação criptografada da página de conta do Sotto Cloud em `/cloud`, e para o histórico consulte [Restaurar uma versão anterior de um segredo](#restaurar-uma-versão-anterior-de-um-segredo)."
+
+#: src/README.md
+msgid "Remove a secret"
+msgstr "Remover um segredo"
+
+#: src/README.md
+msgid "To remove an obsolete secret from `staging` without changing your default environment:"
+msgstr "Para remover um segredo obsoleto de `staging` sem alterar o ambiente padrão:"
+
+#: src/README.md
+msgid "`sotto rm` removes the secret from the selected environment in your local vault. `sotto push` synchronises the removal with the server after `sotto login`; run `sotto pull` for that same environment on another device to receive the removal. Run the final command on the other device, not the device that made the change."
+msgstr "`sotto rm` remove o segredo do ambiente selecionado no cofre local. `sotto push` sincroniza a remoção com o servidor depois de `sotto login`; execute `sotto pull` no mesmo ambiente em outro dispositivo para receber a remoção. Execute o último comando no outro dispositivo."
+
+#: src/README.md
+msgid "In an interactive terminal, `sotto rm` without a name opens the secret picker. Removal then asks for confirmation, with No as the default; cancelling or declining does not remove anything. `--yes` (or `-y`) skips confirmation but never skips the picker when the name is omitted or a required unlock prompt."
+msgstr "Em um terminal interativo, `sotto rm` sem nome abre o seletor de segredos. Depois, aparece uma confirmação com Não como opção padrão; cancelar ou recusar mantém o segredo. `--yes` (ou `-y`) ignora a confirmação, mas não ignora o seletor sem nome nem uma solicitação de desbloqueio necessária."
+
+#: src/README.md
+msgid "Interactive prompts require stdin, stdout and stderr to be terminals, a non-dumb `TERM`, and `CI` not being active. In non-interactive use, the name is required; a named removal proceeds without confirmation even if `--yes` is absent."
+msgstr "As solicitações interativas exigem que stdin, stdout e stderr sejam terminais, que `TERM` não seja «dumb» e que `CI` esteja inativo. Em uso não interativo, é obrigatório informar o nome; a remoção com nome não pede confirmação mesmo sem `--yes`."
+
+#: src/README.md
+msgid "Removed secrets disappear from ordinary reads and listings, but their version history remains. This is not secure erasure and does not revoke a credential at its external provider. Use `sotto history` and `sotto rollback` for recovery."
+msgstr "Segredos removidos deixam de aparecer nas leituras e listagens comuns, mas o histórico de versões é mantido. Isso não é uma exclusão segura e não revoga a credencial no provedor externo. Para recuperação, use `sotto history` e `sotto rollback`."
+
+#: src/README.md
+msgid "Share a secret"
+msgstr "Compartilhar um segredo"
+
+#: src/README.md
+msgid "`sotto share` encrypts one secret into a one-time link. The key sits after the `#` in the link, which browsers never send to a server, so the server only ever holds ciphertext. Creating a link needs `sotto login`; the recipient needs no account. Opening the link does not use a view, and revealing the secret does."
+msgstr "`sotto share` criptografa um segredo em um link de uso único. A chave fica depois do `#` no link, uma parte que os navegadores nunca enviam a um servidor, então o servidor só guarda texto cifrado. Criar um link exige `sotto login`; quem recebe não precisa de conta. Abrir o link não consome uma visualização; revelar o segredo, sim."
+
+#: src/README.md
+msgid "In an interactive terminal, each omitted share limit opens its own menu. The view menu offers 1, 2, 3, 5 or 10 views and a custom value; the lifetime menu offers no expiry, 1 hour, 1 day, 7 days, 30 days or a custom number of seconds. Custom values must be 1-100 views or 1-2592000 seconds. Supplying `DATABASE_URL` skips secret selection only: `--views` skips the view menu and `--expire` skips the lifetime menu independently. Press Esc or Ctrl-C in any selection menu to cancel without creating a share."
+msgstr "Em um terminal interativo, cada limite omitido abre seu próprio menu. O menu de visualizações oferece 1, 2, 3, 5 ou 10 visualizações e um valor personalizado; o menu de duração oferece sem expiração, 1 hora, 1 dia, 7 dias, 30 dias ou um número de segundos personalizado. Os valores personalizados devem ser de 1 a 100 visualizações ou de 1 a 2592000 segundos. Fornecer `DATABASE_URL` ignora apenas a seleção do segredo: `--views` ignora o menu de visualizações e `--expire` ignora o menu de duração de forma independente. Pressione Esc ou Ctrl-C em qualquer menu de seleção para cancelar sem criar um compartilhamento."
+
+#: src/README.md
+msgid "Non-interactive use requires an explicit secret name. When either limit flag is omitted there, its existing default applies: one view and no expiry. To bypass all three selection menus in an interactive terminal, supply the name and both limits, for example `sotto share DATABASE_URL --views 3 --expire 3600`. Unlock and passphrase prompts may still apply."
+msgstr "O uso não interativo exige um nome de segredo explícito. Quando qualquer limite é omitido, seu valor padrão é aplicado: uma visualização e sem expiração. Para ignorar os três menus de seleção em um terminal interativo, forneça o nome e ambos os limites, por exemplo `sotto share DATABASE_URL --views 3 --expire 3600`. As solicitações de desbloqueio e frase secreta ainda podem ser exibidas."
+
+#: src/README.md
+msgid "A server can apply tighter limits to some accounts. When it refuses a request, the CLI prints the server's reason and creates no link."
+msgstr "Um servidor pode aplicar limites mais rígidos a algumas contas. Quando ele recusa uma solicitação, a CLI mostra o motivo informado pelo servidor e não cria nenhum link."
+
+#: src/README.md
+msgid "Use `sotto share --no-copy` to disable interactive copying, or `--copy` to request it explicitly. These flags control the clipboard only; `--no-copy` does not skip the share limit menus."
+msgstr "Use `sotto share --no-copy` para desativar a cópia interativa, ou `--copy` para solicitá-la explicitamente. Essas opções controlam apenas a área de transferência; `--no-copy` não ignora os menus de limites do compartilhamento."
+
+#: src/README.md
+msgid "A link stops working when its views run out, when it expires, or when you revoke it. Revoking stops the server handing out the ciphertext; it does not erase it from the server:"
+msgstr "Um link deixa de funcionar quando suas visualizações acabam, quando expira ou quando você o revoga. Revogar impede que o servidor continue entregando o texto cifrado, mas não o apaga do servidor:"
+
+#: src/README.md
+msgid "`sotto shares ls` never shows the ciphertext or the key in the link."
+msgstr "`sotto shares ls` nunca mostra o texto cifrado nem a chave do link."
+
+#: src/README.md
+msgid "Note the plural: `sotto share` creates a link, and `sotto shares` manages the links you created. Both talk to the configured server, so they need `sotto login`; the local vault does not need to be unlocked. A listing looks like this (synthetic token, illustrative values):"
+msgstr "Repare no plural: `sotto share` cria um link e `sotto shares` gerencia os links que você criou. Ambos falam com o servidor configurado, então precisam de `sotto login`; o cofre local não precisa estar desbloqueado. Uma listagem fica assim (token fictício, valores ilustrativos):"
+
+#: src/README.md
+msgid "Pass the first column to `sotto shares revoke`. It is the public token, not the whole link: for `https://getsotto.co.uk/s/3f9a1c0e7b2d4a6f8e1c3b5d7a9f0e2c#...`, pass only `3f9a1c0e7b2d4a6f8e1c3b5d7a9f0e2c` and never anything after the `#`. Listing reads metadata only. It does not open a link or use up a view, and it cannot rebuild a link for you, because the key after the `#` never reached the server."
+msgstr "Passe a primeira coluna para `sotto shares revoke`. É o token público, não o link inteiro: para `https://getsotto.co.uk/s/3f9a1c0e7b2d4a6f8e1c3b5d7a9f0e2c#...`, passe só `3f9a1c0e7b2d4a6f8e1c3b5d7a9f0e2c` e nunca nada depois do `#`. A listagem lê apenas metadados. Ela não abre nenhum link nem consome uma visualização, e não consegue reconstruir um link, porque a chave depois do `#` nunca chegou ao servidor."
+
+#: src/README.md
+msgid "`sotto shares ls --json` prints an object rather than a bare array: `active_free_count` and `links`, where each link has `token`, `share_class`, `max_views`, `view_count`, `expires_at`, `revoked_at` and `created_at`. The server returns only your 100 most recent links, so this is not a complete history."
+msgstr "`sotto shares ls --json` imprime um objeto, não um array simples: `active_free_count` e `links`, em que cada link tem `token`, `share_class`, `max_views`, `view_count`, `expires_at`, `revoked_at` e `created_at`. O servidor retorna só os seus 100 links mais recentes, então isso não é um histórico completo."
+
+#: src/README.md
+msgid "Revoking stops future retrievals through the link. It cannot undo a retrieval that has already happened, so if the recipient may already have revealed the secret, change it at its source."
+msgstr "Revogar impede novas recuperações pelo link. Não desfaz uma recuperação que já aconteceu; se o destinatário pode ter revelado o segredo, troque-o na origem."
+
+#: src/README.md
+msgid "A recipient needs no Sotto account, only the complete link, including the part after `#`. If you created the link with `--passphrase`, send the passphrase by a different route from the link. Opening the page does not fetch the secret. The page fetches the encrypted payload only when the recipient chooses `Reveal secret`, and that fetch can use one of the link's views before decryption succeeds, so a missing or wrong passphrase may still cost a view."
+msgstr "Um destinatário não precisa de conta Sotto, apenas do link completo, incluindo a parte depois de `#`. Se você criou o link com `--passphrase`, envie a frase secreta por um canal diferente do link. Abrir a página não busca o segredo. A página só busca o conteúdo cifrado quando o destinatário escolhe `Reveal secret`, e essa busca pode consumir uma das visualizações do link antes de a decifragem ter êxito; portanto, uma frase secreta ausente ou incorreta ainda pode custar uma visualização."
+
+#: src/README.md
+msgid "If the passphrase is missing or wrong, the recipient can correct it and choose `Reveal secret` again on the same page. The page keeps the payload it already fetched and retries decryption locally, without another retrieval. This works only for the current page session: reloading, closing or leaving the page discards the payload, and if the link then no longer works, ask the sender for a fresh link. It does not cover every failure, such as a network or server error, or a link that has run out of views, expired or been revoked."
+msgstr "Se a frase secreta estiver ausente ou incorreta, o destinatário pode corrigi-la e escolher `Reveal secret` novamente na mesma página. A página mantém o conteúdo já buscado e repete a decifragem localmente, sem nova busca. Isso vale apenas para a sessão atual da página: recarregar, fechar ou sair da página descarta o conteúdo, e, se o link deixar de funcionar, peça ao remetente um novo link. Isso não cobre todas as falhas, como um erro de rede ou de servidor, nem um link que esgotou as visualizações, expirou ou foi revogado."
+
+#: src/README.md
+msgid "After a successful reveal the page shows the secret and a `Copy secret` button. If the browser refuses clipboard access, the page says so, and the recipient can select the displayed value and copy it manually. Viewing or copying does not erase your secret or the ciphertext held by the server."
+msgstr "Depois de uma revelação bem-sucedida, a página mostra o segredo e um botão `Copy secret`. Se o navegador recusar o acesso à área de transferência, a página avisa, e o destinatário pode selecionar o valor exibido e copiá-lo manualmente. Ver ou copiar o segredo não apaga o seu segredo nem o texto cifrado mantido pelo servidor."
+
+#: src/README.md
+msgid "Work with a team"
+msgstr "Trabalhar em equipe"
+
+#: src/README.md
+msgid "Teams share environments through an organisation. Each member receives their own sealed copy of an environment's key (a grant), and the server checks roles and grants on every request without being able to read anything."
+msgstr "Equipes compartilham ambientes por meio de uma organização. Cada membro recebe sua própria cópia selada da chave de um ambiente (uma concessão), e o servidor verifica papéis e concessões em cada solicitação sem conseguir ler nada."
+
+#: src/README.md
+msgid "The member then runs the printed command. This is not the same as **Another device**, which restores your own account on a second machine. The member uses their own account on the same server: they run `sotto login` and `sotto unlock`, then run the printed command in a directory that has no `sotto.toml` yet:"
+msgstr "Depois, o membro executa o comando exibido. Isso não é o mesmo que **Outro dispositivo**, que restaura a sua própria conta em uma segunda máquina. O membro usa a própria conta no mesmo servidor: executa `sotto login` e `sotto unlock` e depois o comando exibido em um diretório que ainda não tem `sotto.toml`:"
+
+#: src/README.md
+msgid "Organisation membership and access to an environment are separate steps. `sotto org invite` makes someone a member; `sotto grant <user-id>` gives them one environment. If you no longer have the user id, `sotto org members <org-id>` lists it. `sotto clone` grants nothing by itself: it fetches the member's existing grant, pulls that environment and writes `sotto.toml`. Without a grant it stops with `you have not been granted this environment (ask an admin to share it)`, and an admin needs to run `sotto grant` for them. Never hand a teammate your Emergency Kit; it unlocks your account, not theirs."
+msgstr "Ser membro da organização e ter acesso a um ambiente são etapas separadas. `sotto org invite` torna alguém membro; `sotto grant <user-id>` dá a essa pessoa um ambiente. Se você não tiver mais o ID do usuário, `sotto org members <org-id>` mostra. `sotto clone` não concede nada sozinho: ele busca o grant que o membro já tem, baixa esse ambiente e grava `sotto.toml`. Sem grant, ele para com `you have not been granted this environment (ask an admin to share it)`, e um administrador precisa executar `sotto grant` para essa pessoa. Nunca entregue o seu Emergency Kit a um colega; ele desbloqueia a sua conta, não a dele."
+
+#: src/README.md
+msgid "Keep `--org` from the printed command, because it records the owning organisation so that later pushes match the server. `--as <environment-name>` and `--name <project-label>` only set local labels: by default the environment keeps its real name and the project is labelled `shared`."
+msgstr "Mantenha `--org` do comando exibido, porque ele registra a organização proprietária para que os pushes seguintes correspondam ao servidor. `--as <environment-name>` e `--name <project-label>` só definem rótulos locais: por padrão, o ambiente mantém o nome real e o projeto se chama `shared`."
+
+#: src/README.md
+msgid "To see who has access, remove someone, or rotate an environment's key yourself:"
+msgstr "Para ver quem tem acesso, remover alguém ou rotacionar você mesmo a chave de um ambiente:"
+
+#: src/README.md
+msgid "Removing a member rotates the key of every environment they could access and revokes the machine tokens they created in the organisation, naming each so you can recreate it. Rotation protects what is written afterwards. Values the member has already seen stay exposed, so change them at their source."
+msgstr "Remover um membro rotaciona a chave de todos os ambientes a que ele tinha acesso e revoga os tokens de máquina que ele criou na organização, citando cada um para que você possa recriá-lo. A rotação protege o que for escrito depois. Valores que o membro já viu continuam expostos, então troque-os na origem."
+
+#: src/README.md
+msgid "Legacy organisation entitlements"
+msgstr "Direitos antigos da organização"
+
+#: src/README.md
+msgid "`sotto org plan <org-id>` reads the configured server's current entitlement view for that organisation. You must be logged in (`sotto login`); the local vault does not need to be unlocked. It prints the assigned tier, effective tier, stored trial end, and either member and organisation-project limits or `limits: none (Team)`. These fields preserve compatibility with existing organisation-tier records and deployments; they do not describe current Sotto Cloud person-based pricing or a new Cloud trial offer."
+msgstr "`sotto org plan <org-id>` lê a visão atual de direitos do servidor configurado para essa organização. É preciso estar autenticado (`sotto login`); o cofre local não precisa estar desbloqueado. Ele mostra os níveis atribuído e efetivo, a data de trial armazenada e os limites aplicáveis, como `limits: none (Team)`. Esses campos mantêm a compatibilidade com registros e implantações antigas de planos por organização; eles não descrevem os preços atuais do Cloud por pessoa nem uma nova oferta de trial do Cloud."
+
+#: src/README.md
+msgid "Illustrative output from a legacy organisation-tier record:"
+msgstr "Saída ilustrativa de um registro antigo de plano da organização:"
+
+#: src/README.md
+msgid "A self-hosted server applies no plan limits, so it reports the effective tier as `team`, whatever tier and trial end the organisation has stored:"
+msgstr "Um servidor auto-hospedado não aplica limites de plano, então sempre informa `team` como nível efetivo, sejam quais forem o nível e o fim de trial que a organização tenha armazenados:"
+
+#: src/README.md
+msgid "These examples show stored compatibility fields, not current Cloud offers. Real deployments may show different stored tiers, trial dates, and limits."
+msgstr "Esses exemplos mostram campos de compatibilidade armazenados, não as ofertas atuais do Cloud. Implantações reais podem mostrar outros níveis, datas de trial e limites armazenados."
+
+#: src/README.md
+msgid "Organisation audit log"
+msgstr "Log de auditoria da organização"
+
+#: src/README.md
+msgid "Organisation owners and admins can inspect recent team activity with:"
+msgstr "Proprietários e administradores da organização podem consultar a atividade recente da equipe com:"
+
+#: src/README.md
+msgid "Use the ID printed by `sotto org create <name>` or listed by `sotto org ls`. Results are newest first; the default is 100 events, and the server clamps `--limit` to 1-500. The command shows one line per event as `timestamp  action  actor`, with optional `target=...`, `env=...`, and `(detail)` fields. It is a bounded activity/metadata view, not a way to retrieve secret values, and it does not provide pagination or a complete historical archive."
+msgstr "Use o ID exibido por `sotto org create <name>` ou listado por `sotto org ls`. Os resultados aparecem do mais recente para o mais antigo; o padrão é de 100 eventos, e o servidor limita `--limit` ao intervalo de 1 a 500. O comando mostra uma linha por evento no formato `timestamp  action  actor`, com os campos opcionais `target=...`, `env=...` e `(detail)`. É uma visão limitada de atividade e metadados, não uma forma de recuperar valores secretos; não há paginação nem um arquivo histórico completo."
+
+#: src/README.md
+msgid "This command retains the legacy organisation Team-entitlement gate. Self-hosted deployments skip that plan gate, but the caller still needs the owner/admin role. If no events are available, the command prints no rows and exits successfully."
+msgstr "Este comando mantém a antiga verificação de acesso baseada no plano Team da organização. Implantações auto-hospedadas ignoram essa verificação do plano, mas quem chama o comando ainda precisa ter o papel de proprietário ou administrador. Se não houver eventos, o comando não imprime linhas e termina com sucesso."
+
+#: src/README.md
+msgid "Machine tokens and CI"
+msgstr "Tokens de máquina e CI"
+
+#: src/README.md
+msgid "A machine token lets CI or a service read one environment without a password or Emergency Kit. With `SOTTO_TOKEN` set, `sotto run` and `sotto export` fetch and decrypt that environment on each run; set `SOTTO_SERVER` too, as the [GitHub Actions](#github-actions) example shows."
+msgstr "Um token de máquina permite que a CI ou um serviço leia um ambiente sem senha nem Emergency Kit. Com `SOTTO_TOKEN` definido, `sotto run` e `sotto export` buscam e descriptografam esse ambiente a cada execução; defina também `SOTTO_SERVER`, como mostra o exemplo de [GitHub Actions](#github-actions)."
+
+#: src/README.md
+msgid "Machine tokens expire. A new token lasts 90 days unless you pass `--expires-in-days` with anything from 1 to 365, and `sotto token ls` shows when each one ends. Two weeks before that, `sotto run` and `sotto export` print a warning in the CI log."
+msgstr "Tokens de máquina expiram. Um token novo dura 90 dias, a menos que você passe `--expires-in-days` com um valor de 1 a 365; `sotto token ls` mostra quando cada um termina. Duas semanas antes, `sotto run` e `sotto export` exibem um aviso no log da CI."
+
+#: src/README.md
+msgid "Token commands use the logged-in user's access and the selected environment. In an organisation environment, only an admin or owner can manage machine tokens. Listings contain active-token metadata only: revoked and expired tokens are omitted, and the credential printed once by `sotto token create` cannot be retrieved by listing. JSON includes `token_id`, `name`, `created_by`, `beneficiary_id`, `beneficiary_status`, `expires_at` and `expires_in_days`; expiry fields may be null. The `token_id` is the ID to revoke, not the token's name or the `SOTTO_TOKEN` secret."
+msgstr "Os comandos de token usam o acesso do usuário conectado e o ambiente selecionado. Em um ambiente de organização, somente um administrador ou proprietário pode gerenciar tokens de máquina. A lista contém apenas metadados de tokens ativos: tokens revogados ou expirados são omitidos, e não é possível recuperar pela lista a credencial exibida uma única vez ao criar um token com `sotto token create`. O JSON inclui `token_id`, `name`, `created_by`, `beneficiary_id`, `beneficiary_status`, `expires_at` e `expires_in_days`; os campos de expiração podem ser null. O `token_id` é o ID usado para revogar, não o nome do token nem o segredo `SOTTO_TOKEN`."
+
+#: src/README.md
+msgid "Use these commands to inspect, replace and revoke a token. The environment override applies to this command only:"
+msgstr "Use estes comandos para consultar, substituir e revogar um token. A seleção do ambiente vale somente para este comando:"
+
+#: src/README.md
+msgid "To replace a CI token, identify the old ID in the listing, create a replacement, update the CI secret and verify CI uses it, then revoke the old ID with `sotto token revoke <token-id>`. Revocation immediately stops that token from authenticating to the API; it does not rotate the environment key. For an organisation environment, see the existing `sotto rotate` guidance when key rotation is needed. Neither revocation nor rotation can erase plaintext that was already copied."
+msgstr "Para substituir um token de CI, identifique o ID antigo na lista, crie um substituto, atualize o segredo da CI e confirme que ela já usa o novo token; depois revogue o ID antigo com `sotto token revoke <token-id>`. A revogação impede imediatamente a autenticação desse token na API, mas não rotaciona a chave do ambiente. Em um ambiente de organização, consulte as orientações existentes de `sotto rotate` quando for necessário rotacionar a chave. Nem a revogação nem a rotação apagam texto puro que já tenha sido copiado."
+
+#: src/README.md
+msgid "Interactive dashboard"
+msgstr "Painel interativo"
+
+#: src/README.md
+msgid "From an initialised project, run `sotto` without a subcommand to browse its local secrets:"
+msgstr "Em um projeto inicializado, execute `sotto` sem subcomando para explorar os segredos locais:"
+
+#: src/README.md
+msgid "A local identity must exist and be unlocked before the dashboard opens. Sotto prompts for the master password when needed. The dashboard requires terminals on stdin, stdout, and stderr. If one is missing, CI is active, or `TERM=dumb`, a bare invocation writes help to stderr and exits with code 2. Use `sotto --help` to request help explicitly."
+msgstr "Você precisa ter uma identidade local desbloqueada antes de abrir o painel. Se necessário, Sotto pede a senha mestra. A entrada, a saída e a saída de erro padrão precisam estar conectadas a terminais. Se faltar algum, a CI estiver ativa ou `TERM=dumb`, a execução sem subcomando escreve a ajuda na saída de erro padrão e termina com código 2. Use `sotto --help` para pedir a ajuda explicitamente."
+
+#: src/README.md
+msgid "Use the arrow keys or `j` and `k` to navigate. Press `/` to search, `?` for help, Tab to switch to the next environment and Shift+Tab to switch to the previous one. This switch lasts only for the dashboard session; `sotto env use` changes the project's default. Press `r` to reveal or conceal the selected value, `R` to reload the current environment's local secrets, `c` to copy it to the clipboard, and `q` to quit. `Esc` closes the current search or dialog; from the main view, it clears an active search or quits."
+msgstr "Use as setas ou `j` e `k` para navegar. Pressione `/` para buscar, `?` para ver a ajuda, Tab para ir ao próximo ambiente e Shift+Tab para voltar ao anterior. A troca vale apenas durante a sessão do painel; `sotto env use` altera o ambiente padrão do projeto. Pressione `r` para mostrar ou ocultar o valor selecionado, `R` para recarregar os segredos locais do ambiente atual, `c` para copiá-lo para a área de transferência e `q` para sair. `Esc` fecha a busca ou a caixa de diálogo atual; na tela principal, limpa uma busca ativa ou sai."
+
+#: src/README.md
+msgid "Press `h` to [browse and restore local secret history](LOCAL-HISTORY.md) (English guide)."
+msgstr "Pressione `h` para [consultar e restaurar versões locais de um segredo](LOCAL-HISTORY.md)."
+
+#: src/README.md
+msgid "To create a secret from normal dashboard navigation (not while typing a search or editing a field):"
+msgstr "Para criar um segredo na navegação normal do painel (não enquanto digita uma busca ou edita um campo):"
+
+#: src/README.md
+msgid "Press `n` to open New Secret."
+msgstr "Pressione `n` para abrir New Secret."
+
+#: src/README.md
+msgid "Enter a synthetic name such as `DEMO_API_KEY`, then press Tab to move to the value."
+msgstr "Digite um nome fictício como `DEMO_API_KEY` e pressione Tab para ir ao valor."
+
+#: src/README.md
+msgid "Enter a dummy value such as `demo-only`, or press `Ctrl+G` to generate a replacement."
+msgstr "Digite um valor de teste como `demo-only`, ou pressione `Ctrl+G` para gerar outro."
+
+#: src/README.md
+msgid "Press `Enter` to save."
+msgstr "Pressione `Enter` para salvar."
+
+#: src/README.md
+msgid "In New mode, Tab and Shift+Tab move between the name and value fields. Select an existing secret and press `e` to edit its value; Edit does not rename it. New rejects an existing live name and leaves the dialogue open, so use Edit to update it."
+msgstr "No modo New, Tab e Shift+Tab alternam entre os campos de nome e valor. Selecione um segredo existente e pressione `e` para editar seu valor; Edit não muda o nome. New rejeita um nome existente e mantém a caixa de diálogo aberta; use Edit para atualizá-lo."
+
+#: src/README.md
+msgid "Values start masked. `Ctrl+R` shows or hides the draft value. `Ctrl+G` replaces it with a generated 32-character string, but does not save it. `Enter` saves the dialogue even from the name field; `Esc` discards the unsaved draft and closes it. This text editor cannot edit non-UTF-8 values; see [file-backed secrets](README.md#file-backed-secrets)."
+msgstr "Os valores começam ocultos. `Ctrl+R` mostra ou oculta o valor do rascunho. `Ctrl+G` o substitui por uma sequência gerada de 32 caracteres, mas não a salva. `Enter` salva a caixa de diálogo mesmo no campo do nome; `Esc` descarta o rascunho não salvo e a fecha. Este editor de texto não edita valores que não sejam UTF-8; veja [os segredos a partir de arquivos](README.md#file-backed-secrets)."
+
+#: src/README.md
+msgid "Saving changes the selected local environment only. It does not sync to the server. To sync later, follow [the push guidance](README.md#quick-start) and use the same environment explicitly if you switched environments in the dashboard."
+msgstr "Salvar altera apenas o ambiente local selecionado. Não sincroniza com o servidor. Para sincronizar depois, siga [a orientação de push](README.md#quick-start) e informe o mesmo ambiente explicitamente se você mudou de ambiente no painel."
+
+#: src/README.md
+msgid "Press `t` to browse themes with a live preview. Use the arrow keys to preview each theme, then press `Enter` to save your choice or `Esc` to cancel. The [theme precedence rules](#output-themes) explain how command and environment overrides affect the saved preference."
+msgstr "Pressione `t` para percorrer os temas com visualização ao vivo. Use as setas para ver cada tema e pressione `Enter` para salvar sua escolha ou `Esc` para cancelar. As [regras de precedência dos temas](#temas-de-saída) explicam como as opções do comando e as variáveis de ambiente afetam a preferência salva."
+
+#: src/README.md
+msgid "Inspect local status"
+msgstr "Consultar o estado local"
+
+#: src/README.md
+msgid "Run `sotto status` to see whether a local identity exists, whether the session is unlocked, and which project and environment the current directory selects. It reads local state. It does not check server connectivity or prove that every stored secret can be decrypted."
+msgstr "Execute `sotto status` para ver se existe uma identidade local, se a sessão está desbloqueada e qual projeto e ambiente o diretório atual seleciona. O comando lê o estado local. Ele não verifica a conexão com o servidor nem prova que todos os segredos armazenados podem ser descriptografados."
+
+#: src/README.md
+msgid "Use `sotto status --json` in scripts. `initialized` reports whether a local identity exists, and `unlocked` reports whether a master key is cached. `project` contains `name` and `environment` from the nearest `sotto.toml`, or is `null` outside a configured project. A successful command can report `unlocked: false`, so scripts must inspect that field if they need an unlocked session."
+msgstr "Use `sotto status --json` em scripts. `initialized` indica se existe uma identidade local e `unlocked` indica se uma chave mestra está em cache. `project` contém `name` e `environment` da `sotto.toml` mais próxima ou é `null` fora de um projeto configurado. Um comando bem-sucedido pode mostrar `unlocked: false`; scripts que precisam de uma sessão desbloqueada devem verificar esse campo."
+
+#: src/README.md
+msgid "These JSON examples are illustrative. With a `sotto.toml` but no local identity:"
+msgstr "Estes exemplos JSON são ilustrativos. Com uma `sotto.toml`, mas sem identidade local:"
+
+#: src/README.md
+msgid "Without a `sotto.toml` or local identity:"
+msgstr "Sem `sotto.toml` nem identidade local:"
+
+#: src/README.md
+msgid "An absent `sotto.toml` means no project is selected. A malformed or unreadable file is an error. See [Project configuration](#project-configuration) for the file's fields and how it is found."
+msgstr "Sem `sotto.toml`, nenhum projeto está selecionado. Um arquivo inválido ou ilegível causa um erro. Veja [Configuração do projeto](#configuração-do-projeto) para os campos do arquivo e como ele é encontrado."
+
+#: src/README.md
+msgid "Lock, unlock and log out"
+msgstr "Bloquear, desbloquear e sair"
+
+#: src/README.md
+msgid "For an already-initialised local identity, lock the vault, check its state, then unlock it when you need it again:"
+msgstr "Com uma identidade local já inicializada, bloqueie o cofre, confira seu estado e desbloqueie-o quando precisar usá-lo novamente:"
+
+#: src/README.md
+msgid "`sotto lock` clears the cached local master-key session used by subsequent CLI commands. It does not delete your identity, encrypted vault or saved sync-server login. `sotto unlock` uses your master password when no valid cached session is available. Commands that need local decryption also request unlocking when needed. See [Inspect local status](#inspect-local-status) for the status fields."
+msgstr "`sotto lock` limpa a sessão local da chave mestra em cache usada pelos próximos comandos da CLI. Não exclui sua identidade, o cofre criptografado nem o login salvo do servidor de sincronização. `sotto unlock` usa sua senha mestra quando não há uma sessão válida em cache. Os comandos que precisam descriptografar dados locais também solicitam o desbloqueio quando necessário. Consulte [Consultar o estado local](#consultar-o-estado-local) para conhecer os campos de estado."
+
+#: src/README.md
+msgid "The local session lasts 12 hours from when the key is cached, not from your last activity. Expiry is checked when the cached key is read. Running `sotto unlock` while already unlocked does not extend that lifetime. Neither locking nor expiry clears plaintext already held by running applications."
+msgstr "A sessão local dura 12 horas a partir do armazenamento da chave em cache, não da sua última atividade. A expiração é verificada quando a chave em cache é lida. Executar `sotto unlock` quando o cofre já está desbloqueado não prolonga esse prazo. Nem o bloqueio nem a expiração limpam o texto sem criptografia que os aplicativos em execução já possuem."
+
+#: src/README.md
+msgid "To clear the CLI's saved sync-server login as well, run both commands:"
+msgstr "Para limpar também o login da CLI salvo no servidor de sincronização, execute os dois comandos:"
+
+#: src/README.md
+msgid "`sotto logout` removes the CLI's stored server session token, independently of the local unlock cache. It does not sign out browser sessions or other devices."
+msgstr "`sotto logout` remove o token de sessão do servidor armazenado pela CLI, independentemente do cache de desbloqueio local. Não encerra sessões do navegador nem de outros dispositivos."
+
+#: src/README.md
+msgid "Cloud status"
+msgstr "Status do Cloud"
+
+#: src/README.md
+msgid "To inspect the configured server and your account's Cloud eligibility, first log in:"
+msgstr "Para consultar o servidor configurado e a elegibilidade do Cloud da sua conta, faça login primeiro:"
+
+#: src/README.md
+msgid "The command needs an active login but does not unlock the local vault or open a browser. It reports the configured `server`, the server's `server_info`, the account `eligibility`, and a `billing_url` only when the returned state says billing is available. The human-readable output also shows `actions`, `next_actions`, and any optional `paid_through_epoch`, `recovery_until_epoch`, or `export_until_epoch` values. A missing `server_info` or `eligibility` means that an older server does not expose that endpoint; it is not proof that access is allowed or denied."
+msgstr "O comando exige uma sessão ativa, mas não desbloqueia o cofre local nem abre um navegador. Ele mostra o `server` configurado, o `server_info` do servidor, a `eligibility` da conta e um `billing_url` somente quando o estado retornado indica que a cobrança está disponível. A saída legível também mostra `actions`, `next_actions` e os valores opcionais `paid_through_epoch`, `recovery_until_epoch` ou `export_until_epoch`. A ausência de `server_info` ou `eligibility` significa que um servidor antigo não oferece esse endpoint; isso não prova que o acesso esteja permitido ou negado."
+
+#: src/README.md
+msgid "The JSON form is useful for scripts. Its top-level shape is:"
+msgstr "O formato JSON é útil para scripts. Sua estrutura de nível superior é:"
+
+#: src/README.md
+msgid "The example is synthetic; `actions` and the optional dates come from the returned account state, and older servers can return null for either endpoint. `sotto cloud status` only reports status and may print a billing URL. It does not start a purchase or change eligibility. For local vault and environment diagnostics, use `sotto status`; that view is separate from the server and account information above."
+msgstr "O exemplo é sintético; `actions` e as datas opcionais vêm do estado retornado da conta, e servidores antigos podem retornar null para qualquer um dos dois endpoints. `sotto cloud status` apenas informa o status e pode mostrar uma URL de cobrança. Ele não inicia uma compra nem altera a elegibilidade. Para diagnósticos do cofre local e dos ambientes, use `sotto status`; essa visão é separada das informações do servidor e da conta acima."
+
+#: src/README.md
+msgid "To add or remove an email contact for Cloud notices, see the [email contact guide](CLOUD-EMAIL.md)."
+msgstr "Para adicionar ou remover um endereço de e-mail para avisos do Cloud, consulte o [guia de contatos de e-mail](CLOUD-EMAIL.md)."
+
+#: src/README.md
+msgid "To move personal billing to an organisation from the Sotto Cloud account page, see the [billing transfer guide](CLOUD-BILLING-TRANSFER.md)."
+msgstr "Para mover a cobrança pessoal para uma organização a partir da página de conta do Sotto Cloud, consulte o [guia de transferência de cobrança](CLOUD-BILLING-TRANSFER.md)."
+
+#: src/README.md
+msgid "Output themes"
+msgstr "Temas de saída"
+
+#: src/README.md
+msgid "The CLI ships five built-in themes: `nord` (the default), `sordino`, `terminal`, `monochrome`, and `tokyo-night`. Manage them with `sotto theme`:"
+msgstr "A CLI traz cinco temas integrados: `nord` (o padrão), `sordino`, `terminal`, `monochrome` e `tokyo-night`. Gerencie-os com `sotto theme`:"
+
+#: src/README.md
+msgid "`--theme <name>` picks a theme for one command. `SOTTO_THEME` sets it for a shell, and `sotto theme set` saves it. Precedence is `--theme`, then `SOTTO_THEME`, then the saved preference, then `nord`; an unknown name warns on standard error and falls back to `nord`."
+msgstr "`--theme <name>` escolhe um tema para um único comando. `SOTTO_THEME` o define para um shell, e `sotto theme set` o salva. A precedência é `--theme`, depois `SOTTO_THEME`, depois a preferência salva, depois `nord`; um nome desconhecido avisa na saída de erro padrão e volta para `nord`."
+
+#: src/README.md
+msgid "Styling applies to interactive terminals only. `--plain`, a non-empty `NO_COLOR` (the [no-color.org](https://no-color.org) contract), CI environments, piped standard output, and redirected standard input each suppress colour and decoration while keeping the selected palette, so scripts and logs read plain text."
+msgstr "O estilo só se aplica a terminais interativos. `--plain`, um `NO_COLOR` não vazio (o contrato do [no-color.org](https://no-color.org)), ambientes de CI, a saída padrão em um pipe e a entrada padrão redirecionada suprimem cada um a cor e a decoração, mas mantêm a paleta escolhida, então scripts e registros ficam em texto simples."
+
+#: src/README.md
+msgid "Custom themes are TOML files in the `themes` directory inside your platform data directory: `~/Library/Application Support/sotto` on macOS, `%APPDATA%\\sotto` on Windows, and `$XDG_DATA_HOME/sotto` or `~/.local/share/sotto` on Linux (`SOTTO_DATA_DIR` moves that directory). Each `*.toml` file needs the tokens below and takes its name from a `name` field, or from the filename when the field is absent; a file that fails to parse is skipped. Colours accept hex values, ANSI colour names, `ansi(<index>)` indices, and `default`. Both the theme list and the dashboard picker show the built-in presets first, followed by custom themes sorted by their displayed names, ignoring case."
+msgstr "Temas personalizados são arquivos TOML no diretório `themes` dentro do diretório de dados da sua plataforma: `~/Library/Application Support/sotto` no macOS, `%APPDATA%\\sotto` no Windows e `$XDG_DATA_HOME/sotto` ou `~/.local/share/sotto` no Linux (`SOTTO_DATA_DIR` muda esse diretório). Cada arquivo `*.toml` precisa dos tokens abaixo e usa como nome o campo `name`, ou o nome do arquivo quando esse campo não existe; um arquivo que não puder ser interpretado é ignorado. As cores aceitam valores hexadecimais, nomes de cores ANSI, índices `ansi(<index>)` e `default`."
+
+#: src/README.md
+msgid "Saved as `synth.toml`, that file adds a `synth` theme. Apply it with `sotto theme set synth`, or for one command with `sotto --theme synth <command>`."
+msgstr "Salvo como `synth.toml`, esse arquivo adiciona um tema `synth`. Aplique-o com `sotto theme set synth`, ou para um único comando com `sotto --theme synth <command>`."
+
+#: src/README.md
+msgid "Restore an earlier secret version"
+msgstr "Restaurar uma versão anterior de um segredo"
+
+#: src/README.md
+msgid "Start in an existing configured project and keep the same environment selected throughout. You need a logged-in session and an unlocked local store. History comes from the server: values that have never been pushed are not available there for recovery."
+msgstr "Comece em um projeto já configurado e mantenha o mesmo ambiente selecionado durante todo o processo. Você precisa estar conectado e com o armazenamento local desbloqueado. O histórico vem do servidor: valores que nunca foram enviados não estão disponíveis nele para recuperação."
+
+#: src/README.md
+msgid "Choose a readable, positive version number from the history. The example below uses `2`; replace it with an available version, without the displayed `v` prefix."
+msgstr "Escolha um número de versão positivo e legível no histórico. O exemplo abaixo usa `2`; substitua-o por uma versão disponível, sem o prefixo `v` exibido."
+
+#: src/README.md
+msgid "Rollback restores the chosen value as a new local version. It does not erase or rewrite older history, and the server is not updated until the subsequent push."
+msgstr "Rollback restaura o valor escolhido como uma nova versão local. Ele não apaga nem reescreve o histórico anterior, e o servidor só é atualizado no envio seguinte."
+
+#: src/README.md
+msgid "For metadata-only JSON, use:"
+msgstr "Para obter JSON contendo apenas metadados:"
+
+#: src/README.md
+msgid "Each row has `version`, `readable` (whether the value could be decrypted) and `size_bytes` (the plaintext byte count, or null for an unreadable version). No values are printed. By contrast, `--reveal` prints secret values; it cannot be combined with `--json`."
+msgstr "Cada linha contém `version`, `readable` (se foi possível descriptografar o valor) e `size_bytes` (a quantidade de bytes do texto simples, ou null para uma versão ilegível). Nenhum valor é exibido. Já `--reveal` exibe os valores secretos e não pode ser combinado com `--json`."
+
+#: src/README.md
+msgid "If there is no server history, check the selected environment and whether it has been pushed. Pushing now cannot recover older values that were never synced. For an unreadable version, follow the CLI's suggestion to run `sotto pull` and try again; pulling does not guarantee that a version can be decrypted with the available keys."
+msgstr "Se não houver histórico no servidor, confira o ambiente selecionado e se ele já foi enviado. Enviar agora não recupera valores antigos que nunca foram sincronizados. Para uma versão ilegível, siga a sugestão da CLI: execute `sotto pull` e tente novamente; isso não garante que as chaves disponíveis permitam descriptografar essa versão."
+
+#: src/README.md
+msgid "For shell scripts and CI, see the [CLI scripting and exit-status reference](CLI-SCRIPTING.md)."
+msgstr "Para scripts de shell e CI, consulte a [referência de scripts e códigos de saída da CLI](CLI-SCRIPTING.md)."
+
+#: src/README.md
+msgid "Environment variables"
+msgstr "Variáveis de ambiente"
+
+#: src/README.md
+msgid "The CLI reads these variables:"
+msgstr "A CLI lê estas variáveis:"
+
+#: src/README.md
+msgid "`SOTTO_SERVER`: the server URL, overriding the one saved by `sotto login`. With `SOTTO_TOKEN`, it is required unless `sotto login` saved a server on that machine."
+msgstr "`SOTTO_SERVER`: a URL do servidor, que substitui a salva por `sotto login`. Com `SOTTO_TOKEN`, é obrigatória, a menos que `sotto login` tenha salvo um servidor nessa máquina."
+
+#: src/README.md
+msgid "`SOTTO_TOKEN`: a machine token. `sotto run` and `sotto export` then read the token's environment instead of the local vault."
+msgstr "`SOTTO_TOKEN`: um token de máquina. `sotto run` e `sotto export` passam a ler o ambiente do token em vez do cofre local."
+
+#: src/README.md
+msgid "`SOTTO_PASSWORD`: the master password, for scripts that cannot answer a prompt. Prefer the hidden prompt where you can."
+msgstr "`SOTTO_PASSWORD`: a senha mestra, para scripts que não conseguem responder a uma solicitação. Sempre que puder, prefira a solicitação oculta."
+
+#: src/README.md
+msgid "`SOTTO_SECRET_KEY`: the Secret Key from your Emergency Kit, for `sotto setup` without a prompt."
+msgstr "`SOTTO_SECRET_KEY`: a Secret Key do seu Emergency Kit, para rodar `sotto setup` sem solicitação."
+
+#: src/README.md
+msgid "`SOTTO_DATA_DIR`: moves the local data directory, which holds the encrypted store, saved settings such as the server, and custom themes."
+msgstr "`SOTTO_DATA_DIR`: muda o diretório de dados local, que guarda o armazenamento criptografado, as configurações salvas (como o servidor) e os temas personalizados."
+
+#: src/README.md
+msgid "`SOTTO_THEME` and `NO_COLOR`: output styling; see [Output themes](#output-themes)."
+msgstr "`SOTTO_THEME` e `NO_COLOR`: o estilo da saída; consulte [Temas de saída](#temas-de-saída)."
+
+#: src/README.md
+msgid "Self-hosting"
+msgstr "Auto-hospedagem"
+
+#: src/README.md
+msgid "One command brings up a complete deployment - Postgres, the server, and Caddy with automatic HTTPS - from [`deploy/docker-compose.prod.yml`](deploy/docker-compose.prod.yml); the runbook is [`deploy/README.md`](deploy/README.md). The pieces also work standalone: serve the web app and API from **one origin** (so the session cookie and CSP stay same-origin) - the included [`Caddyfile`](Caddyfile) serves `web/dist` and reverse-proxies the API, with security headers; [`Dockerfile`](Dockerfile) builds the server image (migrations run on boot)."
+msgstr "Um comando sobe uma implantação completa: Postgres, servidor e Caddy com HTTPS automático, a partir de [`deploy/docker-compose.prod.yml`](deploy/docker-compose.prod.yml); o passo a passo está em [`deploy/README.md`](deploy/README.md). As partes também funcionam separadas: sirva o app web e a API na **mesma origem** (para que o cookie de sessão e a CSP permaneçam na mesma origem); o [`Caddyfile`](Caddyfile) incluído serve `web/dist` e faz proxy reverso da API, com cabeçalhos de segurança; o [`Dockerfile`](Dockerfile) monta a imagem do servidor (as migrations rodam na inicialização)."
+
+#: src/README.md
+msgid "`SOTTO_DEPLOYMENT_MODE` defaults to `self_hosted`. In that mode the server applies no plan limits or other hosted-service restrictions, and it needs no Stripe account. The `cloud` mode is for the service Sotto operates; read the runbook before you set it."
+msgstr "`SOTTO_DEPLOYMENT_MODE` vale `self_hosted` por padrão. Nesse modo, o servidor não aplica limites de plano nem outras restrições do serviço hospedado, e não precisa de uma conta Stripe. O modo `cloud` é para o serviço que o Sotto opera; leia o passo a passo antes de defini-lo."
+
+#: src/README.md
+msgid "Point the CLI at your server once; later commands reuse it:"
+msgstr "Aponte a CLI para o seu servidor uma vez; os comandos seguintes o reutilizam:"
+
+#: src/README.md
+msgid "On a fresh CLI configuration, the web link used by `sotto share` also uses this server URL. If your API and web app have different origins, `--server` still selects the sync/API server, while `--web` sets the web-app base URL for generated share links:"
+msgstr "Em uma configuração nova da CLI, o link web gerado por `sotto share` também usa a URL desse servidor. Se a API e o aplicativo web tiverem origens diferentes, `--server` continua selecionando o servidor de sincronização/API, enquanto `--web` define a URL base do aplicativo web para links de compartilhamento:"
+
+#: src/README.md
+msgid "The CLI saves the web URL separately. A later login with `--server` alone preserves the previous `--web` setting, even when you switch servers. To return to same-origin share links, set both URLs explicitly:"
+msgstr "A CLI salva a URL web separadamente. Um login posterior apenas com `--server` preserva a configuração anterior de `--web`, mesmo ao trocar de servidor. Para voltar aos links na mesma origem, defina as duas URLs explicitamente:"
+
+#: src/README.md
+msgid "The `--web` flag does not redirect API requests or configure server-side cookies, CORS, OAuth, CSP or the web build."
+msgstr "A opção `--web` não redireciona requisições de API nem configura cookies, CORS, OAuth, CSP ou o build do aplicativo web no servidor."
+
+#: src/README.md
+msgid "Architecture"
+msgstr "Arquitetura"
+
+#: src/README.md
+msgid "The workspace contains four crates:"
+msgstr "O workspace contém quatro crates:"
+
+#: src/README.md
+msgid "`crates/core` - shared cryptographic types and the complete crypto implementation."
+msgstr "`crates/core`: os tipos criptográficos compartilhados e a implementação criptográfica completa."
+
+#: src/README.md
+msgid "`crates/cli` - the `sotto` command-line interface and primary native client."
+msgstr "`crates/cli`: a interface de linha de comando `sotto` e o principal cliente nativo."
+
+#: src/README.md
+msgid "`crates/server` - the Axum-based synchronisation API."
+msgstr "`crates/server`: a API de sincronização baseada em Axum."
+
+#: src/README.md
+msgid "`crates/wasm` - `wasm-bindgen` bindings that expose the core to web clients."
+msgstr "`crates/wasm`: bindings `wasm-bindgen` que expõem o núcleo aos clientes web."
+
+#: src/README.md
+msgid "The browser client in `web/` is a React and Vite app that runs the core through `crates/wasm`."
+msgstr "O cliente do navegador em `web/` é um app React e Vite que roda o núcleo por meio de `crates/wasm`."
+
+#: src/README.md
+msgid "Prerequisites"
+msgstr "Pré-requisitos"
+
+#: src/README.md
+msgid "[Rustup](https://rustup.rs/) with stable Rust 1.89 or newer"
+msgstr "[Rustup](https://rustup.rs/) com Rust estável 1.89 ou mais recente"
+
+#: src/README.md
+msgid "The `clippy` and `rustfmt` components"
+msgstr "Os componentes `clippy` e `rustfmt`"
+
+#: src/README.md
+msgid "The `wasm32-unknown-unknown` target"
+msgstr "O target `wasm32-unknown-unknown`"
+
+#: src/README.md
+msgid "For the web client: Node.js 22 (what CI uses) and `wasm-pack` (CI pins v0.15.0)"
+msgstr "Para o cliente web: Node.js 22 (o que o CI usa) e `wasm-pack` (o CI fixa a v0.15.0)"
+
+#: src/README.md
+msgid "For the server and its database tests: Postgres 16, which `docker compose up -d` provides"
+msgstr "Para o servidor e seus testes com banco de dados: Postgres 16, que `docker compose up -d` fornece"
+
+#: src/README.md
+msgid "For the script checks: Python 3.11 or newer"
+msgstr "Para as verificações de scripts: Python 3.11 ou mais recente"
+
+#: src/README.md
+msgid "The checked-in `rust-toolchain.toml` asks Rustup to install the required components and target automatically."
+msgstr "O `rust-toolchain.toml` incluído pede ao Rustup para instalar automaticamente os componentes e o target necessários."
+
+#: src/README.md
+msgid "Developing"
+msgstr "Desenvolvimento"
+
+#: src/README.md
+msgid "Clone the repository, then build and test the workspace:"
+msgstr "Clone o repositório e compile e teste o workspace:"
+
+#: src/README.md
+msgid "`cargo test --workspace` needs no database, so it skips the server's integration tests and the CLI's end-to-end test without failing. To run them, start the local Postgres and opt in with `SOTTO_RUN_DB_TESTS=1`; they refuse a `DATABASE_URL` that points anywhere but this machine:"
+msgstr "`cargo test --workspace` não precisa de banco de dados, então ignora os testes de integração do servidor e o teste de ponta a ponta da CLI sem falhar. Para executá-los, suba o Postgres local e ative-os com `SOTTO_RUN_DB_TESTS=1`; eles recusam um `DATABASE_URL` que aponte para qualquer lugar que não seja esta máquina:"
+
+#: src/README.md
+msgid "Use the CLI locally (no server required):"
+msgstr "Use a CLI localmente (sem servidor):"
+
+#: src/README.md
+msgid "Secrets are encrypted at rest in a local SQLite store; the master key is cached in the OS keychain with a TTL. Syncing to a server (`login`/`push`/`pull`/`setup`/`share`) is optional."
+msgstr "Os segredos ficam criptografados em repouso em um banco SQLite local; a chave mestra fica em cache no chaveiro do SO com um TTL. Sincronizar com um servidor (`login`/`push`/`pull`/`setup`/`share`) é opcional."
+
+#: src/README.md
+msgid "Running the server"
+msgstr "Executando o servidor"
+
+#: src/README.md
+msgid "The server needs Postgres (a `docker compose up -d` brings one up for local use):"
+msgstr "O servidor precisa de Postgres (um `docker compose up -d` sobe um para uso local):"
+
+#: src/README.md
+msgid "GitHub OAuth login requires `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`. For any non-local deployment also set `SOTTO_PUBLIC_URL` to the server's externally reachable origin - it builds the GitHub callback URL and must match the OAuth app's registered callback (it otherwise defaults to `http://localhost:8080`) - and, for the web client, `SOTTO_WEB_ORIGIN`. Without OAuth the server still boots (serving `/health` and running migrations), but login and every authenticated endpoint (sync, share creation) are unavailable."
+msgstr "O login com GitHub OAuth requer `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`. Para qualquer deploy não local, defina também `SOTTO_PUBLIC_URL` como a origem externamente acessível do servidor: ela monta a URL de callback do GitHub e precisa ser igual ao callback registrado no app OAuth (o padrão é `http://localhost:8080`); e, para o cliente web, `SOTTO_WEB_ORIGIN`. Sem OAuth o servidor continua subindo (serve `/health` e roda as migrations), mas o login e todos os endpoints autenticados (sincronização, criação de compartilhamentos) ficam indisponíveis."
+
+#: src/README.md
+msgid "Web client"
+msgstr "Cliente web"
+
+#: src/README.md
+msgid "The browser client runs the same crypto core via WebAssembly (`web/`):"
+msgstr "O cliente do navegador roda o mesmo núcleo criptográfico via WebAssembly (`web/`):"
+
+#: src/README.md
+msgid "The Playwright funnel suite (`npm run e2e`) needs a database and a production build first; [`web/e2e/README.md`](web/e2e/README.md) explains the setup."
+msgstr "A suíte Playwright do funil (`npm run e2e`) precisa de um banco de dados e de um build de produção antes; [`web/e2e/README.md`](web/e2e/README.md) explica a preparação."
+
+#: src/README.md
+msgid "Development checks"
+msgstr "Verificações de desenvolvimento"
+
+#: src/README.md
+msgid "Run the same core checks used by CI:"
+msgstr "Rode as mesmas verificações básicas usadas pelo CI:"
+
+#: src/README.md
+msgid "Supply-chain policy is defined in `deny.toml` and checked in CI with [`cargo-deny`](https://github.com/EmbarkStudios/cargo-deny):"
+msgstr "A política de cadeia de suprimentos está definida em `deny.toml` e é verificada no CI com [`cargo-deny`](https://github.com/EmbarkStudios/cargo-deny):"
+
+#: src/README.md
+msgid "The `supply-chain` CI job audits the whole lockfile with `scripts/check-cargo-audit`. The [lockfile audit guide](.ci/cargo-audit.md) covers the pinned cargo-audit version, the policy tests, and the rules for the dormant lockfile exceptions."
+msgstr "O job `supply-chain` do CI audita todo o lockfile com `scripts/check-cargo-audit`. O [guia de auditoria do lockfile](.ci/cargo-audit.md) cobre a versão fixada do cargo-audit, os testes da política e as regras das exceções adormecidas do lockfile."
+
+#: src/README.md
+msgid "The cross-implementation gate proves the native and WASM builds agree - native-produced ciphertext decrypts byte-for-byte in WASM from shared golden vectors:"
+msgstr "A verificação cruzada entre implementações prova que os builds nativo e WASM concordam: texto cifrado produzido no nativo é descriptografado byte a byte no WASM a partir de vetores de referência compartilhados:"
+
+#: src/README.md
+msgid "The web build, its dependency audit, and the README translation check (`scripts/check-readme-i18n`) also run in CI (`.github/workflows/ci.yml`). [CONTRIBUTING.md](CONTRIBUTING.md) links the guides for fuzzing, Kani proofs, coverage, and the assurance checks."
+msgstr "O build web, sua auditoria de dependências e a verificação das traduções do README (`scripts/check-readme-i18n`) também rodam no CI (`.github/workflows/ci.yml`). [CONTRIBUTING.md](CONTRIBUTING.md) aponta para os guias de fuzzing, provas Kani, cobertura e verificações de garantia."
+
+#: src/README.md
+msgid "Telemetry"
+msgstr "Telemetria"
+
+#: src/README.md
+msgid "The **server** sends one anonymous ping per day (the first 10-20 minutes after boot) to `https://getsotto.co.uk/telemetry/v1/ping`, so we can count active instances and see which versions are in the wild. The response names the latest release, and the server logs a line when it is running an outdated version. This is the **entire** payload - the sending code is [`crates/server/src/telemetry.rs`](crates/server/src/telemetry.rs), and a unit test pins the payload to exactly these four fields:"
+msgstr "O **servidor** envia um ping anônimo por dia (nos primeiros 10-20 minutos após o boot) para `https://getsotto.co.uk/telemetry/v1/ping`, para contar instâncias ativas e ver quais versões estão por aí. A resposta nomeia a release mais recente, e o servidor registra uma linha quando está rodando uma versão desatualizada. Este é o payload **inteiro**: o código de envio está em [`crates/server/src/telemetry.rs`](crates/server/src/telemetry.rs), e um teste unitário fixa o payload em exatamente estes quatro campos:"
+
+#: src/README.md
+msgid "`instance_id` is a random UUID generated once and stored in your database - derived from nothing, so it identifies no hardware, host, or account; deleting it makes the instance a fresh anonymous counter. The ingest side stores no IP addresses and no derived location. There are no org, member, or secret counts, and no usage events. The **CLI, web client, and WASM never send anything**."
+msgstr "`instance_id` é um UUID aleatório gerado uma vez e guardado no seu banco de dados, derivado de nada, então não identifica hardware, host ou conta; apagá-lo transforma a instância em um contador anônimo novo. O lado da ingestão não guarda endereços IP nem localização derivada. Sem contagens de orgs, membros ou segredos, e sem eventos de uso. A **CLI, o cliente web e o WASM nunca enviam nada**."
+
+#: src/README.md
+msgid "Opt out with `SOTTO_TELEMETRY=off` (or the cross-tool [`DO_NOT_TRACK=1`](https://consoledonottrack.com)) - when disabled the task is never started and no request is ever made. `SOTTO_TELEMETRY_URL` redirects the ping (e.g. to aggregate a private fleet), and records idle for 12 months are purged from the hosted census."
+msgstr "Desative com `SOTTO_TELEMETRY=off` (ou o [`DO_NOT_TRACK=1`](https://consoledonottrack.com) válido para todas as ferramentas): quando a telemetria está desativada, a tarefa nunca é iniciada e nenhuma requisição é feita. `SOTTO_TELEMETRY_URL` redireciona o ping (por exemplo, para agregar uma frota privada), e registros que estão inativos há 12 meses são expurgados do censo hospedado."
+
+#: src/README.md
+msgid "Security"
+msgstr "Segurança"
+
+#: src/README.md
+msgid "Sotto's model is zero-knowledge: plaintext secrets and usable decryption keys stay on client devices, and the server sees only ciphertext plus minimal metadata. This is implemented but **not yet independently audited** - see [SECURITY.md](SECURITY.md) for the model, the honest metadata exposure, how the (re-fetched, weaker) web surface is hardened, and how to verify signed releases. The full adversary model, guarantees, and explicit non-goals are published in [THREAT-MODEL.md](THREAT-MODEL.md). Report vulnerabilities privately per SECURITY.md."
+msgstr "O modelo do Sotto é de conhecimento zero: segredos em texto puro e chaves de descriptografia utilizáveis ficam nos dispositivos cliente, e o servidor vê apenas texto cifrado mais metadados mínimos. Isso está implementado, mas **ainda não auditado de forma independente**: consulte [SECURITY.md](SECURITY.md) para o modelo, a exposição honesta de metadados, como a superfície web (baixada de novo a cada visita e, por isso, mais fraca) é reforçada e como verificar releases assinadas. O modelo completo de adversários, garantias e não objetivos explícitos está publicado em [THREAT-MODEL.md](THREAT-MODEL.md). Relate vulnerabilidades em privado conforme SECURITY.md."
+
+#: src/README.md
+msgid "The scope and evidence prepared for an independent audit are in [SECURITY-AUDIT-SCOPE.md](SECURITY-AUDIT-SCOPE.md)."
+msgstr "O escopo e as evidências preparados para uma auditoria independente estão em [SECURITY-AUDIT-SCOPE.md](SECURITY-AUDIT-SCOPE.md)."
+
+#: src/README.md
+msgid "Contributing"
+msgstr "Contribuindo"
+
+#: src/README.md
+msgid "Sotto is Apache-2.0 and welcomes contributions. Start at [CONTRIBUTING.md](CONTRIBUTING.md); [good first issues](https://github.com/getsotto/sotto/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) are labelled, and questions that are not bugs belong in [Discussions](https://github.com/getsotto/sotto/discussions)."
+msgstr "O Sotto é Apache-2.0 e aceita contribuições. Comece por [CONTRIBUTING.md](CONTRIBUTING.md); [good first issues](https://github.com/getsotto/sotto/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) estão marcadas, e perguntas que não são bugs vão para [Discussions](https://github.com/getsotto/sotto/discussions)."
+
+#: src/README.md
+msgid "Please report vulnerabilities privately per [SECURITY.md](SECURITY.md)."
+msgstr "Relate vulnerabilidades em privado conforme [SECURITY.md](SECURITY.md)."
+
+#: src/README.md
+msgid "Licence"
+msgstr "Licença"
+
+#: src/README.md
+msgid "Licensed under the [Apache License, Version 2.0](LICENSE) - all crates and the web client. You may not use this project except in compliance with the License. Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an \"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND."
+msgstr "Licenciado sob a [Licença Apache, versão 2.0](LICENSE): todos os crates e o cliente web. Você só pode usar este projeto em conformidade com a Licença. Exceto quando exigido pela lei aplicável ou acordado por escrito, o software distribuído sob a Licença é distribuído \"COMO ESTÁ\", SEM GARANTIAS OU CONDIÇÕES DE QUALQUER TIPO."
