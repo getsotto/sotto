@@ -369,11 +369,14 @@ enum EnvCommand {
     Use { name: Option<String> },
     /// Compare two environments key by key (presence + "differs" markers).
     #[command(
-        after_help = "Examples:\n  sotto env diff dev staging\n  sotto env diff dev staging --reveal\n\nMarkers:\n  =  key exists in both environments with the same value\n  !  key exists in both environments with different values\n  <  key exists only in the left (first) environment\n  >  key exists only in the right (second) environment\n\nValues are hidden by default. --reveal displays plaintext values for keys that differ in both environments."
+        after_help = "Examples:\n  sotto env diff dev staging\n  sotto env diff dev staging --differences-only\n  sotto env diff dev staging --reveal\n\nMarkers:\n  =  key exists in both environments with the same value\n  !  key exists in both environments with different values\n  <  key exists only in the left (first) environment\n  >  key exists only in the right (second) environment\n\nValues are hidden by default. --differences-only hides keys whose values match. --reveal displays plaintext values for keys that differ in both environments."
     )]
     Diff {
         left: String,
         right: String,
+        /// Hide keys whose values match in both environments.
+        #[arg(long)]
+        differences_only: bool,
         /// Show the differing values, not just markers.
         #[arg(long)]
         reveal: bool,
@@ -1028,11 +1031,12 @@ fn run() -> Result<()> {
             EnvCommand::Diff {
                 left,
                 right,
+                differences_only,
                 reveal,
             } => {
                 let config = effective_config(&cwd, cli.env.as_deref())?;
                 ensure_unlocked(&store, &keychain)?;
-                env_diff(&app, &config, &left, &right, reveal)
+                env_diff(&app, &config, &left, &right, reveal, differences_only)
             }
             EnvCommand::Copy { src, dst, confirm } => {
                 let config = effective_config(&cwd, cli.env.as_deref())?;
@@ -2267,9 +2271,14 @@ fn rollback(
 
 /// Render an environment diff: one line per key with a presence/difference marker; values only
 /// with `--reveal`.
-fn env_diff(app: &App, config: &Config, left: &str, right: &str, reveal: bool) -> Result<()> {
-    use sotto_cli::commands::DiffStatus;
-
+fn env_diff(
+    app: &App,
+    config: &Config,
+    left: &str,
+    right: &str,
+    reveal: bool,
+    differences_only: bool,
+) -> Result<()> {
     let diff = app.env_diff(config, left, right)?;
     if diff.is_empty() {
         eprintln!("both environments are empty");
@@ -2278,36 +2287,56 @@ fn env_diff(app: &App, config: &Config, left: &str, right: &str, reveal: bool) -
     if reveal {
         eprintln!("warning: --reveal prints secret values in plaintext");
     }
-    let mut differing = 0usize;
-    for entry in &diff {
-        let marker = match entry.status {
-            DiffStatus::Equal => "=",
-            DiffStatus::Differs => "!",
-            DiffStatus::OnlyLeft => "<",
-            DiffStatus::OnlyRight => ">",
-        };
-        let detail = match entry.status {
-            DiffStatus::Equal => String::new(),
-            DiffStatus::Differs if reveal => format!(
-                "  {} -> {}",
-                display_secret(entry.left.as_deref().unwrap_or_default()),
-                display_secret(entry.right.as_deref().unwrap_or_default()),
-            ),
-            DiffStatus::Differs => "  (differs)".into(),
-            DiffStatus::OnlyLeft => format!("  (only in {left})"),
-            DiffStatus::OnlyRight => format!("  (only in {right})"),
-        };
-        if entry.status != DiffStatus::Equal {
-            differing += 1;
-        }
-        println!("{marker} {}{detail}", entry.name);
+    let (rows, differing) = render_env_diff_rows(&diff, left, right, reveal, differences_only);
+    for row in rows {
+        println!("{row}");
     }
-    eprintln!(
-        "{} key(s), {} difference(s) between {left} and {right}",
-        diff.len(),
-        differing
-    );
+    eprintln!("{}", env_diff_summary(diff.len(), differing, left, right));
     Ok(())
+}
+
+fn render_env_diff_rows(
+    diff: &[sotto_cli::commands::DiffEntry],
+    left: &str,
+    right: &str,
+    reveal: bool,
+    differences_only: bool,
+) -> (Vec<String>, usize) {
+    use sotto_cli::commands::DiffStatus;
+
+    let differing = diff
+        .iter()
+        .filter(|entry| entry.status != DiffStatus::Equal)
+        .count();
+    let rows = diff
+        .iter()
+        .filter(|entry| !differences_only || entry.status != DiffStatus::Equal)
+        .map(|entry| {
+            let marker = match entry.status {
+                DiffStatus::Equal => "=",
+                DiffStatus::Differs => "!",
+                DiffStatus::OnlyLeft => "<",
+                DiffStatus::OnlyRight => ">",
+            };
+            let detail = match entry.status {
+                DiffStatus::Equal => String::new(),
+                DiffStatus::Differs if reveal => format!(
+                    "  {} -> {}",
+                    display_secret(entry.left.as_deref().unwrap_or_default()),
+                    display_secret(entry.right.as_deref().unwrap_or_default()),
+                ),
+                DiffStatus::Differs => "  (differs)".into(),
+                DiffStatus::OnlyLeft => format!("  (only in {left})"),
+                DiffStatus::OnlyRight => format!("  (only in {right})"),
+            };
+            format!("{marker} {}{detail}", entry.name)
+        })
+        .collect();
+    (rows, differing)
+}
+
+fn env_diff_summary(total: usize, differing: usize, left: &str, right: &str) -> String {
+    format!("{total} key(s), {differing} difference(s) between {left} and {right}")
 }
 
 /// Render (and with --confirm, apply) an environment copy plan.
@@ -2767,9 +2796,10 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        display_secret, env_list_json, history_json, history_line, import_dotenv, login_config,
-        machine_token_list_json, org_members_json, set_confirmation, Cli, CloudCommand, Command,
-        EnvCommand, OrgCommand, SharesCommand, ThemeCommand, TokenCommand,
+        display_secret, env_diff_summary, env_list_json, history_json, history_line, import_dotenv,
+        login_config, machine_token_list_json, org_members_json, render_env_diff_rows,
+        set_confirmation, Cli, CloudCommand, Command, EnvCommand, OrgCommand, SharesCommand,
+        ThemeCommand, TokenCommand,
     };
     use super::{exec_or_replace, run_with_entries, Error};
 
@@ -3696,6 +3726,118 @@ mod tests {
         let b = display_secret(&[0xfe, 0x00]);
         assert!(a.starts_with("base64:"));
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn env_diff_parser_and_help_include_differences_only() {
+        let cli = Cli::try_parse_from([
+            "sotto",
+            "env",
+            "diff",
+            "dev",
+            "staging",
+            "--differences-only",
+        ])
+        .expect("sotto env diff --differences-only should parse");
+        let Some(Command::Env {
+            command:
+                EnvCommand::Diff {
+                    differences_only,
+                    reveal,
+                    ..
+                },
+        }) = cli.command
+        else {
+            panic!("expected EnvCommand::Diff");
+        };
+        assert!(differences_only);
+        assert!(!reveal);
+
+        let mut command = Cli::command();
+        let help = command
+            .find_subcommand_mut("env")
+            .expect("env subcommand should exist")
+            .find_subcommand_mut("diff")
+            .expect("env diff subcommand should exist")
+            .render_long_help()
+            .to_string();
+        assert!(help.contains("sotto env diff dev staging --differences-only"));
+        assert!(help.contains("hides keys whose values match"));
+    }
+
+    #[test]
+    fn env_diff_rows_hide_equal_entries_without_changing_counts() {
+        use sotto_cli::commands::{DiffEntry, DiffStatus};
+
+        let diff = vec![
+            DiffEntry {
+                name: "CHANGED".into(),
+                status: DiffStatus::Differs,
+                left: Some(b"dev-value".to_vec()),
+                right: Some(b"stg-value".to_vec()),
+            },
+            DiffEntry {
+                name: "DEV_ONLY".into(),
+                status: DiffStatus::OnlyLeft,
+                left: Some(b"dev-only".to_vec()),
+                right: None,
+            },
+            DiffEntry {
+                name: "SHARED".into(),
+                status: DiffStatus::Equal,
+                left: Some(b"same".to_vec()),
+                right: Some(b"same".to_vec()),
+            },
+            DiffEntry {
+                name: "STG_ONLY".into(),
+                status: DiffStatus::OnlyRight,
+                left: None,
+                right: Some(b"stg-only".to_vec()),
+            },
+        ];
+
+        let (all_rows, all_differing) = render_env_diff_rows(&diff, "dev", "staging", false, false);
+        assert_eq!(all_rows.len(), 4);
+        assert_eq!(all_differing, 3);
+
+        let (filtered_rows, filtered_differing) =
+            render_env_diff_rows(&diff, "dev", "staging", false, true);
+        assert_eq!(
+            filtered_rows,
+            vec![
+                "! CHANGED  (differs)",
+                "< DEV_ONLY  (only in dev)",
+                "> STG_ONLY  (only in staging)",
+            ]
+        );
+        assert_eq!(filtered_differing, 3);
+        assert_eq!(
+            env_diff_summary(diff.len(), filtered_differing, "dev", "staging"),
+            "4 key(s), 3 difference(s) between dev and staging"
+        );
+
+        let (revealed_rows, _) = render_env_diff_rows(&diff, "dev", "staging", true, true);
+        assert_eq!(revealed_rows[0], "! CHANGED  dev-value -> stg-value");
+    }
+
+    #[test]
+    fn env_diff_rows_can_hide_every_matching_entry() {
+        use sotto_cli::commands::{DiffEntry, DiffStatus};
+
+        let matching = [DiffEntry {
+            name: "SHARED".into(),
+            status: DiffStatus::Equal,
+            left: Some(b"same".to_vec()),
+            right: Some(b"same".to_vec()),
+        }];
+
+        let (rows, differing) = render_env_diff_rows(&matching, "dev", "staging", false, true);
+        assert!(rows.is_empty());
+        assert_eq!(differing, 0);
+        assert_eq!(
+            env_diff_summary(matching.len(), differing, "dev", "staging"),
+            "1 key(s), 0 difference(s) between dev and staging"
+        );
     }
 
     #[test]
