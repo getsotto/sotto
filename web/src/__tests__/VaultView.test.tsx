@@ -118,6 +118,40 @@ describe("VaultView selection loading", () => {
     expect(screen.getByRole("textbox", { name: "Alpha" })).toHaveValue("synthetic-value");
   });
 
+  it("filters loaded projects locally and opens a matching result", async () => {
+    const ordinaryProjects = Array.from({ length: 40 }, (_value, index) => project(`project-${index}`));
+    vi.mocked(api.fetchProjects).mockResolvedValue([
+      ...ordinaryProjects,
+      project("north-ledger"),
+      project("south-ledger"),
+    ]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("ledger-env")]);
+
+    renderVault();
+
+    const filter = await screen.findByRole("searchbox", { name: "Filter projects by name" });
+    fireEvent.change(filter, { target: { value: "LEDGER" } });
+
+    const matches = screen.getAllByRole("button", { name: /ledger/ });
+    expect(matches).toHaveLength(2);
+    expect(matches[0]).toHaveTextContent("north-ledger");
+    expect(matches[1]).toHaveTextContent("south-ledger");
+    expect(screen.queryByRole("button", { name: /project-0/ })).not.toBeInTheDocument();
+    expect(api.fetchProjects).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(matches[0]);
+    expect(await screen.findByRole("button", { name: "ledger-env" })).toBeInTheDocument();
+    expect(api.fetchEnvironments).toHaveBeenCalledWith("north-ledger");
+
+    fireEvent.change(filter, { target: { value: "missing" } });
+    expect(screen.getByText("No projects match this filter.")).toBeInTheDocument();
+
+    fireEvent.change(filter, { target: { value: "" } });
+    expect(screen.getByRole("button", { name: /project-0/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /north-ledger/ })).toBeInTheDocument();
+    expect(api.fetchProjects).toHaveBeenCalledTimes(1);
+  });
+
   it("filters loaded secret names locally and clears the query on environment switch", async () => {
     vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a"), environment("env-b")]);
     vi.mocked(api.fetchSecrets).mockImplementation((envId) =>

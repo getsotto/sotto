@@ -88,6 +88,7 @@ export function VaultView({
   const [projects, setProjects] = useState<NamedProject[] | null>(null);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectsError, setProjectsError] = useState<string | null>(null);
+  const [projectQuery, setProjectQuery] = useState("");
   const [activeProject, setActiveProject] = useState<NamedProject | null>(null);
   const [envs, setEnvs] = useState<NamedEnv[] | null>(null);
   const [openEnv, setOpenEnv] = useState<OpenEnv | null>(null);
@@ -514,6 +515,10 @@ export function VaultView({
     }
   }
 
+  const normalizedProjectQuery = projectQuery.trim().toLocaleLowerCase();
+  const filteredProjects = (projects ?? []).filter((project) =>
+    project.name.toLocaleLowerCase().includes(normalizedProjectQuery),
+  );
   const normalizedSecretQuery = secretQuery.trim().toLocaleLowerCase();
   const filteredSecrets =
     openEnv?.secrets.filter((secret) =>
@@ -582,19 +587,36 @@ export function VaultView({
                 <button onClick={() => void loadProjects(orgKeys)}>Retry projects</button>
               </p>
             )}
-            <ul className="items">
-            {(projects ?? []).map((p) => (
-              <li key={p.project.id}>
-                <button
-                  onClick={() => void selectProject(p)}
-                  aria-current={activeProject?.project.id === p.project.id ? "true" : undefined}
-                >
-                  {p.name}
-                  <span className="meta">{p.project.orgId !== null ? "org" : "personal"}</span>
-                </button>
-              </li>
-            ))}
-            </ul>
+            {(projects ?? []).length > 0 && (
+              <>
+                <label>
+                  Filter projects by name
+                  <input
+                    type="search"
+                    value={projectQuery}
+                    onChange={(event) => setProjectQuery(event.target.value)}
+                    autoComplete="off"
+                  />
+                </label>
+                {filteredProjects.length === 0 ? (
+                  <p className="muted" role="status">No projects match this filter.</p>
+                ) : (
+                  <ul className="items">
+                    {filteredProjects.map((p) => (
+                      <li key={p.project.id}>
+                        <button
+                          onClick={() => void selectProject(p)}
+                          aria-current={activeProject?.project.id === p.project.id ? "true" : undefined}
+                        >
+                          {p.name}
+                          <span className="meta">{p.project.orgId !== null ? "org" : "personal"}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
           </>
         )}
       </section>}
