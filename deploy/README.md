@@ -1364,6 +1364,40 @@ remaining idempotency window; `suppress` only stops work that has not been accep
 Operator labels are declared audit text, not authenticated identities. A sent message cannot be
 recalled, and this surface is not a live-delivery rehearsal.
 
+## Internal coverage grants
+
+Operators can give an internal test account Paid Cloud coverage without a payment, for example to
+rehearse a Sotto Access pilot with synthetic accounts. The protected
+`/ops/cloud/internal-coverage-grants` routes are mounted only when
+`SOTTO_INTERNAL_COVERAGE_OPERATOR_TOKEN` is configured on a Cloud deployment. Use a dedicated
+value of at least 32 characters. Startup rejects a value shared with another operator or metrics
+token.
+
+Each grant covers one account for 1 to 90 days from when it is created. The caller chooses the
+`grant_id`, so a retried request returns the original grant. Reusing a `grant_id` for a
+different grant returns `409`. The `operator` label and `reason` are recorded as audit text.
+The label is not an authenticated identity.
+
+```sh
+curl -fsS -X POST "https://$SOTTO_DOMAIN/ops/cloud/internal-coverage-grants" \
+  -H "Authorization: Bearer $SOTTO_INTERNAL_COVERAGE_OPERATOR_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data '{"grant_id":"access-pilot-owner-2026-12","beneficiary_id":"<user-id>","duration_days":30,"reason":"Access pilot walkthrough","operator":"release owner"}'
+```
+
+List an account's grants with `GET /ops/cloud/internal-coverage-grants?beneficiary_id=<user-id>`.
+Revoke one with `POST /ops/cloud/internal-coverage-grants/<grant_id>/revoke` and a JSON body
+containing `reason` and `operator`. Revoking an already revoked grant returns the original
+revocation.
+
+Eligibility combines grants with provider coverage when it is read, so a grant can only add paid
+time. A grant ends like a lapsed subscription, with the account entering its 30-day export window.
+An account whose provider coverage is unavailable stays unavailable. Grants never reach Stripe, the
+coverage projection or billing records. For an account that also has provider coverage, export
+notices and retention use the combined view, so a grant can only postpone them. Accounts covered
+only by grants get no export notices, and retention holds them because they have no provider
+coverage revision.
+
 ## Database security
 
 The default `docker-compose.prod.yml` keeps Postgres on the **internal compose network only** - it
