@@ -186,6 +186,64 @@ fn custom_theme_file_is_listed_and_selectable() {
     assert_eq!(stdout(&current), "synth\n");
 }
 
+#[test]
+fn custom_theme_name_trims_surrounding_whitespace_and_keeps_inner_spaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let themes_dir = dir.path().join("themes");
+    std::fs::create_dir(&themes_dir).unwrap();
+    let palette = "bg = \"#120024\"\n\
+                   fg = \"#ffffff\"\n\
+                   accent = \"#ff007f\"\n\
+                   success = \"#00ff66\"\n\
+                   warning = \"#ffaa00\"\n\
+                   error = \"#ff0033\"\n\
+                   muted = \"#775588\"\n\
+                   border = \"#331144\"\n";
+    std::fs::write(
+        themes_dir.join("ocean.toml"),
+        format!("name = \"  ocean  \"\n{palette}"),
+    )
+    .unwrap();
+    std::fs::write(
+        themes_dir.join("fallback.toml"),
+        format!("name = \"   \"\n{palette}"),
+    )
+    .unwrap();
+    std::fs::write(
+        themes_dir.join("ocean-blue.toml"),
+        format!("name = \"  Ocean Blue  \"\n{palette}"),
+    )
+    .unwrap();
+
+    let ls = run(dir.path(), &["theme", "ls"], &[]);
+    assert!(ls.status.success(), "stderr: {}", stderr(&ls));
+    let ls_out = stdout(&ls);
+    assert!(
+        ls_out.lines().any(|line| line.starts_with("  ocean ")),
+        "stdout: {ls_out}"
+    );
+    assert!(
+        ls_out.lines().any(|line| line.starts_with("  fallback ")),
+        "stdout: {ls_out}"
+    );
+    assert!(
+        ls_out.lines().any(|line| line.starts_with("  Ocean Blue ")),
+        "stdout: {ls_out}"
+    );
+
+    for name in ["ocean", "fallback", "Ocean Blue"] {
+        let set = run(dir.path(), &["theme", "set", name], &[]);
+        assert!(set.status.success(), "{name}: stderr: {}", stderr(&set));
+        let current = run(dir.path(), &["theme", "current"], &[]);
+        assert!(
+            current.status.success(),
+            "{name}: stderr: {}",
+            stderr(&current)
+        );
+        assert_eq!(stdout(&current), format!("{name}\n"));
+    }
+}
+
 fn assert_read_only_theme_commands_ignore_config(label: &str, bytes: &[u8]) {
     let dir = tempfile::tempdir().unwrap();
     let config_path = dir.path().join("config.toml");
