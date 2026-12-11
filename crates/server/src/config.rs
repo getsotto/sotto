@@ -59,6 +59,7 @@ const ORGANISATION_DELETION_WORKER_ENV: &str = "SOTTO_ORGANISATION_DELETION_WORK
 const ORGANISATION_DELETION_METRICS_TOKEN_ENV: &str = "SOTTO_ORGANISATION_DELETION_METRICS_TOKEN";
 const CLOUD_OPERATIONS_METRICS_TOKEN_ENV: &str = "SOTTO_CLOUD_OPERATIONS_METRICS_TOKEN";
 const CLOUD_COVERAGE_REPAIR_TOKEN_ENV: &str = "SOTTO_CLOUD_COVERAGE_REPAIR_TOKEN";
+const INTERNAL_COVERAGE_OPERATOR_TOKEN_ENV: &str = "SOTTO_INTERNAL_COVERAGE_OPERATOR_TOKEN";
 const ORGANISATION_DELETION_OPERATOR_TOKEN_ENV: &str = "SOTTO_ORGANISATION_DELETION_OPERATOR_TOKEN";
 const PROVIDER_REFRESH_INGEST_ENV: &str = "SOTTO_PROVIDER_REFRESH_INGEST_ENABLED";
 const PROVIDER_REFRESH_WORKER_ENV: &str = "SOTTO_PROVIDER_REFRESH_WORKER_ENABLED";
@@ -120,6 +121,8 @@ pub struct Config {
     pub cloud_operations_metrics_token: Option<String>,
     /// Separate write credential for supported provider-backed coverage repair.
     pub cloud_coverage_repair_token: Option<String>,
+    /// Dedicated credential for granting internal test accounts Paid Cloud coverage.
+    pub internal_coverage_operator_token: Option<String>,
     /// Bearer token for the protected operator-observation endpoint.
     pub organisation_deletion_operator_token: Option<String>,
     /// Whether verified provider changes may enqueue durable refresh work.
@@ -486,6 +489,20 @@ impl Config {
                 cloud_retention_destructive_token.as_deref(),
             ],
         )?;
+        let internal_coverage_operator_token = env_nonempty(INTERNAL_COVERAGE_OPERATOR_TOKEN_ENV);
+        validate_internal_coverage_token(
+            internal_coverage_operator_token.as_deref(),
+            deployment_mode,
+            [
+                cloud_operations_metrics_token.as_deref(),
+                cloud_coverage_repair_token.as_deref(),
+                organisation_deletion_metrics_token.as_deref(),
+                organisation_deletion_operator_token.as_deref(),
+                billing_transfer_operator_token.as_deref(),
+                cloud_retention_operator_token.as_deref(),
+                cloud_retention_destructive_token.as_deref(),
+            ],
+        )?;
         let provider_refresh_ingest_enabled =
             feature_flag_is_enabled(std::env::var(PROVIDER_REFRESH_INGEST_ENV).ok().as_deref());
         let provider_refresh_worker_enabled =
@@ -580,6 +597,7 @@ impl Config {
             organisation_deletion_metrics_token,
             cloud_operations_metrics_token,
             cloud_coverage_repair_token,
+            internal_coverage_operator_token,
             organisation_deletion_operator_token,
             provider_refresh_ingest_enabled,
             provider_refresh_worker_enabled,
@@ -639,6 +657,39 @@ fn validate_cloud_operations_tokens<'a>(
                     .into(),
             ));
         }
+    }
+    Ok(())
+}
+
+/// Internal grants create Paid coverage without payment, so their credential must be Cloud-only,
+/// long enough to resist guessing and unable to unlock any other operator capability.
+fn validate_internal_coverage_token<'a>(
+    token: Option<&'a str>,
+    deployment_mode: DeploymentMode,
+    other_operator_tokens: [Option<&'a str>; 7],
+) -> Result<()> {
+    let Some(token) = token else {
+        return Ok(());
+    };
+    if deployment_mode != DeploymentMode::Cloud {
+        return Err(Error::Config(
+            "internal coverage grants require SOTTO_DEPLOYMENT_MODE=cloud".into(),
+        ));
+    }
+    if token.len() < 32 {
+        return Err(Error::Config(
+            "SOTTO_INTERNAL_COVERAGE_OPERATOR_TOKEN must contain at least 32 characters".into(),
+        ));
+    }
+    if other_operator_tokens
+        .into_iter()
+        .flatten()
+        .any(|other| other == token)
+    {
+        return Err(Error::Config(
+            "SOTTO_INTERNAL_COVERAGE_OPERATOR_TOKEN must not be reused for another operator capability"
+                .into(),
+        ));
     }
     Ok(())
 }
@@ -1320,11 +1371,12 @@ mod tests {
         validate_cloud_retention_purge_configuration, validate_cloud_sales_configuration,
         validate_contact_verification_configuration, validate_coverage_authority_configuration,
         validate_deployment_billing_boundary, validate_founding_price_notices_configuration,
-        validate_founding_schedule_worker_configuration, validate_notice_dispatch_configuration,
-        validate_provider_refresh_configuration, validate_sponsored_billing_recovery_configuration,
-        BillingConfig, BillingPriceIds, ContactVerificationConfig, DeploymentMode,
-        DEFAULT_ORGANISATION_DELETION_RETENTION_DAYS, MAX_COVERAGE_AUTHORITY_MAX_AGE_SECONDS,
-        MAX_ORGANISATION_DELETION_RETENTION_DAYS, MIN_COVERAGE_AUTHORITY_MAX_AGE_SECONDS,
+        validate_founding_schedule_worker_configuration, validate_internal_coverage_token,
+        validate_notice_dispatch_configuration, validate_provider_refresh_configuration,
+        validate_sponsored_billing_recovery_configuration, BillingConfig, BillingPriceIds,
+        ContactVerificationConfig, DeploymentMode, DEFAULT_ORGANISATION_DELETION_RETENTION_DAYS,
+        MAX_COVERAGE_AUTHORITY_MAX_AGE_SECONDS, MAX_ORGANISATION_DELETION_RETENTION_DAYS,
+        MIN_COVERAGE_AUTHORITY_MAX_AGE_SECONDS,
     };
 
     #[test]
@@ -2234,6 +2286,34 @@ mod tests {
             None,
             Some(&shared),
             [None, None, None, Some(&shared), None]
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn internal_coverage_credential_is_cloud_only_long_and_unshared() {
+        let token = "i".repeat(32);
+        assert!(
+            validate_internal_coverage_token(None, DeploymentMode::SelfHosted, [None; 7]).is_ok()
+        );
+        assert!(
+            validate_internal_coverage_token(Some(&token), DeploymentMode::Cloud, [None; 7])
+                .is_ok()
+        );
+        assert!(validate_internal_coverage_token(
+            Some(&token),
+            DeploymentMode::SelfHosted,
+            [None; 7]
+        )
+        .is_err());
+        assert!(
+            validate_internal_coverage_token(Some("short"), DeploymentMode::Cloud, [None; 7])
+                .is_err()
+        );
+        assert!(validate_internal_coverage_token(
+            Some(&token),
+            DeploymentMode::Cloud,
+            [None, None, None, None, None, Some(&token), None]
         )
         .is_err());
     }

@@ -1,0 +1,327 @@
+//! Operator-issued Cloud coverage for internal test accounts.
+//!
+//! A grant gives one account Paid coverage for at most 90 days. Grants live beside the provider
+//! projection and are merged into person eligibility when it is read, so they can only extend
+//! coverage. They never enter the Stripe collector, billing records or provider authority.
+
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{Path, Query, State};
+use axum::http::header::CACHE_CONTROL;
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
+use sqlx::postgres::PgRow;
+use sqlx::{Postgres, Row, Transaction};
+
+use crate::cloud_coverage::ConfirmedPaidInterval;
+use crate::error::{Error, Result};
+use crate::org_deletion_metrics::{bearer_token, token_matches};
+use crate::state::AppState;
+
+/// Longest single grant. Operators issue a new grant to extend a test account deliberately.
+pub const MAX_GRANT_DAYS: i32 = 90;
+/// Shared provenance for every internal fact; each grant keeps its own coverage identity.
+const SOURCE_ID: &str = "internal-coverage-grant";
+const MAX_LISTED_GRANTS: i64 = 100;
+const GRANT_COLUMNS: &str = "grant_id, beneficiary_id, \
+     floor(extract(epoch FROM starts_at))::bigint AS starts_at, \
+     floor(extract(epoch FROM ends_at))::bigint AS ends_at, duration_days, reason, granted_by, \
+     floor(extract(epoch FROM revoked_at))::bigint AS revoked_at, revoked_by, revoke_reason";
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/ops/cloud/internal-coverage-grants",
+            get(list_grants).post(create_grant),
+        )
+        .route(
+            "/ops/cloud/internal-coverage-grants/{grant_id}/revoke",
+            post(revoke_grant),
+        )
+}
+
+/// Paid intervals contributed by an account's grants. A revoked grant ends when it was revoked,
+/// and one revoked before any time elapsed contributes nothing.
+pub(crate) async fn paid_intervals(
+    tx: &mut Transaction<'_, Postgres>,
+    beneficiary_id: &str,
+) -> Result<Vec<ConfirmedPaidInterval>> {
+    let rows = sqlx::query(
+        "SELECT grant_id, floor(extract(epoch FROM starts_at))::bigint AS starts_at, \
+                floor(extract(epoch FROM LEAST(ends_at, COALESCE(revoked_at, ends_at))))::bigint \
+                    AS paid_until \
+         FROM cloud_internal_coverage_grants WHERE beneficiary_id = $1 \
+         ORDER BY starts_at, grant_id",
+    )
+    .bind(beneficiary_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut intervals = Vec::with_capacity(rows.len());
+    for row in rows {
+        let starts_at: i64 = row.try_get("starts_at")?;
+        let paid_until: i64 = row.try_get("paid_until")?;
+        if starts_at < paid_until {
+            let grant_id: String = row.try_get("grant_id")?;
+            intervals.push(ConfirmedPaidInterval {
+                coverage_id: format!("internal:{grant_id}"),
+                source_id: SOURCE_ID.into(),
+                starts_at,
+                paid_until,
+                failed_renewal_id: None,
+            });
+        }
+    }
+    Ok(intervals)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateGrantRequest {
+    /// Caller-chosen identity so a retried request cannot issue a second grant.
+    grant_id: String,
+    beneficiary_id: String,
+    duration_days: i32,
+    reason: String,
+    operator: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RevokeGrantRequest {
+    reason: String,
+    operator: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ListGrantsQuery {
+    beneficiary_id: String,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+struct GrantView {
+    grant_id: String,
+    beneficiary_id: String,
+    starts_at: i64,
+    ends_at: i64,
+    duration_days: i32,
+    reason: String,
+    granted_by: String,
+    revoked_at: Option<i64>,
+    revoked_by: Option<String>,
+    revoke_reason: Option<String>,
+}
+
+async fn create_grant(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: std::result::Result<Json<CreateGrantRequest>, JsonRejection>,
+) -> Result<Response> {
+    require_operator(&state, &headers)?;
+    let Json(request) = body.map_err(|_| Error::BadRequest("invalid coverage grant".into()))?;
+    validate_grant_id(&request.grant_id)?;
+    validate_beneficiary(&request.beneficiary_id)?;
+    if !(1..=MAX_GRANT_DAYS).contains(&request.duration_days) {
+        return Err(Error::BadRequest(format!(
+            "duration_days must be between 1 and {MAX_GRANT_DAYS}"
+        )));
+    }
+    validate_text(&request.reason, 500, "reason")?;
+    validate_text(&request.operator, 80, "operator")?;
+
+    let mut tx = state.pool.begin().await?;
+    let user_exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)")
+        .bind(&request.beneficiary_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if !user_exists {
+        return Err(Error::NotFound("beneficiary account not found".into()));
+    }
+    let inserted = sqlx::query(&format!(
+        "INSERT INTO cloud_internal_coverage_grants \
+             (grant_id, beneficiary_id, starts_at, ends_at, duration_days, reason, granted_by) \
+         VALUES ($1, $2, now(), now() + make_interval(days => $3), $3, $4, $5) \
+         ON CONFLICT (grant_id) DO NOTHING RETURNING {GRANT_COLUMNS}"
+    ))
+    .bind(&request.grant_id)
+    .bind(&request.beneficiary_id)
+    .bind(request.duration_days)
+    .bind(&request.reason)
+    .bind(&request.operator)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (status, grant) = match inserted {
+        Some(row) => (StatusCode::CREATED, grant_view(&row)?),
+        None => {
+            // A replay must describe the same grant. Its start time was fixed by the first call.
+            let existing = load_grant(&mut tx, &request.grant_id)
+                .await?
+                .ok_or_else(|| Error::Conflict("coverage grant changed; retry".into()))?;
+            if existing.beneficiary_id != request.beneficiary_id
+                || existing.duration_days != request.duration_days
+                || existing.reason != request.reason
+                || existing.granted_by != request.operator
+            {
+                return Err(Error::Conflict(
+                    "grant_id is already used for a different coverage grant".into(),
+                ));
+            }
+            (StatusCode::OK, existing)
+        }
+    };
+    tx.commit().await?;
+    no_store(status, Json(grant))
+}
+
+async fn revoke_grant(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(grant_id): Path<String>,
+    body: std::result::Result<Json<RevokeGrantRequest>, JsonRejection>,
+) -> Result<Response> {
+    require_operator(&state, &headers)?;
+    let Json(request) = body.map_err(|_| Error::BadRequest("invalid revocation".into()))?;
+    validate_grant_id(&grant_id)?;
+    validate_text(&request.reason, 500, "reason")?;
+    validate_text(&request.operator, 80, "operator")?;
+
+    let mut tx = state.pool.begin().await?;
+    // Revoking an already revoked grant returns the original revocation unchanged.
+    let revoked = sqlx::query(&format!(
+        "UPDATE cloud_internal_coverage_grants \
+         SET revoked_at = GREATEST(now(), starts_at), revoked_by = $2, revoke_reason = $3 \
+         WHERE grant_id = $1 AND revoked_at IS NULL RETURNING {GRANT_COLUMNS}"
+    ))
+    .bind(&grant_id)
+    .bind(&request.operator)
+    .bind(&request.reason)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let grant = match revoked {
+        Some(row) => grant_view(&row)?,
+        None => load_grant(&mut tx, &grant_id)
+            .await?
+            .ok_or_else(|| Error::NotFound("coverage grant not found".into()))?,
+    };
+    tx.commit().await?;
+    no_store(StatusCode::OK, Json(grant))
+}
+
+async fn list_grants(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    query: std::result::Result<Query<ListGrantsQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<Response> {
+    require_operator(&state, &headers)?;
+    let Query(query) = query.map_err(|_| Error::BadRequest("beneficiary_id is required".into()))?;
+    validate_beneficiary(&query.beneficiary_id)?;
+    let rows = sqlx::query(&format!(
+        "SELECT {GRANT_COLUMNS} FROM cloud_internal_coverage_grants WHERE beneficiary_id = $1 \
+         ORDER BY starts_at DESC, grant_id LIMIT $2"
+    ))
+    .bind(&query.beneficiary_id)
+    .bind(MAX_LISTED_GRANTS)
+    .fetch_all(&state.pool)
+    .await?;
+    let grants = rows.iter().map(grant_view).collect::<Result<Vec<_>>>()?;
+    no_store(
+        StatusCode::OK,
+        Json(serde_json::json!({ "grants": grants })),
+    )
+}
+
+async fn load_grant(
+    tx: &mut Transaction<'_, Postgres>,
+    grant_id: &str,
+) -> Result<Option<GrantView>> {
+    let row = sqlx::query(&format!(
+        "SELECT {GRANT_COLUMNS} FROM cloud_internal_coverage_grants WHERE grant_id = $1"
+    ))
+    .bind(grant_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    row.as_ref().map(grant_view).transpose()
+}
+
+fn grant_view(row: &PgRow) -> Result<GrantView> {
+    Ok(GrantView {
+        grant_id: row.try_get("grant_id")?,
+        beneficiary_id: row.try_get("beneficiary_id")?,
+        starts_at: row.try_get("starts_at")?,
+        ends_at: row.try_get("ends_at")?,
+        duration_days: row.try_get("duration_days")?,
+        reason: row.try_get("reason")?,
+        granted_by: row.try_get("granted_by")?,
+        revoked_at: row.try_get("revoked_at")?,
+        revoked_by: row.try_get("revoked_by")?,
+        revoke_reason: row.try_get("revoke_reason")?,
+    })
+}
+
+fn require_operator(state: &AppState, headers: &HeaderMap) -> Result<()> {
+    let expected = state
+        .internal_coverage_operator_token
+        .as_deref()
+        .ok_or_else(|| Error::NotConfigured("internal coverage grants are disabled".into()))?;
+    let provided = bearer_token(headers).ok_or(Error::Unauthorized)?;
+    if !token_matches(expected, provided) {
+        return Err(Error::Unauthorized);
+    }
+    Ok(())
+}
+
+fn validate_grant_id(grant_id: &str) -> Result<()> {
+    let valid = (1..=128).contains(&grant_id.len())
+        && grant_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
+    if !valid {
+        return Err(Error::BadRequest(
+            "grant_id must be 1 to 128 letters, digits, hyphens or underscores".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_beneficiary(beneficiary_id: &str) -> Result<()> {
+    validate_text(beneficiary_id, 128, "beneficiary_id")
+}
+
+fn validate_text(value: &str, max_len: usize, field: &str) -> Result<()> {
+    if value.trim().is_empty() || value.len() > max_len || value.chars().any(char::is_control) {
+        return Err(Error::BadRequest(format!("{field} is invalid")));
+    }
+    Ok(())
+}
+
+fn no_store(status: StatusCode, body: impl IntoResponse) -> Result<Response> {
+    let mut response = (status, body).into_response();
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grant_ids_accept_only_bounded_url_safe_identifiers() {
+        assert!(validate_grant_id("pilot-requester_2026-12-11").is_ok());
+        assert!(validate_grant_id("").is_err());
+        assert!(validate_grant_id("has space").is_err());
+        assert!(validate_grant_id("../escape").is_err());
+        assert!(validate_grant_id(&"a".repeat(129)).is_err());
+    }
+
+    #[test]
+    fn free_text_rejects_blank_oversized_and_control_characters() {
+        assert!(validate_text("Access pilot walkthrough", 500, "reason").is_ok());
+        assert!(validate_text("   ", 500, "reason").is_err());
+        assert!(validate_text(&"x".repeat(81), 80, "operator").is_err());
+        assert!(validate_text("line\nbreak", 500, "reason").is_err());
+    }
+}
