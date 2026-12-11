@@ -48,7 +48,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS runs after merge in macos.yml, so a shortage of hosted macOS runners cannot hold
+        # up a pull request.
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
@@ -65,99 +67,39 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
+      - name: Install GNU Gettext
+        run: sudo apt-get update -qq && sudo apt-get install -y gettext
+      - name: Cache mdBook tools
+        id: mdbook-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/readme-tools/bin
+          key: readme-tools-${{ runner.os }}-${{ runner.arch }}-mdbook-0.5.4-helpers-0.4.0
+      - name: Install mdBook tools
+        if: steps.mdbook-cache.outputs.cache-hit != 'true'
+        run: |
+          cargo install --locked --root "$RUNNER_TEMP/readme-tools" mdbook --version 0.5.4
+          cargo install --locked --root "$RUNNER_TEMP/readme-tools" mdbook-i18n-helpers --version 0.4.0
+      - name: Add mdBook tools to PATH
+        run: echo "$RUNNER_TEMP/readme-tools/bin" >> "$GITHUB_PATH"
+      - name: Rebuild catalogues and check generated READMEs
+        run: scripts/refresh-readme-i18n --check
       - name: README translations in sync
         run: scripts/check-readme-i18n
       - name: README i18n checker tests
-        run: python3 -B -m unittest discover -s scripts/tests -p "test_readme_i18n.py" -v
+        run: python3 -B -m unittest discover -s scripts/tests -p "test_readme_i18n*.py" -v
 
   action-consumer:
     name: action consumer (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    env:
-      # Keep the consumer check on the newest published CLI release; update this after each release.
-      SOTTO_TEST_VERSION: v0.10.1
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      # Exercise the moving major tag after the release workflow validates it.
-      - id: sotto
-        name: Install Sotto action
-        uses: getsotto/sotto-action@v1
-        with:
-          sotto-version: ${{ env.SOTTO_TEST_VERSION }}
-      - id: missing-version
-        name: Reject missing sotto-version
-        uses: getsotto/sotto-action@v1
-        continue-on-error: true
-      - name: Verify missing version is rejected (Linux/macOS)
-        if: always() && runner.os != 'Windows'
-        env:
-          MISSING_VERSION_OUTCOME: ${{ steps.missing-version.outcome }}
-        run: |
-          case "$MISSING_VERSION_OUTCOME" in
-            failure) ;;
-            success) echo "missing sotto-version was accepted" >&2; exit 1 ;;
-            skipped|cancelled) echo "missing-version action did not run ($MISSING_VERSION_OUTCOME)" ;;
-            *) echo "unexpected missing-version outcome: $MISSING_VERSION_OUTCOME" >&2; exit 1 ;;
-          esac
-      - name: Verify missing version is rejected (Windows)
-        if: always() && runner.os == 'Windows'
-        shell: pwsh
-        env:
-          MISSING_VERSION_OUTCOME: ${{ steps.missing-version.outcome }}
-        run: |
-          switch ($env:MISSING_VERSION_OUTCOME) {
-            'failure' { break }
-            'success' { throw "missing sotto-version was accepted" }
-            { $_ -in 'skipped', 'cancelled' } {
-              Write-Host "missing-version action did not run ($_)"
-              break
-            }
-            default { throw "unexpected missing-version outcome: $env:MISSING_VERSION_OUTCOME" }
-          }
-      - name: Verify installed release (Linux/macOS)
-        if: runner.os != 'Windows'
-        env:
-          OUTPUT_VERSION: ${{ steps.sotto.outputs.version }}
-          OUTPUT_TARGET: ${{ steps.sotto.outputs.target }}
-          OUTPUT_BINARY_PATH: ${{ steps.sotto.outputs.binary-path }}
-        run: |
-          actual="$(sotto --version)"
-          expected="sotto ${SOTTO_TEST_VERSION#v}"
-          test "$actual" = "$expected"
-          test "$OUTPUT_VERSION" = "$SOTTO_TEST_VERSION"
-          case "$(uname -s):$(uname -m)" in
-            Linux:x86_64) expected_target=x86_64-unknown-linux-gnu ;;
-            Linux:aarch64|Linux:arm64) expected_target=aarch64-unknown-linux-gnu ;;
-            Darwin:x86_64) expected_target=x86_64-apple-darwin ;;
-            Darwin:arm64) expected_target=aarch64-apple-darwin ;;
-            *) echo "error: unsupported runner $(uname -s):$(uname -m)" >&2; exit 1 ;;
-          esac
-          test "$OUTPUT_TARGET" = "$expected_target"
-          test -x "$OUTPUT_BINARY_PATH"
-      - name: Verify installed release (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          OUTPUT_VERSION: ${{ steps.sotto.outputs.version }}
-          OUTPUT_TARGET: ${{ steps.sotto.outputs.target }}
-          OUTPUT_BINARY_PATH: ${{ steps.sotto.outputs.binary-path }}
-        run: |
-          $actual = (& sotto --version).Trim()
-          $expected = "sotto $($env:SOTTO_TEST_VERSION.Substring(1))"
-          if ($actual -ne $expected) { throw "expected '$actual' to equal '$expected'" }
-          if ($env:OUTPUT_VERSION -ne $env:SOTTO_TEST_VERSION) { throw "unexpected action version output" }
-          $expectedTarget = switch ($env:PROCESSOR_ARCHITECTURE) {
-            AMD64 { "x86_64-pc-windows-msvc" }
-            default { throw "unsupported Windows architecture: $env:PROCESSOR_ARCHITECTURE" }
-          }
-          if ($env:OUTPUT_TARGET -ne $expectedTarget) { throw "unexpected action target output" }
-          if (-not (Test-Path -LiteralPath $env:OUTPUT_BINARY_PATH -PathType Leaf)) {
-            throw "installed binary was not found"
-          }
+        # macOS runs after merge in macos.yml, so a shortage of hosted macOS runners cannot hold
+        # up a pull request.
+        os: [ubuntu-latest, windows-latest]
+    uses: ./.github/workflows/action-consumer.yml
+    with:
+      os: ${{ matrix.os }}
 
   wasm:
     # jetli/wasm-pack-action installs by renaming from /tmp into ~/.cargo/bin;

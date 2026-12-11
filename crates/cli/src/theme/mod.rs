@@ -373,8 +373,8 @@ impl Theme {
 ///
 /// Every `*.toml` file is parsed as a [`Theme`]; files that fail to read or parse are
 /// skipped, so one broken custom file can never break the CLI. A theme whose `name` field
-/// is absent or empty takes the file's stem as its name. A missing directory yields no
-/// themes rather than an error.
+/// is absent or blank takes the file's stem as its name, with surrounding whitespace
+/// trimmed. A missing directory yields no themes rather than an error.
 pub fn load_custom_themes(themes_dir: &Path) -> Vec<Theme> {
     let mut custom = Vec::new();
     let entries = match std::fs::read_dir(themes_dir) {
@@ -393,9 +393,10 @@ pub fn load_custom_themes(themes_dir: &Path) -> Vec<Theme> {
         }
         if let Ok(content) = std::fs::read_to_string(&path) {
             if let Ok(mut theme) = toml::from_str::<Theme>(&content) {
+                theme.name = theme.name.trim().to_string();
                 if theme.name.is_empty() {
                     if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                        theme.name = stem.to_string();
+                        theme.name = stem.trim().to_string();
                     }
                 }
                 // Without a stem either, the theme could never be selected; skip it.
@@ -754,6 +755,55 @@ mod tests {
 
         // A missing directory yields no themes rather than an error.
         assert!(load_custom_themes(&dir.path().join("absent")).is_empty());
+    }
+
+    #[test]
+    fn load_custom_themes_trims_names_and_falls_back_when_blank() {
+        let dir = tempfile::tempdir().unwrap();
+        let themes_dir = dir.path().join("themes");
+        std::fs::create_dir(&themes_dir).unwrap();
+        std::fs::write(
+            themes_dir.join("ocean.toml"),
+            custom_toml("name = \"  ocean  \""),
+        )
+        .unwrap();
+        std::fs::write(
+            themes_dir.join("fallback.toml"),
+            custom_toml("name = \"   \""),
+        )
+        .unwrap();
+        std::fs::write(
+            themes_dir.join("ocean-blue.toml"),
+            custom_toml("name = \"  Ocean Blue  \""),
+        )
+        .unwrap();
+        std::fs::write(themes_dir.join("  padded-stem  .toml"), custom_toml("")).unwrap();
+        std::fs::write(themes_dir.join("   .toml"), custom_toml("name = \"   \"")).unwrap();
+
+        let loaded = load_custom_themes(&themes_dir);
+        let mut names: Vec<_> = loaded.iter().map(|t| t.name.clone()).collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            vec![
+                "Ocean Blue".to_string(),
+                "fallback".to_string(),
+                "ocean".to_string(),
+                "padded-stem".to_string(),
+            ]
+        );
+        assert_eq!(
+            find_theme("ocean", Some(&themes_dir)).unwrap().name,
+            "ocean"
+        );
+        assert_eq!(
+            find_theme("  ocean  ", Some(&themes_dir)).unwrap().name,
+            "ocean"
+        );
+        assert_eq!(
+            find_theme("Ocean Blue", Some(&themes_dir)).unwrap().name,
+            "Ocean Blue"
+        );
     }
 
     #[test]
