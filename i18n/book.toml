@@ -1,0 +1,8 @@
+[book]
+language = "en"
+
+[build]
+use-default-preprocessors = false
+
+[preprocessor.gettext]
+renderers = ["markdown"]

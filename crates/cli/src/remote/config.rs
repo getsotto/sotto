@@ -42,16 +42,18 @@ impl GlobalConfig {
                 .map(Some)
                 .map_err(|e| Error::Config(format!("{}: {e}", path.display()))),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(Error::Io(e.to_string())),
+            Err(e) => Err(Error::Io(format!("reading {}: {e}", path.display()))),
         }
     }
 
     pub fn save_to(&self, path: &Path) -> Result<()> {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| Error::Io(e.to_string()))?;
+            std::fs::create_dir_all(parent)
+                .map_err(|e| Error::Io(format!("creating {}: {e}", parent.display())))?;
         }
         let text = toml::to_string_pretty(self).map_err(|e| Error::Config(e.to_string()))?;
-        std::fs::write(path, text).map_err(|e| Error::Io(e.to_string()))
+        std::fs::write(path, text)
+            .map_err(|e| Error::Io(format!("writing {}: {e}", path.display())))
     }
 }
 
@@ -152,6 +154,80 @@ mod tests {
             "{rendered}"
         );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
+    }
+
+    #[test]
+    fn load_invalid_utf8_names_path_and_reading_operation() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("global config");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        let bytes = [0xff, 0xfe];
+        std::fs::write(&path, bytes).unwrap();
+
+        let error = GlobalConfig::load_from(&path).unwrap_err();
+        assert_eq!(error.exit_code(), 5);
+        let rendered = error.to_string();
+        let path_text = path.display().to_string();
+        assert!(
+            matches!(
+                error,
+                Error::Io(message)
+                    if message.contains("reading")
+                        && message.contains(&path_text)
+                        && message.contains("stream did not contain valid UTF-8")
+            ),
+            "{rendered}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn save_to_directory_path_names_writing_operation() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("global config");
+        let path = dir.join("config.toml");
+        std::fs::create_dir_all(&path).unwrap();
+
+        let error = GlobalConfig::default().save_to(&path).unwrap_err();
+        assert_eq!(error.exit_code(), 5);
+        let rendered = error.to_string();
+        let path_text = path.display().to_string();
+        assert!(
+            matches!(
+                error,
+                Error::Io(message) if message.contains("writing") && message.contains(&path_text)
+            ),
+            "{rendered}"
+        );
+        assert!(path.is_dir(), "{path_text} should remain a directory");
+    }
+
+    #[test]
+    fn save_parent_obstructed_by_file_names_creating_operation() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("global config");
+        std::fs::create_dir_all(&dir).unwrap();
+        let obstructed_parent = dir.join("nested dir");
+        std::fs::write(&obstructed_parent, b"not a directory").unwrap();
+        let path = obstructed_parent.join("config.toml");
+
+        let error = GlobalConfig::default().save_to(&path).unwrap_err();
+        assert_eq!(error.exit_code(), 5);
+        let rendered = error.to_string();
+        let parent_text = obstructed_parent.display().to_string();
+        assert!(
+            matches!(
+                error,
+                Error::Io(message)
+                    if message.contains("creating") && message.contains(&parent_text)
+            ),
+            "{rendered}"
+        );
+        assert!(
+            obstructed_parent.is_file(),
+            "{parent_text} should remain an obstructing file"
+        );
     }
 
     #[test]
