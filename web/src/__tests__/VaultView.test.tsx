@@ -15,6 +15,7 @@ vi.mock("../api", () => ({
   createGrant: vi.fn(),
   createShare: vi.fn(),
   fetchEnvironments: vi.fn(),
+  fetchEnvironmentProject: vi.fn(),
   fetchGrantHolders: vi.fn(),
   fetchHistory: vi.fn(),
   fetchMachineTokens: vi.fn(),
@@ -1027,6 +1028,45 @@ describe("VaultView project loading recovery", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry projects" }));
     expect(await screen.findByRole("button", { name: /project-recovered/ })).toBeInTheDocument();
     expect(api.fetchProjects).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries a failed direct environment lookup without leaving the URL", async () => {
+    vi.resetAllMocks();
+    const linked = { id: "proj-1", encName: new Uint8Array([1]), orgId: "o1" };
+    vi.mocked(api.fetchOrgs).mockResolvedValue([]);
+    vi.mocked(api.fetchProjects).mockResolvedValue([linked]);
+    vi.mocked(api.fetchEnvironmentProject)
+      .mockRejectedValueOnce(new Error("Could not open the environment (503)."))
+      .mockResolvedValueOnce("proj-1");
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("e1")]);
+    vi.mocked(api.fetchMembers).mockResolvedValue([]);
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(new Uint8Array([7]));
+    vi.mocked(api.fetchSecrets).mockResolvedValue([]);
+    vi.mocked(vault.decryptProjectName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.decryptEnvName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.openEnvGrant).mockReturnValue(new Uint8Array([8]));
+
+    render(
+      <VaultView
+        master={new Uint8Array(32)}
+        encPrivateKeys={new Uint8Array([9])}
+        onLogout={vi.fn()}
+        destination={{ kind: "environment", orgId: "o1", envId: "e1" }}
+      />,
+    );
+
+    expect(await screen.findByRole("heading", { name: "Requested environment" })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not open the environment (503).");
+    expect(api.fetchEnvironmentProject).toHaveBeenCalledExactlyOnceWith("o1", "e1");
+    expect(screen.getByRole("link", { name: "Back to vault" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByText("proj-1 / e1")).toBeInTheDocument();
+    expect(await screen.findByText("No secrets in this environment.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(api.fetchEnvironmentProject).toHaveBeenCalledTimes(2);
+    expect(api.fetchEnvironmentProject).toHaveBeenNthCalledWith(2, "o1", "e1");
   });
 });
 
