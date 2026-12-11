@@ -19,8 +19,23 @@ permissions:
   id-token: write
 
 jobs:
+  validate:
+    name: validate release metadata
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Fail here, before any platform checks out the toolchain or runs tests, so a missing
+      # release-notes/<version>.md cannot consume five matrix jobs first.
+      - name: Check release tag and notes
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: scripts/check-release
+
   build:
     name: build (${{ matrix.target }})
+    needs: validate
     strategy:
       matrix:
         include:
@@ -38,17 +53,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Check release tag matches workspace version
-        shell: bash
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\([^"]*\)"$/\1/p' Cargo.toml)"
-          if [[ "$RELEASE_TAG" != "v$version" ]]; then
-            echo "release tag $RELEASE_TAG does not match workspace version $version" >&2
-            exit 1
-          fi
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           toolchain: stable
@@ -144,7 +148,10 @@ jobs:
             exit 1
           fi
           notes_file="release-notes/${version}.md"
-          test -f "$notes_file"
+          if [[ ! -f "$notes_file" ]]; then
+            echo "release notes file is missing: $notes_file" >&2
+            exit 1
+          fi
           gh release create "$RELEASE_TAG" \
             --repo "${{ github.repository }}" \
             --title "sotto $RELEASE_TAG" \
