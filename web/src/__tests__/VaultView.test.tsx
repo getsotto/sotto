@@ -158,6 +158,55 @@ describe("VaultView selection loading", () => {
     expect(screen.getByRole("searchbox", { name: "Search secret names" })).toHaveValue("");
   });
 
+  it("filters loaded project names locally, restores on clear, and opens selected project", async () => {
+    const services = Array.from({ length: 40 }, (_, i) =>
+      project(`service-${String(i + 1).padStart(2, "0")}`),
+    );
+    vi.mocked(api.fetchProjects).mockResolvedValue([
+      ...services.slice(0, 20),
+      project("north-ledger"),
+      ...services.slice(20),
+      project("south-ledger"),
+    ]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("prod")]);
+
+    renderVault();
+    await screen.findByRole("button", { name: /north-ledger/ });
+
+    const search = screen.getByRole("searchbox", { name: "Search projects" });
+    const resultStatus = screen.getByRole("status", { name: "Project search results" });
+    expect(resultStatus).toHaveTextContent("42 projects available.");
+
+    search.focus();
+    fireEvent.change(search, { target: { value: "LEDGER" } });
+    const northButton = screen.getByRole("button", { name: /north-ledger/ });
+    const southButton = screen.getByRole("button", { name: /south-ledger/ });
+    expect(northButton).toBeInTheDocument();
+    expect(southButton).toBeInTheDocument();
+    expect(
+      Boolean(northButton.compareDocumentPosition(southButton) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
+    expect(screen.queryByRole("button", { name: /service-01/ })).toBeNull();
+    expect(resultStatus).toHaveTextContent("2 projects match this search.");
+    expect(search).toHaveFocus();
+    expect(api.fetchProjects).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(search, { target: { value: "missing-project" } });
+    expect(resultStatus).toHaveTextContent("No projects match this search.");
+    expect(search).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear project search" }));
+    expect(screen.getByRole("button", { name: /service-01/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /north-ledger/ })).toBeInTheDocument();
+    expect(resultStatus).toHaveTextContent("42 projects available.");
+    expect(search).toHaveFocus();
+    expect(api.fetchProjects).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(search, { target: { value: "LEDGER" } });
+    fireEvent.click(screen.getByRole("button", { name: /north-ledger/ }));
+    expect(await screen.findByRole("button", { name: "prod" })).toBeInTheDocument();
+  });
+
   it("clears a secret search with the Clear search action, including no-match and whitespace queries", async () => {
     vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
     vi.mocked(api.fetchSecrets).mockResolvedValue([secret("Alpha"), secret("Beta")]);

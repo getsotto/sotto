@@ -101,6 +101,8 @@ export function VaultView({
   const linkCopyGeneration = useRef(0);
   const [secretQuery, setSecretQuery] = useState("");
   const secretSearchInput = useRef<HTMLInputElement>(null);
+  const [projectQuery, setProjectQuery] = useState("");
+  const projectSearchInput = useRef<HTMLInputElement>(null);
   // Org members of the active project (loaded when an org env is opened), for the share picker.
   const [members, setMembers] = useState<Member[] | null>(null);
   const [shareTo, setShareTo] = useState("");
@@ -514,6 +516,17 @@ export function VaultView({
     }
   }
 
+  const normalizedProjectQuery = projectQuery.trim().toLocaleLowerCase();
+  const filteredProjects = (projects ?? []).filter((p) =>
+    p.name.toLocaleLowerCase().includes(normalizedProjectQuery),
+  );
+  const projectSearchStatus =
+    normalizedProjectQuery === ""
+      ? `${filteredProjects.length} ${filteredProjects.length === 1 ? "project" : "projects"} available.`
+      : filteredProjects.length === 0
+        ? "No projects match this search."
+        : `${filteredProjects.length} ${filteredProjects.length === 1 ? "project matches" : "projects match"} this search.`;
+
   const normalizedSecretQuery = secretQuery.trim().toLocaleLowerCase();
   const filteredSecrets =
     openEnv?.secrets.filter((secret) =>
@@ -582,19 +595,55 @@ export function VaultView({
                 <button onClick={() => void loadProjects(orgKeys)}>Retry projects</button>
               </p>
             )}
-            <ul className="items">
-            {(projects ?? []).map((p) => (
-              <li key={p.project.id}>
-                <button
-                  onClick={() => void selectProject(p)}
-                  aria-current={activeProject?.project.id === p.project.id ? "true" : undefined}
+            {(projects ?? []).length > 0 && (
+              <>
+                <label>
+                  Search projects
+                  <input
+                    ref={projectSearchInput}
+                    type="search"
+                    value={projectQuery}
+                    onChange={(e) => setProjectQuery(e.target.value)}
+                    autoComplete="off"
+                  />
+                </label>
+                {projectQuery !== "" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProjectQuery("");
+                      projectSearchInput.current?.focus();
+                    }}
+                  >
+                    Clear project search
+                  </button>
+                )}
+                <p
+                  className="muted"
+                  role="status"
+                  aria-live="polite"
+                  aria-atomic="true"
+                  aria-label="Project search results"
                 >
-                  {p.name}
-                  <span className="meta">{p.project.orgId !== null ? "org" : "personal"}</span>
-                </button>
-              </li>
-            ))}
-            </ul>
+                  {projectSearchStatus}
+                </p>
+              </>
+            )}
+            {filteredProjects.length > 0 && (
+              <ul className="items">
+              {filteredProjects.map((p) => (
+                <li key={p.project.id}>
+                  <button
+                    onClick={() => void selectProject(p)}
+                    aria-current={activeProject?.project.id === p.project.id ? "true" : undefined}
+                  >
+                    {p.name}
+                    <span className="meta">{p.project.orgId !== null ? "org" : "personal"}</span>
+                  </button>
+                </li>
+              ))}
+              </ul>
+            )}
           </>
         )}
       </section>}
