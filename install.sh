@@ -84,8 +84,16 @@ mkdir -p "$INSTALL_DIR"
 install -m 755 "$tmp/sotto-$version-$target/sotto" "$INSTALL_DIR/sotto"
 
 say "installed $INSTALL_DIR/sotto"
+start_hint="get started: sotto init"
 case ":$PATH:" in
-*":$INSTALL_DIR:"*) ;;
+*":$INSTALL_DIR:"*)
+    resolved="$(command -v sotto || :)"
+    if [ -n "$resolved" ] && [ ! "$resolved" -ef "$INSTALL_DIR/sotto" ]; then
+        say "note: sotto currently resolves to $resolved"
+        say "      move $INSTALL_DIR earlier on your PATH or use the newly installed binary directly."
+        start_hint="get started: run the newly installed binary with init"
+    fi
+    ;;
 *) say "note: $INSTALL_DIR is not on your PATH - add: export PATH=\"$INSTALL_DIR:\$PATH\"" ;;
 esac
 
@@ -114,4 +122,4 @@ else
     say "shell completions: sotto completions bash|zsh|fish (also bundled in the release tarball)"
 fi
 
-say "get started: sotto init"
+say "$start_hint"

@@ -112,6 +112,7 @@ class InstallerPreservesExisting(unittest.TestCase):
         fail_archive=False,
         fail_manifest=False,
         seed_existing=True,
+        path_order=(),
     ):
         work = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (work / "bin").mkdir()
@@ -144,6 +145,14 @@ class InstallerPreservesExisting(unittest.TestCase):
             (install_dir / "sotto").write_bytes(pre_existing)
 
         path_parts = [str(work / "bin")]
+        if path_order:
+            other_dir = work / "other install with spaces"
+            other_dir.mkdir()
+            other = other_dir / "sotto"
+            other.write_bytes(b"another copy - not an executable program\n")
+            other.chmod(0o755)
+            directories = {"new": install_dir, "other": other_dir}
+            path_parts.extend(str(directories[entry]) for entry in path_order)
         if parent_path := os.environ.get("PATH"):
             path_parts.append(parent_path)
 
@@ -180,6 +189,21 @@ class InstallerPreservesExisting(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("checksum verification FAILED", result.stderr)
         self.assertEqual(self._installed(install_dir), pre_existing, "existing bytes preserved")
+
+    def test_warns_when_another_copy_is_first_on_path(self):
+        result, work, install_dir, _ = self.run_installer(path_order=("other", "new"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self._installed(install_dir), FIXTURE_BINARY)
+        self.assertIn(f"sotto currently resolves to {work / 'other install with spaces' / 'sotto'}", result.stderr)
+        self.assertIn(f"move {install_dir} earlier on your PATH", result.stderr)
+        self.assertNotIn("get started: sotto init", result.stderr)
+
+    def test_keeps_normal_guidance_when_the_new_copy_is_first_on_path(self):
+        result, _, install_dir, _ = self.run_installer(path_order=("new", "other"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self._installed(install_dir), FIXTURE_BINARY)
+        self.assertIn("get started: sotto init", result.stderr)
+        self.assertNotIn("sotto currently resolves to", result.stderr)
 
     def test_manifest_that_omits_the_archive_fails_without_installing(self):
         result, _, install_dir, pre_existing = self.run_installer(omit_asset=True)
