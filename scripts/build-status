@@ -173,6 +173,7 @@ def parse_incidents(issues: list[dict], today: dt.date, span: int = SPAN_DAYS) -
             "url": issue.get("url") or issue.get("html_url", ""),
             "stage": "resolved" if closed else (stage or "investigating"),
             "opened": opened_at(issue)[:10],
+            "resolved": ended if closed else "",
             # Sorted on the full timestamp, not the date. Two incidents on one bad day are
             # exactly when the order matters and exactly when a date-only sort gives up.
             "sort_key": opened_at(issue),
@@ -800,13 +801,14 @@ def render_incident(incident: dict) -> str:
         for u in incident["updates"]
     )
     timeline = f'        <div class="timeline">\n{updates}        </div>\n' if updates else ""
+    resolved = f' · Resolved {e(incident["resolved"])}' if incident.get("resolved") else ""
     return f"""      <article class="incident">
         <div class="incident-header">
           <div class="incident-title-row">
             <h3><a href="{e(incident["url"])}">{e(incident["title"])}</a></h3>
             <span class="stage-badge stage-{e(incident["stage"])}">{e(incident["stage"])}</span>
           </div>
-          <p class="meta">Opened {e(incident["opened"])}</p>
+          <p class="meta">Opened {e(incident["opened"])}{resolved}</p>
         </div>
 {timeline}      </article>
 """

@@ -192,6 +192,21 @@ class Incidents(unittest.TestCase):
                  "labels": [{"name": "investigating"}], "comments": []}
         self.assertEqual(page.parse_incidents([issue], TODAY)[0]["stage"], "resolved")
 
+    def test_both_closing_timestamp_spellings_are_supported(self):
+        for field in ("closedAt", "closed_at"):
+            with self.subTest(field=field):
+                issue = {
+                    "title": "Done",
+                    "state": "CLOSED",
+                    "createdAt": "2026-09-08T10:00:00Z",
+                    field: "2026-09-09T12:00:00Z",
+                    "labels": [],
+                    "comments": [],
+                }
+                incident = page.parse_incidents([issue], TODAY)[0]
+                self.assertEqual(incident["resolved"], "2026-09-09")
+                self.assertIn("Resolved 2026-09-09", page.render_incident(incident))
+
     def test_comments_become_the_updates_in_order(self):
         issue = {"title": "Outage", "state": "OPEN", "createdAt": "2026-09-01T10:00:00Z",
                  "labels": [], "comments": [
@@ -228,13 +243,41 @@ class Incidents(unittest.TestCase):
                  "labels": [{"name": "resolved"}], "comments": []}
         self.assertEqual(page.parse_incidents([issue], TODAY)[0]["stage"], "investigating")
 
+    def test_resolution_date_is_omitted_when_not_applicable(self):
+        issues = [
+            {
+                "title": "Open incident",
+                "state": "OPEN",
+                "createdAt": "2026-09-08T10:00:00Z",
+                "closedAt": "2026-09-09T12:00:00Z",
+                "labels": [],
+                "comments": [],
+            },
+            {
+                "title": "Closed without timestamp",
+                "state": "CLOSED",
+                "createdAt": "2026-09-08T10:00:00Z",
+                "labels": [],
+                "comments": [],
+            },
+        ]
+
+        incidents = page.parse_incidents(issues, TODAY)
+
+        for incident in incidents:
+            with self.subTest(title=incident["title"]):
+                self.assertEqual(incident["resolved"], "")
+                self.assertNotIn("Resolved", page.render_incident(incident))
+
     def test_an_incident_resolved_inside_the_window_is_kept(self):
         # It opened before the window and ended inside it, which is precisely the shape of a
         # long outage. The bars will be showing those days; the log has to explain them.
         long_one = {"title": "Long outage", "state": "CLOSED", "labels": [], "comments": [],
-                    "createdAt": "2026-05-01T00:00:00Z", "closedAt": "2026-09-05T00:00:00Z"}
-        titles = [i["title"] for i in page.parse_incidents([long_one], TODAY)]
-        self.assertEqual(titles, ["Long outage"])
+                        "createdAt": "2026-05-01T00:00:00Z", "closedAt": "2026-09-05T00:00:00Z"}
+        incidents = page.parse_incidents([long_one], TODAY)
+        self.assertEqual([i["title"] for i in incidents], ["Long outage"])
+        self.assertEqual(incidents[0]["resolved"], "2026-09-05")
+        self.assertIn("Resolved 2026-09-05", page.render_incident(incidents[0]))
 
     def test_old_closed_incidents_age_out_but_open_ones_never_do(self):
         # The bars cover ninety days, so the log does too. The exception is the one that
