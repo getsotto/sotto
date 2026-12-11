@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Smoke-test the production Caddy routing with isolated local fixtures."""
+import argparse
+import http.client
+import json
+import os
+from pathlib import Path
+import socket
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT = Path(__file__).resolve().parents[1]
+HTML = b"<!doctype html><html><body>Sotto edge fixture</body></html>"
+HEALTH = b'{"fixture":"upstream-health"}'
+
+
+class Upstream(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(5)
+
+    def do_GET(self):
+        if self.path != "/health":
+            self.send_error(404)
+            return
+        self.server.health_requests += 1
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(HEALTH)))
+        self.end_headers()
+        self.wfile.write(HEALTH)
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def request(port, context, path):
+    connection = http.client.HTTPSConnection("localhost", port, context=context, timeout=2)
+    try:
+        connection.request("GET", path)
+        response = connection.getresponse()
+        return response.status, response.headers, response.read()
+    finally:
+        connection.close()
+
+
+def smoke(caddy, directory, upstream):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    cert, key = directory / "tls.crt", directory / "tls.key"
+    subprocess.run([
+        "openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt",
+        "ec_paramgen_curve:P-256", "-nodes", "-days", "1", "-subj", "/CN=localhost",
+        "-addext", "subjectAltName=DNS:localhost", "-addext", "basicConstraints=critical,CA:TRUE",
+        "-keyout", str(key), "-out", str(cert),
+    ], check=True, timeout=30, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    dist = directory / "web" / "dist"
+    dist.mkdir(parents=True)
+    (dist / "index.html").write_bytes(HTML)
+    env = dict(os.environ, SOTTO_DOMAIN=f"localhost:{port}",
+               SOTTO_API=f"127.0.0.1:{upstream.server_port}",
+               XDG_DATA_HOME=str(directory / "data"), XDG_CONFIG_HOME=str(directory / "config"))
+    config = json.loads(subprocess.check_output([
+        caddy, "adapt", "--config", str(ROOT / "Caddyfile"), "--adapter", "caddyfile",
+    ], env=env, cwd=directory, timeout=30))
+    # Follow the Access fixture: change only local runtime plumbing, never routes or headers.
+    config["admin"] = {"disabled": True}
+    config["logging"] = {"logs": {"default": {"exclude": ["http.log.error"]}}}
+    servers = config["apps"]["http"]["servers"]
+    require(len(servers) == 1, "Unexpected Caddy listener layout; review fixture isolation")
+    for server in servers.values():
+        server.pop("logs", None)
+        server["listen"] = [f"127.0.0.1:{port}"]
+        server["automatic_https"] = {"disable": True}
+        server["tls_connection_policies"] = [{}]
+    config["apps"]["tls"] = {"certificates": {"load_files": [
+        {"certificate": str(cert), "key": str(key)}]}}
+    path = directory / "caddy.json"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    context = ssl.create_default_context(cafile=str(cert))
+    log_path = directory / "caddy.log"
+    with log_path.open("w") as log:
+        process = subprocess.Popen([caddy, "run", "--config", str(path)],
+                                   cwd=directory, env=env, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 20
+            while True:
+                require(process.poll() is None, "Caddy exited before becoming ready")
+                try:
+                    status, headers, body = request(port, context, "/")
+                    break
+                except (OSError, http.client.HTTPException) as exc:
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("Caddy did not become ready") from exc
+                    time.sleep(0.1)
+            require(status == 200 and body == HTML, "Homepage did not return fixture HTML")
+            require(headers.get_content_type() == "text/html", "Homepage is not HTML")
+            csp = headers.get("Content-Security-Policy", "")
+            require(bool(csp.strip()), "Missing or empty CSP")
+            require(headers.get("Strict-Transport-Security") == "max-age=31536000; includeSubDomains", "Unexpected HSTS")
+            require(headers.get("Referrer-Policy") == "no-referrer", "Unexpected Referrer-Policy")
+            require(headers.get("X-Content-Type-Options") == "nosniff", "Unexpected X-Content-Type-Options")
+            require(upstream.health_requests == 0, "Homepage unexpectedly reached health upstream")
+            status, headers, body = request(port, context, "/health")
+            require(status == 200 and body == HEALTH, "Health route did not return upstream response")
+            require(headers.get_content_type() == "application/json", "Health response is not JSON")
+            require(upstream.health_requests == 1, "Health request did not reach fixture upstream exactly once")
+        except Exception:
+            print(log_path.read_text(encoding="utf-8", errors="replace"))
+            raise
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--caddy", required=True, type=lambda value: str(Path(value).resolve()))
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="sotto-caddy-smoke-") as temp:
+        with ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as upstream:
+            upstream.health_requests = 0
+            thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+            thread.start()
+            try:
+                smoke(args.caddy, Path(temp), upstream)
+            finally:
+                upstream.shutdown()
+                thread.join()
+    print("Production Caddy smoke test passed")
+
+
+if __name__ == "__main__":
+    main()

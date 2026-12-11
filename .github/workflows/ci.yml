@@ -190,7 +190,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - name: Server + end-to-end tests (with Postgres)
         run: cargo test -p sotto-server -p sotto-cli
-      - name: Exercise the production Access issuer through Caddy
+      - name: Exercise production page, health and Access routing through Caddy
         timeout-minutes: 15
         env:
           GOTOOLCHAIN: auto
@@ -200,6 +200,7 @@ jobs:
           postgres_image=postgres@sha256:07abc3f43c9395b0bdbbab36bc25ddb0e8d83cd4fcafb5fb7d6abe14ff156dd8
           go run github.com/caddyserver/xcaddy/cmd/xcaddy@v0.4.7 build v2.11.9 \
             --with github.com/mholt/caddy-ratelimit@v0.1.0 --output "$caddy_bin"
+          python3 scripts/caddy-smoke --caddy "$caddy_bin"
           cargo build --locked -p sotto-server --features e2e-mock-oauth
           scripts/access-protocol-fixture --server target/debug/sotto-server --caddy "$caddy_bin" \
             --postgres-image "$postgres_image" --production-issuer --connection-lifecycle --check
