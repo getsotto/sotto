@@ -258,6 +258,29 @@ describe("TeamPanel organisation names", () => {
     expect(vault.decryptOrgName).toHaveBeenCalledExactlyOnceWith(orgKey, "org-with-key", encName);
   });
 
+  it("shows only the selected organisation's ID alongside its name", async () => {
+    vi.mocked(api.fetchOrgs).mockResolvedValue([
+      { ...org("orchard-id"), encOrgKey, encName },
+      { ...org("meadow-id"), encOrgKey, encName },
+    ]);
+    vi.mocked(vault.openOrgKey).mockReturnValue(orgKey);
+    vi.mocked(vault.decryptOrgName).mockImplementation((_key, orgId) =>
+      orgId === "orchard-id" ? "Orchard" : "Meadow",
+    );
+
+    render(<TeamPanel master={master} encPrivateKeys={encPrivateKeys} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Orchard/ }));
+    expect(screen.getByRole("heading", { name: "Members of Orchard" })).toBeInTheDocument();
+    expect(screen.getByText("orchard-id", { selector: "code" })).toBeInTheDocument();
+    expect(screen.queryByText("meadow-id", { selector: "code" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Meadow/ }));
+    expect(screen.getByRole("heading", { name: "Members of Meadow" })).toBeInTheDocument();
+    expect(screen.getByText("meadow-id", { selector: "code" })).toBeInTheDocument();
+    expect(screen.queryByText("orchard-id", { selector: "code" })).not.toBeInTheDocument();
+  });
+
   it("keeps an organisation selectable when its key cannot be opened", async () => {
     vi.mocked(api.fetchOrgs).mockResolvedValue([{ ...org("org-a"), encOrgKey }]);
     vi.mocked(vault.openOrgKey).mockImplementation(() => {
