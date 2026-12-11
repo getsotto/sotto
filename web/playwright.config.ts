@@ -14,7 +14,9 @@ const WEB_PORT = 5199;
 
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: /(?:funnel|landing-terminal-motion|recipient|workflow-navigation)\.spec\.ts/,
+  testMatch: "**/*.spec.ts",
+  // Real Stripe suites require the separate opt-in config, never the pull-request gate.
+  testIgnore: ["**/stripe.spec.ts", "**/stripe-test-clock.spec.ts"],
   fullyParallel: false, // shared server + Postgres state; the funnel is one linear story
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
