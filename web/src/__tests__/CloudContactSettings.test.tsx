@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../api";
@@ -693,6 +693,36 @@ describe("CloudContactSettings", () => {
   });
 
   describe("pending verification expiry display", () => {
+    it("stops describing a pending request once its deadline passes on an open page", async () => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+      try {
+        const start = new Date("2027-01-15T12:00:00.000Z");
+        vi.setSystemTime(start);
+        vi.mocked(api.fetchCloudContactStatus).mockResolvedValue({
+          ...emptyStatus,
+          pendingExpiresAtEpoch: start.getTime() / 1000 + 1,
+        });
+
+        render(<CloudContactSettings />);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0);
+        });
+        expect(screen.getByText(/A verification request is pending and expires/)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Resend verification link" })).toBeInTheDocument();
+
+        act(() => {
+          vi.advanceTimersByTime(2000);
+        });
+        expect(screen.queryByText(/A verification request is pending/)).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Send verification link" })).toBeDisabled();
+        fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "next@example.test" } });
+        expect(screen.getByRole("button", { name: "Send verification link" })).toBeEnabled();
+        expect(api.startCloudContactVerification).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("renders the expiry date, time and time zone in a semantic <time> element for two distinct times on the same date", async () => {
       // 2027-01-15T12:00:00.000Z and 2027-01-15T13:00:00.000Z fall on the same local date in every time zone.
       const firstEpoch = 1_800_014_400;
