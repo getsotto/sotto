@@ -387,6 +387,11 @@ enum EnvCommand {
         #[arg(long)]
         confirm: bool,
     },
+    /// Report which local environments contain an exact secret name.
+    #[command(
+        after_help = "Examples:\n  sotto env locate PAYMENTS_URL\n\nChecks each local environment in the current project using an exact, case-sensitive name match without decrypting secret values."
+    )]
+    Locate { name: String },
 }
 
 #[derive(Subcommand)]
@@ -1038,6 +1043,11 @@ fn run() -> Result<()> {
                 let config = effective_config(&cwd, cli.env.as_deref())?;
                 ensure_unlocked(&store, &keychain)?;
                 env_copy(&app, &config, &src, &dst, confirm)
+            }
+            EnvCommand::Locate { name } => {
+                let config = effective_config(&cwd, cli.env.as_deref())?;
+                ensure_unlocked(&store, &keychain)?;
+                env_locate(&app, &config, &name)
             }
         },
         Command::Completions { .. } => unreachable!("completions are handled before store init"),
@@ -2307,6 +2317,26 @@ fn env_diff(app: &App, config: &Config, left: &str, right: &str, reveal: bool) -
         diff.len(),
         differing
     );
+    Ok(())
+}
+
+fn format_env_locate(results: &[(String, bool)]) -> String {
+    let width = results
+        .iter()
+        .map(|(env, _)| env.len())
+        .max()
+        .unwrap_or(0);
+    let mut out = String::new();
+    for (env, present) in results {
+        let status = if *present { "present" } else { "missing" };
+        out.push_str(&format!("{env:<width$}  {status}\n"));
+    }
+    out
+}
+
+fn env_locate(app: &App, config: &Config, name: &str) -> Result<()> {
+    let results = app.env_locate(config, name)?;
+    print!("{}", format_env_locate(&results));
     Ok(())
 }
 
@@ -3978,6 +4008,39 @@ mod tests {
         assert_eq!(
             env_list_json(&environments, "staging").unwrap(),
             r#"[{"active":false,"name":"dev"},{"active":false,"name":"prod"},{"active":true,"name":"staging"}]"#
+        );
+    }
+
+    #[test]
+    fn env_locate_parser_and_formatter_match_expected_output() {
+        let cli = Cli::try_parse_from(["sotto", "env", "locate", "PAYMENTS_URL"])
+            .expect("sotto env locate PAYMENTS_URL should parse");
+        assert!(matches!(
+            cli.command,
+            Some(Command::Env {
+                command: EnvCommand::Locate { ref name },
+            }) if name == "PAYMENTS_URL"
+        ));
+
+        let mut cmd = Cli::command();
+        let env_cmd = cmd.find_subcommand_mut("env").expect("env subcommand");
+        let locate_cmd = env_cmd
+            .find_subcommand_mut("locate")
+            .expect("locate subcommand");
+        let help = locate_cmd.render_help().to_string();
+        assert!(
+            help.contains("sotto env locate PAYMENTS_URL"),
+            "help missing usage example: {help}"
+        );
+
+        let rendered = format_env_locate(&[
+            ("dev".to_string(), true),
+            ("prod".to_string(), false),
+            ("staging".to_string(), true),
+        ]);
+        assert_eq!(
+            rendered,
+            "dev      present\nprod     missing\nstaging  present\n"
         );
     }
 
