@@ -304,6 +304,64 @@ class Rendering(unittest.TestCase):
                 "components": [component("ok", [{"date": "2026-09-09", "ok": 4, "total": 4}],
                                          description="D", **kw)]}
 
+    def test_ongoing_incidents_precede_resolved_history(self):
+        issues = [
+            {"title": "Slow downloads", "state": "CLOSED", "createdAt": "2026-09-09T09:00:00Z",
+             "closedAt": "2026-09-09T10:00:00Z", "labels": [], "comments": []},
+            {"title": "Delayed sync", "state": "OPEN", "createdAt": "2026-09-08T09:00:00Z",
+             "labels": [{"name": "monitoring"}], "comments": [
+                 {"createdAt": "2026-09-08T12:00:00Z", "body": "Watching recovery"}]},
+            {"title": "Earlier resolution", "state": "closed", "createdAt": "2026-09-07T09:00:00Z",
+             "closed_at": "2026-09-07T10:00:00Z", "labels": [], "comments": []},
+            {"title": "Still open", "state": "open", "createdAt": "2025-01-01T00:00:00Z",
+             "labels": [{"name": "resolved"}], "comments": []},
+        ]
+        now = dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc)
+        out = page.render(page.build({"components": []}, issues, TODAY), now)
+        self.assertIn("<h2>Ongoing incidents</h2>", out)
+        self.assertIn("<h2>Past incidents</h2>", out)
+        ongoing = out.index("<h2>Ongoing incidents</h2>")
+        past = out.index("<h2>Past incidents</h2>")
+        expected = ["Delayed sync", "Still open", "Slow downloads", "Earlier resolution"]
+        for title in expected:
+            self.assertEqual(out.count(f">{title}</a>"), 1)
+        self.assertEqual(re.findall(r'<h3><a[^>]*>([^<]+)</a></h3>', out), expected)
+        self.assertLess(ongoing, out.index(">Delayed sync</a>"))
+        self.assertLess(out.index(">Still open</a>"), past)
+        self.assertLess(past, out.index(">Slow downloads</a>"))
+        self.assertIn('stage-monitoring">monitoring', out[ongoing:past])
+        self.assertIn('stage-investigating">investigating', out[ongoing:past])
+        self.assertIn("Watching recovery", out[ongoing:past])
+        self.assertEqual(out[past:].count('stage-resolved">resolved'), 2)
+
+    def test_only_one_incident_group_is_shown_when_the_other_is_empty(self):
+        now = dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc)
+        for state, heading, absent in (("OPEN", "Ongoing incidents", "Past incidents"),
+                                       ("CLOSED", "Past incidents", "Ongoing incidents")):
+            with self.subTest(state=state):
+                issue = {"title": "An incident", "state": state,
+                         "createdAt": "2026-09-08T00:00:00Z", "labels": [], "comments": []}
+                model = page.build({"components": []}, [issue], TODAY, truncated=True)
+                out = page.render(model, now)
+                self.assertIn(f"<h2>{heading}</h2>", out)
+                self.assertNotIn(f"<h2>{absent}</h2>", out)
+                self.assertEqual(out.count(">An incident</a>"), 1)
+                self.assertNotIn("No incidents in the last 90 days", out)
+                self.assertLess(out.index(">An incident</a>"), out.index("the list above is incomplete"))
+
+    def test_empty_and_unavailable_feeds_keep_distinct_messages(self):
+        now = dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc)
+        model = page.build({"components": []}, [], TODAY)
+        out = page.render(model, now)
+        self.assertIn("No incidents in the last 90 days", out)
+        self.assertNotIn("could not be read", out)
+        self.assertNotIn("<h2>Ongoing incidents</h2>", out)
+        model["incidents_unavailable"] = True
+        out = page.render(model, now)
+        self.assertIn("could not be read", out)
+        self.assertNotIn("No incidents in the last 90 days", out)
+        self.assertNotIn("<h2>Ongoing incidents</h2>", out)
+
     def test_the_page_states_the_denominator_and_not_only_the_percentage(self):
         out = page.render(page.build(self.summary(), [], TODAY),
                           dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc))

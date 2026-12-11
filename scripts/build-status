@@ -836,13 +836,17 @@ def favicon_link(source: pathlib.Path = FAVICON_SOURCE) -> str:
 
 def render(model: dict, now: dt.datetime) -> str:
     components = "".join(render_component(r) for r in model["rows"])
+    ongoing = ""
     if model.get("incidents_unavailable"):
         incidents = ('      <div class="notice-card alert">\n'
                      '        <p class="desc">The incident log could not be read when this page '
                      'was built, so it is not shown. That is not the same as there being '
                      'none.</p>\n      </div>\n')
     elif model["incidents"]:
-        incidents = "".join(render_incident(i) for i in model["incidents"])
+        ongoing = "".join(render_incident(i) for i in model["incidents"]
+                          if i["stage"] != "resolved")
+        incidents = "".join(render_incident(i) for i in model["incidents"]
+                            if i["stage"] == "resolved")
     else:
         incidents = ('      <div class="empty-incidents-card">\n'
                      '        <div class="empty-icon-wrap" aria-hidden="true">\n'
@@ -860,9 +864,18 @@ def render(model: dict, now: dt.datetime) -> str:
         # Only reachable if there are more incidents in the window than the fetch asked for.
         # Saying so beats a list that is quietly short: this page is worth exactly as much as
         # its worst unstated omission.
-        incidents += ('      <div class="notice-card muted">\n'
-                      '        <p class="desc">More incidents matched than this page fetched, so '
-                      'the list above is incomplete.</p>\n      </div>\n')
+        notice = ('      <div class="notice-card muted">\n'
+                  '        <p class="desc">More incidents matched than this page fetched, so '
+                  'the list above is incomplete.</p>\n      </div>\n')
+        if ongoing and not incidents:
+            ongoing += notice
+        else:
+            incidents += notice
+    incident_sections = "".join(
+        f'  <section class="section-block">\n    <h2>{heading}</h2>\n{content}  </section>\n\n'
+        for heading, content in (("Ongoing incidents", ongoing), ("Past incidents", incidents))
+        if content
+    )
 
     cadences = [r["cadence"] for r in model["rows"] if r["cadence"]]
     if cadences:
@@ -920,11 +933,7 @@ def render(model: dict, now: dt.datetime) -> str:
 {components}    </div>
   </section>
 
-  <section class="section-block">
-    <h2>Past incidents</h2>
-{incidents}  </section>
-
-  <footer>
+{incident_sections}  <footer>
     <nav aria-label="Footer">
       <a href="https://getsotto.co.uk">Home</a>
       <a href="https://github.com/getsotto/sotto">GitHub</a>
