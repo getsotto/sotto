@@ -263,13 +263,31 @@ async fn load_view_in_transaction(
     } else {
         cloud_coverage_store::load_in_transaction(tx, user_id).await
     };
+    // Internal grants only add paid time. An unavailable projection stays unavailable, because a
+    // grant cannot prove that provider evidence we failed to read is harmless.
+    let internal_intervals = crate::internal_coverage::paid_intervals(tx, user_id).await?;
     let (coverage, coverage_revision) = match loaded_coverage {
-        Ok(loaded) => (
-            CoverageInput::Decision(evaluate(&loaded.coverage, now).map_err(|error| {
-                Error::Internal(format!("stored coverage failed validation: {error}"))
-            })?),
-            Some(loaded.revision),
-        ),
+        Ok(mut loaded) => {
+            loaded.coverage.paid_intervals.extend(internal_intervals);
+            (
+                CoverageInput::Decision(evaluate(&loaded.coverage, now).map_err(|error| {
+                    Error::Internal(format!("stored coverage failed validation: {error}"))
+                })?),
+                Some(loaded.revision),
+            )
+        }
+        Err(StoreError::ProjectionMissing) if !internal_intervals.is_empty() => {
+            let internal_only = crate::cloud_coverage::PersonCoverage {
+                beneficiary_id: user_id.into(),
+                paid_intervals: internal_intervals,
+            };
+            (
+                CoverageInput::Decision(evaluate(&internal_only, now).map_err(|error| {
+                    Error::Internal(format!("internal coverage failed validation: {error}"))
+                })?),
+                None,
+            )
+        }
         Err(StoreError::ProjectionMissing) => (CoverageInput::Missing, None),
         Err(StoreError::ProjectionUnavailable(_)) => (CoverageInput::Unavailable, None),
         Err(StoreError::Database(error)) => return Err(Error::Db(error)),
@@ -366,7 +384,9 @@ async fn get_eligibility(
 ) -> Result<Json<EligibilityView>> {
     for _ in 0..3 {
         let (view, revision) = load_view_with_revision(&state, &user.user_id).await?;
-        if state.deployment_mode != DeploymentMode::Cloud {
+        // Export notices are tied to a provider coverage revision. An account covered only by
+        // internal grants has none, and its notices must not be inferred from test coverage.
+        if state.deployment_mode != DeploymentMode::Cloud || revision.is_none() {
             return Ok(Json(view));
         }
         let reconciled = crate::notifications::reconcile_export_deadline_notice(
