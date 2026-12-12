@@ -141,8 +141,8 @@ and Sotto waits for them to stop before exiting.
 - **Inspect project declarations vs. approvals:** `sotto task ls` lists declared tasks in `sotto.tasks.toml`, while `sotto task approvals` lists which of those declarations have received local developer approval for specific environments.
 - **Environment not allowed:** add the environment to that task's `environments` array, review
   the change, and approve the task/environment pair again.
-- **No current approval:** inspect the displayed command and run `sotto task approve <name> --env
-  <environment>` in an interactive terminal. Changes to the declaration or resolved executable
+- **No current approval:** inspect the displayed command and run
+  `sotto task approve <name> --env <environment>` in an interactive terminal. Changes to the declaration or resolved executable
   require another approval.
 - **Vault locked or session expired:** run `sotto unlock` in a separate terminal and retry. MCP
   cannot prompt for the password on its protocol stream.
