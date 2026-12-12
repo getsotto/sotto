@@ -377,7 +377,7 @@ async fn seed_internal_grant(pool: &PgPool, user_id: &str, starts_at: i64, durat
     sqlx::query(
         "INSERT INTO cloud_internal_coverage_grants \
          (grant_id,beneficiary_id,starts_at,ends_at,duration_days,reason,granted_by) \
-         VALUES($1,$2,to_timestamp($3),to_timestamp($3)+make_interval(days => $4),$4, \
+         VALUES($1,$2,to_timestamp($3),to_timestamp($3)+make_interval(hours => $4 * 24),$4, \
                 'retention test','retention test')",
     )
     .bind(format!("grant-{}", uuid::Uuid::new_v4()))
@@ -3143,8 +3143,8 @@ async fn a_grant_extended_export_deadline_passes_the_final_retention_check() {
     sotto_server::cloud_retention_lifecycle::reconcile_user(&state, &user_id)
         .await
         .expect("enqueue the grant-extended episode");
-    let queued_deadline: i64 = sqlx::query_scalar(
-        "SELECT extract(epoch FROM deadline_at)::bigint FROM cloud_retention_jobs \
+    let (job_id, queued_deadline): (String, i64) = sqlx::query_as(
+        "SELECT job_id, extract(epoch FROM deadline_at)::bigint FROM cloud_retention_jobs \
          WHERE scope_key=$1 AND scope_kind='personal'",
     )
     .bind(&user_id)
@@ -3157,6 +3157,8 @@ async fn a_grant_extended_export_deadline_passes_the_final_retention_check() {
         .await
         .expect("run the dry run")
         .expect("candidate claimed");
+    // The worker claims any due job, so confirm it processed the grant-extended one.
+    assert_eq!(run.job_id, job_id);
     assert_eq!(run.state.as_str(), "dry_run");
     cleanup(&pool, &user_id, &organisation_id).await;
 }
@@ -3358,11 +3360,31 @@ async fn a_grant_committed_while_retention_waits_for_its_locks_holds_the_job() {
     let worker = tokio::spawn(async move {
         sotto_server::retention::run_dry_run_once(&worker_pool, "retention-grant-wait-worker").await
     });
-    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    // Wait until the worker is blocked on the coordinator, then let a second pass so the grant
+    // starts after the worker's transaction began.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() \
+             AND wait_event_type='Lock' AND query LIKE '%cloud_coverage_coordinators%'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("inspect lock waits");
+        if waiting > 0 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the worker never waited for the lock"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
     sqlx::query(
         "INSERT INTO cloud_internal_coverage_grants \
          (grant_id,beneficiary_id,starts_at,ends_at,duration_days,reason,granted_by) \
-         VALUES($1,$2,now(),now()+make_interval(days => 30),30,'retention test','retention test')",
+         VALUES($1,$2,now(),now()+make_interval(hours => 720),30,'retention test','retention test')",
     )
     .bind(format!("grant-{}", uuid::Uuid::new_v4()))
     .bind(&user_id)

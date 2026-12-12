@@ -19,7 +19,8 @@ CREATE TABLE cloud_internal_coverage_grants (
     revoked_by    TEXT CHECK (revoked_by IS NULL OR (btrim(revoked_by) <> '' AND length(revoked_by) <= 80)),
     revoke_reason TEXT CHECK (revoke_reason IS NULL OR (btrim(revoke_reason) <> '' AND length(revoke_reason) <= 500)),
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CHECK (ends_at = starts_at + make_interval(days => duration_days)),
+    -- Whole hours rather than calendar days, so the length does not depend on the session time zone.
+    CHECK (ends_at = starts_at + make_interval(hours => duration_days * 24)),
     CHECK (
         (revoked_at IS NULL AND revoked_by IS NULL AND revoke_reason IS NULL)
         OR (revoked_at IS NOT NULL AND revoked_by IS NOT NULL AND revoke_reason IS NOT NULL
