@@ -189,6 +189,10 @@ async fn insert_grant(
     tx: &mut Transaction<'_, Postgres>,
     request: &CreateGrantRequest,
 ) -> Result<(StatusCode, GrantView)> {
+    // Take the notice lock before the account lock. Reconciliation holds the notice lock while it
+    // waits on notice rows that retention holds, and retention waits for the account row, so the
+    // reverse order here could close a lock cycle.
+    lock_export_notices(tx, &request.beneficiary_id).await?;
     // Retention holds the account row FOR UPDATE through its final coverage check. Locking it
     // here means a new grant cannot appear between that check and a purge.
     let beneficiary: Option<String> =
@@ -199,7 +203,6 @@ async fn insert_grant(
     if beneficiary.is_none() {
         return Err(Error::NotFound("beneficiary account not found".into()));
     }
-    lock_export_notices(tx, &request.beneficiary_id).await?;
     // The grant starts when the beneficiary lock is held. now() is the transaction start and
     // would shorten the grant by however long retention made this request wait. Whole hours keep
     // the length independent of the session time zone.
@@ -242,7 +245,7 @@ async fn revoke_grant(
     // An Access owner write can hold this row FOR SHARE. Wait for it first, then record the
     // revocation time, so the export window cannot start before a write the grant allowed.
     let beneficiary_id = sqlx::query_scalar::<_, String>(
-        "SELECT beneficiary_id FROM cloud_internal_coverage_grants WHERE grant_id = $1 FOR UPDATE",
+        "SELECT beneficiary_id FROM cloud_internal_coverage_grants WHERE grant_id = $1",
     )
     .bind(&grant_id)
     .fetch_optional(&mut *tx)
@@ -250,7 +253,15 @@ async fn revoke_grant(
     let Some(beneficiary_id) = beneficiary_id else {
         return Err(Error::NotFound("coverage grant not found".into()));
     };
+    // The beneficiary never changes, so read it first, take the notice lock, and only then lock
+    // the grant row. This keeps one lock order across create and revoke.
     lock_export_notices(&mut tx, &beneficiary_id).await?;
+    sqlx::query(
+        "SELECT grant_id FROM cloud_internal_coverage_grants WHERE grant_id = $1 FOR UPDATE",
+    )
+    .bind(&grant_id)
+    .execute(&mut *tx)
+    .await?;
     // Revoking an already revoked grant returns the original revocation unchanged.
     let revoked = sqlx::query(&format!(
         "UPDATE cloud_internal_coverage_grants \
