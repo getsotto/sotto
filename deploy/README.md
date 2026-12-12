@@ -1434,9 +1434,13 @@ refuses to start against the upgraded database. Roll back to a build that includ
 the database from a backup taken before the upgrade. Unsetting the credential leaves the table in
 place.
 
-Revocations live in the grant row. After restoring a database from a backup, list active grants
-and compare them with the revocations you recorded after the recovery point, because a grant
-revoked after the backup is Paid again until you revoke it once more.
+Revocations live in the grant row. After restoring a database from a backup, compare every grant
+with the revocations you recorded after the recovery point, including grants that have already
+ended, because a grant revoked after the backup counts as Paid again until you revoke it once
+more. A grant that ended before the restore still shapes the account's export window. Revoking it
+then records the restore time, which can only shorten the interval if that is earlier than the
+grant's end, so keep your own record of each revocation time. List one account's grants with
+`beneficiary_id` and without `active=true` to see ended grants.
 
 ## Database security
 
