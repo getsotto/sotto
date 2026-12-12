@@ -23,6 +23,99 @@ TRANSLATIONS = (
     "README.de.md",
     "README.pt-BR.md",
 )
+# Document links with a published translation. Keep the README
+# fragments explicit so a link to a different section fails the parity check.
+LOCALISED_LINKS = {
+    "README.es.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.es.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.es.md",
+        "INSTALLING.md": "INSTALLING.es.md",
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.es.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.es.md",
+        "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.es.md",
+        "LOCAL-HISTORY.md": "LOCAL-HISTORY.es.md",
+    },
+    "COMPATIBILITY.es.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.es.md",
+    },
+    "LOCAL-HISTORY.es.md": {
+        "README.md#interactive-dashboard": "README.es.md#panel-interactivo",
+        "README.md#restore-an-earlier-secret-version": "README.es.md#restaurar-una-versión-anterior-de-un-secreto",
+        "README.md#environments": "README.es.md#entornos",
+        "README.md#quick-start": "README.es.md#inicio-rápido",
+    },
+    "README.fr.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.fr.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.fr.md",
+        "INSTALLING.md": "INSTALLING.fr.md",
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.fr.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.fr.md",
+        "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.fr.md",
+        "LOCAL-HISTORY.md": "LOCAL-HISTORY.fr.md",
+    },
+    "COMPATIBILITY.fr.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.fr.md",
+    },
+    "LOCAL-HISTORY.fr.md": {
+        "README.md#interactive-dashboard": "README.fr.md#tableau-de-bord-interactif",
+        "README.md#restore-an-earlier-secret-version": "README.fr.md#restaurer-une-ancienne-version-dun-secret",
+        "README.md#environments": "README.fr.md#environnements",
+        "README.md#quick-start": "README.fr.md#démarrage-rapide",
+    },
+    "INSTALLING.fr.md": {
+        "README.md#install": "README.fr.md#installation",
+        "README.md#homebrew-preview": "README.fr.md#homebrew-aperçu",
+    },
+    "README.de.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.de.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.de.md",
+        "INSTALLING.md": "INSTALLING.de.md",
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.de.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.de.md",
+        "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.de.md",
+        "LOCAL-HISTORY.md": "LOCAL-HISTORY.de.md",
+    },
+    "COMPATIBILITY.de.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.de.md",
+    },
+    "LOCAL-HISTORY.de.md": {
+        "README.md#interactive-dashboard": "README.de.md#interaktives-dashboard",
+        "README.md#restore-an-earlier-secret-version": "README.de.md#eine-frühere-secret-version-wiederherstellen",
+        "README.md#environments": "README.de.md#umgebungen",
+        "README.md#quick-start": "README.de.md#schnellstart",
+    },
+    "INSTALLING.de.md": {
+        "README.md#install": "README.de.md#installation",
+        "README.md#homebrew-preview": "README.de.md#homebrew-vorschau",
+    },
+    "README.pt-BR.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.pt-BR.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.pt-BR.md",
+        "INSTALLING.md": "INSTALLING.pt-BR.md",
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.pt-BR.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.pt-BR.md",
+        "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.pt-BR.md",
+        "LOCAL-HISTORY.md": "LOCAL-HISTORY.pt-BR.md",
+    },
+    "COMPATIBILITY.pt-BR.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.pt-BR.md",
+    },
+    "LOCAL-HISTORY.pt-BR.md": {
+        "README.md#interactive-dashboard": "README.pt-BR.md#painel-interativo",
+        "README.md#restore-an-earlier-secret-version": "README.pt-BR.md#restaurar-uma-versão-anterior-de-um-segredo",
+        "README.md#environments": "README.pt-BR.md#ambientes",
+        "README.md#quick-start": "README.pt-BR.md#início-rápido",
+    },
+    "INSTALLING.pt-BR.md": {
+        "README.md#install": "README.pt-BR.md#instalação",
+        "README.md#homebrew-preview": "README.pt-BR.md#homebrew-prévia",
+    },
+    "INSTALLING.es.md": {
+        "README.md#install": "README.es.md#instalación",
+        "README.md#homebrew-preview": "README.es.md#homebrew-versión-preliminar",
+    },
+}
+
 NAV_FILES = frozenset((SOURCE,) + TRANSLATIONS)
 
 FENCE_RE = re.compile(r"^```")
@@ -30,6 +123,29 @@ HEADING_RE = re.compile(r"^(#{1,6})\s")
 URL_RE = re.compile(r"https?://[^\s)<>\]`\"']+")
 LINK_DST_RE = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
 CODE_SPAN_RE = re.compile(r"`([^`\n]+)`")
+
+
+FENCED_BLOCK_RE = re.compile(r"^```[^\n]*\n.*?^```[ \t]*$", re.MULTILINE | re.DOTALL)
+# Skip fenced examples and inline code before looking for a prose link.
+PROSE_LINK_RE = re.compile(
+    "|".join((FENCED_BLOCK_RE.pattern, r"`[^`\n]+`", LINK_DST_RE.pattern)),
+    FENCED_BLOCK_RE.flags,
+)
+
+
+def localise_links(text, name):
+    links = LOCALISED_LINKS.get(name, {})
+    if not links:
+        return text
+
+    def replace(match):
+        destination = match[1]
+        if destination in links:
+            label, _ = match[0].rsplit("](", 1)
+            return f"{label}]({links[destination]})"
+        return match[0]
+
+    return PROSE_LINK_RE.sub(replace, text)
 
 
 def read(path):
@@ -68,14 +184,14 @@ def urls(text):
     return Counter(u.rstrip(".,;:!?)") for u in URL_RE.findall(text))
 
 
-def link_destinations(text):
+def link_destinations(text, *, ignore_nav=True):
     """Non-fragment, non-nav link destinations (translated anchors and the
     language nav bar legitimately differ between files)."""
     dsts = []
     for dst in LINK_DST_RE.findall(text):
         if dst.startswith("#"):
             continue
-        if dst.split("#")[0] in NAV_FILES:
+        if ignore_nav and dst.split("#")[0] in NAV_FILES:
             continue
         dsts.append(dst)
     return Counter(dsts)
@@ -131,48 +247,111 @@ def heading_levels(text):
     return levels
 
 
-def table_rows(text):
-    return sum(1 for line in text.splitlines() if line.startswith("|"))
+def row_cells(line):
+    """Cell count of one table row, ignoring escaped pipes and pipes inside code spans.
+
+    A cell may contain an escaped pipe, and inline code such as `` `a|b` `` is prose, so
+    counting bare pipes would miscount both. What has to match is the shape: how many
+    cells each row has.
+    """
+    cells, buf = [], []
+    in_code = escaped = False
+    for char in line.strip():
+        if escaped:
+            buf.append(char)
+            escaped = False
+        elif char == "\\":
+            buf.append(char)
+            escaped = True
+        elif char == "`":
+            in_code = not in_code
+            buf.append(char)
+        elif char == "|" and not in_code:
+            cells.append("".join(buf))
+            buf = []
+        else:
+            buf.append(char)
+    cells.append("".join(buf))
+    # The pipes that open and close a row leave an empty field at each end.
+    if cells and not cells[0].strip():
+        cells.pop(0)
+    if cells and not cells[-1].strip():
+        cells.pop()
+    return len(cells)
+
+
+def tables(text):
+    """Cell counts per row, grouped per table, in document order."""
+    out, current = [], None
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            current = None
+            continue
+        if current is None:
+            current = []
+            out.append(current)
+        current.append(row_cells(line))
+    return out
+
+
+def describe_table_difference(source_tables, trans_tables, source_name):
+    """The first place the table shape diverges, named precisely enough to fix."""
+    if len(source_tables) != len(trans_tables):
+        return (f"table count differs from {source_name} "
+                f"({len(trans_tables)} instead of {len(source_tables)})")
+    for number, (source, translation) in enumerate(zip(source_tables, trans_tables), start=1):
+        if len(source) != len(translation):
+            return (f"table {number} has {len(translation)} rows instead of "
+                    f"{len(source)} from {source_name}")
+        for row, (want, got) in enumerate(zip(source, translation), start=1):
+            if want != got:
+                return (f"table {number} row {row} has {got} cells instead of {want} from "
+                        f"{source_name}: a cell separator is missing or extra")
+    return f"tables differ from {source_name}"
 
 
 def admonitions(text):
     return text.count("[!WARNING]")
 
 
-def check_translation(source_text, trans_text, name):
+def check_translation(source_text, trans_text, name, source_name=SOURCE):
     errors = []
 
     if fenced_blocks(source_text) != fenced_blocks(trans_text):
         errors.append(
-            f"{name}: fenced code blocks differ from {SOURCE} "
+            f"{name}: fenced code blocks differ from {source_name} "
             "(must be byte-identical)"
         )
 
     if urls(source_text) != urls(trans_text):
-        errors.append(f"{name}: URLs differ from {SOURCE}")
+        errors.append(f"{name}: URLs differ from {source_name}")
 
-    if link_destinations(source_text) != link_destinations(trans_text):
-        errors.append(f"{name}: link destinations differ from {SOURCE}")
+    readme = source_name == SOURCE
+    expected = link_destinations(localise_links(source_text, name), ignore_nav=readme)
+    if expected != link_destinations(trans_text, ignore_nav=readme):
+        errors.append(f"{name}: link destinations differ from {source_name}")
 
     if code_spans(source_text) != code_spans(trans_text):
         only_src = code_spans(source_text) - code_spans(trans_text)
         only_tr = code_spans(trans_text) - code_spans(source_text)
         errors.append(
-            f"{name}: inline code spans differ from {SOURCE} "
+            f"{name}: inline code spans differ from {source_name} "
             f"(missing {sorted(only_src)!r}, added {sorted(only_tr)!r})"
         )
 
     if heading_levels(source_text) != heading_levels(trans_text):
-        errors.append(f"{name}: heading structure differs from {SOURCE}")
+        errors.append(f"{name}: heading structure differs from {source_name}")
 
-    if table_rows(source_text) != table_rows(trans_text):
-        errors.append(f"{name}: table row count differs from {SOURCE}")
+    if tables(source_text) != tables(trans_text):
+        errors.append(
+            f"{name}: {describe_table_difference(tables(source_text), tables(trans_text), source_name)}"
+        )
 
     if admonitions(source_text) != admonitions(trans_text):
-        errors.append(f"{name}: admonition markers differ from {SOURCE}")
+        errors.append(f"{name}: admonition markers differ from {source_name}")
 
-    if f"({SOURCE})" not in trans_text:
-        errors.append(f"{name}: missing link back to {SOURCE}")
+    if readme and f"({source_name})" not in trans_text:
+        errors.append(f"{name}: missing link back to {source_name}")
 
     return errors
 

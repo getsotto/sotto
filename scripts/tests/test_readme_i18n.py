@@ -43,6 +43,20 @@ TRANSLATION = SOURCE.replace("# Title", "# Título").replace(
 
 
 class HelperTest(unittest.TestCase):
+    def test_installation_link_mapping_preserves_examples_and_english_links(self):
+        link = "[guide](INSTALLING.md)"
+        examples = f"\n\n`{link}`\n\n```md\n{link}\n```"
+        self.assertEqual(checker.localise_links(link + examples, "README.es.md"),
+                         "[guide](INSTALLING.es.md)" + examples)
+        self.assertEqual(checker.localise_links(link + examples, "README.md"), link + examples)
+
+    def test_installation_link_to_wrong_readme_section_fails(self):
+        errors = checker.check_translation(
+            "[Install](README.md#install)", "[Instalación](README.es.md#otro)",
+            "INSTALLING.es.md", "INSTALLING.md",
+        )
+        self.assertIn("INSTALLING.es.md: link destinations differ from INSTALLING.md", errors)
+
     def test_identical_translation_passes(self):
         self.assertEqual(checker.check_translation(SOURCE, TRANSLATION, "T"), [])
 
@@ -90,6 +104,25 @@ class HelperTest(unittest.TestCase):
         bad = TRANSLATION.replace("## Section", "### Section")
         errors = checker.check_translation(SOURCE, bad, "T")
         self.assertTrue(any("heading" in e for e in errors))
+
+    def test_merged_table_cells_fail(self):
+        # Removing one separator leaves both pieces of text in the first column and the
+        # second blank. The number of rows starting with a pipe is unchanged, so counting
+        # rows alone lets that translation through.
+        bad = TRANSLATION.replace("| c | d |", "| c  d |")
+        errors = checker.check_translation(SOURCE, bad, "T")
+        self.assertTrue(any("cells" in e for e in errors), errors)
+
+    def test_extra_cell_separator_fails(self):
+        bad = TRANSLATION.replace("| c | d |", "| c | d | e |")
+        errors = checker.check_translation(SOURCE, bad, "T")
+        self.assertTrue(any("cells" in e for e in errors), errors)
+
+    def test_escaped_pipe_inside_a_cell_is_not_a_separator(self):
+        source = "| A | B |\n| --- | --- |\n| `a|b` | x \\| y |\n"
+        self.assertEqual(checker.tables(source), [[2, 2, 2]])
+        translated = "| Ä | B |\n| --- | --- |\n| `a|b` | z \\| w |\n"
+        self.assertEqual(checker.tables(translated), checker.tables(source))
 
     def test_dropped_table_row_fails(self):
         bad = TRANSLATION.replace("| c | d |\n", "")

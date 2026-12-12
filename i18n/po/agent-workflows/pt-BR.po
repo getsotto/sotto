@@ -1,0 +1,156 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Sotto\n"
+"POT-Creation-Date: 1970-01-01 00:00+0000\n"
+"PO-Revision-Date: 2026-12-09 00:00+0000\n"
+"Last-Translator: Sotto contributors\n"
+"Language-Team: pt-BR\n"
+"Language: pt-BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#: src/SUMMARY.md src/AGENT-WORKFLOWS.md
+msgid "Local agent task workflows"
+msgstr "Como executar tarefas do projeto com um agente local"
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Sotto can expose project-declared tasks to a local coding agent through an MCP server over standard input and output. The agent can discover task names and request an approved task to run; it cannot provide a command, arguments, secret names, or secret values. This guide covers the current CLI behaviour. The commands must be available in your installed Sotto release; check `sotto --help` if a command is missing."
+msgstr "O Sotto disponibiliza as tarefas declaradas pelo projeto a um agente de programação local por meio de um servidor MCP que se comunica pela entrada e pela saída padrão. O agente pode consultar os nomes das tarefas e pedir a execução de uma tarefa aprovada. Ele não pode fornecer comandos, argumentos, nomes de segredos nem seus valores. Este guia descreve o comportamento atual da CLI. Se um comando estiver ausente, consulte `sotto --help` para ver quais comandos a versão instalada do Sotto oferece."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Security boundary"
+msgstr "Limites de segurança"
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Task approval is permission to run the current project code with plaintext secrets from one chosen Sotto environment. A task can read those secrets and can send, print, transform, or otherwise disclose them. Sotto does not sandbox a task. Approve only project code and dependencies you trust, and do not approve an untrusted checkout."
+msgstr "Ao aprovar uma tarefa, você autoriza o código atual do projeto a ser executado com os segredos em texto claro de um ambiente específico do Sotto. A tarefa pode ler, enviar, exibir, transformar ou divulgar esses segredos de outras formas. O Sotto não executa a tarefa em um ambiente isolado. Só aprove a tarefa se você confiar na cópia de trabalho do projeto, no código e nas dependências."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Sotto stores approvals in local user data outside the project checkout. An approval is specific to the project, task declaration, resolved executable, and one environment. Editing execution-relevant task fields or resolving the executable to a different path requires approval again. The checked-in task file declares what can be requested; it does not itself grant access to secrets."
+msgstr "O Sotto armazena as aprovações nos dados locais do usuário, fora da cópia de trabalho do projeto. Cada aprovação vale para um projeto, uma declaração de tarefa, o caminho do executável encontrado e um ambiente específico. Se você alterar campos que afetam a execução ou se o executável for encontrado em outro caminho, será preciso aprovar a tarefa novamente. O arquivo de tarefas no repositório declara quais tarefas podem ser solicitadas. A presença do arquivo por si só não concede acesso aos segredos."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "The task process receives the selected environment's secrets as environment variables. Sotto discards task stdout and stderr and returns a generated task result, but this is not secret redaction: project code can disclose secrets through other means. The task file and approval database should never contain secret values."
+msgstr "O processo que executa a tarefa recebe os segredos do ambiente selecionado como variáveis de ambiente. O Sotto descarta a saída padrão e a saída de erro da tarefa e gera seu próprio resumo do resultado. Isso não oculta os segredos: o código do projeto ainda pode divulgá-los por outros meios. Nunca armazene valores de segredos no arquivo de tarefas nem no banco de dados de aprovações."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Declare a task"
+msgstr "Declare uma tarefa"
+
+#: src/AGENT-WORKFLOWS.md
+msgid "If this directory is not already a Sotto project, run `sotto init` first. Create `sotto.tasks.toml` at the project root. This example makes the project's existing `npm test` script available in the `dev` environment:"
+msgstr "Se o diretório ainda não for um projeto Sotto, execute primeiro `sotto init`. Crie o arquivo `sotto.tasks.toml` na raiz do projeto. Neste exemplo, a tarefa disponibiliza o script `npm test` já existente no projeto para o ambiente `dev`."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "The file is TOML with `version = 1` and one or more `[[task]]` entries. Each task has a unique lowercase name, description, fixed executable, ordered `args` array, and one or more allowed `environments`. An optional `working_directory` may be absolute or relative to the Sotto project root; the default is the project root. An optional `timeout_seconds` must be between 1 and 3600; if omitted, the task may run for up to 600 seconds. Unknown fields and invalid declarations fail validation. Keep commands and arguments visible in code review; do not put secrets in this file."
+msgstr "O arquivo usa o formato TOML e contém `version = 1` e uma ou mais entradas `[[task]]`. Cada tarefa tem um nome exclusivo em minúsculas, uma descrição, um executável fixo, uma lista ordenada de argumentos (`args`) e pelo menos um ambiente permitido (`environments`). O campo opcional `working_directory` aceita um caminho absoluto ou relativo à raiz do projeto Sotto. Por padrão, a tarefa usa a raiz do projeto como diretório de trabalho. O campo opcional `timeout_seconds` aceita valores de 1 a 3600. Se você o omitir, a tarefa poderá ser executada por até 600 segundos. A validação rejeita campos desconhecidos e declarações inválidas. Mantenha os comandos e argumentos visíveis para quem revisa o código. Nunca inclua segredos nesse arquivo."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Validate the declaration before approving it:"
+msgstr "Valide a declaração antes de aprovar a tarefa."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "List declared tasks in the project:"
+msgstr "Liste as tarefas declaradas no projeto."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Approve and run from the CLI"
+msgstr "Aprove e execute tarefas pela CLI"
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Approval is a local, interactive action. Sotto displays the project identity, resolved executable, each argument, working directory, environment and timeout, then asks for confirmation. Read that display and the trust warning before accepting:"
+msgstr "A aprovação é local e interativa. Antes de pedir sua confirmação, o Sotto mostra a identidade do projeto, o caminho do executável encontrado, cada argumento, o diretório de trabalho, o ambiente e o tempo limite. Confira essas informações e leia o aviso de segurança antes de aprovar."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Unlock Sotto in a separate terminal, then run the named task:"
+msgstr "Desbloqueie o Sotto em outro terminal e execute a tarefa pelo nome."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "The selected environment must be listed by the task. The CLI prints a generated status and summary; it does not forward the child process output. A non-zero exit, timeout, cancellation, or launch failure is reported as a task failure."
+msgstr "O ambiente selecionado deve constar na declaração da tarefa. A CLI exibe o status e o resumo gerados pelo Sotto e descarta a saída do processo filho. A CLI informa que a tarefa falhou se o processo terminar com código diferente de zero, exceder o tempo limite, for cancelado ou não conseguir iniciar."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Review and revoke local approvals from the project directory:"
+msgstr "No diretório do projeto, você pode consultar e revogar as aprovações locais."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "`--json` prints one array of stored approval records with `task` and `environment` fields, or `[]` when there are no matching records. Without `--env`, it lists all stored environments for this project, not just the configured default. Stdout contains only JSON; diagnostics remain on stderr. Records are scoped to the project ID and canonical project root and ordered by task name, then environment. They are not a guarantee that a task can currently run."
+msgstr "Com `--json`, a CLI exibe um único array das aprovações armazenadas, com os campos `task` e `environment`. Se nenhum registro corresponder aos filtros, o resultado será `[]`. Sem `--env`, a lista abrange todos os ambientes com registros neste projeto, inclusive os que não são o padrão. A saída padrão contém apenas JSON. As mensagens de diagnóstico são enviadas para a saída de erro. Os registros correspondem ao identificador do projeto e ao caminho canônico da sua raiz. A lista é ordenada pelo nome da tarefa e depois pelo ambiente. A presença de uma aprovação na lista não garante que a tarefa possa ser executada naquele momento."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Revoking an approval prevents further CLI or MCP runs for that task/environment until it is approved again. Changing the task declaration or resolved executable also makes the old approval unusable."
+msgstr "Ao revogar uma aprovação, você impede que a CLI ou o servidor MCP execute a tarefa naquele ambiente até que ela seja aprovada novamente. A aprovação anterior também perde a validade se a declaração da tarefa ou o caminho do executável mudar."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Connect an MCP host"
+msgstr "Conecte um host MCP"
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Configure your local MCP host to launch `sotto mcp` with the Sotto project root as its working directory. MCP hosts use different configuration formats; the relevant process settings are:"
+msgstr "Configure o host MCP local para iniciar `sotto mcp` usando a raiz do projeto Sotto como diretório de trabalho. O formato da configuração varia conforme o host. Os parâmetros de execução são os seguintes."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Start the host from the project where `sotto.tasks.toml` lives. Run `sotto unlock` separately in a terminal before asking the agent to run a task. The server does not read a password from its MCP input stream. Task discovery works while locked; task execution fails with unlock guidance if the session is locked or expires."
+msgstr "Inicie o host no projeto que contém `sotto.tasks.toml`. Antes de pedir ao agente que execute uma tarefa, execute `sotto unlock` em outro terminal. O servidor não lê senhas pelo fluxo de entrada do MCP. Você pode consultar as tarefas mesmo com a sessão bloqueada. Se a sessão estiver bloqueada ou tiver expirado, a execução falhará e o Sotto indicará como desbloqueá-la."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Sotto exposes only two tools:"
+msgstr "O Sotto oferece duas ferramentas."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "`list_tasks` returns declared task names, descriptions and allowed environments. It does not reveal approval state, secret names or values."
+msgstr "`list_tasks` retorna os nomes, as descrições e os ambientes permitidos das tarefas declaradas. A ferramenta não revela o status das aprovações nem os nomes ou valores dos segredos."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "`run_task` accepts a declared `task` and an allowed `environment`. It accepts no command, arguments or secret values. A successful response contains `task`, `environment`, `status`, `exit_code` and a Sotto-generated `summary`; child output is discarded."
+msgstr "`run_task` aceita uma tarefa declarada (`task`) e um ambiente permitido (`environment`). Não aceita comandos, argumentos nem valores de segredos. Em caso de sucesso, a resposta contém `task`, `environment`, `status`, `exit_code` e um resumo gerado pelo Sotto no campo `summary`. A saída do processo filho é descartada."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "The server uses stdin and stdout for MCP protocol messages. Do not wrap it in a launcher that writes ordinary output to stdout. Press Ctrl+C or stop the host to shut it down; active tasks are cancelled and Sotto waits for them to stop before exiting."
+msgstr "O servidor usa a entrada e a saída padrão para as mensagens do protocolo MCP. Evite iniciá-lo por meio de um programa que escreva suas próprias mensagens na saída padrão. Para encerrar o servidor, pressione Ctrl+C ou pare o host. O Sotto cancela as tarefas em andamento e aguarda o encerramento delas antes de sair."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Troubleshooting"
+msgstr "Solução de problemas"
+
+#: src/AGENT-WORKFLOWS.md
+msgid "**No Sotto project found:** run the command from the project directory or one of its subdirectories, and confirm `sotto init` created the project configuration."
+msgstr "**Projeto Sotto não encontrado.** Execute o comando no diretório do projeto ou em um de seus subdiretórios. Confira se `sotto init` criou a configuração do projeto."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "**Task file missing or invalid:** create or correct `sotto.tasks.toml`, then run `sotto task validate` or `sotto task ls`. Unknown fields, duplicate names, and unsupported file versions are rejected."
+msgstr "**Arquivo de tarefas ausente ou inválido.** Crie ou corrija `sotto.tasks.toml` e execute `sotto task validate` ou `sotto task ls`. O Sotto rejeita campos desconhecidos, nomes duplicados e versões de arquivo incompatíveis."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "**Inspect project declarations vs. approvals:** `sotto task ls` lists declared tasks in `sotto.tasks.toml`, while `sotto task approvals` lists which of those declarations have received local developer approval for specific environments."
+msgstr "**Como consultar declarações e aprovações.** Use `sotto task ls` para listar as tarefas declaradas em `sotto.tasks.toml`. Use `sotto task approvals` para ver quais delas receberam aprovação local de um desenvolvedor e para quais ambientes."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "**Environment not allowed:** add the environment to that task's `environments` array, review the change, and approve the task/environment pair again."
+msgstr "**Ambiente não permitido.** Adicione o ambiente à lista `environments` da tarefa, revise a alteração e aprove a tarefa novamente para esse ambiente."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "**No current approval:** inspect the displayed command and run `sotto task approve <name> --env <environment>` in an interactive terminal. Changes to the declaration or resolved executable require another approval."
+msgstr "**Nenhuma aprovação válida.** Confira o comando exibido e execute `sotto task approve <name> --env <environment>` em um terminal interativo. Se a declaração ou o caminho do executável mudar, será preciso aprovar a tarefa novamente."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "**Vault locked or session expired:** run `sotto unlock` in a separate terminal and retry. MCP cannot prompt for the password on its protocol stream."
+msgstr "**Cofre bloqueado ou sessão expirada.** Execute `sotto unlock` em outro terminal e tente novamente. O MCP não pode solicitar a senha pelo canal do protocolo."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "**Approval command has no terminal:** run it directly in an interactive terminal; Sotto does not create an approval from a non-interactive command or MCP request."
+msgstr "**O comando de aprovação não tem acesso a um terminal.** Execute o comando diretamente em um terminal interativo. O Sotto não cria aprovações a partir de comandos não interativos nem de solicitações MCP."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "**Task timed out:** the default limit is 600 seconds and the maximum is 3600 seconds. Set `timeout_seconds` in the declaration if the task needs a different limit, then review and approve the changed declaration."
+msgstr "**A tarefa excedeu o tempo limite.** O limite padrão é de 600 segundos e o máximo é de 3600 segundos. Se a tarefa precisar de outro limite, ajuste `timeout_seconds` na declaração. Revise a alteração e aprove a tarefa novamente."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "**MCP host cannot find the project or executable:** set the host's working directory to the project root and ensure a bare executable name such as `npm` resolves on the host's `PATH`."
+msgstr "**O host MCP não encontra o projeto ou o executável.** Defina a raiz do projeto como diretório de trabalho do host. Se você indicar apenas o nome do executável, por exemplo `npm`, confira se o host consegue encontrá-lo usando o próprio `PATH`."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "The CLI and its task runner are supported on the platforms listed for the current Sotto release. The MCP server uses local stdio; this guide does not certify any particular graphical agent host. The process runner terminates the process group on Unix. On Windows, it stops and waits for the direct child; descendant cleanup is not guaranteed."
+msgstr "A CLI e o executor de tarefas são compatíveis com as plataformas indicadas para a versão atual do Sotto. O servidor MCP usa a entrada e a saída padrão locais. Este guia não certifica a compatibilidade de nenhum host gráfico específico para agentes. No Unix, o executor encerra o grupo de processos. No Windows, ele encerra o processo filho direto e aguarda seu término. O encerramento dos processos descendentes não é garantido."
