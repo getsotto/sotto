@@ -548,6 +548,8 @@ docker compose -f docker-compose.prod.yml exec -T postgres \
 
 Before restarting the server or workers, replay the cumulative journal and verify the recovery
 point using the [organisation deletion runbook](ORGANISATION-DELETION-RUNBOOK.md#isolated-restore-rehearsal).
+If this deployment has ever issued internal coverage, also [reconcile all grant receipts](#restore-internal-coverage-before-reopening-traffic)
+while the restored database is isolated, even if the operator routes are now disabled.
 
 Run one backup by hand now and verify all three properties of the append-only posture from the
 host - the upload must succeed and both refusals must appear, because an unverified posture and a
@@ -1377,7 +1379,8 @@ Each grant covers one account for 1 to 90 days from when it is created. The call
 `grant_id`, so a retried request returns the original grant. Reusing a `grant_id` for a
 different grant returns `409`. The `operator` label and `reason` are recorded as audit text.
 The label is not an authenticated identity. Grant rows stay after their account is deleted, so a
-`grant_id` is never reissued to another account.
+`grant_id` is never reissued to another account. Before issuing coverage, arrange to
+[retain the original receipts for recovery](#restore-internal-coverage-before-reopening-traffic).
 
 The example reads the authorisation header from standard input, so the token never appears in
 curl's argument list where other local users could read it. `printf` is a shell builtin and does
@@ -1434,13 +1437,45 @@ refuses to start against the upgraded database. Roll back to a build that includ
 the database from a backup taken before the upgrade. Unsetting the credential leaves the table in
 place.
 
-Revocations live in the grant row. After restoring a database from a backup, compare every grant
-with the revocations you recorded after the recovery point, including grants that have already
-ended, because a grant revoked after the backup counts as Paid again until you revoke it once
-more. A grant that ended before the restore still shapes the account's export window. Revoking it
-then records the restore time, which can only shorten the interval if that is earlier than the
-grant's end, so keep your own record of each revocation time. List one account's grants with
-`beneficiary_id` and without `active=true` to see ended grants.
+### Restore internal coverage before reopening traffic
+
+Keep a protected, independent record of each successful create and revoke response **before**
+relying on a grant. Record pending operations too. Resolve an uncertain response by retrying the
+same operation while the original database is available. Preserve the final receipt for every
+grant ID, even after expiry or account deletion. A late creation response must never replace a
+revocation receipt. These records contain account IDs and audit text. Keep them outside the dump
+and restrict access to the recovery operator.
+
+The deletion journal does not replay coverage revocations. Restoring a dump taken before a
+revocation can reinstate Paid coverage even with the operator routes disabled. An ended grant can
+still extend export access. Revoking again records the recovery time and cannot recover the
+original cutoff. Neither the active list nor the first 100 results prove the history is complete.
+
+Keep all servers, workers and other writers stopped. Verify the independent record covers the
+recovery point through the last acknowledged operation. Prepare one final response object per
+grant as compact JSON, one object per line, in `GRANT_RECEIPTS`. Include the original
+`revoked_at`, `revoked_by` and `revoke_reason` fields, with nulls for never-revoked grants.
+Use only records from the deployment being recovered. A stale creation receipt alone cannot
+prove that no later revocation occurred. If the record is incomplete or an operation is still
+uncertain, keep the restore isolated and obtain authoritative evidence before proceeding.
+
+From the repository root, set `RESTORED_DATABASE` to the isolated restore and run the following
+with migration 0080 present. The two control characters let PostgreSQL read each JSON line
+as a single field without interpreting its quotes, commas or backslashes.
+
+```sh
+psql -X --set=ON_ERROR_STOP=1 --single-transaction --dbname="$RESTORED_DATABASE" \
+  -c 'CREATE TEMP TABLE internal_coverage_receipts (receipt jsonb NOT NULL)' \
+  -c "\copy internal_coverage_receipts FROM PSTDIN WITH (FORMAT csv, QUOTE E'\x01', DELIMITER E'\x02')" \
+  -f scripts/reconcile-internal-coverage.sql < "$GRANT_RECEIPTS"
+```
+
+[Reconciliation](../scripts/reconcile-internal-coverage.sql) restores missing revocations at
+the original whole-second cutoff, checks **every** row against its receipt and can be repeated.
+It never recreates missing grants or overwrites an existing revocation. A duplicate, missing,
+extra or inconsistent receipt aborts the transaction. If a grant was created after the dump,
+recover to a consistent point containing that issuance. Do not discard receipts to make the
+check pass. Repeat the check and the ordinary restore verification before reopening traffic.
 
 ## Database security
 
