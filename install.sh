@@ -111,7 +111,8 @@ fi
 if [ -n "$installed_comps" ]; then
     say "installed shell completions for:$installed_comps"
 else
-    say "shell completions: sotto completions bash|zsh|fish (also bundled in the release tarball)"
+    say "shell completions: run 'sotto completions bash' to print the script to standard output."
+    say "Use zsh or fish in place of bash for those shells."
 fi
 
 say "get started: sotto init"
