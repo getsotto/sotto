@@ -430,6 +430,20 @@ class Rendering(unittest.TestCase):
         self.assertIn("Status unknown", out)
         self.assertNotIn("All systems operational", out)
 
+    def test_an_empty_log_is_not_an_all_clear_during_an_outage(self):
+        # An empty incident log only says nothing has been recorded. A failing check can precede
+        # any incident, so the card must not claim the service is clear when the banner says
+        # otherwise.
+        now = dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc)
+        for components in ([component("down"), component("ok")], [component("down")],
+                           [component("unconfigured")]):
+            with self.subTest(components=[c["state"] for c in components]):
+                model = page.build({"generated_at": "x", "components": components}, [], TODAY)
+                out = page.render(model, now)
+                self.assertNotIn("All systems clear", out)
+                self.assertNotIn("No incidents in the last 90 days", out)
+                self.assertIn("No incidents have been recorded", out)
+
 
 class CommandLine(unittest.TestCase):
     def setUp(self):
@@ -477,7 +491,8 @@ class CommandLine(unittest.TestCase):
         result = self.run_builder()
         self.assertEqual(result.returncode, 0, result.stderr)
         rendered = self.page.read_text(encoding="utf-8")
-        self.assertIn("No incidents in the last 90 days", rendered)
+        self.assertIn("No incidents have been recorded", rendered)
+        self.assertNotIn("All systems clear", rendered)
         self.assertNotIn("The incident log could not be read", rendered)
 
     def test_empty_incidents_file_is_a_measured_empty_log(self):
@@ -486,7 +501,7 @@ class CommandLine(unittest.TestCase):
         result = self.run_builder("--incidents", str(incidents))
         self.assertEqual(result.returncode, 0, result.stderr)
         rendered = self.page.read_text(encoding="utf-8")
-        self.assertIn("No incidents in the last 90 days", rendered)
+        self.assertIn("No incidents have been recorded", rendered)
         self.assertNotIn("The incident log could not be read", rendered)
 
     def test_unavailable_incidents_mode_still_renders_notice(self):

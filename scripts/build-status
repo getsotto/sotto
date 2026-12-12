@@ -843,6 +843,13 @@ def render(model: dict, now: dt.datetime) -> str:
                      'none.</p>\n      </div>\n')
     elif model["incidents"]:
         incidents = "".join(render_incident(i) for i in model["incidents"])
+    elif model["banner"] != OPERATIONAL[0]:
+        # An empty log only says nothing has been recorded. Checks can fail before anyone opens
+        # an incident, so the banner above is what decides whether the service is clear.
+        incidents = ('      <div class="notice-card muted">\n'
+                     '        <p class="desc">No incidents have been recorded in the last 90 days. '
+                     'That describes the log, not the service: the status banner above shows '
+                     'its current state.</p>\n      </div>\n')
     else:
         incidents = ('      <div class="empty-incidents-card">\n'
                      '        <div class="empty-icon-wrap" aria-hidden="true">\n'
