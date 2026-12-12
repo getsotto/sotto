@@ -2757,19 +2757,42 @@ pub(crate) async fn shared_admin_eligibility(
     .bind(user_id)
     .fetch_optional(&mut **tx)
     .await?;
+    // Callers hold every owner and admin row FOR UPDATE, which blocks a new grant meanwhile.
+    let grants = crate::internal_coverage::paid_intervals(&mut **tx, user_id).await?;
     let coverage = match crate::cloud_coverage_authority::load_current_in_transaction(
         tx, user_id, now,
     )
     .await
     {
-        Ok(crate::cloud_coverage_authority::AuthorityState::Current { loaded, .. }) => {
+        Ok(crate::cloud_coverage_authority::AuthorityState::Current { mut loaded, .. }) => {
+            loaded.coverage.paid_intervals.extend(grants);
             match crate::cloud_coverage::evaluate(&loaded.coverage, now) {
                 Ok(decision) => crate::person_eligibility::CoverageInput::Decision(decision),
                 Err(_) => crate::person_eligibility::CoverageInput::Unavailable,
             }
         }
-        Ok(crate::cloud_coverage_authority::AuthorityState::Missing) => {
+        Ok(crate::cloud_coverage_authority::AuthorityState::Missing) if grants.is_empty() => {
             crate::person_eligibility::CoverageInput::Missing
+        }
+        Ok(crate::cloud_coverage_authority::AuthorityState::Missing) => {
+            // Without a provider revision, an active grant proves the admin is still eligible,
+            // but an ended grant cannot prove when eligibility was lost. Keep that case unproven.
+            let internal_only = crate::cloud_coverage::PersonCoverage {
+                beneficiary_id: user_id.into(),
+                paid_intervals: grants,
+            };
+            match crate::cloud_coverage::evaluate(&internal_only, now) {
+                Ok(decision)
+                    if matches!(
+                        decision.state,
+                        CoverageState::Paid | CoverageState::RenewalRecovery
+                    ) =>
+                {
+                    crate::person_eligibility::CoverageInput::Decision(decision)
+                }
+                Ok(_) => crate::person_eligibility::CoverageInput::Missing,
+                Err(_) => crate::person_eligibility::CoverageInput::Unavailable,
+            }
         }
         Ok(crate::cloud_coverage_authority::AuthorityState::Stale) => {
             crate::person_eligibility::CoverageInput::Unavailable
