@@ -765,6 +765,24 @@ pub async fn reconcile_export_deadline_notice(
         tx.commit().await?;
         return Ok(false);
     }
+    // The view is only valid until its coverage boundary. A request that loaded Paid just before
+    // a grant expired must not cancel the warning a later request already restored.
+    let validity_ends_at = match view.state {
+        EligibilityState::Paid => view.paid_through_epoch,
+        EligibilityState::RenewalRecovery => view.recovery_until_epoch,
+        _ => None,
+    };
+    if let Some(validity_ends_at) = validity_ends_at {
+        let boundary_passed: bool =
+            sqlx::query_scalar("SELECT $1 <= extract(epoch FROM clock_timestamp())::bigint")
+                .bind(validity_ends_at)
+                .fetch_one(&mut *tx)
+                .await?;
+        if boundary_passed {
+            tx.commit().await?;
+            return Ok(false);
+        }
+    }
 
     // Eligibility can cross the export deadline between loading an ExportOnly view and writing
     // its notice. Preserve the existing row for the retention reconciler rather than cancelling
@@ -873,9 +891,11 @@ pub async fn reconcile_export_deadline_notice(
     Ok(true)
 }
 
-/// Restore an undelivered notice that an earlier reconciliation cancelled. Coverage can return to
-/// the same boundary, for example when an internal grant ends inside a recovery period, and
-/// enqueueing the same identity again would leave the cancelled row hidden.
+/// Restore an undelivered notice that an earlier reconciliation cancelled, or that the email
+/// worker suppressed as no longer current. Coverage can return to the same boundary, for example
+/// when an internal grant ends inside a recovery period, and enqueueing the same identity again
+/// would leave the old row hidden. Operator suppressions and notices with a provider attempt stay
+/// as they are.
 async fn reactivate_cancelled_notice(
     tx: &mut Transaction<'_, Postgres>,
     intent: &NoticeIntent,
@@ -883,9 +903,13 @@ async fn reactivate_cancelled_notice(
     let payload = payload_json(&intent.content)?;
     sqlx::query(
         "UPDATE cloud_notice_outbox SET status='pending', cancelled_at=NULL, \
+             last_error_code=CASE WHEN status='suppressed' THEN NULL ELSE last_error_code END, \
              available_at=due_at, updated_at=now() \
          WHERE recipient_user_id=$1 AND event_key=$2 AND policy_key=$3 AND channel IN ('in_app','email') \
-           AND status='cancelled' AND delivered_at IS NULL AND due_at=to_timestamp($4) \
+           AND (status='cancelled' OR (status='suppressed' \
+                AND last_error_code='notice_no_longer_current' \
+                AND provider_first_attempt_at IS NULL)) \
+           AND delivered_at IS NULL AND due_at=to_timestamp($4) \
            AND payload=$5::jsonb",
     )
     .bind(&intent.recipient_user_id)
@@ -1751,7 +1775,10 @@ async fn notice_is_current(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<O
     if lease.kind == "shared_export_deadline" {
         // An owner or admin with an active internal grant keeps the organisation eligible. Grants
         // do not cancel the queued episode until the shared scanner's next pass, so check here.
-        let current: bool = sqlx::query_scalar(
+        // The interval comes from the same SQL as eligibility, so both agree on when it counts.
+        let (grant_starts_at, grant_paid_until) =
+            crate::internal_coverage::interval_sql("grant_row.");
+        let current: bool = sqlx::query_scalar(&format!(
             "SELECT EXISTS(SELECT 1 FROM cloud_notice_outbox notice \
              JOIN organizations org ON org.id=notice.scope_id AND org.lifecycle_state='active' \
              JOIN organization_memberships membership ON membership.org_id=org.id \
@@ -1766,9 +1793,9 @@ async fn notice_is_current(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<O
                AND NOT EXISTS (SELECT 1 FROM organization_memberships admin \
                  JOIN cloud_internal_coverage_grants grant_row ON grant_row.beneficiary_id=admin.user_id \
                  WHERE admin.org_id=org.id AND admin.role IN ('owner','admin') \
-                   AND grant_row.starts_at<=now() \
-                   AND LEAST(grant_row.ends_at, COALESCE(grant_row.revoked_at, grant_row.ends_at))>now()))",
-        )
+                   AND {grant_starts_at} <= floor(extract(epoch FROM clock_timestamp())) \
+                   AND {grant_paid_until} > floor(extract(epoch FROM clock_timestamp()))))"
+        ))
         .bind(&lease.notice_id)
         .bind(&lease.worker_id)
         .fetch_one(pool)
