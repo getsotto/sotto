@@ -174,6 +174,16 @@ function footerHtml(page: SeoPageData): string {
   return `<footer><nav aria-label="Guides">${guides}<a href="/#pricing">Pricing</a><a href="https://github.com/getsotto/sotto">GitHub</a></nav><p class="muted">Sotto (getsotto): open-source zero-knowledge secret manager. Apache-2.0.</p></footer>`;
 }
 
+// Stable anchor for a question, e.g. "What do I need?" -> "faq-what-do-i-need".
+// Only [a-z0-9-] survives, so the id is safe to place in an attribute unescaped.
+export function faqId(question: string): string {
+  const slug = plainText(question)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `faq-${slug}`;
+}
+
 export function snapshotFor(page: SeoPageData): string {
   const quickFacts =
     page.quickFacts && page.quickFacts.length > 0
@@ -184,10 +194,10 @@ export function snapshotFor(page: SeoPageData): string {
     .join("");
   const comparison = page.comparison ? `${comparisonHtml(page.comparison)}\n` : "";
   const faqs = page.faqs
-    .map(
-      (faq, index) =>
-        `<details${index === 0 ? " open" : ""}><summary>${escapeHtml(faq.q)}</summary><p>${inlineHtml(faq.a)}</p></details>`,
-    )
+    .map((faq, index) => {
+      const id = faqId(faq.q);
+      return `<details id="${id}"${index === 0 ? " open" : ""}><summary>${escapeHtml(faq.q)}</summary><p>${inlineHtml(faq.a)}</p><p class="permalink"><a href="#${id}">Link to this question</a></p></details>`;
+    })
     .join("");
   return `<main class="seo">
 <header class="mast"><a class="wordmark" href="/">Sotto</a><nav class="site" aria-label="Site"><a href="/#how">How it works</a><a href="/#pricing">Pricing</a><a href="https://github.com/getsotto/sotto">GitHub</a><a href="/app">Log in</a></nav></header>
