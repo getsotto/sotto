@@ -330,7 +330,7 @@ pub(crate) async fn load_view_with_authority_requirement(
 
 /// Keep the coverage decision current through the caller's write. The coordinator and
 /// head follow the same lock order as coverage publication and authority invalidation.
-pub(crate) async fn load_view_for_policy_write(
+pub async fn load_view_for_policy_write(
     state: &AppState,
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: &str,
@@ -357,6 +357,15 @@ pub(crate) async fn load_view_for_policy_write(
     .fetch_optional(&mut **tx)
     .await?
     .is_some();
+    // Revocation updates the grant row, so holding the account's grants keeps a grant that
+    // allowed this write from being revoked before the write commits. A grant created meanwhile
+    // can only add paid time, so it cannot invalidate the decision.
+    sqlx::query(
+        "SELECT grant_id FROM cloud_internal_coverage_grants WHERE beneficiary_id = $1 FOR SHARE",
+    )
+    .bind(user_id)
+    .fetch_all(&mut **tx)
+    .await?;
     let (view, revision) = load_view_in_transaction(state, tx, user_id, require_authority).await?;
     if revision.is_some() && !(locked_projection && locked_authority) {
         // A first publication can appear after a missing row check. Retry with its locks.
