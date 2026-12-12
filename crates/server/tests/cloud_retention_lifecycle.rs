@@ -3323,3 +3323,67 @@ async fn export_notice_emails_follow_the_grant_extended_deadline() {
         .expect("remove verified contact");
     cleanup(&pool, &user_id, &organisation_id).await;
 }
+
+#[tokio::test]
+async fn a_grant_committed_while_retention_waits_for_its_locks_holds_the_job() {
+    let _guard = test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let user_id = format!("retention-grant-wait-user-{}", uuid::Uuid::new_v4());
+    let organisation_id = format!("retention-grant-wait-org-{}", uuid::Uuid::new_v4());
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch from now())::bigint")
+        .fetch_one(&pool)
+        .await
+        .expect("read database time");
+    cleanup(&pool, &user_id, &organisation_id).await;
+    seed_user(&pool, &user_id).await;
+    let (start, deadline) = seed_expired_projection(&pool, &user_id, now).await;
+    seed_notice(&pool, &user_id, start, deadline, start - 60).await;
+    let state = state(pool.clone());
+    sotto_server::cloud_retention_lifecycle::reconcile_user(&state, &user_id)
+        .await
+        .expect("enqueue expired episode");
+
+    // Hold the coverage coordinator so the worker begins its transaction and then waits.
+    let mut holder = pool.begin().await.expect("begin lock holder");
+    sqlx::query(
+        "SELECT beneficiary_id FROM cloud_coverage_coordinators WHERE beneficiary_id=$1 FOR UPDATE",
+    )
+    .bind(&user_id)
+    .fetch_one(&mut *holder)
+    .await
+    .expect("hold the coverage coordinator");
+    let worker_pool = pool.clone();
+    let worker = tokio::spawn(async move {
+        sotto_server::retention::run_dry_run_once(&worker_pool, "retention-grant-wait-worker").await
+    });
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    sqlx::query(
+        "INSERT INTO cloud_internal_coverage_grants \
+         (grant_id,beneficiary_id,starts_at,ends_at,duration_days,reason,granted_by) \
+         VALUES($1,$2,now(),now()+make_interval(days => 30),30,'retention test','retention test')",
+    )
+    .bind(format!("grant-{}", uuid::Uuid::new_v4()))
+    .bind(&user_id)
+    .execute(&pool)
+    .await
+    .expect("grant coverage while the worker waits");
+    holder.commit().await.expect("release the coordinator");
+
+    let run = worker
+        .await
+        .expect("join worker")
+        .expect("recheck the candidate")
+        .expect("candidate claimed");
+    assert_eq!(run.state.as_str(), "held");
+    let hold: Option<String> = sqlx::query_scalar(
+        "SELECT hold_code FROM cloud_retention_jobs WHERE scope_key=$1 AND scope_kind='personal'",
+    )
+    .bind(&user_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read grant hold");
+    assert_eq!(hold.as_deref(), Some("coverage_episode_changed"));
+    cleanup(&pool, &user_id, &organisation_id).await;
+}
