@@ -308,8 +308,11 @@ changes."#)]
     #[command(after_help = r#"Examples:
   sotto import .env
   sotto import --cloud ./example-export.json
+  sotto import --dry-run --env staging .env.staging
 
 Cloud import reads the local encrypted bundle without server login. It requires the original Secret Key and master password. The bundle does not replace either. Cloud import refuses a local store that already has an identity. Use --cloud for an encrypted bundle. Ordinary dotenv import does not accept it.
+
+--dry-run prints the target environment, then one line per planned write in file order: `add` for a name not yet in the environment, `update` for a name already there or assigned earlier in the file. It writes nothing. --dry-run cannot be combined with --cloud.
 
 Values are imported literally: $OTHER and ${OTHER} are not expanded, and an inline # is part of the value; whole lines beginning with # are comments. Unquoted surrounding whitespace is trimmed, while matching quotes preserve spaces inside the value. Single-quoted values are literal. Double-quoted values decode \n, \r, \t, \\, and \". Physical multiline values are unsupported; use a double-quoted \n escape to store a newline."#)]
     Import {
@@ -318,6 +321,9 @@ Values are imported literally: $OTHER and ${OTHER} are not expanded, and an inli
         /// Restore an encrypted Cloud exit bundle instead of importing dotenv values.
         #[arg(long)]
         cloud: bool,
+        /// Preview which names would be added or updated, without writing anything.
+        #[arg(long, conflicts_with = "cloud")]
+        dry_run: bool,
     },
     /// Manage the metadata of links created by `sotto share` (ciphertext and fragment keys are never listed).
     Shares {
@@ -997,13 +1003,21 @@ fn run() -> Result<()> {
                 export_secrets(&app, &config, format, reveal)
             }
         }
-        Command::Import { file, cloud } => {
+        Command::Import {
+            file,
+            cloud,
+            dry_run,
+        } => {
             if cloud {
                 cloud_import(&store, &keychain, &file)
             } else {
                 let config = effective_config(&cwd, cli.env.as_deref())?;
                 ensure_unlocked(&store, &keychain)?;
-                import_dotenv(&app, &config, &file)
+                if dry_run {
+                    preview_dotenv_import(&app, &config, &file)
+                } else {
+                    import_dotenv(&app, &config, &file)
+                }
             }
         }
         Command::Env { command } => match command {
@@ -2371,13 +2385,48 @@ fn env_use(
     Ok(())
 }
 
-fn import_dotenv(app: &App, config: &Config, file: &Path) -> Result<()> {
+fn read_dotenv(file: &Path) -> Result<Vec<(String, String)>> {
     let text = std::fs::read_to_string(file)
         .map_err(|e| Error::Io(format!("reading {}: {e}", file.display())))?;
-    let pairs = dotenv::parse(&text).map_err(|error| match error {
+    dotenv::parse(&text).map_err(|error| match error {
         Error::Input(message) => Error::Input(format!("{}: {message}", file.display())),
         other => other,
-    })?;
+    })
+}
+
+/// Plans an ordinary dotenv import without writing. Each assignment is `add` when its name is not
+/// yet in the environment and `update` otherwise, including a name assigned earlier in the file.
+fn dotenv_import_plan(
+    app: &App,
+    config: &Config,
+    file: &Path,
+) -> Result<Vec<(&'static str, String)>> {
+    let pairs = read_dotenv(file)?;
+    let mut known: std::collections::HashSet<String> = app.list(config)?.into_iter().collect();
+    Ok(pairs
+        .into_iter()
+        .map(|(name, _)| {
+            let action = if known.insert(name.clone()) {
+                "add"
+            } else {
+                "update"
+            };
+            (action, name)
+        })
+        .collect())
+}
+
+fn preview_dotenv_import(app: &App, config: &Config, file: &Path) -> Result<()> {
+    let plan = dotenv_import_plan(app, config, file)?;
+    println!("{}", config.environment);
+    for (action, name) in plan {
+        println!("{action:<8}{name}");
+    }
+    Ok(())
+}
+
+fn import_dotenv(app: &App, config: &Config, file: &Path) -> Result<()> {
+    let pairs = read_dotenv(file)?;
     let count = pairs.len();
     for (name, value) in pairs {
         app.set(config, &name, value.as_bytes())?;
@@ -2767,9 +2816,10 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        display_secret, env_list_json, history_json, history_line, import_dotenv, login_config,
-        machine_token_list_json, org_members_json, set_confirmation, Cli, CloudCommand, Command,
-        EnvCommand, OrgCommand, SharesCommand, ThemeCommand, TokenCommand,
+        display_secret, dotenv_import_plan, env_list_json, history_json, history_line,
+        import_dotenv, login_config, machine_token_list_json, org_members_json, set_confirmation,
+        Cli, CloudCommand, Command, EnvCommand, OrgCommand, SharesCommand, ThemeCommand,
+        TokenCommand,
     };
     use super::{exec_or_replace, run_with_entries, Error};
 
@@ -2963,6 +3013,41 @@ mod tests {
             staging_after.is_empty(),
             "unexpected extra rows: {:?}",
             staging_after.keys().collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn dotenv_import_plan_reports_add_and_update_in_file_order_without_writing() {
+        let (store, keychain, staging, dev) = seeded_import_environments();
+        let app = App::new(&store, &keychain);
+        let staging_before = raw_environment(&store, &staging);
+        let dev_before = raw_environment(&store, &dev);
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let file = dir.path().join("preview.env");
+        // UPDATED repeats its stored value, ADDED is assigned twice, OMITTED is not in the file.
+        let input = format!(
+            "{IMPORT_UPDATED}=staging-updated-v2\n{IMPORT_ADDED}=one\n{IMPORT_ADDED}=two\n"
+        );
+        std::fs::write(&file, &input).expect("write fixture");
+
+        let plan = dotenv_import_plan(&app, &staging, &file).expect("plan succeeds");
+
+        assert_eq!(
+            plan,
+            vec![
+                ("update", IMPORT_UPDATED.to_string()),
+                ("add", IMPORT_ADDED.to_string()),
+                ("update", IMPORT_ADDED.to_string()),
+            ]
+        );
+        assert_eq!(raw_environment(&store, &staging), staging_before);
+        assert_eq!(raw_environment(&store, &dev), dev_before);
+        assert_eq!(
+            app.entries(&staging).expect("staging entries"),
+            named_values(&[
+                (IMPORT_OMITTED, "staging-omitted-v1"),
+                (IMPORT_UPDATED, "staging-updated-v2"),
+            ])
         );
     }
 
