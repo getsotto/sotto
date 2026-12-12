@@ -1800,13 +1800,14 @@ async fn shared_admin_holds_grant(pool: &PgPool, lease: &NoticeLease) -> NoticeR
     .await?)
 }
 
-/// Put a leased notice back to pending for a while without spending a delivery retry. The
-/// warning is sent once the temporary block ends, or suppressed if it stops being current.
+/// Put a leased notice back to pending for a while without spending a delivery retry. The claim
+/// that led here counted as an attempt, so give it back. The warning is sent once the temporary
+/// block ends, or suppressed if it stops being current.
 async fn defer(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<()> {
     let affected = sqlx::query(
         "UPDATE cloud_notice_outbox SET status='pending', lease_owner=NULL, lease_expires_at=NULL, \
              available_at=now()+interval '15 minutes', last_error_code='authority_unavailable', \
-             updated_at=now() \
+             attempt_count=GREATEST(attempt_count-1, 0), updated_at=now() \
          WHERE notice_id=$1 AND status='leased' AND lease_owner=$2 AND lease_expires_at>now()",
     )
     .bind(&lease.notice_id)
