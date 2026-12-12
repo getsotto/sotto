@@ -31,6 +31,7 @@ vi.mock("../api", () => ({
 
 vi.mock("../vault", () => ({
   decryptEnvName: vi.fn(),
+  decryptOrgName: vi.fn(),
   decryptProjectName: vi.fn(),
   decryptSecretName: vi.fn(),
   decryptSecretValue: vi.fn(),
@@ -239,8 +240,39 @@ describe("VaultView selection loading", () => {
 
     renderVault();
 
-    expect(await screen.findByRole("button", { name: /org-project/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "org-project org-1" })).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("organisations unavailable");
+  });
+
+  it("distinguishes projects with the same name by their owning organisation", async () => {
+    const encName = new Uint8Array([1]);
+    const encOrgKey = new Uint8Array([2]);
+    vi.mocked(api.fetchOrgs).mockResolvedValue([
+      { id: "atlas", encName, role: "member", encOrgKey },
+      { id: "beacon", encName, role: "member", encOrgKey },
+      { id: "org-3", encName, role: "member", encOrgKey: null },
+    ]);
+    vi.mocked(vault.openOrgKey).mockReturnValue(new Uint8Array(32));
+    vi.mocked(vault.decryptOrgName).mockReturnValueOnce("Atlas").mockReturnValueOnce("Beacon");
+    vi.mocked(vault.decryptProjectName).mockReturnValue("api");
+    vi.mocked(api.fetchProjects).mockResolvedValue([
+      { id: "p-atlas", encName, orgId: "atlas" },
+      { id: "p-beacon", encName, orgId: "beacon" },
+      { id: "p-fallback", encName, orgId: "org-3" },
+      { id: "p-personal", encName, orgId: null },
+    ]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([]);
+
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: "api Atlas" }));
+    fireEvent.click(screen.getByRole("button", { name: "api Beacon" }));
+    fireEvent.click(screen.getByRole("button", { name: "api org-3" }));
+    expect(screen.getByRole("button", { name: "api personal" })).toBeInTheDocument();
+    expect(vi.mocked(api.fetchEnvironments).mock.calls).toEqual([
+      ["p-atlas"], ["p-beacon"], ["p-fallback"],
+    ]);
+    expect(await screen.findByText(/no environments/i)).toBeInTheDocument();
   });
 
   it("keeps environments from the latest project when requests resolve out of order", async () => {
