@@ -706,6 +706,19 @@ async fn grant_changes_wait_for_a_running_notice_reconciliation() {
         !creation.is_finished(),
         "a new grant must wait for a reconciliation that checked the old grants"
     );
+    // While it waits it must not hold the account row. Retention waits for that row while
+    // reconciliation waits on retention, so holding it here could close a lock cycle.
+    let mut retention = pool.begin().await.unwrap();
+    sqlx::query("SET LOCAL lock_timeout = '500ms'")
+        .execute(&mut *retention)
+        .await
+        .unwrap();
+    sqlx::query("SELECT id FROM users WHERE id = $1 FOR UPDATE")
+        .bind(&user_id)
+        .fetch_one(&mut *retention)
+        .await
+        .expect("a waiting grant creation must not hold the account row");
+    retention.rollback().await.unwrap();
     reconciliation.commit().await.unwrap();
     let (status, _) = creation.await.unwrap();
     assert_eq!(status, StatusCode::CREATED);
