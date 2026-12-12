@@ -200,6 +200,27 @@ describe("guide rendering contracts", () => {
     expect(article?.citation).toEqual(syntheticGuide.citations);
     expect(article?.speakable).toMatchObject({ "@type": "SpeakableSpecification" });
   });
+
+  it("lists a guide's citations as a Primary sources section with readable link names", () => {
+    const page = guide("share-secrets-securely");
+    const root = parsedSnapshot(page);
+    const headings = [...root.querySelectorAll("h2")].map((h) => h.textContent);
+    expect(headings).toContain("Primary sources");
+    const links = [...root.querySelectorAll("a")].filter((a) =>
+      (page.citations ?? []).includes(a.getAttribute("href") ?? ""),
+    );
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(page.citations);
+    expect(links.map((a) => a.textContent)).toEqual(["THREAT-MODEL.md", "SECURITY.md"]);
+  });
+
+  it("renders no Primary sources section when a guide has no citations", () => {
+    const { citations: _citations, ...uncited } = syntheticGuide;
+    for (const page of [uncited, { ...syntheticGuide, citations: [] }]) {
+      const root = parsedSnapshot(page);
+      const headings = [...root.querySelectorAll("h2")].map((h) => h.textContent);
+      expect(headings).not.toContain("Primary sources");
+    }
+  });
 });
 
 describe("landing structured data, GEO markdown outputs, and robots.txt", () => {
