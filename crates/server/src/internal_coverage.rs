@@ -44,10 +44,10 @@ pub fn router() -> Router<AppState> {
 
 /// Paid intervals contributed by an account's grants. A revoked grant ends when it was revoked,
 /// and one revoked before any time elapsed contributes nothing.
-pub(crate) async fn paid_intervals(
-    tx: &mut Transaction<'_, Postgres>,
+pub(crate) async fn paid_intervals<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
     beneficiary_id: &str,
-) -> Result<Vec<ConfirmedPaidInterval>> {
+) -> sqlx::Result<Vec<ConfirmedPaidInterval>> {
     let rows = sqlx::query(
         "SELECT grant_id, floor(extract(epoch FROM starts_at))::bigint AS starts_at, \
                 floor(extract(epoch FROM LEAST(ends_at, COALESCE(revoked_at, ends_at))))::bigint \
@@ -56,7 +56,7 @@ pub(crate) async fn paid_intervals(
          ORDER BY starts_at, grant_id",
     )
     .bind(beneficiary_id)
-    .fetch_all(&mut **tx)
+    .fetch_all(executor)
     .await?;
     let mut intervals = Vec::with_capacity(rows.len());
     for row in rows {
@@ -158,6 +158,8 @@ async fn insert_grant(
     tx: &mut Transaction<'_, Postgres>,
     request: &CreateGrantRequest,
 ) -> Result<(StatusCode, GrantView)> {
+    // Key share matches the foreign key lock. Retention holds the account row FOR UPDATE through
+    // its final coverage check, so a new grant cannot appear between that check and a purge.
     let beneficiary: Option<String> =
         sqlx::query_scalar("SELECT id FROM users WHERE id = $1 FOR KEY SHARE")
             .bind(&request.beneficiary_id)

@@ -2497,7 +2497,7 @@ async fn validate_dry_run_evidence(
     let Some(authority_snapshot) = authority_snapshot else {
         return Ok(Some("coverage_unavailable"));
     };
-    let coverage = match authority_snapshot {
+    let mut coverage = match authority_snapshot {
         crate::cloud_coverage_authority::AuthorityState::Current { loaded, .. } => loaded,
         crate::cloud_coverage_authority::AuthorityState::Missing
         | crate::cloud_coverage_authority::AuthorityState::Stale => {
@@ -2511,6 +2511,12 @@ async fn validate_dry_run_evidence(
     let now_epoch: i64 = sqlx::query_scalar("SELECT extract(epoch from now())::bigint")
         .fetch_one(&mut **tx)
         .await?;
+    // Internal grants postpone expiry without changing the provider revision. Callers hold the
+    // owner row FOR UPDATE, which blocks a new grant until this transaction ends.
+    coverage
+        .coverage
+        .paid_intervals
+        .extend(crate::internal_coverage::paid_intervals(&mut **tx, subject).await?);
     let decision = match cloud_coverage::evaluate(&coverage.coverage, now_epoch) {
         Ok(decision) => decision,
         Err(_) => return Ok(Some("coverage_unavailable")),

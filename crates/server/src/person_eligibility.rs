@@ -265,7 +265,7 @@ async fn load_view_in_transaction(
     };
     // Internal grants only add paid time. An unavailable projection stays unavailable, because a
     // grant cannot prove that provider evidence we failed to read is harmless.
-    let internal_intervals = crate::internal_coverage::paid_intervals(tx, user_id).await?;
+    let internal_intervals = crate::internal_coverage::paid_intervals(&mut **tx, user_id).await?;
     let (coverage, coverage_revision) = match loaded_coverage {
         Ok(mut loaded) => {
             loaded.coverage.paid_intervals.extend(internal_intervals);
