@@ -248,8 +248,11 @@ class NonUtf8Test(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
-        for name in (checker.SOURCE,) + checker.TRANSLATIONS:
-            shutil.copy(ROOT / name, self.tmp / name)
+        for path in ROOT.rglob("*.md"):
+            destination = self.tmp / path.relative_to(ROOT)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, destination)
+        self.assertEqual(checker.check_root(self.tmp), [])
 
     def test_cp1252_translation_names_file_and_utf8(self):
         path = self.tmp / "README.fr.md"
