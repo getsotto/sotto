@@ -369,6 +369,29 @@ impl Theme {
     }
 }
 
+/// Parse one custom theme file with the same rules as [`load_custom_themes`]: the file must
+/// be readable and hold a complete theme, and a blank or absent `name` takes the file stem.
+///
+/// The error is a message for the user, without the path prefix.
+pub fn parse_theme_file(path: &Path) -> std::result::Result<Theme, String> {
+    let content =
+        std::fs::read_to_string(path).map_err(|e| format!("cannot read the file: {e}"))?;
+    let mut theme: Theme = toml::from_str(&content).map_err(|e| e.to_string())?;
+    theme.name = theme.name.trim().to_string();
+    if theme.name.is_empty() {
+        theme.name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+    }
+    if theme.name.is_empty() {
+        return Err("the file name gives no theme name; add a `name` field".to_string());
+    }
+    Ok(theme)
+}
+
 /// Load custom themes from TOML files in `themes_dir`.
 ///
 /// Every `*.toml` file is parsed as a [`Theme`]; files that fail to read or parse are
@@ -391,20 +414,8 @@ pub fn load_custom_themes(themes_dir: &Path) -> Vec<Theme> {
         if !is_toml {
             continue;
         }
-        if let Ok(content) = std::fs::read_to_string(&path) {
-            if let Ok(mut theme) = toml::from_str::<Theme>(&content) {
-                theme.name = theme.name.trim().to_string();
-                if theme.name.is_empty() {
-                    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                        theme.name = stem.trim().to_string();
-                    }
-                }
-                // Without a stem either, the theme could never be selected; skip it.
-                if theme.name.is_empty() {
-                    continue;
-                }
-                custom.push(theme);
-            }
+        if let Ok(theme) = parse_theme_file(&path) {
+            custom.push(theme);
         }
     }
     custom
