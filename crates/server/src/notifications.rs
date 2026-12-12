@@ -1966,12 +1966,18 @@ async fn notice_is_current(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<O
         let authority =
             crate::cloud_coverage_authority::load_current(pool, &lease.recipient_user_id, now)
                 .await;
-        let Ok(crate::cloud_coverage_authority::AuthorityState::Current { loaded, .. }) = authority
+        let Ok(crate::cloud_coverage_authority::AuthorityState::Current { mut loaded, .. }) =
+            authority
         else {
             // Missing or stale authority cannot prove that a recovery or export boundary still
             // applies. Keep the message retryable instead of treating uncertainty as expiry.
             return Ok(None);
         };
+        // Eligibility queues these notices from provider coverage merged with internal grants, so
+        // a grant-extended deadline is current and an earlier provider-only one is not.
+        loaded.coverage.paid_intervals.extend(
+            crate::internal_coverage::paid_intervals(pool, &lease.recipient_user_id).await?,
+        );
         let Ok(decision) = crate::cloud_coverage::evaluate(&loaded.coverage, now) else {
             return Ok(None);
         };
