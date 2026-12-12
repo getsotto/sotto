@@ -145,11 +145,11 @@ msgstr "Die Installer, die Homebrew-Formel und die GitHub-Action installieren ve
 
 #: src/README.md
 msgid "See [COMPATIBILITY.md](COMPATIBILITY.md) for integration version requirements, platform claims, and the evidence currently available for them."
-msgstr "In [COMPATIBILITY.md](COMPATIBILITY.md) findest du die Versionsanforderungen der Integrationen, die angegebenen Plattformen und die derzeit verfügbaren Testergebnisse."
+msgstr "Im [Leitfaden zur Kompatibilität](COMPATIBILITY.md) findest du die Versionsanforderungen der Integrationen, die angegebenen Plattformen und die derzeit verfügbaren Testergebnisse."
 
 #: src/README.md
 msgid "To choose a release or install folder, see [installer options and examples](INSTALLING.md)."
-msgstr "Für eine bestimmte Version oder einen anderen Installationsordner siehe die [Installationsoptionen und Beispiele (Englisch)](INSTALLING.md)."
+msgstr "Für eine bestimmte Version oder einen anderen Installationsordner siehe die [Installationsoptionen und Beispiele](INSTALLING.md)."
 
 #: src/README.md
 msgid "Homebrew (preview)"
@@ -653,7 +653,7 @@ msgstr "Navigiere mit den Pfeiltasten oder `j` und `k`. Drücke `/` zum Suchen, 
 
 #: src/README.md
 msgid "Press `h` to [browse and restore local secret history](LOCAL-HISTORY.md) (English guide)."
-msgstr "Drücke `h`, um den [lokalen Verlauf eines Secrets anzusehen und wiederherzustellen](LOCAL-HISTORY.md) (Anleitung auf Englisch)."
+msgstr "Drücke `h`, um [frühere Versionen eines Secrets auf diesem Gerät anzusehen und wiederherzustellen](LOCAL-HISTORY.md)."
 
 #: src/README.md
 msgid "To create a secret from normal dashboard navigation (not while typing a search or editing a field):"
@@ -761,7 +761,7 @@ msgstr "Das Beispiel ist synthetisch; `actions` und die optionalen Zeitwerte sta
 
 #: src/README.md
 msgid "To add or remove an email contact for Cloud notices, see the [email contact guide](CLOUD-EMAIL.md)."
-msgstr "Zum Hinzufügen oder Entfernen einer E-Mail-Adresse für Cloud-Mitteilungen siehe die [Anleitung für E-Mail-Kontakte (Englisch)](CLOUD-EMAIL.md)."
+msgstr "Zum Hinzufügen oder Entfernen einer E-Mail-Adresse für Cloud-Mitteilungen siehe die [Anleitung für E-Mail-Kontakte](CLOUD-EMAIL.md)."
 
 #: src/README.md
 msgid "To move personal billing to an organisation from the Sotto Cloud account page, see the [billing transfer guide](CLOUD-BILLING-TRANSFER.md)."

@@ -1,0 +1,72 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Sotto\n"
+"POT-Creation-Date: 1970-01-01 00:00+0000\n"
+"PO-Revision-Date: 2026-12-09 00:00+0000\n"
+"Last-Translator: Sotto contributors\n"
+"Language-Team: es\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: src/SUMMARY.md src/CLOUD-EMAIL.md
+msgid "Add an email contact for Cloud notices"
+msgstr "Añadir una dirección de correo para los avisos de Cloud"
+
+#: src/CLOUD-EMAIL.md
+msgid "Open `/cloud` on your Sotto server, sign in, and find **Lifecycle email**. You do not need to unlock your vault."
+msgstr "Abre `/cloud` en tu servidor de Sotto, inicia sesión y busca la sección **Lifecycle email**. Puedes hacerlo con la bóveda bloqueada."
+
+#: src/CLOUD-EMAIL.md
+msgid "Adding an email contact is optional. It does not change your vault access or billing rights, and it cannot recover your decryption keys. Keep your Emergency Kit."
+msgstr "Añadir una dirección de correo es opcional. Tu acceso a la bóveda y tus permisos de facturación siguen siendo los mismos. La dirección no sirve para recuperar tus claves de descifrado. Conserva tu kit de emergencia (Emergency Kit)."
+
+#: src/CLOUD-EMAIL.md
+msgid "Add and verify an address"
+msgstr "Añadir y verificar una dirección"
+
+#: src/CLOUD-EMAIL.md
+msgid "Enter your address in **Email address** and select **Send verification link**."
+msgstr "Escribe tu dirección en **Email address** y selecciona **Send verification link**."
+
+#: src/CLOUD-EMAIL.md
+msgid "Check your inbox and follow the link in the verification email."
+msgstr "Abre el correo de verificación en tu bandeja de entrada y sigue el enlace."
+
+#: src/CLOUD-EMAIL.md
+msgid "On the Cloud page, look for **Email address verified.** and **Verified contact** with a masked version of your address."
+msgstr "En la página de Cloud, comprueba que aparece el mensaje **Email address verified.** y que tu dirección figura parcialmente oculta junto a **Verified contact**."
+
+#: src/CLOUD-EMAIL.md
+msgid "The message \"If this address can be used, a verification message will arrive shortly\" only acknowledges the request. It does not mean your address is verified."
+msgstr "El mensaje «If this address can be used, a verification message will arrive shortly» indica que el servidor ha recibido la solicitud. Para verificar la dirección, todavía tienes que seguir el enlace del correo."
+
+#: src/CLOUD-EMAIL.md
+msgid "If the link is invalid or has expired, return to **Lifecycle email**, enter your address again, and request a fresh link. The button may say **Resend verification link** while a request is pending."
+msgstr "Si el enlace no es válido o ha caducado, vuelve a **Lifecycle email**, introduce tu dirección de nuevo y solicita otro enlace. Mientras haya una solicitud pendiente, el botón puede mostrar **Resend verification link**."
+
+#: src/CLOUD-EMAIL.md
+msgid "Remove a contact"
+msgstr "Quitar una dirección de contacto"
+
+#: src/CLOUD-EMAIL.md
+msgid "Select **Remove verified email**. After it succeeds, the page says **Lifecycle email contact removed.** Removing the contact does not delete your account or cancel your subscription."
+msgstr "Selecciona **Remove verified email**. Cuando se haya quitado la dirección, aparecerá el mensaje **Lifecycle email contact removed.** Quitar la dirección no elimina tu cuenta ni cancela tu suscripción."
+
+#: src/CLOUD-EMAIL.md
+msgid "Check email status"
+msgstr "Consultar el estado del correo"
+
+#: src/CLOUD-EMAIL.md
+msgid "The page may show the latest lifecycle email's status. **Queued** means it is waiting to be sent. **Accepted** means the email service accepted it, not that delivery is confirmed. A delivery confirmation is shown separately."
+msgstr "La página puede mostrar el estado del último aviso por correo. **Queued** significa que el mensaje está en cola, pendiente de envío. **Accepted** indica que el servicio de correo lo ha aceptado. La confirmación de entrega aparece por separado."
+
+#: src/CLOUD-EMAIL.md
+msgid "Delivery can also be unknown, failed or paused. Check your inbox if the status is unknown. If the address cannot accept messages, the page may ask you to verify a different address. Do not rely on a notice arriving at a particular time."
+msgstr "La entrega también puede haber fallado, estar en pausa o tener un estado desconocido. Si el estado es desconocido, revisa tu bandeja de entrada. Si la dirección no admite mensajes, es posible que la página te pida verificar otra dirección. No cuentes con que un aviso llegue a una hora concreta."
+
+#: src/CLOUD-EMAIL.md
+msgid "If setup is unavailable, the server may be too old or email enrolment may be disabled. Ask your instance operator; the [operator guide](deploy/README.md#cloud-lifecycle-email-contacts) covers configuration. If settings fail to load, use **Retry** on the page."
+msgstr "Si esta opción no está disponible, es posible que la versión del servidor sea demasiado antigua o que el registro de direcciones esté desactivado. Consulta con quien administra tu instancia. La configuración se explica en la [guía de administración](deploy/README.md#cloud-lifecycle-email-contacts). Si no se cargan los ajustes, selecciona **Retry** en la página."
