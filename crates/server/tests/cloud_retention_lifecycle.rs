@@ -3299,7 +3299,7 @@ async fn export_notice_emails_follow_the_grant_extended_deadline() {
         .expect("enqueue export notice email");
     }
     let mut sender = AcceptingSender;
-    for _ in 0..10 {
+    for _ in 0..1_000 {
         if !notifications::run_once(&pool, "retention-grant-notice-worker", &mut sender)
             .await
             .expect("deliver due notices")
@@ -3463,7 +3463,7 @@ async fn shared_warning_emails_stop_once_an_admin_holds_a_grant() {
     // The scanner rounds the warning's due time up to the next second.
     tokio::time::sleep(Duration::from_millis(1_100)).await;
     let mut sender = AcceptingSender;
-    for _ in 0..10 {
+    for _ in 0..1_000 {
         if !sotto_server::notifications::run_once(&pool, "shared-grant-email-worker", &mut sender)
             .await
             .expect("deliver due notices")
@@ -3479,7 +3479,38 @@ async fn shared_warning_emails_stop_once_an_admin_holds_a_grant() {
     .fetch_one(&pool)
     .await
     .expect("read shared warning email");
-    assert_eq!(status, "suppressed");
+    // The grant only defers the email, so it can still go out once the grant is gone.
+    assert_eq!(status, "pending");
+    sqlx::query("DELETE FROM cloud_internal_coverage_grants WHERE beneficiary_id=$1")
+        .bind(&admin)
+        .execute(&pool)
+        .await
+        .expect("end the grant");
+    sqlx::query(
+        "UPDATE cloud_notice_outbox SET available_at=now() WHERE scope_id=$1 \
+         AND kind='shared_export_deadline' AND channel='email'",
+    )
+    .bind(&organisation_id)
+    .execute(&pool)
+    .await
+    .expect("make the deferred email available");
+    for _ in 0..1_000 {
+        if !sotto_server::notifications::run_once(&pool, "shared-grant-email-worker", &mut sender)
+            .await
+            .expect("deliver due notices")
+        {
+            break;
+        }
+    }
+    let status: String = sqlx::query_scalar(
+        "SELECT status FROM cloud_notice_outbox WHERE scope_id=$1 \
+         AND kind='shared_export_deadline' AND channel='email'",
+    )
+    .bind(&organisation_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read shared warning email after the grant");
+    assert_eq!(status, "accepted");
 
     sqlx::query("DELETE FROM cloud_retention_jobs WHERE organisation_id=$1")
         .bind(&organisation_id)

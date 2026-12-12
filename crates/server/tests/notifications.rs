@@ -2795,3 +2795,176 @@ async fn a_view_past_its_coverage_boundary_cannot_change_notices() {
     assert_eq!(pending, 1);
     cleanup(&pool, USER_ID).await;
 }
+
+struct RecoveryFixture {
+    recovery: sotto_server::person_eligibility::EligibilityView,
+    paid: sotto_server::person_eligibility::EligibilityView,
+    revision: i64,
+    now_epoch: i64,
+}
+
+/// A failed renewal inside its recovery period, plus the view an internal grant would produce.
+async fn recovery_fixture(pool: &PgPool, user_id: &str) -> RecoveryFixture {
+    cleanup(pool, user_id).await;
+    seed_user(pool, user_id).await;
+    let now_epoch: i64 = sqlx::query_scalar("SELECT extract(epoch FROM now())::bigint")
+        .fetch_one(pool)
+        .await
+        .expect("read database time");
+    let paid_until = now_epoch - 2 * 24 * 60 * 60;
+    let provider_term = ConfirmedPaidInterval {
+        coverage_id: format!("{user_id}-paid-term"),
+        source_id: format!("{user_id}-source"),
+        starts_at: paid_until - 30 * 24 * 60 * 60,
+        paid_until,
+        failed_renewal_id: Some(format!("{user_id}-failed-renewal")),
+    };
+    let revision = publish_coverage(
+        pool,
+        user_id,
+        None,
+        &format!("{user_id}-projection"),
+        vec![provider_term.clone()],
+    )
+    .await;
+    let recovery = eligibility_for(
+        PersonCoverage {
+            beneficiary_id: user_id.into(),
+            paid_intervals: vec![provider_term.clone()],
+        },
+        now_epoch,
+    );
+    let paid = eligibility_for(
+        PersonCoverage {
+            beneficiary_id: user_id.into(),
+            paid_intervals: vec![
+                provider_term,
+                ConfirmedPaidInterval {
+                    coverage_id: format!("internal:{user_id}"),
+                    source_id: "internal-coverage-grant".into(),
+                    starts_at: now_epoch - 60,
+                    paid_until: now_epoch + 60,
+                    failed_renewal_id: None,
+                },
+            ],
+        },
+        now_epoch,
+    );
+    RecoveryFixture {
+        recovery,
+        paid,
+        revision,
+        now_epoch,
+    }
+}
+
+async fn reconcile_recovery(pool: &PgPool, user_id: &str, fixture: &RecoveryFixture, paid: bool) {
+    let view = if paid {
+        &fixture.paid
+    } else {
+        &fixture.recovery
+    };
+    assert!(notifications::reconcile_export_deadline_notice(
+        pool,
+        user_id,
+        view,
+        Some(fixture.revision),
+        fixture.now_epoch,
+    )
+    .await
+    .expect("reconcile the recovery warning"));
+}
+
+#[tokio::test]
+async fn a_restored_warning_email_goes_to_the_current_verified_contact() {
+    let _guard = notification_test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    const USER_ID: &str = "notification-test-restore-new-contact";
+    let fixture = recovery_fixture(&pool, USER_ID).await;
+    notifications::record_verified_email(
+        &pool,
+        "restore-contact-old",
+        USER_ID,
+        "restore-old@example.test",
+        fixture.now_epoch - 100,
+    )
+    .await
+    .expect("record the first contact");
+    reconcile_recovery(&pool, USER_ID, &fixture, false).await;
+    reconcile_recovery(&pool, USER_ID, &fixture, true).await;
+    sqlx::query("UPDATE cloud_verified_contacts SET revoked_at=now() WHERE contact_id='restore-contact-old'")
+        .execute(&pool)
+        .await
+        .expect("revoke the first contact");
+    notifications::record_verified_email(
+        &pool,
+        "restore-contact-new",
+        USER_ID,
+        "restore-new@example.test",
+        fixture.now_epoch,
+    )
+    .await
+    .expect("record the replacement contact");
+    reconcile_recovery(&pool, USER_ID, &fixture, false).await;
+    let email: (String, Option<String>) = sqlx::query_as(
+        "SELECT status, contact_id FROM cloud_notice_outbox \
+         WHERE recipient_user_id=$1 AND kind='recovery_end' AND channel='email'",
+    )
+    .bind(USER_ID)
+    .fetch_one(&pool)
+    .await
+    .expect("load the restored email");
+    assert_eq!(
+        email,
+        ("pending".to_owned(), Some("restore-contact-new".to_owned()))
+    );
+    cleanup(&pool, USER_ID).await;
+}
+
+#[tokio::test]
+async fn a_cancelled_email_with_a_provider_attempt_is_not_restored() {
+    let _guard = notification_test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    const USER_ID: &str = "notification-test-attempted-email";
+    let fixture = recovery_fixture(&pool, USER_ID).await;
+    notifications::record_verified_email(
+        &pool,
+        "attempted-contact",
+        USER_ID,
+        "attempted@example.test",
+        fixture.now_epoch - 100,
+    )
+    .await
+    .expect("record the contact");
+    reconcile_recovery(&pool, USER_ID, &fixture, false).await;
+    sqlx::query(
+        "UPDATE cloud_notice_outbox SET provider_first_attempt_at=now() \
+         WHERE recipient_user_id=$1 AND kind='recovery_end' AND channel='email'",
+    )
+    .bind(USER_ID)
+    .execute(&pool)
+    .await
+    .expect("record a provider attempt");
+    reconcile_recovery(&pool, USER_ID, &fixture, true).await;
+    reconcile_recovery(&pool, USER_ID, &fixture, false).await;
+    let statuses: Vec<(String, String)> = sqlx::query_as(
+        "SELECT channel, status FROM cloud_notice_outbox \
+         WHERE recipient_user_id=$1 AND kind='recovery_end' ORDER BY channel",
+    )
+    .bind(USER_ID)
+    .fetch_all(&pool)
+    .await
+    .expect("load the warnings");
+    assert_eq!(
+        statuses,
+        vec![
+            ("email".to_owned(), "cancelled".to_owned()),
+            ("in_app".to_owned(), "pending".to_owned())
+        ]
+    );
+    cleanup(&pool, USER_ID).await;
+}
