@@ -273,6 +273,37 @@ describe("TeamPanel organisation names", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("sorts organisations alphabetically by display name and keeps the correct id on selection", async () => {
+    vi.mocked(api.fetchOrgs).mockResolvedValue([
+      { ...org("org-01"), encOrgKey, encName },
+      { ...org("org-02"), encOrgKey, encName },
+      { ...org("org-03"), encOrgKey, encName },
+    ]);
+    vi.mocked(vault.openOrgKey).mockReturnValue(orgKey);
+    vi.mocked(vault.decryptOrgName).mockImplementation((_key, orgId) => {
+      if (orgId === "org-01") return "Zebra Studio";
+      if (orgId === "org-03") return "Atlas Studio";
+      return orgId;
+    });
+
+    render(<TeamPanel master={master} encPrivateKeys={encPrivateKeys} />);
+
+    await screen.findByRole("button", { name: /Atlas Studio/ });
+
+    const allButtons = screen.getAllByRole("button");
+    const names = ["Atlas Studio", "org-02", "Zebra Studio"];
+    const orgButtons = names
+      .map((name) => allButtons.find((b) => b.textContent?.includes(name))!)
+      .filter(Boolean);
+    expect(orgButtons).toHaveLength(3);
+    expect(allButtons.indexOf(orgButtons[0])).toBeLessThan(allButtons.indexOf(orgButtons[1]));
+    expect(allButtons.indexOf(orgButtons[1])).toBeLessThan(allButtons.indexOf(orgButtons[2]));
+
+    fireEvent.click(orgButtons[0]);
+    expect(screen.getByRole("heading", { name: "Members of Atlas Studio" })).toBeInTheDocument();
+    expect(api.fetchMembers).toHaveBeenCalledWith("org-03");
+  });
+
   it("keeps an organisation selectable when its name cannot be decrypted", async () => {
     vi.mocked(api.fetchOrgs).mockResolvedValue([
       { ...org("org-a"), encOrgKey, encName },
