@@ -706,6 +706,12 @@ fn notice_kind_from_str(value: &str) -> Option<NoticeKind> {
 /// The account endpoint supplies the coverage revision it evaluated. The shared projection head
 /// is locked while the outbox is changed, so an older eligibility read cannot restore a notice
 /// after a newer source set has already committed.
+/// Advisory lock key that serialises export notice writes for one account. Internal grant changes
+/// take the same lock, so a reconciliation that checked the old grants finishes first.
+pub(crate) fn export_notice_lock_key(user_id: &str) -> String {
+    format!("cloud-export-notice:{user_id}")
+}
+
 pub async fn reconcile_export_deadline_notice(
     pool: &PgPool,
     recipient_user_id: &str,
@@ -736,7 +742,7 @@ pub async fn reconcile_export_deadline_notice(
     }
 
     let mut tx = pool.begin().await?;
-    let lock_key = format!("cloud-export-notice:{recipient_user_id}");
+    let lock_key = export_notice_lock_key(recipient_user_id);
     sqlx::query_scalar::<_, ()>("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .bind(lock_key)
         .fetch_one(&mut *tx)
@@ -754,6 +760,26 @@ pub async fn reconcile_export_deadline_notice(
         Some(None) => return Ok(false),
     };
     if current_revision != coverage_revision {
+        tx.commit().await?;
+        return Ok(false);
+    }
+    // A grant changes eligibility without a new provider revision. Reject a view built before the
+    // account's current grants, so a delayed reconciliation cannot cancel a newer notice.
+    if crate::internal_coverage::paid_intervals(&mut *tx, recipient_user_id).await?
+        != view.internal_coverage
+    {
+        tx.commit().await?;
+        return Ok(false);
+    }
+    // The view is only valid until its coverage boundary. A request that loaded Paid just before
+    // a grant expired must not cancel the warning a later request already restored.
+    let validity_ends_at = match view.state {
+        EligibilityState::Paid => view.paid_through_epoch,
+        EligibilityState::RenewalRecovery => view.recovery_until_epoch,
+        _ => None,
+    };
+    // Read the business clock after the lock, as eligibility does, so a rehearsal clock applies.
+    if validity_ends_at.is_some_and(|ends_at| ends_at <= crate::clock::business_epoch_seconds()) {
         tx.commit().await?;
         return Ok(false);
     }
@@ -853,29 +879,51 @@ pub async fn reconcile_export_deadline_notice(
     .await?;
 
     if let Some(intent) = intent {
-        let payload = payload_json(&intent.content)?;
-        sqlx::query(
-            "UPDATE cloud_notice_outbox SET status='pending', cancelled_at=NULL, \
-                 available_at=due_at, updated_at=now() \
-             WHERE recipient_user_id=$1 AND event_key=$2 AND policy_key=$3 AND channel IN ('in_app','email') \
-               AND status='cancelled' AND delivered_at IS NULL AND due_at=to_timestamp($4) \
-               AND payload=$5::jsonb",
-        )
-        .bind(recipient_user_id)
-        .bind(&intent.event_key)
-        .bind(EXPORT_DEADLINE_POLICY_KEY)
-        .bind(intent.due_at_epoch)
-        .bind(payload)
-        .execute(&mut *tx)
-        .await?;
+        reactivate_cancelled_notice(&mut tx, &intent).await?;
         enqueue_in_tx(&mut tx, &intent).await?;
     }
     if let Some(intent) = recovery_end_intent {
+        reactivate_cancelled_notice(&mut tx, &intent).await?;
         enqueue_in_tx(&mut tx, &intent).await?;
     }
 
     tx.commit().await?;
     Ok(true)
+}
+
+/// Restore an undelivered notice that an earlier reconciliation cancelled, or that the email
+/// worker suppressed as no longer current. Coverage can return to the same boundary, for example
+/// when an internal grant ends inside a recovery period, and enqueueing the same identity again
+/// would leave the old row hidden. Operator suppressions and notices with a provider attempt stay
+/// as they are.
+async fn reactivate_cancelled_notice(
+    tx: &mut Transaction<'_, Postgres>,
+    intent: &NoticeIntent,
+) -> NoticeResult<()> {
+    let payload = payload_json(&intent.content)?;
+    sqlx::query(
+        "UPDATE cloud_notice_outbox SET status='pending', cancelled_at=NULL, \
+             last_error_code=CASE WHEN status='suppressed' THEN NULL ELSE last_error_code END, \
+             contact_id=CASE WHEN channel='email' THEN COALESCE(( \
+                 SELECT contact.contact_id FROM cloud_verified_contacts contact \
+                 WHERE contact.user_id=$1 AND contact.channel='email' \
+                   AND contact.revoked_at IS NULL), contact_id) ELSE contact_id END, \
+             available_at=due_at, updated_at=now() \
+         WHERE recipient_user_id=$1 AND event_key=$2 AND policy_key=$3 AND channel IN ('in_app','email') \
+           AND (status='cancelled' OR (status='suppressed' \
+                AND last_error_code='notice_no_longer_current')) \
+           AND provider_first_attempt_at IS NULL \
+           AND delivered_at IS NULL AND due_at=to_timestamp($4) \
+           AND payload=$5::jsonb",
+    )
+    .bind(&intent.recipient_user_id)
+    .bind(&intent.event_key)
+    .bind(&intent.policy_key)
+    .bind(intent.due_at_epoch)
+    .bind(payload)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Return the fixed export-window start and deadline that should identify the durable notice.
@@ -1680,7 +1728,16 @@ pub async fn run_once<S: NoticeSender + ?Sized>(
         return Ok(true);
     };
     match notice_is_current(pool, &lease).await? {
-        Some(true) => {}
+        Some(true) => {
+            if shared_admin_holds_grant(pool, &lease).await? {
+                defer(pool, &lease).await?;
+                return Ok(true);
+            }
+            if shared_loss_episode_changed(pool, &lease).await? {
+                suppress(pool, &lease, "notice_no_longer_current").await?;
+                return Ok(true);
+            }
+        }
         Some(false) => {
             suppress(pool, &lease, "notice_no_longer_current").await?;
             return Ok(true);
@@ -1715,6 +1772,92 @@ async fn record_first_provider_attempt(pool: &PgPool, lease: &NoticeLease) -> No
         "UPDATE cloud_notice_outbox SET provider_first_attempt_at=COALESCE(provider_first_attempt_at,now()), \
              updated_at=now() WHERE notice_id=$1 AND status='leased' AND lease_owner=$2 \
                AND lease_expires_at>now()",
+    )
+    .bind(&lease.notice_id)
+    .bind(&lease.worker_id)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if affected != 1 {
+        return Err(NoticeError::LeaseLost);
+    }
+    Ok(())
+}
+
+/// Whether any owner or admin of a shared organisation holds an active internal grant. Such a
+/// grant keeps the organisation eligible, but the shared scanner only cancels the warning on its
+/// next pass. The interval comes from the same SQL as eligibility, so both agree on when it counts.
+async fn shared_admin_holds_grant(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<bool> {
+    if lease.kind != "shared_export_deadline" {
+        return Ok(false);
+    }
+    let (grant_starts_at, grant_paid_until) = crate::internal_coverage::interval_sql("grant_row.");
+    Ok(sqlx::query_scalar(&format!(
+        "SELECT EXISTS(SELECT 1 FROM organization_memberships admin \
+           JOIN cloud_internal_coverage_grants grant_row ON grant_row.beneficiary_id=admin.user_id \
+           WHERE admin.org_id=$1 AND admin.role IN ('owner','admin') \
+             AND {grant_starts_at} <= floor(extract(epoch FROM clock_timestamp())) \
+             AND {grant_paid_until} > floor(extract(epoch FROM clock_timestamp())))"
+    ))
+    .bind(&lease.scope_id)
+    .fetch_one(pool)
+    .await?)
+}
+
+/// A shared warning names one loss episode. A grant can move every owner and admin's loss time
+/// later, and when it ends before the shared scanner revisits the organisation the queued warning
+/// would still carry the earlier deadline. Report when all owners and admins have lost coverage
+/// at a different time than the job recorded. An admin whose eligibility cannot be proven leaves
+/// the warning as it was, because the scanner holds that case on its own.
+async fn shared_loss_episode_changed(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<bool> {
+    if lease.kind != "shared_export_deadline" {
+        return Ok(false);
+    }
+    let mut tx = pool.begin().await?;
+    let recorded: Option<i64> = sqlx::query_scalar(
+        "SELECT extract(epoch FROM job.eligibility_loss_at)::bigint \
+         FROM cloud_notice_outbox notice \
+         JOIN cloud_retention_jobs job ON job.organisation_id=notice.scope_id \
+           AND job.scope_kind='shared_organisation' AND job.notice_event_key=notice.event_key \
+         WHERE notice.notice_id=$1",
+    )
+    .bind(&lease.notice_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .flatten();
+    let admins: Vec<String> = sqlx::query_scalar(
+        "SELECT user_id FROM organization_memberships WHERE org_id=$1 \
+           AND role IN ('owner','admin') ORDER BY user_id COLLATE \"C\"",
+    )
+    .bind(&lease.scope_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch FROM clock_timestamp())::bigint")
+        .fetch_one(&mut *tx)
+        .await?;
+    let mut latest_loss: Option<i64> = None;
+    for admin in &admins {
+        match crate::retention::shared_admin_loss_epoch(&mut tx, admin, now).await {
+            Ok(Some(loss)) => latest_loss = Some(latest_loss.map_or(loss, |l| l.max(loss))),
+            Ok(None) => return Ok(false),
+            Err(crate::retention::RetentionError::Database(error)) => {
+                return Err(NoticeError::Database(error))
+            }
+            Err(_) => return Ok(false),
+        }
+    }
+    Ok(matches!((recorded, latest_loss), (Some(recorded), Some(latest)) if recorded != latest))
+}
+
+/// Put a leased notice back to pending for a while without spending a delivery retry. The claim
+/// that led here counted as an attempt, so give it back. The warning is sent once the temporary
+/// block ends, or suppressed if it stops being current.
+async fn defer(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<()> {
+    let affected = sqlx::query(
+        "UPDATE cloud_notice_outbox SET status='pending', lease_owner=NULL, lease_expires_at=NULL, \
+             available_at=now()+interval '15 minutes', last_error_code='authority_unavailable', \
+             attempt_count=GREATEST(attempt_count-1, 0), updated_at=now() \
+         WHERE notice_id=$1 AND status='leased' AND lease_owner=$2 AND lease_expires_at>now()",
     )
     .bind(&lease.notice_id)
     .bind(&lease.worker_id)
@@ -1966,12 +2109,18 @@ async fn notice_is_current(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<O
         let authority =
             crate::cloud_coverage_authority::load_current(pool, &lease.recipient_user_id, now)
                 .await;
-        let Ok(crate::cloud_coverage_authority::AuthorityState::Current { loaded, .. }) = authority
+        let Ok(crate::cloud_coverage_authority::AuthorityState::Current { mut loaded, .. }) =
+            authority
         else {
             // Missing or stale authority cannot prove that a recovery or export boundary still
             // applies. Keep the message retryable instead of treating uncertainty as expiry.
             return Ok(None);
         };
+        // Eligibility queues these notices from provider coverage merged with internal grants, so
+        // a grant-extended deadline is current and an earlier provider-only one is not.
+        loaded.coverage.paid_intervals.extend(
+            crate::internal_coverage::paid_intervals(pool, &lease.recipient_user_id).await?,
+        );
         let Ok(decision) = crate::cloud_coverage::evaluate(&loaded.coverage, now) else {
             return Ok(None);
         };
@@ -2365,6 +2514,7 @@ mod tests {
             },
             next_actions: vec!["revoke"],
             payer: Some("personal"),
+            internal_coverage: Vec::new(),
         };
 
         assert_eq!(
@@ -2394,6 +2544,7 @@ mod tests {
             },
             next_actions: vec!["revoke"],
             payer: Some("personal"),
+            internal_coverage: Vec::new(),
         };
 
         assert_eq!(
@@ -2424,6 +2575,7 @@ mod tests {
             },
             next_actions: vec!["revoke"],
             payer: Some("personal"),
+            internal_coverage: Vec::new(),
         };
 
         assert_eq!(

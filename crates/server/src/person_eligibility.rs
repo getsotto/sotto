@@ -69,6 +69,10 @@ pub struct EligibilityView {
     pub actions: EligibilityActions,
     pub next_actions: Vec<&'static str>,
     pub payer: Option<&'static str>,
+    /// Internal grant intervals this view was built from. Grants do not change the provider
+    /// revision, so notice reconciliation compares these under its lock to reject a stale view.
+    #[serde(skip)]
+    pub internal_coverage: Vec<crate::cloud_coverage::ConfirmedPaidInterval>,
 }
 
 /// Evaluate the account policy without I/O or a clock. The caller supplies a decision evaluated at
@@ -180,6 +184,7 @@ fn view(
         },
         next_actions,
         payer: input.personal_billing_state.map(|_| "personal"),
+        internal_coverage: Vec::new(),
     }
 }
 
@@ -213,6 +218,7 @@ async fn load_view_in_transaction(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: &str,
     require_current_authority: bool,
+    internal_intervals: Vec<crate::cloud_coverage::ConfirmedPaidInterval>,
 ) -> Result<(EligibilityView, Option<i64>)> {
     let account_initialized: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND public_key IS NOT NULL)",
@@ -263,31 +269,48 @@ async fn load_view_in_transaction(
     } else {
         cloud_coverage_store::load_in_transaction(tx, user_id).await
     };
+    // Internal grants only add paid time. An unavailable projection stays unavailable, because a
+    // grant cannot prove that provider evidence we failed to read is harmless.
+    let used_internal_coverage = internal_intervals.clone();
     let (coverage, coverage_revision) = match loaded_coverage {
-        Ok(loaded) => (
-            CoverageInput::Decision(evaluate(&loaded.coverage, now).map_err(|error| {
-                Error::Internal(format!("stored coverage failed validation: {error}"))
-            })?),
-            Some(loaded.revision),
-        ),
+        Ok(mut loaded) => {
+            loaded.coverage.paid_intervals.extend(internal_intervals);
+            (
+                CoverageInput::Decision(evaluate(&loaded.coverage, now).map_err(|error| {
+                    Error::Internal(format!("stored coverage failed validation: {error}"))
+                })?),
+                Some(loaded.revision),
+            )
+        }
+        Err(StoreError::ProjectionMissing) if !internal_intervals.is_empty() => {
+            let internal_only = crate::cloud_coverage::PersonCoverage {
+                beneficiary_id: user_id.into(),
+                paid_intervals: internal_intervals,
+            };
+            (
+                CoverageInput::Decision(evaluate(&internal_only, now).map_err(|error| {
+                    Error::Internal(format!("internal coverage failed validation: {error}"))
+                })?),
+                None,
+            )
+        }
         Err(StoreError::ProjectionMissing) => (CoverageInput::Missing, None),
         Err(StoreError::ProjectionUnavailable(_)) => (CoverageInput::Unavailable, None),
         Err(StoreError::Database(error)) => return Err(Error::Db(error)),
         Err(error) => return Err(Error::Internal(error.to_string())),
     };
 
-    Ok((
-        evaluate_input(&EligibilityInput {
-            deployment_mode: state.deployment_mode,
-            billing_available: state.billing.as_ref().is_some_and(|billing| {
-                billing.cloud_sales_enabled() && billing.price_catalogue().is_some()
-            }),
-            account_initialized,
-            personal_billing_state: personal.as_ref().map(|account| account.state),
-            coverage,
+    let mut view = evaluate_input(&EligibilityInput {
+        deployment_mode: state.deployment_mode,
+        billing_available: state.billing.as_ref().is_some_and(|billing| {
+            billing.cloud_sales_enabled() && billing.price_catalogue().is_some()
         }),
-        coverage_revision,
-    ))
+        account_initialized,
+        personal_billing_state: personal.as_ref().map(|account| account.state),
+        coverage,
+    });
+    view.internal_coverage = used_internal_coverage;
+    Ok((view, coverage_revision))
 }
 
 pub(crate) async fn load_view_with_authority_requirement(
@@ -299,11 +322,13 @@ pub(crate) async fn load_view_with_authority_requirement(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         .execute(&mut *tx)
         .await?;
+    let internal_intervals = crate::internal_coverage::paid_intervals(&mut *tx, user_id).await?;
     let result = load_view_in_transaction(
         state,
         &mut tx,
         user_id,
         require_current_authority || state.cloud_coverage_authority_enforcement_enabled,
+        internal_intervals,
     )
     .await?;
     tx.commit().await?;
@@ -312,7 +337,7 @@ pub(crate) async fn load_view_with_authority_requirement(
 
 /// Keep the coverage decision current through the caller's write. The coordinator and
 /// head follow the same lock order as coverage publication and authority invalidation.
-pub(crate) async fn load_view_for_policy_write(
+pub async fn load_view_for_policy_write(
     state: &AppState,
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: &str,
@@ -339,7 +364,13 @@ pub(crate) async fn load_view_for_policy_write(
     .fetch_optional(&mut **tx)
     .await?
     .is_some();
-    let (view, revision) = load_view_in_transaction(state, tx, user_id, require_authority).await?;
+    // Revocation updates the grant row. The decision uses only the grants locked here, so none of
+    // them can be revoked before the caller's write commits. A grant committed after this read is
+    // ignored, which can only deny a write that it would have allowed.
+    let internal_intervals =
+        crate::internal_coverage::lock_paid_intervals(&mut **tx, user_id).await?;
+    let (view, revision) =
+        load_view_in_transaction(state, tx, user_id, require_authority, internal_intervals).await?;
     if revision.is_some() && !(locked_projection && locked_authority) {
         // A first publication can appear after a missing row check. Retry with its locks.
         return Err(Error::NotConfigured(
@@ -366,7 +397,9 @@ async fn get_eligibility(
 ) -> Result<Json<EligibilityView>> {
     for _ in 0..3 {
         let (view, revision) = load_view_with_revision(&state, &user.user_id).await?;
-        if state.deployment_mode != DeploymentMode::Cloud {
+        // Export notices are tied to a provider coverage revision. An account covered only by
+        // internal grants has none, and its notices must not be inferred from test coverage.
+        if state.deployment_mode != DeploymentMode::Cloud || revision.is_none() {
             return Ok(Json(view));
         }
         let reconciled = crate::notifications::reconcile_export_deadline_notice(
