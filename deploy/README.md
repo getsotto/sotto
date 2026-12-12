@@ -1405,7 +1405,10 @@ revocation.
 The credential can grant Paid eligibility to any existing account on the deployment, so treat it as
 a deployment-wide entitlement credential. Keep it with the release owner and unset it when no grants
 are planned. Unsetting it disables create, list and revoke, and existing grants stay in force until
-they end. Revoke the grants you no longer need before removing the credential.
+they end. Revoke the grants you no longer need before removing the credential. Only people you
+trust should hold the credential, so agree with them that nobody issues new grants, wait for any
+request already in flight to finish, and list active grants with `active=true` until it is
+empty. An empty list proves nothing while someone can still create a grant.
 
 Eligibility combines grants with provider coverage when it is read, so a grant can only add paid
 time. A grant ends like a lapsed subscription, with the account entering its 30-day export window.
@@ -1428,6 +1431,10 @@ Migration 0080 adds the grant table when this release first starts. A build with
 refuses to start against the upgraded database. Roll back to a build that includes it, or restore
 the database from a backup taken before the upgrade. Unsetting the credential leaves the table in
 place.
+
+Revocations live in the grant row. After restoring a database from a backup, list active grants
+and compare them with the revocations you recorded after the recovery point, because a grant
+revoked after the backup is Paid again until you revoke it once more.
 
 ## Database security
 
