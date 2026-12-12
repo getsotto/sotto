@@ -372,16 +372,16 @@ async fn revocation_waits_for_an_owner_write_the_grant_allowed() {
         .await
         .expect("load the owner write decision");
     assert_eq!(view.state, EligibilityState::Paid);
+    let holder_pid = backend_pid(&mut owner_write).await;
 
     let revoke_pool = pool.clone();
     let revoke_grant_id = grant_id.clone();
-    let mut revocation = tokio::spawn(async move {
+    let revocation = tokio::spawn(async move {
         revoke(&revoke_pool, &revoke_grant_id, "walkthrough finished").await
     });
+    wait_until_blocked_by(&pool, holder_pid).await;
     assert!(
-        tokio::time::timeout(Duration::from_millis(500), &mut revocation)
-            .await
-            .is_err(),
+        !revocation.is_finished(),
         "revocation must wait for the owner write that the grant allowed"
     );
     owner_write.commit().await.unwrap();
@@ -447,6 +447,38 @@ async fn database_epoch(pool: &PgPool) -> i64 {
         .expect("read database time")
 }
 
+async fn backend_pid(connection: &mut sqlx::PgConnection) -> i32 {
+    sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(connection)
+        .await
+        .expect("read backend pid")
+}
+
+/// Wait until PostgreSQL reports a session blocked by the holder, so a race test knows the
+/// request really reached the lock before the holder releases it. A pending task would not show
+/// that. The extra second makes the timestamp tests tell a lock-time clock from a start-time one.
+async fn wait_until_blocked_by(pool: &PgPool, holder_pid: i32) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let blocked: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+        )
+        .bind(holder_pid)
+        .fetch_one(pool)
+        .await
+        .expect("inspect lock waits");
+        if blocked > 0 {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no session ever waited for the lock"
+        );
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+}
+
 #[tokio::test]
 async fn a_grant_starts_when_it_gets_the_account_lock_not_when_it_was_requested() {
     let Some(pool) = pool_or_skip().await else {
@@ -459,9 +491,10 @@ async fn a_grant_starts_when_it_gets_the_account_lock_not_when_it_was_requested(
         .fetch_one(&mut *retention)
         .await
         .expect("hold the account row as retention does");
+    let holder_pid = backend_pid(&mut retention).await;
     let request_pool = pool.clone();
     let request_user = user_id.clone();
-    let mut creation = tokio::spawn(async move {
+    let creation = tokio::spawn(async move {
         grant(
             &request_pool,
             &format!("grant-{}", uuid::Uuid::new_v4()),
@@ -470,10 +503,9 @@ async fn a_grant_starts_when_it_gets_the_account_lock_not_when_it_was_requested(
         )
         .await
     });
+    wait_until_blocked_by(&pool, holder_pid).await;
     assert!(
-        tokio::time::timeout(Duration::from_millis(1_500), &mut creation)
-            .await
-            .is_err(),
+        !creation.is_finished(),
         "creation must wait for the account lock"
     );
     let released_at = database_epoch(&pool).await;
@@ -503,14 +535,14 @@ async fn a_revocation_is_recorded_after_it_gets_the_grant_lock() {
     .fetch_one(&mut *owner_write)
     .await
     .expect("hold the grant as an owner write does");
+    let holder_pid = backend_pid(&mut owner_write).await;
     let revoke_pool = pool.clone();
     let revoke_id = grant_id.clone();
-    let mut revocation =
+    let revocation =
         tokio::spawn(async move { revoke(&revoke_pool, &revoke_id, "finished").await });
+    wait_until_blocked_by(&pool, holder_pid).await;
     assert!(
-        tokio::time::timeout(Duration::from_millis(1_500), &mut revocation)
-            .await
-            .is_err(),
+        !revocation.is_finished(),
         "revocation must wait for the owner write"
     );
     let released_at = database_epoch(&pool).await;
@@ -547,13 +579,13 @@ async fn listing_shows_unrevoked_grants_first_and_flags_truncation() {
         "INSERT INTO cloud_internal_coverage_grants \
          (grant_id, beneficiary_id, starts_at, ends_at, duration_days, reason, granted_by) \
          SELECT $1, $2, at, at + make_interval(hours => 24), 1, 'r', 'o' \
-         FROM (SELECT now() - interval '5000 hours' AS at) AS old",
+         FROM (SELECT now() - interval '20 hours' AS at) AS recent",
     )
     .bind(&active_id)
     .bind(&user_id)
     .execute(&pool)
     .await
-    .expect("insert an old unrevoked grant");
+    .expect("insert an active grant");
     let (status, body) = send(
         app(pool.clone(), Some(OPERATOR_TOKEN)),
         "GET",
@@ -566,6 +598,43 @@ async fn listing_shows_unrevoked_grants_first_and_flags_truncation() {
     assert_eq!(body["grants"][0]["grant_id"], active_id);
     assert_eq!(body["grants"].as_array().unwrap().len(), 100);
     assert_eq!(body["truncated"], true);
+
+    // Revoked grants are hidden when only active ones are wanted, and the cap no longer applies.
+    let (status, active) = send(
+        app(pool.clone(), Some(OPERATOR_TOKEN)),
+        "GET",
+        &format!("/ops/cloud/internal-coverage-grants?beneficiary_id={user_id}&active=true"),
+        Some(OPERATOR_TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(active["grants"].as_array().unwrap().len(), 1);
+    assert_eq!(active["truncated"], false);
+    // Without a beneficiary it lists active grants for every account.
+    let (status, everyone) = send(
+        app(pool.clone(), Some(OPERATOR_TOKEN)),
+        "GET",
+        "/ops/cloud/internal-coverage-grants?active=true",
+        Some(OPERATOR_TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(everyone["grants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|grant| grant["revoked_at"].is_null()));
+    let (status, _) = send(
+        app(pool.clone(), Some(OPERATOR_TOKEN)),
+        "GET",
+        "/ops/cloud/internal-coverage-grants",
+        Some(OPERATOR_TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -606,4 +675,38 @@ async fn grant_length_does_not_depend_on_the_session_time_zone() {
     .await
     .expect("revoke from a New York session");
     tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn grant_changes_wait_for_a_running_notice_reconciliation() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let (user_id, _) = create_user(&pool, "internal-grant-notice-lock").await;
+    let mut reconciliation = pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("cloud-export-notice:{user_id}"))
+        .execute(&mut *reconciliation)
+        .await
+        .expect("hold the reconciliation lock");
+    let holder_pid = backend_pid(&mut reconciliation).await;
+    let request_pool = pool.clone();
+    let request_user = user_id.clone();
+    let creation = tokio::spawn(async move {
+        grant(
+            &request_pool,
+            &format!("grant-{}", uuid::Uuid::new_v4()),
+            &request_user,
+            30,
+        )
+        .await
+    });
+    wait_until_blocked_by(&pool, holder_pid).await;
+    assert!(
+        !creation.is_finished(),
+        "a new grant must wait for a reconciliation that checked the old grants"
+    );
+    reconciliation.commit().await.unwrap();
+    let (status, _) = creation.await.unwrap();
+    assert_eq!(status, StatusCode::CREATED);
 }
