@@ -706,6 +706,12 @@ fn notice_kind_from_str(value: &str) -> Option<NoticeKind> {
 /// The account endpoint supplies the coverage revision it evaluated. The shared projection head
 /// is locked while the outbox is changed, so an older eligibility read cannot restore a notice
 /// after a newer source set has already committed.
+/// Advisory lock key that serialises export notice writes for one account. Internal grant changes
+/// take the same lock, so a reconciliation that checked the old grants finishes first.
+pub(crate) fn export_notice_lock_key(user_id: &str) -> String {
+    format!("cloud-export-notice:{user_id}")
+}
+
 pub async fn reconcile_export_deadline_notice(
     pool: &PgPool,
     recipient_user_id: &str,
@@ -736,7 +742,7 @@ pub async fn reconcile_export_deadline_notice(
     }
 
     let mut tx = pool.begin().await?;
-    let lock_key = format!("cloud-export-notice:{recipient_user_id}");
+    let lock_key = export_notice_lock_key(recipient_user_id);
     sqlx::query_scalar::<_, ()>("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .bind(lock_key)
         .fetch_one(&mut *tx)
@@ -772,16 +778,10 @@ pub async fn reconcile_export_deadline_notice(
         EligibilityState::RenewalRecovery => view.recovery_until_epoch,
         _ => None,
     };
-    if let Some(validity_ends_at) = validity_ends_at {
-        let boundary_passed: bool =
-            sqlx::query_scalar("SELECT $1 <= extract(epoch FROM clock_timestamp())::bigint")
-                .bind(validity_ends_at)
-                .fetch_one(&mut *tx)
-                .await?;
-        if boundary_passed {
-            tx.commit().await?;
-            return Ok(false);
-        }
+    // Read the business clock after the lock, as eligibility does, so a rehearsal clock applies.
+    if validity_ends_at.is_some_and(|ends_at| ends_at <= crate::clock::business_epoch_seconds()) {
+        tx.commit().await?;
+        return Ok(false);
     }
 
     // Eligibility can cross the export deadline between loading an ExportOnly view and writing
@@ -904,11 +904,15 @@ async fn reactivate_cancelled_notice(
     sqlx::query(
         "UPDATE cloud_notice_outbox SET status='pending', cancelled_at=NULL, \
              last_error_code=CASE WHEN status='suppressed' THEN NULL ELSE last_error_code END, \
+             contact_id=CASE WHEN channel='email' THEN COALESCE(( \
+                 SELECT contact.contact_id FROM cloud_verified_contacts contact \
+                 WHERE contact.user_id=$1 AND contact.channel='email' \
+                   AND contact.revoked_at IS NULL), contact_id) ELSE contact_id END, \
              available_at=due_at, updated_at=now() \
          WHERE recipient_user_id=$1 AND event_key=$2 AND policy_key=$3 AND channel IN ('in_app','email') \
            AND (status='cancelled' OR (status='suppressed' \
-                AND last_error_code='notice_no_longer_current' \
-                AND provider_first_attempt_at IS NULL)) \
+                AND last_error_code='notice_no_longer_current')) \
+           AND provider_first_attempt_at IS NULL \
            AND delivered_at IS NULL AND due_at=to_timestamp($4) \
            AND payload=$5::jsonb",
     )
@@ -1724,7 +1728,12 @@ pub async fn run_once<S: NoticeSender + ?Sized>(
         return Ok(true);
     };
     match notice_is_current(pool, &lease).await? {
-        Some(true) => {}
+        Some(true) => {
+            if shared_admin_holds_grant(pool, &lease).await? {
+                defer(pool, &lease).await?;
+                return Ok(true);
+            }
+        }
         Some(false) => {
             suppress(pool, &lease, "notice_no_longer_current").await?;
             return Ok(true);
@@ -1771,14 +1780,49 @@ async fn record_first_provider_attempt(pool: &PgPool, lease: &NoticeLease) -> No
     Ok(())
 }
 
+/// Whether any owner or admin of a shared organisation holds an active internal grant. Such a
+/// grant keeps the organisation eligible, but the shared scanner only cancels the warning on its
+/// next pass. The interval comes from the same SQL as eligibility, so both agree on when it counts.
+async fn shared_admin_holds_grant(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<bool> {
+    if lease.kind != "shared_export_deadline" {
+        return Ok(false);
+    }
+    let (grant_starts_at, grant_paid_until) = crate::internal_coverage::interval_sql("grant_row.");
+    Ok(sqlx::query_scalar(&format!(
+        "SELECT EXISTS(SELECT 1 FROM organization_memberships admin \
+           JOIN cloud_internal_coverage_grants grant_row ON grant_row.beneficiary_id=admin.user_id \
+           WHERE admin.org_id=$1 AND admin.role IN ('owner','admin') \
+             AND {grant_starts_at} <= floor(extract(epoch FROM clock_timestamp())) \
+             AND {grant_paid_until} > floor(extract(epoch FROM clock_timestamp())))"
+    ))
+    .bind(&lease.scope_id)
+    .fetch_one(pool)
+    .await?)
+}
+
+/// Put a leased notice back to pending for a while without spending a delivery retry. The
+/// warning is sent once the temporary block ends, or suppressed if it stops being current.
+async fn defer(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<()> {
+    let affected = sqlx::query(
+        "UPDATE cloud_notice_outbox SET status='pending', lease_owner=NULL, lease_expires_at=NULL, \
+             available_at=now()+interval '15 minutes', last_error_code='authority_unavailable', \
+             updated_at=now() \
+         WHERE notice_id=$1 AND status='leased' AND lease_owner=$2 AND lease_expires_at>now()",
+    )
+    .bind(&lease.notice_id)
+    .bind(&lease.worker_id)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if affected != 1 {
+        return Err(NoticeError::LeaseLost);
+    }
+    Ok(())
+}
+
 async fn notice_is_current(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<Option<bool>> {
     if lease.kind == "shared_export_deadline" {
-        // An owner or admin with an active internal grant keeps the organisation eligible. Grants
-        // do not cancel the queued episode until the shared scanner's next pass, so check here.
-        // The interval comes from the same SQL as eligibility, so both agree on when it counts.
-        let (grant_starts_at, grant_paid_until) =
-            crate::internal_coverage::interval_sql("grant_row.");
-        let current: bool = sqlx::query_scalar(&format!(
+        let current: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM cloud_notice_outbox notice \
              JOIN organizations org ON org.id=notice.scope_id AND org.lifecycle_state='active' \
              JOIN organization_memberships membership ON membership.org_id=org.id \
@@ -1789,13 +1833,8 @@ async fn notice_is_current(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<O
                AND notice.lease_owner=$2 AND notice.lease_expires_at>now() \
                AND notice.policy_key='shared-export-deadline-v1' \
                AND job.state IN ('ready','dry_run') AND job.dry_run=TRUE AND job.purge_enabled=FALSE \
-               AND job.deadline_at>now() AND notice.due_at<=now() \
-               AND NOT EXISTS (SELECT 1 FROM organization_memberships admin \
-                 JOIN cloud_internal_coverage_grants grant_row ON grant_row.beneficiary_id=admin.user_id \
-                 WHERE admin.org_id=org.id AND admin.role IN ('owner','admin') \
-                   AND {grant_starts_at} <= floor(extract(epoch FROM clock_timestamp())) \
-                   AND {grant_paid_until} > floor(extract(epoch FROM clock_timestamp()))))"
-        ))
+               AND job.deadline_at>now() AND notice.due_at<=now())",
+        )
         .bind(&lease.notice_id)
         .bind(&lease.worker_id)
         .fetch_one(pool)
