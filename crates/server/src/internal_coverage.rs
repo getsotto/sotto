@@ -42,38 +42,34 @@ pub fn router() -> Router<AppState> {
         )
 }
 
-/// Paid intervals contributed by an account's grants. A revoked grant ends when it was revoked,
-/// and one revoked before any time elapsed contributes nothing.
+/// Paid intervals contributed by an account's grants. A revoked grant ends when it was revoked.
+/// Every grant contributes at least one second, so a grant revoked in the second it began still
+/// opens an export window and cannot restore an earlier expiry episode.
 pub(crate) async fn paid_intervals<'e>(
     executor: impl sqlx::PgExecutor<'e>,
     beneficiary_id: &str,
 ) -> sqlx::Result<Vec<ConfirmedPaidInterval>> {
     let rows = sqlx::query(
         "SELECT grant_id, floor(extract(epoch FROM starts_at))::bigint AS starts_at, \
-                floor(extract(epoch FROM LEAST(ends_at, COALESCE(revoked_at, ends_at))))::bigint \
-                    AS paid_until \
+                GREATEST(floor(extract(epoch FROM LEAST(ends_at, COALESCE(revoked_at, ends_at)))), \
+                         floor(extract(epoch FROM starts_at)) + 1)::bigint AS paid_until \
          FROM cloud_internal_coverage_grants WHERE beneficiary_id = $1 \
          ORDER BY starts_at, grant_id",
     )
     .bind(beneficiary_id)
     .fetch_all(executor)
     .await?;
-    let mut intervals = Vec::with_capacity(rows.len());
-    for row in rows {
-        let starts_at: i64 = row.try_get("starts_at")?;
-        let paid_until: i64 = row.try_get("paid_until")?;
-        if starts_at < paid_until {
-            let grant_id: String = row.try_get("grant_id")?;
-            intervals.push(ConfirmedPaidInterval {
-                coverage_id: format!("internal:{grant_id}"),
+    rows.iter()
+        .map(|row| {
+            Ok(ConfirmedPaidInterval {
+                coverage_id: format!("internal:{}", row.try_get::<String, _>("grant_id")?),
                 source_id: SOURCE_ID.into(),
-                starts_at,
-                paid_until,
+                starts_at: row.try_get("starts_at")?,
+                paid_until: row.try_get("paid_until")?,
                 failed_renewal_id: None,
-            });
-        }
-    }
-    Ok(intervals)
+            })
+        })
+        .collect()
 }
 
 #[derive(Debug, Deserialize)]
