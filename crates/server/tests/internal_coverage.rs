@@ -9,10 +9,12 @@ use sotto_server::cloud_coverage::ConfirmedPaidInterval;
 use sotto_server::cloud_coverage_store::{publish, CoverageProjection, UnavailableReason};
 use sotto_server::config::{DeploymentMode, DEFAULT_ORGANISATION_DELETION_RETENTION_DAYS};
 use sotto_server::db;
+use sotto_server::person_eligibility::{load_view_for_policy_write, EligibilityState};
 use sotto_server::state::AppState;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::PgPool;
 use std::str::FromStr;
+use std::time::Duration;
 use tower::ServiceExt;
 
 const OPERATOR_TOKEN: &str = "internal-coverage-operator-token-for-tests";
@@ -35,7 +37,11 @@ async fn pool_or_skip() -> Option<PgPool> {
 }
 
 fn app(pool: PgPool, operator_token: Option<&str>) -> axum::Router {
-    sotto_server::app(AppState {
+    sotto_server::app(app_state(pool, operator_token))
+}
+
+fn app_state(pool: PgPool, operator_token: Option<&str>) -> AppState {
+    AppState {
         pool,
         deployment_mode: DeploymentMode::Cloud,
         oauth: None,
@@ -76,7 +82,7 @@ fn app(pool: PgPool, operator_token: Option<&str>) -> axum::Router {
         cloud_retention_destructive_token: None,
         cloud_retention_evidence_hmac_key: None,
         cloud_retention_build_sha: None,
-    })
+    }
 }
 
 async fn send(
@@ -347,4 +353,38 @@ async fn unavailable_provider_coverage_is_not_overridden_by_a_grant() {
         eligibility(&pool, &session_token).await["state"],
         "unavailable"
     );
+}
+
+#[tokio::test]
+async fn revocation_waits_for_an_owner_write_the_grant_allowed() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let (user_id, _) = create_user(&pool, "internal-grant-policy-write").await;
+    let grant_id = format!("grant-{}", uuid::Uuid::new_v4());
+    let (created, _) = grant(&pool, &grant_id, &user_id, 30).await;
+    assert_eq!(created, StatusCode::CREATED);
+
+    let state = app_state(pool.clone(), None);
+    let mut owner_write = pool.begin().await.unwrap();
+    let view = load_view_for_policy_write(&state, &mut owner_write, &user_id)
+        .await
+        .expect("load the owner write decision");
+    assert_eq!(view.state, EligibilityState::Paid);
+
+    let revoke_pool = pool.clone();
+    let revoke_grant_id = grant_id.clone();
+    let mut revocation = tokio::spawn(async move {
+        revoke(&revoke_pool, &revoke_grant_id, "walkthrough finished").await
+    });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), &mut revocation)
+            .await
+            .is_err(),
+        "revocation must wait for the owner write that the grant allowed"
+    );
+    owner_write.commit().await.unwrap();
+    let (status, revoked) = revocation.await.unwrap();
+    assert_eq!(status, StatusCode::OK);
+    assert!(revoked["revoked_at"].as_i64().is_some());
 }
