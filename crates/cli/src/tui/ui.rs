@@ -937,7 +937,7 @@ fn draw_history_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
             let latest_tag = if idx == 0 { " (latest)" } else { "" };
             let time_str = format_relative_time(item.created_at);
 
-            let value_repr = if app.history_modal_revealed {
+            let mut value_repr = if app.history_modal_revealed {
                 if let Some(val) = &item.value {
                     match std::str::from_utf8(val) {
                         Ok(text) => text.lines().next().unwrap_or("").to_string(),
@@ -952,6 +952,30 @@ fn draw_history_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
                 "[unreadable]".to_string()
             };
 
+            let version = format!("v{}{latest_tag:<9}", item.version);
+            let time = format!("{time_str:<10}");
+            // Each version uses one row in the viewport calculation above.
+            let value_width = usize::from(popup_width.saturating_sub(2)).saturating_sub(
+                Span::raw(cursor).width()
+                    + Span::raw(version.as_str()).width()
+                    + Span::raw(time.as_str()).width()
+                    + 1,
+            );
+            if Span::raw(value_repr.as_str()).width() > value_width {
+                let ellipsis = "…";
+                let prefix_width = value_width.saturating_sub(Span::raw(ellipsis).width());
+                let end = value_repr
+                    .char_indices()
+                    .map(|(start, ch)| start + ch.len_utf8())
+                    .take_while(|&end| Span::raw(&value_repr[..end]).width() <= prefix_width)
+                    .last()
+                    .unwrap_or(0);
+                value_repr.truncate(end);
+                if value_width > 0 {
+                    value_repr.push_str(ellipsis);
+                }
+            }
+
             let row_spans = vec![
                 Span::styled(
                     cursor,
@@ -962,14 +986,14 @@ fn draw_history_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
                     },
                 ),
                 Span::styled(
-                    format!("v{}{latest_tag:<9}", item.version),
+                    version,
                     if is_selected {
                         styles.bold_accent()
                     } else {
                         styles.text()
                     },
                 ),
-                Span::styled(format!("{time_str:<10}"), styles.muted()),
+                Span::styled(time, styles.muted()),
                 Span::styled(
                     format!(" {value_repr}"),
                     if is_selected {
@@ -1985,6 +2009,32 @@ mod tests {
         assert!(revealed_content.contains("v2-secret"));
         assert!(revealed_content.contains("v1-secret"));
         assert!(revealed_content.contains("Conceal"));
+    }
+
+    #[test]
+    fn revealed_long_history_value_leaves_selection_and_actions_visible() {
+        let (store, keychain, config) = unlocked();
+        let theme = Theme::default();
+        let app = App::new(&store, &keychain);
+        let long_value = "wide 東京 ".repeat(150);
+        app.set(&config, "DEMO", b"first").unwrap();
+        app.set(&config, "DEMO", long_value.as_bytes()).unwrap();
+        let mut tui = TuiApp::new(&app, &store, config, &theme).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+
+        for code in [KeyCode::Char('h'), KeyCode::Down, KeyCode::Char('r')] {
+            handle_key_event(&mut tui, key(code)).unwrap();
+        }
+        terminal.draw(|f| draw(f, &tui)).unwrap();
+        let screen = screen_text(&terminal);
+        assert!(screen.contains("▸ v1"));
+        assert!(screen.contains("[Enter] Restore"));
+        assert!(screen.contains("[Esc] Close"));
+        assert!(screen.contains('…'));
+        assert_eq!(
+            tui.history_modal_items[0].value.as_deref(),
+            Some(long_value.as_bytes())
+        );
     }
 
     #[test]
