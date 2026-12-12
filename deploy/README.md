@@ -1392,7 +1392,10 @@ curl -fsS -X POST "https://$SOTTO_DOMAIN/ops/cloud/internal-coverage-grants" \
 ```
 
 List an account's grants with `GET /ops/cloud/internal-coverage-grants?beneficiary_id=<user-id>`.
-It returns at most 100 grants, unrevoked ones first, and sets `"truncated": true` when more exist.
+It returns at most 100 grants, active ones first, and sets `"truncated": true` when more exist.
+Add `&active=true` to see only grants that are unrevoked and have not ended, and omit
+`beneficiary_id` to list those for every account. Revoking what it returns shrinks the list, so
+repeat it until it is empty before you unset the credential.
 A grant starts when the server holds the account lock, and a revocation is recorded when it holds
 the grant lock, so either can wait briefly behind a retention check or an Access owner write.
 Revoke one with `POST /ops/cloud/internal-coverage-grants/<grant_id>/revoke` and a JSON body
@@ -1410,8 +1413,10 @@ An account whose provider coverage is unavailable stays unavailable. Grants neve
 coverage projection or billing records. Export notices, the final personal retention check and the
 shared organisation admin check all use the combined view, so a grant can only postpone them. A new
 grant holds a queued personal retention job at its final check. A grant written while a retention
-check is running waits for that check to finish. Shared organisation warning emails are not sent
-while any owner or admin holds an active grant. Accounts covered only by grants get no export
+check is running waits for that check to finish. Creating or revoking a grant also waits for an
+export notice reconciliation that is already running. Shared organisation warning emails are held
+back every 15 minutes while any owner or admin holds an active grant, and go out once the grant
+ends if the warning is still current. Accounts covered only by grants get no export
 notices, and retention holds them because they have no provider coverage revision.
 
 Revoking a grant early starts the account's export window at the revocation time. Every grant counts
