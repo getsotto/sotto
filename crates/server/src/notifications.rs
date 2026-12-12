@@ -1733,6 +1733,10 @@ pub async fn run_once<S: NoticeSender + ?Sized>(
                 defer(pool, &lease).await?;
                 return Ok(true);
             }
+            if shared_loss_episode_changed(pool, &lease).await? {
+                suppress(pool, &lease, "notice_no_longer_current").await?;
+                return Ok(true);
+            }
         }
         Some(false) => {
             suppress(pool, &lease, "notice_no_longer_current").await?;
@@ -1798,6 +1802,51 @@ async fn shared_admin_holds_grant(pool: &PgPool, lease: &NoticeLease) -> NoticeR
     .bind(&lease.scope_id)
     .fetch_one(pool)
     .await?)
+}
+
+/// A shared warning names one loss episode. A grant can move every owner and admin's loss time
+/// later, and when it ends before the shared scanner revisits the organisation the queued warning
+/// would still carry the earlier deadline. Report when all owners and admins have lost coverage
+/// at a different time than the job recorded. An admin whose eligibility cannot be proven leaves
+/// the warning as it was, because the scanner holds that case on its own.
+async fn shared_loss_episode_changed(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<bool> {
+    if lease.kind != "shared_export_deadline" {
+        return Ok(false);
+    }
+    let mut tx = pool.begin().await?;
+    let recorded: Option<i64> = sqlx::query_scalar(
+        "SELECT extract(epoch FROM job.eligibility_loss_at)::bigint \
+         FROM cloud_notice_outbox notice \
+         JOIN cloud_retention_jobs job ON job.organisation_id=notice.scope_id \
+           AND job.scope_kind='shared_organisation' AND job.notice_event_key=notice.event_key \
+         WHERE notice.notice_id=$1",
+    )
+    .bind(&lease.notice_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .flatten();
+    let admins: Vec<String> = sqlx::query_scalar(
+        "SELECT user_id FROM organization_memberships WHERE org_id=$1 \
+           AND role IN ('owner','admin') ORDER BY user_id COLLATE \"C\"",
+    )
+    .bind(&lease.scope_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch FROM clock_timestamp())::bigint")
+        .fetch_one(&mut *tx)
+        .await?;
+    let mut latest_loss: Option<i64> = None;
+    for admin in &admins {
+        match crate::retention::shared_admin_loss_epoch(&mut tx, admin, now).await {
+            Ok(Some(loss)) => latest_loss = Some(latest_loss.map_or(loss, |l| l.max(loss))),
+            Ok(None) => return Ok(false),
+            Err(crate::retention::RetentionError::Database(error)) => {
+                return Err(NoticeError::Database(error))
+            }
+            Err(_) => return Ok(false),
+        }
+    }
+    Ok(matches!((recorded, latest_loss), (Some(recorded), Some(latest)) if recorded != latest))
 }
 
 /// Put a leased notice back to pending for a while without spending a delivery retry. The claim

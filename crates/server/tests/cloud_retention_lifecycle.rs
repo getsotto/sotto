@@ -3544,3 +3544,118 @@ async fn shared_warning_emails_stop_once_an_admin_holds_a_grant() {
         .expect("remove organisation");
     cleanup(&pool, &admin, &organisation_id).await;
 }
+
+#[tokio::test]
+async fn a_deferred_shared_warning_is_dropped_when_a_grant_moved_the_loss_episode() {
+    let _guard = test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let suffix = uuid::Uuid::new_v4();
+    let organisation_id = format!("~shared-retention-grant-episode-{suffix}");
+    let admin = format!("shared-retention-grant-episode-admin-{suffix}");
+    let app = state(pool.clone());
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch from now())::bigint")
+        .fetch_one(&pool)
+        .await
+        .expect("read database time");
+    cleanup(&pool, &admin, &organisation_id).await;
+    seed_user(&pool, &admin).await;
+    seed_expired_projection(&pool, &admin, now).await;
+    sqlx::query("INSERT INTO organizations(id,enc_name) VALUES($1,decode('01','hex'))")
+        .bind(&organisation_id)
+        .execute(&pool)
+        .await
+        .expect("seed organisation");
+    sqlx::query("INSERT INTO organization_memberships(org_id,user_id,role) VALUES($1,$2,'owner')")
+        .bind(&organisation_id)
+        .bind(&admin)
+        .execute(&pool)
+        .await
+        .expect("seed the lapsed owner");
+    sqlx::query(
+        "INSERT INTO cloud_verified_contacts(contact_id,user_id,channel,destination,verified_at) \
+         VALUES($1,$2,'email',$3,now())",
+    )
+    .bind(format!("contact:{admin}"))
+    .bind(&admin)
+    .bind(format!("{admin}@example.test"))
+    .execute(&pool)
+    .await
+    .expect("seed a reachable owner");
+    scan_shared_organisation_until_job(&app, &organisation_id).await;
+
+    seed_internal_grant(&pool, &admin, now - 60, 30).await;
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    let run_worker = |pool: PgPool| async move {
+        let mut sender = AcceptingSender;
+        for _ in 0..1_000 {
+            if !sotto_server::notifications::run_once(&pool, "shared-episode-worker", &mut sender)
+                .await
+                .expect("deliver due notices")
+            {
+                break;
+            }
+        }
+    };
+    run_worker(pool.clone()).await;
+    let email_status = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT status FROM cloud_notice_outbox WHERE scope_id=$1 \
+             AND kind='shared_export_deadline' AND channel='email'",
+        )
+        .bind(&organisation_id)
+        .fetch_one(&pool)
+        .await
+        .expect("read shared warning email")
+    };
+    assert_eq!(email_status().await, "pending");
+
+    // The grant ends before the scanner returns. Its history moves the loss episode later, so the
+    // warning's original deadline is no longer the organisation's.
+    sqlx::query(
+        "UPDATE cloud_internal_coverage_grants SET revoked_at=now()-interval '30 seconds', \
+             revoked_by='test', revoke_reason='test' WHERE beneficiary_id=$1",
+    )
+    .bind(&admin)
+    .execute(&pool)
+    .await
+    .expect("revoke the grant");
+    sqlx::query(
+        "UPDATE cloud_notice_outbox SET available_at=now() WHERE scope_id=$1 \
+         AND kind='shared_export_deadline' AND channel='email'",
+    )
+    .bind(&organisation_id)
+    .execute(&pool)
+    .await
+    .expect("make the deferred email available");
+    run_worker(pool.clone()).await;
+    assert_eq!(email_status().await, "suppressed");
+
+    sqlx::query("DELETE FROM cloud_retention_jobs WHERE organisation_id=$1")
+        .bind(&organisation_id)
+        .execute(&pool)
+        .await
+        .expect("remove shared retention jobs");
+    sqlx::query("DELETE FROM cloud_notice_outbox WHERE scope_id=$1")
+        .bind(&organisation_id)
+        .execute(&pool)
+        .await
+        .expect("remove shared notices");
+    sqlx::query("DELETE FROM cloud_verified_contacts WHERE user_id=$1")
+        .bind(&admin)
+        .execute(&pool)
+        .await
+        .expect("remove verified contact");
+    sqlx::query("DELETE FROM cloud_internal_coverage_grants WHERE beneficiary_id=$1")
+        .bind(&admin)
+        .execute(&pool)
+        .await
+        .expect("remove the grant");
+    sqlx::query("DELETE FROM organizations WHERE id=$1")
+        .bind(&organisation_id)
+        .execute(&pool)
+        .await
+        .expect("remove organisation");
+    cleanup(&pool, &admin, &organisation_id).await;
+}
