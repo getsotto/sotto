@@ -554,7 +554,12 @@ export function VaultView({
       {destination ? (
         <section>
           <h2>Requested environment</h2>
-          {projectsError !== null && <p role="alert">{projectsError}</p>}
+          {projectsError !== null && (
+            <p>
+              <span role="alert">{projectsError}</span>{" "}
+              <button onClick={() => void loadProjects(orgKeys)}>Retry</button>
+            </p>
+          )}
           {projectsLoading && <p className="muted">Loading…</p>}
           {activeProject && envs?.[0] && <p>{activeProject.name} / {envs[0].name}</p>}
           <a href="/app">Back to vault</a>

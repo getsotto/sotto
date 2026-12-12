@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Fetch incident issues, distinguishing an empty history from an unreadable one.
+set -euo pipefail
+
+: "${INCIDENT_BUDGET:?INCIDENT_BUDGET is required}"
+output="${1:-incidents.json}"
+
+# Fetch one more than the builder budget so an exactly full list is distinguishable
+# from an overflowing one.
+if gh issue list --label incident --state all --limit "$(( INCIDENT_BUDGET + 1 ))" \
+     --json title,url,state,createdAt,closedAt,labels,comments > "$output"; then
+  exit 0
+fi
+
+# A failed issue search is not an empty history. The label lookup only tells us whether
+# the label has never existed; its own failure must remain unavailable as well.
+if ! labels="$(gh label list --limit 200 --json name --jq '.[].name')"; then
+  echo "could not read the incident log" >&2
+  rm -f "$output"
+  exit 0
+fi
+
+if printf '%s\n' "$labels" | grep -qx incident; then
+  echo "could not read the incident log" >&2
+  rm -f "$output"
+else
+  # The label is absent, so a repository with no incidents is the good case.
+  echo '[]' > "$output"
+fi
