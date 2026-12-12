@@ -853,29 +853,41 @@ pub async fn reconcile_export_deadline_notice(
     .await?;
 
     if let Some(intent) = intent {
-        let payload = payload_json(&intent.content)?;
-        sqlx::query(
-            "UPDATE cloud_notice_outbox SET status='pending', cancelled_at=NULL, \
-                 available_at=due_at, updated_at=now() \
-             WHERE recipient_user_id=$1 AND event_key=$2 AND policy_key=$3 AND channel IN ('in_app','email') \
-               AND status='cancelled' AND delivered_at IS NULL AND due_at=to_timestamp($4) \
-               AND payload=$5::jsonb",
-        )
-        .bind(recipient_user_id)
-        .bind(&intent.event_key)
-        .bind(EXPORT_DEADLINE_POLICY_KEY)
-        .bind(intent.due_at_epoch)
-        .bind(payload)
-        .execute(&mut *tx)
-        .await?;
+        reactivate_cancelled_notice(&mut tx, &intent).await?;
         enqueue_in_tx(&mut tx, &intent).await?;
     }
     if let Some(intent) = recovery_end_intent {
+        reactivate_cancelled_notice(&mut tx, &intent).await?;
         enqueue_in_tx(&mut tx, &intent).await?;
     }
 
     tx.commit().await?;
     Ok(true)
+}
+
+/// Restore an undelivered notice that an earlier reconciliation cancelled. Coverage can return to
+/// the same boundary, for example when an internal grant ends inside a recovery period, and
+/// enqueueing the same identity again would leave the cancelled row hidden.
+async fn reactivate_cancelled_notice(
+    tx: &mut Transaction<'_, Postgres>,
+    intent: &NoticeIntent,
+) -> NoticeResult<()> {
+    let payload = payload_json(&intent.content)?;
+    sqlx::query(
+        "UPDATE cloud_notice_outbox SET status='pending', cancelled_at=NULL, \
+             available_at=due_at, updated_at=now() \
+         WHERE recipient_user_id=$1 AND event_key=$2 AND policy_key=$3 AND channel IN ('in_app','email') \
+           AND status='cancelled' AND delivered_at IS NULL AND due_at=to_timestamp($4) \
+           AND payload=$5::jsonb",
+    )
+    .bind(&intent.recipient_user_id)
+    .bind(&intent.event_key)
+    .bind(&intent.policy_key)
+    .bind(intent.due_at_epoch)
+    .bind(payload)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Return the fixed export-window start and deadline that should identify the durable notice.
