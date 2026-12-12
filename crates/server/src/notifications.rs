@@ -757,6 +757,14 @@ pub async fn reconcile_export_deadline_notice(
         tx.commit().await?;
         return Ok(false);
     }
+    // A grant changes eligibility without a new provider revision. Reject a view built before the
+    // account's current grants, so a delayed reconciliation cannot cancel a newer notice.
+    if crate::internal_coverage::paid_intervals(&mut *tx, recipient_user_id).await?
+        != view.internal_coverage
+    {
+        tx.commit().await?;
+        return Ok(false);
+    }
 
     // Eligibility can cross the export deadline between loading an ExportOnly view and writing
     // its notice. Preserve the existing row for the retention reconciler rather than cancelling
@@ -2383,6 +2391,7 @@ mod tests {
             },
             next_actions: vec!["revoke"],
             payer: Some("personal"),
+            internal_coverage: Vec::new(),
         };
 
         assert_eq!(
@@ -2412,6 +2421,7 @@ mod tests {
             },
             next_actions: vec!["revoke"],
             payer: Some("personal"),
+            internal_coverage: Vec::new(),
         };
 
         assert_eq!(
@@ -2442,6 +2452,7 @@ mod tests {
             },
             next_actions: vec!["revoke"],
             payer: Some("personal"),
+            internal_coverage: Vec::new(),
         };
 
         assert_eq!(

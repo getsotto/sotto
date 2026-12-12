@@ -69,6 +69,10 @@ pub struct EligibilityView {
     pub actions: EligibilityActions,
     pub next_actions: Vec<&'static str>,
     pub payer: Option<&'static str>,
+    /// Internal grant intervals this view was built from. Grants do not change the provider
+    /// revision, so notice reconciliation compares these under its lock to reject a stale view.
+    #[serde(skip)]
+    pub internal_coverage: Vec<crate::cloud_coverage::ConfirmedPaidInterval>,
 }
 
 /// Evaluate the account policy without I/O or a clock. The caller supplies a decision evaluated at
@@ -180,6 +184,7 @@ fn view(
         },
         next_actions,
         payer: input.personal_billing_state.map(|_| "personal"),
+        internal_coverage: Vec::new(),
     }
 }
 
@@ -266,6 +271,7 @@ async fn load_view_in_transaction(
     };
     // Internal grants only add paid time. An unavailable projection stays unavailable, because a
     // grant cannot prove that provider evidence we failed to read is harmless.
+    let used_internal_coverage = internal_intervals.clone();
     let (coverage, coverage_revision) = match loaded_coverage {
         Ok(mut loaded) => {
             loaded.coverage.paid_intervals.extend(internal_intervals);
@@ -294,18 +300,17 @@ async fn load_view_in_transaction(
         Err(error) => return Err(Error::Internal(error.to_string())),
     };
 
-    Ok((
-        evaluate_input(&EligibilityInput {
-            deployment_mode: state.deployment_mode,
-            billing_available: state.billing.as_ref().is_some_and(|billing| {
-                billing.cloud_sales_enabled() && billing.price_catalogue().is_some()
-            }),
-            account_initialized,
-            personal_billing_state: personal.as_ref().map(|account| account.state),
-            coverage,
+    let mut view = evaluate_input(&EligibilityInput {
+        deployment_mode: state.deployment_mode,
+        billing_available: state.billing.as_ref().is_some_and(|billing| {
+            billing.cloud_sales_enabled() && billing.price_catalogue().is_some()
         }),
-        coverage_revision,
-    ))
+        account_initialized,
+        personal_billing_state: personal.as_ref().map(|account| account.state),
+        coverage,
+    });
+    view.internal_coverage = used_internal_coverage;
+    Ok((view, coverage_revision))
 }
 
 pub(crate) async fn load_view_with_authority_requirement(
