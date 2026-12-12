@@ -170,6 +170,145 @@ async fn revoke(pool: &PgPool, grant_id: &str, reason: &str) -> (StatusCode, Val
     .await
 }
 
+// A restored database has no knowledge of revocations made after its snapshot.
+// Use a transaction-local copy so the recovery check sees only this test's inventory.
+async fn restored_grant(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, user_id: &str, days: i32) {
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE cloud_internal_coverage_grants
+             (LIKE public.cloud_internal_coverage_grants INCLUDING ALL) ON COMMIT DROP;
+         CREATE TEMP TABLE internal_coverage_receipts (receipt jsonb NOT NULL) ON COMMIT DROP;",
+    )
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+    // Revoked 35 days ago. The real export window ended five days ago.
+    sqlx::query(
+        "INSERT INTO cloud_internal_coverage_grants
+             (grant_id, beneficiary_id, starts_at, ends_at, duration_days, reason, granted_by)
+         SELECT 'restored', $1, at, at + make_interval(hours => $2 * 24), $2, 'pilot', 'owner'
+         FROM (SELECT now() - interval '60 days' AS at) AS original",
+    )
+    .bind(user_id)
+    .bind(days)
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO internal_coverage_receipts
+         SELECT jsonb_build_object(
+            'grant_id', grant_id, 'beneficiary_id', beneficiary_id,
+            'starts_at', floor(extract(epoch FROM starts_at))::bigint,
+            'ends_at', floor(extract(epoch FROM ends_at))::bigint,
+            'duration_days', duration_days, 'reason', reason, 'granted_by', granted_by,
+            'revoked_at', floor(extract(epoch FROM now() - interval '35 days'))::bigint,
+            'revoked_by', 'owner', 'revoke_reason', 'finished')
+         FROM cloud_internal_coverage_grants",
+    )
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+}
+
+const RECONCILE: &str = include_str!("../../../scripts/reconcile-internal-coverage.sql");
+
+#[tokio::test]
+async fn restore_preserves_the_original_export_cutoff_before_and_after_grant_expiry() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let (user_id, _) = create_user(&pool, "restored-coverage").await;
+    let state = app_state(pool.clone(), None);
+    for (days, stale) in [
+        (45, EligibilityState::ExportOnly),
+        (90, EligibilityState::Paid),
+    ] {
+        let mut tx = pool.begin().await.unwrap();
+        restored_grant(&mut tx, &user_id, days).await;
+        let before = load_view_for_policy_write(&state, &mut tx, &user_id)
+            .await
+            .unwrap();
+        assert_eq!(before.state, stale);
+        for _ in 0..2 {
+            sqlx::raw_sql(RECONCILE).execute(&mut *tx).await.unwrap();
+            let after = load_view_for_policy_write(&state, &mut tx, &user_id)
+                .await
+                .unwrap();
+            assert_eq!(
+                after.state,
+                EligibilityState::Expired,
+                "grant length {days}"
+            );
+        }
+        tx.rollback().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn restore_accepts_real_creation_and_revocation_receipts_without_extending_coverage() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let (user_id, _) = create_user(&pool, "restore-receipts").await;
+    let grant_id = format!("grant-{}", uuid::Uuid::new_v4());
+    let (status, issued) = grant(&pool, &grant_id, &user_id, 30).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE internal_coverage_receipts (receipt jsonb NOT NULL) ON COMMIT DROP;
+         CREATE TEMP TABLE cloud_internal_coverage_grants ON COMMIT DROP AS
+         SELECT * FROM public.cloud_internal_coverage_grants WHERE false;",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO cloud_internal_coverage_grants SELECT * FROM public.cloud_internal_coverage_grants WHERE grant_id = $1")
+        .bind(&grant_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let (status, revoked) = revoke(&pool, &grant_id, "finished").await;
+    assert_eq!(status, StatusCode::OK);
+    for receipt in [issued, revoked] {
+        sqlx::query("TRUNCATE internal_coverage_receipts")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO internal_coverage_receipts VALUES ($1)")
+            .bind(&receipt)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::raw_sql(RECONCILE).execute(&mut *tx).await.unwrap();
+        let recovered: Option<i64> = sqlx::query_scalar(
+            "SELECT floor(extract(epoch FROM revoked_at))::bigint FROM cloud_internal_coverage_grants",
+        ).fetch_one(&mut *tx).await.unwrap();
+        assert_eq!(recovered, receipt["revoked_at"].as_i64());
+    }
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn restore_rejects_incomplete_or_conflicting_grant_receipts() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    for damage in [
+        "DELETE FROM internal_coverage_receipts",
+        "DELETE FROM cloud_internal_coverage_grants",
+        "INSERT INTO internal_coverage_receipts SELECT * FROM internal_coverage_receipts",
+        "UPDATE internal_coverage_receipts SET receipt = receipt - 'revoked_at'",
+        "UPDATE internal_coverage_receipts SET receipt = receipt || '{\"beneficiary_id\":\"other\"}'",
+        "UPDATE cloud_internal_coverage_grants SET revoked_at = now(), revoked_by = 'owner', revoke_reason = 'different'",
+    ] {
+        let mut tx = pool.begin().await.unwrap();
+        restored_grant(&mut tx, "historical", 45).await;
+        sqlx::query(damage).execute(&mut *tx).await.unwrap();
+        let err = sqlx::raw_sql(RECONCILE).execute(&mut *tx).await.expect_err(damage);
+        assert!(err.to_string().contains("coverage receipt"), "{err}");
+        tx.rollback().await.unwrap();
+    }
+}
+
 #[tokio::test]
 async fn grant_routes_require_their_own_configured_token() {
     let Some(pool) = pool_or_skip().await else {
