@@ -1749,6 +1749,8 @@ async fn record_first_provider_attempt(pool: &PgPool, lease: &NoticeLease) -> No
 
 async fn notice_is_current(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<Option<bool>> {
     if lease.kind == "shared_export_deadline" {
+        // An owner or admin with an active internal grant keeps the organisation eligible. Grants
+        // do not cancel the queued episode until the shared scanner's next pass, so check here.
         let current: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM cloud_notice_outbox notice \
              JOIN organizations org ON org.id=notice.scope_id AND org.lifecycle_state='active' \
@@ -1760,7 +1762,12 @@ async fn notice_is_current(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<O
                AND notice.lease_owner=$2 AND notice.lease_expires_at>now() \
                AND notice.policy_key='shared-export-deadline-v1' \
                AND job.state IN ('ready','dry_run') AND job.dry_run=TRUE AND job.purge_enabled=FALSE \
-               AND job.deadline_at>now() AND notice.due_at<=now())",
+               AND job.deadline_at>now() AND notice.due_at<=now() \
+               AND NOT EXISTS (SELECT 1 FROM organization_memberships admin \
+                 JOIN cloud_internal_coverage_grants grant_row ON grant_row.beneficiary_id=admin.user_id \
+                 WHERE admin.org_id=org.id AND admin.role IN ('owner','admin') \
+                   AND grant_row.starts_at<=now() \
+                   AND LEAST(grant_row.ends_at, COALESCE(grant_row.revoked_at, grant_row.ends_at))>now()))",
         )
         .bind(&lease.notice_id)
         .bind(&lease.worker_id)
