@@ -1083,7 +1083,9 @@ pub async fn approve_purge(
             .subject_user_id
             .as_deref()
             .ok_or(RetentionError::Held("retention owner is missing"))?;
-        let now: i64 = sqlx::query_scalar("SELECT extract(epoch FROM now())::bigint")
+        // Sample the clock after the owner lock. now() is the transaction start, which can precede
+        // a grant that committed while this transaction waited for its locks.
+        let now: i64 = sqlx::query_scalar("SELECT extract(epoch FROM clock_timestamp())::bigint")
             .fetch_one(&mut *tx)
             .await?;
         let authority = match crate::cloud_coverage_authority::load_current_in_transaction(
@@ -1120,6 +1122,7 @@ pub async fn approve_purge(
             coverage_revision,
             notice_available,
             owner_exists,
+            now,
         )
         .await?
         {
@@ -1582,26 +1585,27 @@ async fn run_once_with_scope(
     if matches!(mode, RetentionMode::DryRun | RetentionMode::Purge)
         && lease.scope_kind == ScopeKind::Personal.as_str()
     {
+        // Sample the clock after the owner lock. now() is the transaction start, which can precede
+        // a grant that committed while this transaction waited for its locks.
+        let now_epoch: i64 =
+            sqlx::query_scalar("SELECT extract(epoch FROM clock_timestamp())::bigint")
+                .fetch_one(&mut *tx)
+                .await?;
         let authority_snapshot = match lease.subject_user_id.as_deref() {
-            Some(subject) => {
-                let now_epoch: i64 = sqlx::query_scalar("SELECT extract(epoch FROM now())::bigint")
-                    .fetch_one(&mut *tx)
-                    .await?;
-                Some(
-                    match crate::cloud_coverage_authority::load_current_in_transaction(
-                        &mut tx, subject, now_epoch,
-                    )
-                    .await
-                    {
-                        Ok(state) => state,
-                        Err(crate::cloud_coverage_authority::AuthorityError::Database(error))
-                        | Err(crate::cloud_coverage_authority::AuthorityError::Store(
-                            StoreError::Database(error),
-                        )) => return Err(RetentionError::Database(error)),
-                        Err(_) => crate::cloud_coverage_authority::AuthorityState::Stale,
-                    },
+            Some(subject) => Some(
+                match crate::cloud_coverage_authority::load_current_in_transaction(
+                    &mut tx, subject, now_epoch,
                 )
-            }
+                .await
+                {
+                    Ok(state) => state,
+                    Err(crate::cloud_coverage_authority::AuthorityError::Database(error))
+                    | Err(crate::cloud_coverage_authority::AuthorityError::Store(
+                        StoreError::Database(error),
+                    )) => return Err(RetentionError::Database(error)),
+                    Err(_) => crate::cloud_coverage_authority::AuthorityState::Stale,
+                },
+            ),
             None => None,
         };
         if let Some(reason) = validate_dry_run_evidence(
@@ -1611,6 +1615,7 @@ async fn run_once_with_scope(
             locked_coverage_revision,
             notice_available,
             owner_exists,
+            now_epoch,
         )
         .await?
         {
@@ -2481,6 +2486,7 @@ async fn validate_dry_run_evidence(
     locked_coverage_revision: Option<i64>,
     notice_available: bool,
     owner_exists: bool,
+    now_epoch: i64,
 ) -> RetentionResult<Option<&'static str>> {
     if lease.scope_kind != ScopeKind::Personal.as_str() {
         return Ok(Some("unsupported_scope"));
@@ -2508,11 +2514,9 @@ async fn validate_dry_run_evidence(
     {
         return Ok(Some("coverage_revision_changed"));
     }
-    let now_epoch: i64 = sqlx::query_scalar("SELECT extract(epoch from now())::bigint")
-        .fetch_one(&mut **tx)
-        .await?;
     // Internal grants postpone expiry without changing the provider revision. Callers hold the
-    // owner row FOR UPDATE, which blocks a new grant until this transaction ends.
+    // owner row FOR UPDATE, which blocks a new grant until this transaction ends, and sample
+    // now_epoch after taking that lock.
     coverage
         .coverage
         .paid_intervals
@@ -2703,7 +2707,9 @@ async fn validate_shared_dry_run(
     if !reachable {
         return Ok(Some("no_verified_owner_contact"));
     }
-    let now: i64 = sqlx::query_scalar("SELECT extract(epoch FROM now())::bigint")
+    // Callers lock every owner and admin first. Sample the clock afterwards, because now() is the
+    // transaction start and can precede a grant that committed while the locks were awaited.
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch FROM clock_timestamp())::bigint")
         .fetch_one(&mut **tx)
         .await?;
     let mut latest_loss = None;
