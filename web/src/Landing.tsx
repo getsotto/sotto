@@ -64,8 +64,9 @@ export function Landing({
           installers verify the archive&rsquo;s SHA-256 checksum and, when <code>cosign</code> is
           installed, its Sigstore signature. Read the{" "}
           <a href={`${REPO}/blob/main/install.sh`}>shell installer</a> or the{" "}
-          <a href={`${REPO}/blob/main/install.ps1`}>PowerShell installer</a>, or download a tarball
-          from <a href={`${REPO}/releases`}>releases</a>.
+          <a href={`${REPO}/blob/main/install.ps1`}>PowerShell installer</a>. For manual installation,
+          download the ZIP for Windows or the .tar.gz for macOS and Linux from{" "}
+          <a href={`${REPO}/releases`}>releases</a>.
         </p>
       </section>
 
