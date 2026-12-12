@@ -92,6 +92,7 @@ export function VaultView({
   const [envs, setEnvs] = useState<NamedEnv[] | null>(null);
   const [openEnv, setOpenEnv] = useState<OpenEnv | null>(null);
   const [loadingEnvId, setLoadingEnvId] = useState<string | null>(null);
+  const [loadingProjectId, setLoadingProjectId] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Revealed | null>(null);
   const [copyBusy, setCopyBusy] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
@@ -195,6 +196,7 @@ export function VaultView({
     setError(null);
     setNotice(null);
     setActiveProject(np);
+    setLoadingProjectId(np.project.id);
     setEnvs(null);
     setOpenEnv(null);
     setRevealed(null);
@@ -219,6 +221,10 @@ export function VaultView({
         return;
       }
       setError(message(e));
+    } finally {
+      if (load === projectLoad.current) {
+        setLoadingProjectId(null);
+      }
     }
   }
 
@@ -588,6 +594,7 @@ export function VaultView({
                 <button
                   onClick={() => void selectProject(p)}
                   aria-current={activeProject?.project.id === p.project.id ? "true" : undefined}
+                  aria-busy={loadingProjectId === p.project.id ? "true" : undefined}
                 >
                   {p.name}
                   <span className="meta">{p.project.orgId !== null ? "org" : "personal"}</span>
@@ -619,6 +626,13 @@ export function VaultView({
               ))}
             </ul>
           )}
+        </section>
+      )}
+
+      {!destination && loadingProjectId !== null && (
+        <section aria-busy="true">
+          <h2>Environments</h2>
+          <p role="status" aria-live="polite" className="muted">Loading environments…</p>
         </section>
       )}
 
