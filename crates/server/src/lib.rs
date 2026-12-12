@@ -113,6 +113,7 @@ pub mod error;
 #[doc(hidden)]
 pub mod export;
 pub mod health;
+pub mod internal_coverage;
 pub mod machine;
 #[doc(hidden)]
 pub mod notifications;
@@ -196,6 +197,11 @@ pub fn app(state: AppState) -> Router {
     } else {
         Router::new()
     };
+    let internal_coverage_ops = if state.internal_coverage_operator_token.is_some() {
+        internal_coverage::router()
+    } else {
+        Router::new()
+    };
     let cloud_notice_ops = if state.cloud_retention_operator_token.is_some() {
         notifications::operator_router()
     } else {
@@ -217,6 +223,7 @@ pub fn app(state: AppState) -> Router {
         .merge(cloud_retention_ops)
         .merge(cloud_retention_purge_ops)
         .merge(cloud_notice_ops)
+        .merge(internal_coverage_ops)
         .merge(if state.billing_transfer_operator_token.is_some() {
             founding_price_notices::operator_router()
         } else {

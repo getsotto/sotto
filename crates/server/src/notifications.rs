@@ -757,6 +757,14 @@ pub async fn reconcile_export_deadline_notice(
         tx.commit().await?;
         return Ok(false);
     }
+    // A grant changes eligibility without a new provider revision. Reject a view built before the
+    // account's current grants, so a delayed reconciliation cannot cancel a newer notice.
+    if crate::internal_coverage::paid_intervals(&mut *tx, recipient_user_id).await?
+        != view.internal_coverage
+    {
+        tx.commit().await?;
+        return Ok(false);
+    }
 
     // Eligibility can cross the export deadline between loading an ExportOnly view and writing
     // its notice. Preserve the existing row for the retention reconciler rather than cancelling
@@ -853,29 +861,41 @@ pub async fn reconcile_export_deadline_notice(
     .await?;
 
     if let Some(intent) = intent {
-        let payload = payload_json(&intent.content)?;
-        sqlx::query(
-            "UPDATE cloud_notice_outbox SET status='pending', cancelled_at=NULL, \
-                 available_at=due_at, updated_at=now() \
-             WHERE recipient_user_id=$1 AND event_key=$2 AND policy_key=$3 AND channel IN ('in_app','email') \
-               AND status='cancelled' AND delivered_at IS NULL AND due_at=to_timestamp($4) \
-               AND payload=$5::jsonb",
-        )
-        .bind(recipient_user_id)
-        .bind(&intent.event_key)
-        .bind(EXPORT_DEADLINE_POLICY_KEY)
-        .bind(intent.due_at_epoch)
-        .bind(payload)
-        .execute(&mut *tx)
-        .await?;
+        reactivate_cancelled_notice(&mut tx, &intent).await?;
         enqueue_in_tx(&mut tx, &intent).await?;
     }
     if let Some(intent) = recovery_end_intent {
+        reactivate_cancelled_notice(&mut tx, &intent).await?;
         enqueue_in_tx(&mut tx, &intent).await?;
     }
 
     tx.commit().await?;
     Ok(true)
+}
+
+/// Restore an undelivered notice that an earlier reconciliation cancelled. Coverage can return to
+/// the same boundary, for example when an internal grant ends inside a recovery period, and
+/// enqueueing the same identity again would leave the cancelled row hidden.
+async fn reactivate_cancelled_notice(
+    tx: &mut Transaction<'_, Postgres>,
+    intent: &NoticeIntent,
+) -> NoticeResult<()> {
+    let payload = payload_json(&intent.content)?;
+    sqlx::query(
+        "UPDATE cloud_notice_outbox SET status='pending', cancelled_at=NULL, \
+             available_at=due_at, updated_at=now() \
+         WHERE recipient_user_id=$1 AND event_key=$2 AND policy_key=$3 AND channel IN ('in_app','email') \
+           AND status='cancelled' AND delivered_at IS NULL AND due_at=to_timestamp($4) \
+           AND payload=$5::jsonb",
+    )
+    .bind(&intent.recipient_user_id)
+    .bind(&intent.event_key)
+    .bind(&intent.policy_key)
+    .bind(intent.due_at_epoch)
+    .bind(payload)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Return the fixed export-window start and deadline that should identify the durable notice.
@@ -1729,6 +1749,8 @@ async fn record_first_provider_attempt(pool: &PgPool, lease: &NoticeLease) -> No
 
 async fn notice_is_current(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<Option<bool>> {
     if lease.kind == "shared_export_deadline" {
+        // An owner or admin with an active internal grant keeps the organisation eligible. Grants
+        // do not cancel the queued episode until the shared scanner's next pass, so check here.
         let current: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM cloud_notice_outbox notice \
              JOIN organizations org ON org.id=notice.scope_id AND org.lifecycle_state='active' \
@@ -1740,7 +1762,12 @@ async fn notice_is_current(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<O
                AND notice.lease_owner=$2 AND notice.lease_expires_at>now() \
                AND notice.policy_key='shared-export-deadline-v1' \
                AND job.state IN ('ready','dry_run') AND job.dry_run=TRUE AND job.purge_enabled=FALSE \
-               AND job.deadline_at>now() AND notice.due_at<=now())",
+               AND job.deadline_at>now() AND notice.due_at<=now() \
+               AND NOT EXISTS (SELECT 1 FROM organization_memberships admin \
+                 JOIN cloud_internal_coverage_grants grant_row ON grant_row.beneficiary_id=admin.user_id \
+                 WHERE admin.org_id=org.id AND admin.role IN ('owner','admin') \
+                   AND grant_row.starts_at<=now() \
+                   AND LEAST(grant_row.ends_at, COALESCE(grant_row.revoked_at, grant_row.ends_at))>now()))",
         )
         .bind(&lease.notice_id)
         .bind(&lease.worker_id)
@@ -1966,12 +1993,18 @@ async fn notice_is_current(pool: &PgPool, lease: &NoticeLease) -> NoticeResult<O
         let authority =
             crate::cloud_coverage_authority::load_current(pool, &lease.recipient_user_id, now)
                 .await;
-        let Ok(crate::cloud_coverage_authority::AuthorityState::Current { loaded, .. }) = authority
+        let Ok(crate::cloud_coverage_authority::AuthorityState::Current { mut loaded, .. }) =
+            authority
         else {
             // Missing or stale authority cannot prove that a recovery or export boundary still
             // applies. Keep the message retryable instead of treating uncertainty as expiry.
             return Ok(None);
         };
+        // Eligibility queues these notices from provider coverage merged with internal grants, so
+        // a grant-extended deadline is current and an earlier provider-only one is not.
+        loaded.coverage.paid_intervals.extend(
+            crate::internal_coverage::paid_intervals(pool, &lease.recipient_user_id).await?,
+        );
         let Ok(decision) = crate::cloud_coverage::evaluate(&loaded.coverage, now) else {
             return Ok(None);
         };
@@ -2365,6 +2398,7 @@ mod tests {
             },
             next_actions: vec!["revoke"],
             payer: Some("personal"),
+            internal_coverage: Vec::new(),
         };
 
         assert_eq!(
@@ -2394,6 +2428,7 @@ mod tests {
             },
             next_actions: vec!["revoke"],
             payer: Some("personal"),
+            internal_coverage: Vec::new(),
         };
 
         assert_eq!(
@@ -2424,6 +2459,7 @@ mod tests {
             },
             next_actions: vec!["revoke"],
             payer: Some("personal"),
+            internal_coverage: Vec::new(),
         };
 
         assert_eq!(

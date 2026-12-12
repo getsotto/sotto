@@ -1,0 +1,440 @@
+//! Operator-issued internal coverage grants through the real router and a disposable local
+//! Postgres. Gated by `SOTTO_RUN_DB_TESTS=1` like the other database tests.
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use serde_json::{json, Value};
+use sotto_server::auth::session;
+use sotto_server::cloud_coverage::ConfirmedPaidInterval;
+use sotto_server::cloud_coverage_store::{publish, CoverageProjection, UnavailableReason};
+use sotto_server::config::{DeploymentMode, DEFAULT_ORGANISATION_DELETION_RETENTION_DAYS};
+use sotto_server::db;
+use sotto_server::person_eligibility::{load_view_for_policy_write, EligibilityState};
+use sotto_server::state::AppState;
+use sqlx::postgres::PgConnectOptions;
+use sqlx::PgPool;
+use std::str::FromStr;
+use std::time::Duration;
+use tower::ServiceExt;
+
+const OPERATOR_TOKEN: &str = "internal-coverage-operator-token-for-tests";
+
+async fn pool_or_skip() -> Option<PgPool> {
+    if std::env::var("SOTTO_RUN_DB_TESTS").as_deref() != Ok("1") {
+        eprintln!("skipping: SOTTO_RUN_DB_TESTS=1 not set");
+        return None;
+    }
+    let database_url = std::env::var("DATABASE_URL").ok()?;
+    let options = PgConnectOptions::from_str(&database_url).expect("parse DATABASE_URL");
+    assert!(
+        matches!(options.get_host(), "localhost" | "127.0.0.1" | "::1"),
+        "refusing to run destructive DB tests against non-local host: {}",
+        options.get_host()
+    );
+    let pool = db::connect(&database_url).await.expect("connect");
+    db::migrate(&pool).await.expect("migrate");
+    Some(pool)
+}
+
+fn app(pool: PgPool, operator_token: Option<&str>) -> axum::Router {
+    sotto_server::app(app_state(pool, operator_token))
+}
+
+fn app_state(pool: PgPool, operator_token: Option<&str>) -> AppState {
+    AppState {
+        pool,
+        deployment_mode: DeploymentMode::Cloud,
+        oauth: None,
+        oauth_config: None,
+        billing: None,
+        telemetry_ingest: false,
+        contact_verification: None,
+        cloud_notice_dispatch_enabled: false,
+        resend_webhook_secret: None,
+        organisation_deletion_enabled: false,
+        organisation_deletion_retention_days: DEFAULT_ORGANISATION_DELETION_RETENTION_DAYS,
+        organisation_deletion_metrics_token: None,
+        cloud_operations_metrics_token: None,
+        cloud_coverage_repair_token: None,
+        internal_coverage_operator_token: operator_token.map(str::to_owned),
+        provider_refresh_ingest_enabled: false,
+        provider_refresh_worker_enabled: false,
+        provider_refresh_reconciliation_enabled: false,
+        provider_authority_revalidation_enabled: false,
+        cloud_sales_enabled: false,
+        founding_schedule_worker_enabled: false,
+        founding_price_notices_enabled: false,
+        billing_recovery_worker_enabled: false,
+        sponsored_billing_recovery_worker_enabled: false,
+        organisation_deletion_operator_token: None,
+        billing_transfer_operator_token: None,
+        cloud_action_enforcement_enabled: false,
+        cloud_coverage_authority_enforcement_enabled: false,
+        cloud_coverage_authority_shadow_enabled: false,
+        machine_eligibility_enforcement_enabled: false,
+        billing_transfers_enabled: false,
+        billing_transfer_execution_enabled: false,
+        billing_transfer_setup_enabled: false,
+        cloud_retention_dry_run_enabled: false,
+        cloud_shared_retention_dry_run_enabled: false,
+        cloud_retention_operator_token: None,
+        cloud_retention_purge_enabled: false,
+        cloud_retention_destructive_token: None,
+        cloud_retention_evidence_hmac_key: None,
+        cloud_retention_build_sha: None,
+    }
+}
+
+async fn send(
+    router: axum::Router,
+    method: &str,
+    uri: &str,
+    bearer: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut request = Request::builder().method(method).uri(uri);
+    if let Some(bearer) = bearer {
+        request = request.header("authorization", format!("Bearer {bearer}"));
+    }
+    let body = match body {
+        Some(body) => {
+            request = request.header("content-type", "application/json");
+            Body::from(body.to_string())
+        }
+        None => Body::empty(),
+    };
+    let response = router
+        .oneshot(request.body(body).expect("request"))
+        .await
+        .expect("response");
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body");
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn create_user(pool: &PgPool, label: &str) -> (String, String) {
+    let user_id = format!("{label}-{}", uuid::Uuid::new_v4());
+    sqlx::query("INSERT INTO users (id, oauth_provider, oauth_subject) VALUES ($1, 'github', $1)")
+        .bind(&user_id)
+        .execute(pool)
+        .await
+        .expect("insert user");
+    let token = session::issue(pool, &user_id).await.expect("issue session");
+    (user_id, token)
+}
+
+async fn eligibility(pool: &PgPool, session_token: &str) -> Value {
+    let (status, view) = send(
+        app(pool.clone(), None),
+        "GET",
+        "/account/eligibility",
+        Some(session_token),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "eligibility response: {view}");
+    view
+}
+
+async fn grant(pool: &PgPool, grant_id: &str, user_id: &str, days: i32) -> (StatusCode, Value) {
+    send(
+        app(pool.clone(), Some(OPERATOR_TOKEN)),
+        "POST",
+        "/ops/cloud/internal-coverage-grants",
+        Some(OPERATOR_TOKEN),
+        Some(json!({
+            "grant_id": grant_id,
+            "beneficiary_id": user_id,
+            "duration_days": days,
+            "reason": "Access pilot walkthrough",
+            "operator": "release owner",
+        })),
+    )
+    .await
+}
+
+async fn revoke(pool: &PgPool, grant_id: &str, reason: &str) -> (StatusCode, Value) {
+    send(
+        app(pool.clone(), Some(OPERATOR_TOKEN)),
+        "POST",
+        &format!("/ops/cloud/internal-coverage-grants/{grant_id}/revoke"),
+        Some(OPERATOR_TOKEN),
+        Some(json!({ "reason": reason, "operator": "release owner" })),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn grant_routes_require_their_own_configured_token() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let uri = "/ops/cloud/internal-coverage-grants?beneficiary_id=anyone";
+    let (unmounted, _) = send(
+        app(pool.clone(), None),
+        "GET",
+        uri,
+        Some(OPERATOR_TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(unmounted, StatusCode::NOT_FOUND);
+    let configured = app(pool.clone(), Some(OPERATOR_TOKEN));
+    let (missing, _) = send(configured.clone(), "GET", uri, None, None).await;
+    assert_eq!(missing, StatusCode::UNAUTHORIZED);
+    let (wrong, _) = send(
+        configured.clone(),
+        "GET",
+        uri,
+        Some("not-the-operator-token"),
+        None,
+    )
+    .await;
+    assert_eq!(wrong, StatusCode::UNAUTHORIZED);
+    let (allowed, body) = send(configured, "GET", uri, Some(OPERATOR_TOKEN), None).await;
+    assert_eq!(allowed, StatusCode::OK);
+    assert_eq!(body["grants"], json!([]));
+}
+
+#[tokio::test]
+async fn a_grant_makes_a_free_account_paid_and_revocation_starts_its_export_window() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let (user_id, session_token) = create_user(&pool, "internal-grant").await;
+    assert_eq!(eligibility(&pool, &session_token).await["state"], "free");
+
+    let grant_id = format!("grant-{}", uuid::Uuid::new_v4());
+    let (created, first) = grant(&pool, &grant_id, &user_id, 30).await;
+    assert_eq!(created, StatusCode::CREATED, "{first}");
+    assert_eq!(
+        first["ends_at"].as_i64().unwrap() - first["starts_at"].as_i64().unwrap(),
+        30 * 86_400
+    );
+
+    let paid = eligibility(&pool, &session_token).await;
+    assert_eq!(paid["state"], "paid");
+    assert_eq!(paid["paid_through_epoch"], first["ends_at"]);
+    assert_eq!(paid["payer"], Value::Null);
+
+    // A retried request returns the original grant, including its fixed start time.
+    let (replayed, replay) = grant(&pool, &grant_id, &user_id, 30).await;
+    assert_eq!(replayed, StatusCode::OK);
+    assert_eq!(replay, first);
+    let (conflict, _) = grant(&pool, &grant_id, &user_id, 31).await;
+    assert_eq!(conflict, StatusCode::CONFLICT);
+    // Reusing the grant_id for an unknown account is still a conflict with the original grant.
+    let (reused, _) = grant(&pool, &grant_id, "no-such-user", 30).await;
+    assert_eq!(reused, StatusCode::CONFLICT);
+
+    let (revoked_status, revoked) = revoke(&pool, &grant_id, "walkthrough finished").await;
+    assert_eq!(revoked_status, StatusCode::OK);
+    assert!(revoked["revoked_at"].as_i64().is_some());
+    let (again_status, again) = revoke(&pool, &grant_id, "second attempt").await;
+    assert_eq!(again_status, StatusCode::OK);
+    assert_eq!(
+        again, revoked,
+        "a repeated revocation keeps the original record"
+    );
+
+    // Even a grant revoked within a second of starting leaves the account in its export window
+    // once its minimum one second of paid time has passed.
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    assert_eq!(
+        eligibility(&pool, &session_token).await["state"],
+        "export_only"
+    );
+}
+
+#[tokio::test]
+async fn grants_reject_unknown_accounts_and_out_of_range_durations() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let (unknown, _) = grant(
+        &pool,
+        &format!("grant-{}", uuid::Uuid::new_v4()),
+        "no-such-user",
+        30,
+    )
+    .await;
+    assert_eq!(unknown, StatusCode::NOT_FOUND);
+    let (user_id, _) = create_user(&pool, "internal-grant-range").await;
+    for days in [0, 91] {
+        let (status, _) = grant(
+            &pool,
+            &format!("grant-{}", uuid::Uuid::new_v4()),
+            &user_id,
+            days,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "duration {days}");
+    }
+}
+
+#[tokio::test]
+async fn a_grant_extends_lapsed_provider_coverage() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let (user_id, session_token) = create_user(&pool, "internal-grant-lapsed").await;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let mut tx = pool.begin().await.unwrap();
+    publish(
+        &mut tx,
+        &user_id,
+        None,
+        "lapsed-provider-coverage",
+        "test evidence",
+        &CoverageProjection::Complete {
+            paid_intervals: vec![ConfirmedPaidInterval {
+                coverage_id: "provider-interval".into(),
+                source_id: "provider-source".into(),
+                starts_at: now - 90 * 86_400,
+                paid_until: now - 60 * 86_400,
+                failed_renewal_id: None,
+            }],
+        },
+    )
+    .await
+    .expect("publish lapsed provider coverage");
+    tx.commit().await.unwrap();
+    assert_eq!(eligibility(&pool, &session_token).await["state"], "expired");
+
+    let (created, _) = grant(
+        &pool,
+        &format!("grant-{}", uuid::Uuid::new_v4()),
+        &user_id,
+        7,
+    )
+    .await;
+    assert_eq!(created, StatusCode::CREATED);
+    assert_eq!(eligibility(&pool, &session_token).await["state"], "paid");
+}
+
+#[tokio::test]
+async fn unavailable_provider_coverage_is_not_overridden_by_a_grant() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let (user_id, session_token) = create_user(&pool, "internal-grant-unavailable").await;
+    let mut tx = pool.begin().await.unwrap();
+    publish(
+        &mut tx,
+        &user_id,
+        None,
+        "unavailable-provider-coverage",
+        "test evidence",
+        &CoverageProjection::Unavailable {
+            reason: UnavailableReason::NeedsReconciliation,
+        },
+    )
+    .await
+    .expect("publish unavailable provider coverage");
+    tx.commit().await.unwrap();
+
+    let (created, _) = grant(
+        &pool,
+        &format!("grant-{}", uuid::Uuid::new_v4()),
+        &user_id,
+        30,
+    )
+    .await;
+    assert_eq!(created, StatusCode::CREATED);
+    assert_eq!(
+        eligibility(&pool, &session_token).await["state"],
+        "unavailable"
+    );
+}
+
+#[tokio::test]
+async fn revocation_waits_for_an_owner_write_the_grant_allowed() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let (user_id, _) = create_user(&pool, "internal-grant-policy-write").await;
+    let grant_id = format!("grant-{}", uuid::Uuid::new_v4());
+    let (created, _) = grant(&pool, &grant_id, &user_id, 30).await;
+    assert_eq!(created, StatusCode::CREATED);
+
+    let state = app_state(pool.clone(), None);
+    let mut owner_write = pool.begin().await.unwrap();
+    let view = load_view_for_policy_write(&state, &mut owner_write, &user_id)
+        .await
+        .expect("load the owner write decision");
+    assert_eq!(view.state, EligibilityState::Paid);
+
+    let revoke_pool = pool.clone();
+    let revoke_grant_id = grant_id.clone();
+    let mut revocation = tokio::spawn(async move {
+        revoke(&revoke_pool, &revoke_grant_id, "walkthrough finished").await
+    });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), &mut revocation)
+            .await
+            .is_err(),
+        "revocation must wait for the owner write that the grant allowed"
+    );
+    owner_write.commit().await.unwrap();
+    let (status, revoked) = revocation.await.unwrap();
+    assert_eq!(status, StatusCode::OK);
+    assert!(revoked["revoked_at"].as_i64().is_some());
+}
+
+#[tokio::test]
+async fn a_grant_revoked_in_the_second_it_began_still_opens_an_export_window() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let (user_id, session_token) = create_user(&pool, "internal-grant-instant").await;
+    sqlx::query(
+        "INSERT INTO cloud_internal_coverage_grants \
+         (grant_id, beneficiary_id, starts_at, ends_at, duration_days, reason, granted_by, \
+          revoked_at, revoked_by, revoke_reason) \
+         SELECT $1, $2, instant, instant + make_interval(days => 30), 30, 'test', 'test', \
+                instant, 'test', 'issued by mistake' \
+         FROM (SELECT date_trunc('second', now()) - interval '2 seconds' AS instant) AS boundary",
+    )
+    .bind(format!("grant-{}", uuid::Uuid::new_v4()))
+    .bind(&user_id)
+    .execute(&pool)
+    .await
+    .expect("insert a grant revoked as it began");
+    assert_eq!(
+        eligibility(&pool, &session_token).await["state"],
+        "export_only"
+    );
+}
+
+#[tokio::test]
+async fn a_deleted_account_keeps_its_grant_id_reserved() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let (deleted_user, _) = create_user(&pool, "internal-grant-deleted").await;
+    let (other_user, _) = create_user(&pool, "internal-grant-successor").await;
+    let grant_id = format!("grant-{}", uuid::Uuid::new_v4());
+    let (created, _) = grant(&pool, &grant_id, &deleted_user, 30).await;
+    assert_eq!(created, StatusCode::CREATED);
+    sqlx::query("DELETE FROM sessions WHERE user_id = $1")
+        .bind(&deleted_user)
+        .execute(&pool)
+        .await
+        .expect("remove sessions");
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(&deleted_user)
+        .execute(&pool)
+        .await
+        .expect("delete account");
+
+    let (reused, _) = grant(&pool, &grant_id, &other_user, 30).await;
+    assert_eq!(reused, StatusCode::CONFLICT);
+}

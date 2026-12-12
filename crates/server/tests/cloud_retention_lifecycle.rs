@@ -59,6 +59,7 @@ fn state(pool: PgPool) -> AppState {
         organisation_deletion_metrics_token: None,
         cloud_operations_metrics_token: None,
         cloud_coverage_repair_token: None,
+        internal_coverage_operator_token: None,
         provider_refresh_ingest_enabled: false,
         provider_refresh_worker_enabled: false,
         provider_refresh_reconciliation_enabled: false,
@@ -370,6 +371,22 @@ async fn seed_notice(pool: &PgPool, user_id: &str, start: i64, deadline: i64, cr
     .execute(pool)
     .await
     .expect("seed timely in-app notice");
+}
+
+async fn seed_internal_grant(pool: &PgPool, user_id: &str, starts_at: i64, duration_days: i32) {
+    sqlx::query(
+        "INSERT INTO cloud_internal_coverage_grants \
+         (grant_id,beneficiary_id,starts_at,ends_at,duration_days,reason,granted_by) \
+         VALUES($1,$2,to_timestamp($3),to_timestamp($3)+make_interval(days => $4),$4, \
+                'retention test','retention test')",
+    )
+    .bind(format!("grant-{}", uuid::Uuid::new_v4()))
+    .bind(user_id)
+    .bind(starts_at)
+    .bind(duration_days)
+    .execute(pool)
+    .await
+    .expect("seed internal coverage grant");
 }
 
 async fn cleanup(pool: &PgPool, user_id: &str, organisation_id: &str) {
@@ -3055,4 +3072,412 @@ async fn shared_retention_holds_orphans_transfers_and_unproven_admin_eligibility
     cleanup(&pool, &transfer_actor, &transfer_org).await;
     cleanup(&pool, &transfer_beneficiary, &transfer_org).await;
     cleanup(&pool, &unknown_admin, &transfer_org).await;
+}
+
+#[tokio::test]
+async fn a_new_internal_grant_holds_a_prepared_expiry_episode() {
+    let _guard = test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let user_id = format!("retention-grant-user-{}", uuid::Uuid::new_v4());
+    let organisation_id = format!("retention-grant-org-{}", uuid::Uuid::new_v4());
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch from now())::bigint")
+        .fetch_one(&pool)
+        .await
+        .expect("read database time");
+    cleanup(&pool, &user_id, &organisation_id).await;
+    seed_user(&pool, &user_id).await;
+    let (start, deadline) = seed_expired_projection(&pool, &user_id, now).await;
+    seed_notice(&pool, &user_id, start, deadline, start - 60).await;
+    let state = state(pool.clone());
+    sotto_server::cloud_retention_lifecycle::reconcile_user(&state, &user_id)
+        .await
+        .expect("enqueue expired episode");
+    let job_id: String = sqlx::query_scalar(
+        "SELECT job_id FROM cloud_retention_jobs WHERE scope_key=$1 AND scope_kind='personal'",
+    )
+    .bind(&user_id)
+    .fetch_one(&pool)
+    .await
+    .expect("load queued job");
+
+    // The grant leaves the provider revision unchanged, so only the merged coverage can stop it.
+    seed_internal_grant(&pool, &user_id, now - 60, 30).await;
+    let run = sotto_server::retention::run_dry_run_once(&pool, "retention-grant-worker")
+        .await
+        .expect("recheck candidate against the grant")
+        .expect("candidate claimed");
+    assert_eq!(run.state.as_str(), "held");
+    let hold: Option<String> =
+        sqlx::query_scalar("SELECT hold_code FROM cloud_retention_jobs WHERE job_id=$1")
+            .bind(&job_id)
+            .fetch_one(&pool)
+            .await
+            .expect("read grant hold");
+    assert_eq!(hold.as_deref(), Some("coverage_episode_changed"));
+    cleanup(&pool, &user_id, &organisation_id).await;
+}
+
+#[tokio::test]
+async fn a_grant_extended_export_deadline_passes_the_final_retention_check() {
+    let _guard = test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let user_id = format!("retention-grant-deadline-user-{}", uuid::Uuid::new_v4());
+    let organisation_id = format!("retention-grant-deadline-org-{}", uuid::Uuid::new_v4());
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch from now())::bigint")
+        .fetch_one(&pool)
+        .await
+        .expect("read database time");
+    cleanup(&pool, &user_id, &organisation_id).await;
+    seed_user(&pool, &user_id).await;
+    let provider_until = now - EXPORT_WINDOW_SECONDS - 2 * 86_400 - 120;
+    seed_coverage_until(&pool, &user_id, provider_until, now, "grant-extended").await;
+    seed_internal_grant(&pool, &user_id, provider_until, 1).await;
+    let start = provider_until + 86_400;
+    let deadline = start + EXPORT_WINDOW_SECONDS;
+    seed_notice(&pool, &user_id, start, deadline, start - 60).await;
+    let state = state(pool.clone());
+    sotto_server::cloud_retention_lifecycle::reconcile_user(&state, &user_id)
+        .await
+        .expect("enqueue the grant-extended episode");
+    let queued_deadline: i64 = sqlx::query_scalar(
+        "SELECT extract(epoch FROM deadline_at)::bigint FROM cloud_retention_jobs \
+         WHERE scope_key=$1 AND scope_kind='personal'",
+    )
+    .bind(&user_id)
+    .fetch_one(&pool)
+    .await
+    .expect("load queued job");
+    assert_eq!(queued_deadline, deadline);
+
+    let run = sotto_server::retention::run_dry_run_once(&pool, "retention-grant-deadline-worker")
+        .await
+        .expect("run the dry run")
+        .expect("candidate claimed");
+    assert_eq!(run.state.as_str(), "dry_run");
+    cleanup(&pool, &user_id, &organisation_id).await;
+}
+
+#[tokio::test]
+async fn an_internal_grant_keeps_a_lapsed_admin_eligible_for_shared_retention() {
+    let _guard = test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let suffix = uuid::Uuid::new_v4();
+    let organisation_id = format!("~shared-retention-grant-{suffix}");
+    let admin = format!("shared-retention-grant-admin-{suffix}");
+    let app = state(pool.clone());
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch from now())::bigint")
+        .fetch_one(&pool)
+        .await
+        .expect("read database time");
+    cleanup(&pool, &admin, &organisation_id).await;
+    seed_user(&pool, &admin).await;
+    seed_expired_projection(&pool, &admin, now).await;
+    sqlx::query("INSERT INTO organizations(id,enc_name) VALUES($1,decode('01','hex'))")
+        .bind(&organisation_id)
+        .execute(&pool)
+        .await
+        .expect("seed organisation");
+    sqlx::query("INSERT INTO organization_memberships(org_id,user_id,role) VALUES($1,$2,'owner')")
+        .bind(&organisation_id)
+        .bind(&admin)
+        .execute(&pool)
+        .await
+        .expect("seed the lapsed owner");
+    scan_shared_organisation_until_job(&app, &organisation_id).await;
+
+    seed_internal_grant(&pool, &admin, now - 60, 30).await;
+    scan_shared_organisation(&app, &organisation_id).await;
+    let (state, hold): (String, Option<String>) = sqlx::query_as(
+        "SELECT state,hold_code FROM cloud_retention_jobs \
+         WHERE organisation_id=$1 AND scope_kind='shared_organisation'",
+    )
+    .bind(&organisation_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read shared candidate");
+    assert_eq!(state, "cancelled");
+    assert_eq!(hold.as_deref(), Some("owner_admin_still_eligible"));
+
+    sqlx::query("DELETE FROM cloud_retention_jobs WHERE organisation_id=$1")
+        .bind(&organisation_id)
+        .execute(&pool)
+        .await
+        .expect("remove shared retention jobs");
+    sqlx::query("DELETE FROM cloud_notice_outbox WHERE scope_id=$1")
+        .bind(&organisation_id)
+        .execute(&pool)
+        .await
+        .expect("remove shared notices");
+    sqlx::query("DELETE FROM organizations WHERE id=$1")
+        .bind(&organisation_id)
+        .execute(&pool)
+        .await
+        .expect("remove organisation");
+    cleanup(&pool, &admin, &organisation_id).await;
+}
+
+struct AcceptingSender;
+
+#[async_trait::async_trait]
+impl sotto_server::notifications::NoticeSender for AcceptingSender {
+    async fn send(
+        &mut self,
+        delivery: sotto_server::notifications::NoticeDelivery,
+    ) -> sotto_server::notifications::DeliveryOutcome {
+        sotto_server::notifications::DeliveryOutcome::Accepted {
+            provider_message_id: format!("provider:{}", delivery.message_id),
+        }
+    }
+}
+
+#[tokio::test]
+async fn export_notice_emails_follow_the_grant_extended_deadline() {
+    use sotto_server::notifications::{
+        self, NoticeChannel, NoticeContent, NoticeIntent, NoticeKind,
+    };
+    let _guard = test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let user_id = format!("retention-grant-notice-user-{}", uuid::Uuid::new_v4());
+    let organisation_id = format!("retention-grant-notice-org-{}", uuid::Uuid::new_v4());
+    let contact_id = format!("contact:{user_id}");
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch from now())::bigint")
+        .fetch_one(&pool)
+        .await
+        .expect("read database time");
+    cleanup(&pool, &user_id, &organisation_id).await;
+    seed_user(&pool, &user_id).await;
+    let provider_until = now - 10 * 86_400;
+    seed_coverage_until(&pool, &user_id, provider_until, now, "grant-notice").await;
+    seed_internal_grant(&pool, &user_id, provider_until, 5).await;
+    let grant_deadline = provider_until + 5 * 86_400 + EXPORT_WINDOW_SECONDS;
+    let provider_deadline = provider_until + EXPORT_WINDOW_SECONDS;
+    notifications::record_verified_email(
+        &pool,
+        &contact_id,
+        &user_id,
+        &format!("{user_id}@example.test"),
+        now - 100,
+    )
+    .await
+    .expect("record verified contact");
+    for (event_key, deadline) in [
+        ("grant-extended", grant_deadline),
+        ("provider-only", provider_deadline),
+    ] {
+        notifications::enqueue(
+            &pool,
+            &NoticeIntent {
+                recipient_user_id: user_id.clone(),
+                event_key: event_key.into(),
+                policy_key: "cloud-export-deadline-v1".into(),
+                kind: NoticeKind::ExportDeadline,
+                channel: NoticeChannel::Email,
+                contact_id: Some(contact_id.clone()),
+                scope_id: None,
+                due_at_epoch: now - 1,
+                content: NoticeContent {
+                    title: "Your Cloud account is in its export period".into(),
+                    detail: "Download an encrypted export before your export deadline.".into(),
+                    effective_at_epoch: Some(deadline - EXPORT_WINDOW_SECONDS),
+                    deadline_epoch: Some(deadline),
+                    amount_pence: None,
+                    price_interval: None,
+                },
+            },
+        )
+        .await
+        .expect("enqueue export notice email");
+    }
+    let mut sender = AcceptingSender;
+    for _ in 0..10 {
+        if !notifications::run_once(&pool, "retention-grant-notice-worker", &mut sender)
+            .await
+            .expect("deliver due notices")
+        {
+            break;
+        }
+    }
+    let status = |event_key: &'static str| {
+        sqlx::query_scalar::<_, String>(
+            "SELECT status FROM cloud_notice_outbox WHERE recipient_user_id=$1 AND event_key=$2",
+        )
+        .bind(user_id.clone())
+        .bind(event_key)
+        .fetch_one(&pool)
+    };
+    assert_eq!(status("grant-extended").await.unwrap(), "accepted");
+    assert_eq!(status("provider-only").await.unwrap(), "suppressed");
+
+    sqlx::query("DELETE FROM cloud_verified_contacts WHERE user_id=$1")
+        .bind(&user_id)
+        .execute(&pool)
+        .await
+        .expect("remove verified contact");
+    cleanup(&pool, &user_id, &organisation_id).await;
+}
+
+#[tokio::test]
+async fn a_grant_committed_while_retention_waits_for_its_locks_holds_the_job() {
+    let _guard = test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let user_id = format!("retention-grant-wait-user-{}", uuid::Uuid::new_v4());
+    let organisation_id = format!("retention-grant-wait-org-{}", uuid::Uuid::new_v4());
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch from now())::bigint")
+        .fetch_one(&pool)
+        .await
+        .expect("read database time");
+    cleanup(&pool, &user_id, &organisation_id).await;
+    seed_user(&pool, &user_id).await;
+    let (start, deadline) = seed_expired_projection(&pool, &user_id, now).await;
+    seed_notice(&pool, &user_id, start, deadline, start - 60).await;
+    let state = state(pool.clone());
+    sotto_server::cloud_retention_lifecycle::reconcile_user(&state, &user_id)
+        .await
+        .expect("enqueue expired episode");
+
+    // Hold the coverage coordinator so the worker begins its transaction and then waits.
+    let mut holder = pool.begin().await.expect("begin lock holder");
+    sqlx::query(
+        "SELECT beneficiary_id FROM cloud_coverage_coordinators WHERE beneficiary_id=$1 FOR UPDATE",
+    )
+    .bind(&user_id)
+    .fetch_one(&mut *holder)
+    .await
+    .expect("hold the coverage coordinator");
+    let worker_pool = pool.clone();
+    let worker = tokio::spawn(async move {
+        sotto_server::retention::run_dry_run_once(&worker_pool, "retention-grant-wait-worker").await
+    });
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    sqlx::query(
+        "INSERT INTO cloud_internal_coverage_grants \
+         (grant_id,beneficiary_id,starts_at,ends_at,duration_days,reason,granted_by) \
+         VALUES($1,$2,now(),now()+make_interval(days => 30),30,'retention test','retention test')",
+    )
+    .bind(format!("grant-{}", uuid::Uuid::new_v4()))
+    .bind(&user_id)
+    .execute(&pool)
+    .await
+    .expect("grant coverage while the worker waits");
+    holder.commit().await.expect("release the coordinator");
+
+    let run = worker
+        .await
+        .expect("join worker")
+        .expect("recheck the candidate")
+        .expect("candidate claimed");
+    assert_eq!(run.state.as_str(), "held");
+    let hold: Option<String> = sqlx::query_scalar(
+        "SELECT hold_code FROM cloud_retention_jobs WHERE scope_key=$1 AND scope_kind='personal'",
+    )
+    .bind(&user_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read grant hold");
+    assert_eq!(hold.as_deref(), Some("coverage_episode_changed"));
+    cleanup(&pool, &user_id, &organisation_id).await;
+}
+
+#[tokio::test]
+async fn shared_warning_emails_stop_once_an_admin_holds_a_grant() {
+    let _guard = test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let suffix = uuid::Uuid::new_v4();
+    let organisation_id = format!("~shared-retention-grant-email-{suffix}");
+    let admin = format!("shared-retention-grant-email-admin-{suffix}");
+    let app = state(pool.clone());
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch from now())::bigint")
+        .fetch_one(&pool)
+        .await
+        .expect("read database time");
+    cleanup(&pool, &admin, &organisation_id).await;
+    seed_user(&pool, &admin).await;
+    seed_expired_projection(&pool, &admin, now).await;
+    sqlx::query("INSERT INTO organizations(id,enc_name) VALUES($1,decode('01','hex'))")
+        .bind(&organisation_id)
+        .execute(&pool)
+        .await
+        .expect("seed organisation");
+    sqlx::query("INSERT INTO organization_memberships(org_id,user_id,role) VALUES($1,$2,'owner')")
+        .bind(&organisation_id)
+        .bind(&admin)
+        .execute(&pool)
+        .await
+        .expect("seed the lapsed owner");
+    sqlx::query(
+        "INSERT INTO cloud_verified_contacts(contact_id,user_id,channel,destination,verified_at) \
+         VALUES($1,$2,'email',$3,now())",
+    )
+    .bind(format!("contact:{admin}"))
+    .bind(&admin)
+    .bind(format!("{admin}@example.test"))
+    .execute(&pool)
+    .await
+    .expect("seed a reachable owner");
+    scan_shared_organisation_until_job(&app, &organisation_id).await;
+    let queued_emails: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM cloud_notice_outbox WHERE scope_id=$1 \
+         AND kind='shared_export_deadline' AND channel='email' AND status='pending'",
+    )
+    .bind(&organisation_id)
+    .fetch_one(&pool)
+    .await
+    .expect("count queued shared warning emails");
+    assert_eq!(queued_emails, 1);
+
+    seed_internal_grant(&pool, &admin, now - 60, 30).await;
+    // The scanner rounds the warning's due time up to the next second.
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    let mut sender = AcceptingSender;
+    for _ in 0..10 {
+        if !sotto_server::notifications::run_once(&pool, "shared-grant-email-worker", &mut sender)
+            .await
+            .expect("deliver due notices")
+        {
+            break;
+        }
+    }
+    let status: String = sqlx::query_scalar(
+        "SELECT status FROM cloud_notice_outbox WHERE scope_id=$1 \
+         AND kind='shared_export_deadline' AND channel='email'",
+    )
+    .bind(&organisation_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read shared warning email");
+    assert_eq!(status, "suppressed");
+
+    sqlx::query("DELETE FROM cloud_retention_jobs WHERE organisation_id=$1")
+        .bind(&organisation_id)
+        .execute(&pool)
+        .await
+        .expect("remove shared retention jobs");
+    sqlx::query("DELETE FROM cloud_notice_outbox WHERE scope_id=$1")
+        .bind(&organisation_id)
+        .execute(&pool)
+        .await
+        .expect("remove shared notices");
+    sqlx::query("DELETE FROM cloud_verified_contacts WHERE user_id=$1")
+        .bind(&admin)
+        .execute(&pool)
+        .await
+        .expect("remove verified contact");
+    sqlx::query("DELETE FROM organizations WHERE id=$1")
+        .bind(&organisation_id)
+        .execute(&pool)
+        .await
+        .expect("remove organisation");
+    cleanup(&pool, &admin, &organisation_id).await;
 }
