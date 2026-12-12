@@ -3224,6 +3224,46 @@ async fn an_internal_grant_keeps_a_lapsed_admin_eligible_for_shared_retention() 
     cleanup(&pool, &admin, &organisation_id).await;
 }
 
+// The worker claims the oldest due email across the whole database. Give each test
+// connection an updatable view of just its recipient, including after a reconnect.
+async fn delivery_pool(pool: &PgPool, recipient: &str) -> PgPool {
+    let options = pool
+        .connect_options()
+        .as_ref()
+        .clone()
+        .options([("sotto.test_recipient", recipient)]);
+    sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                sqlx::query(
+                    "CREATE TEMP VIEW cloud_notice_outbox AS
+                     SELECT * FROM public.cloud_notice_outbox
+                     WHERE recipient_user_id = current_setting('sotto.test_recipient')",
+                )
+                .execute(conn)
+                .await?;
+                Ok(())
+            })
+        })
+        .connect_with(options)
+        .await
+        .expect("scope the delivery worker to its fixture")
+}
+
+async fn deliver_due(pool: &PgPool, max_claims: usize) {
+    let mut sender = AcceptingSender;
+    for claimed in 0..max_claims {
+        if !sotto_server::notifications::run_once(pool, "grant-email-worker", &mut sender)
+            .await
+            .expect("deliver fixture email")
+        {
+            assert_ne!(claimed, 0, "no due email for the fixture recipient");
+            break;
+        }
+    }
+}
+
 struct AcceptingSender;
 
 #[async_trait::async_trait]
@@ -3298,15 +3338,14 @@ async fn export_notice_emails_follow_the_grant_extended_deadline() {
         .await
         .expect("enqueue export notice email");
     }
-    let mut sender = AcceptingSender;
-    for _ in 0..1_000 {
-        if !notifications::run_once(&pool, "retention-grant-notice-worker", &mut sender)
-            .await
-            .expect("deliver due notices")
-        {
-            break;
-        }
-    }
+    // A worker for another fixture must leave both of our due emails untouched.
+    let other = delivery_pool(&pool, &format!("other-{user_id}")).await;
+    assert!(notifications::claim_due(&other, "unrelated-worker")
+        .await
+        .expect("check unrelated recipient")
+        .is_none());
+    let worker = delivery_pool(&pool, &user_id).await;
+    deliver_due(&worker, 2).await;
     let status = |event_key: &'static str| {
         sqlx::query_scalar::<_, String>(
             "SELECT status FROM cloud_notice_outbox WHERE recipient_user_id=$1 AND event_key=$2",
@@ -3462,15 +3501,8 @@ async fn shared_warning_emails_stop_once_an_admin_holds_a_grant() {
     seed_internal_grant(&pool, &admin, now - 60, 30).await;
     // The scanner rounds the warning's due time up to the next second.
     tokio::time::sleep(Duration::from_millis(1_100)).await;
-    let mut sender = AcceptingSender;
-    for _ in 0..1_000 {
-        if !sotto_server::notifications::run_once(&pool, "shared-grant-email-worker", &mut sender)
-            .await
-            .expect("deliver due notices")
-        {
-            break;
-        }
-    }
+    let worker = delivery_pool(&pool, &admin).await;
+    deliver_due(&worker, 1).await;
     let status: String = sqlx::query_scalar(
         "SELECT status FROM cloud_notice_outbox WHERE scope_id=$1 \
          AND kind='shared_export_deadline' AND channel='email'",
@@ -3504,14 +3536,7 @@ async fn shared_warning_emails_stop_once_an_admin_holds_a_grant() {
     .execute(&pool)
     .await
     .expect("make the deferred email available");
-    for _ in 0..1_000 {
-        if !sotto_server::notifications::run_once(&pool, "shared-grant-email-worker", &mut sender)
-            .await
-            .expect("deliver due notices")
-        {
-            break;
-        }
-    }
+    deliver_due(&worker, 1).await;
     let status: String = sqlx::query_scalar(
         "SELECT status FROM cloud_notice_outbox WHERE scope_id=$1 \
          AND kind='shared_export_deadline' AND channel='email'",
@@ -3587,18 +3612,8 @@ async fn a_deferred_shared_warning_is_dropped_when_a_grant_moved_the_loss_episod
 
     seed_internal_grant(&pool, &admin, now - 60, 30).await;
     tokio::time::sleep(Duration::from_millis(1_100)).await;
-    let run_worker = |pool: PgPool| async move {
-        let mut sender = AcceptingSender;
-        for _ in 0..1_000 {
-            if !sotto_server::notifications::run_once(&pool, "shared-episode-worker", &mut sender)
-                .await
-                .expect("deliver due notices")
-            {
-                break;
-            }
-        }
-    };
-    run_worker(pool.clone()).await;
+    let worker = delivery_pool(&pool, &admin).await;
+    deliver_due(&worker, 1).await;
     let email_status = || async {
         sqlx::query_scalar::<_, String>(
             "SELECT status FROM cloud_notice_outbox WHERE scope_id=$1 \
@@ -3629,7 +3644,7 @@ async fn a_deferred_shared_warning_is_dropped_when_a_grant_moved_the_loss_episod
     .execute(&pool)
     .await
     .expect("make the deferred email available");
-    run_worker(pool.clone()).await;
+    deliver_due(&worker, 1).await;
     assert_eq!(email_status().await, "suppressed");
 
     sqlx::query("DELETE FROM cloud_retention_jobs WHERE organisation_id=$1")
