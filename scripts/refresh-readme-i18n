@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Refresh the Gettext catalogues and render the translated GitHub documentation."""
+
+import argparse
+import gettext
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+CHECKER = runpy.run_path(str(ROOT / "scripts/check-readme-i18n"))
+NOTICE = "*Translation of [README.md](README.md). The English original is authoritative.*"
+SKIP = "<!-- mdbook-xgettext:skip -->"
+FENCES = CHECKER["FENCED_BLOCK_RE"]
+
+
+def stage_source(source, source_name):
+    # The translated edition has an additional notice immediately below the nav.
+    if source_name == "README.md":
+        nav, body = source.split("\n\n", 1)
+        source = f"{nav}\n\n{NOTICE}\n\n{body}"
+    return FENCES.sub(lambda block: f"{SKIP}\n{block[0]}", source)
+
+
+def github_markdown(text, name):
+    text = CHECKER["localise_links"](text, name)
+    text = text.replace(f"{SKIP}\n\n", "")
+    # mdbook-gettext 0.4.0 serialises GitHub alerts as ordinary quoted prose.
+    text = re.sub(
+        r"^ > \n > \\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\\] ",
+        r"> [!\1]\n> ", text, flags=re.MULTILINE,
+    )
+    return text.rstrip("\n") + "\n"
+
+
+def build(book, renderer, language):
+    dest = book / renderer
+    env = dict(os.environ, MDBOOK_OUTPUT=json.dumps({renderer: {}}), MDBOOK_BOOK__LANGUAGE=language)
+    subprocess.run(["mdbook", "build", book, "-d", dest], env=env, check=True)
+    return dest
+
+
+def report_pending(catalogue):
+    for category in ("--untranslated", "--only-fuzzy"):
+        result = subprocess.check_output(
+            ["msgattrib", category, "--no-obsolete", "--no-wrap", catalogue], text=True
+        )
+        for line in result.splitlines():
+            if line.startswith("msgid ") and line != 'msgid ""':
+                print(f"{catalogue.stem} needs review: {line[6:]}")
+
+
+def extract_template(root, book, source_name):
+    book.mkdir()
+    source = (root / source_name).read_text(encoding="utf-8")
+    CHECKER["fenced_blocks"](source)
+    src = book / "src"
+    src.mkdir()
+    (book / "po").mkdir()
+    shutil.copyfile(root / "i18n/book.toml", book / "book.toml")
+    title = "Sotto" if source_name == "README.md" else source.splitlines()[0].removeprefix("# ")
+    (src / "SUMMARY.md").write_text(f"- [{title}]({source_name})\n", encoding="utf-8")
+    (src / source_name).write_text(stage_source(source, source_name), encoding="utf-8")
+    template = build(book, "xgettext", "en") / "messages.pot"
+    # xgettext timestamps each extraction. A stable header makes rebuilds reproducible.
+    pot = re.sub(
+        r'(?m)^"POT-Creation-Date: .*"$',
+        lambda _: '"POT-Creation-Date: 1970-01-01 00:00+0000\\n"',
+        template.read_text(encoding="utf-8"),
+    )
+    template.write_text(pot, encoding="utf-8")
+    return source, template
+
+
+def generate(root, book, source_name, names, catalogues):
+    source, template = extract_template(root, book, source_name)
+    outputs = {}
+    for name in names:
+        locale = name.split(".")[-2]
+        catalogue = catalogues / f"{locale}.po"
+        merged = book / "po" / catalogue.name
+        subprocess.run(
+            ["msgmerge", "--quiet", "--no-wrap", "--add-location=file",
+             "--previous", "-o", merged, catalogue, template],
+            check=True,
+        )
+        compiled = book / "messages.mo"
+        subprocess.run(["msgfmt", "--check", "-o", compiled, merged], check=True)
+        with compiled.open("rb") as stream:
+            language = gettext.GNUTranslations(stream).info().get("language", "")
+        if language.replace("_", "-").casefold() != locale.casefold():
+            raise ValueError(f"{catalogue.relative_to(root)}: expected language {locale!r}, found {language!r}")
+        report_pending(merged)
+        rendered = (build(book, "markdown", locale) / source_name).read_text(encoding="utf-8")
+        markdown = github_markdown(rendered, name)
+        errors = CHECKER["check_translation"](source, markdown, name, source_name)
+        if source_name == "README.md":
+            errors += CHECKER["check_language_nav"](markdown, name)
+        if errors:
+            raise ValueError("\n".join(errors))
+        outputs[catalogue] = merged.read_bytes()
+        outputs[root / name] = markdown.encode("utf-8")
+    return outputs
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="report stale files without writing")
+    mode.add_argument("--readme-pot", action="store_true", help="write the English README Gettext template to stdout")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as work:
+        if args.readme_pot:
+            _, template = extract_template(ROOT, Path(work) / "readme", "README.md")
+            sys.stdout.buffer.write(template.read_bytes())
+            return 0
+        po = ROOT / "i18n/po"
+        outputs = generate(ROOT, Path(work) / "readme", "README.md", CHECKER["TRANSLATIONS"], po)
+        for guide, locales in (
+            ("AGENT-WORKFLOWS", ("es", "fr", "de", "pt-BR")),
+            ("COMPATIBILITY", ("es", "fr", "de", "pt-BR")),
+            ("INSTALLING", ("es", "fr", "de", "pt-BR")),
+            ("CLI-SCRIPTING", ("es", "fr", "de", "pt-BR")),
+            ("LOCAL-HISTORY", ("es", "fr", "de", "pt-BR")),
+            ("CLOUD-BILLING-TRANSFER", ("es", "fr", "de", "pt-BR")),
+            ("CLOUD-EMAIL", ("es", "fr", "de", "pt-BR")),
+        ):
+            directory = guide.lower()
+            outputs.update(generate(ROOT, Path(work) / directory, f"{guide}.md",
+                                    [f"{guide}.{locale}.md" for locale in locales], po / directory))
+    stale = False
+    for path, data in outputs.items():
+        if path.exists() and path.read_bytes() == data:
+            continue
+        if args.check:
+            print(f"{path.relative_to(ROOT)} is stale. Run scripts/refresh-readme-i18n.")
+            stale = True
+        else:
+            path.write_bytes(data)
+    return int(stale)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(str(error))
