@@ -1379,14 +1379,22 @@ different grant returns `409`. The `operator` label and `reason` are recorded as
 The label is not an authenticated identity. Grant rows stay after their account is deleted, so a
 `grant_id` is never reissued to another account.
 
+The example reads the authorisation header from standard input, so the token never appears in
+curl's argument list where other local users could read it. `printf` is a shell builtin and does
+not expose its arguments either.
+
 ```sh
+printf 'Authorization: Bearer %s\n' "$SOTTO_INTERNAL_COVERAGE_OPERATOR_TOKEN" |
 curl -fsS -X POST "https://$SOTTO_DOMAIN/ops/cloud/internal-coverage-grants" \
-  -H "Authorization: Bearer $SOTTO_INTERNAL_COVERAGE_OPERATOR_TOKEN" \
+  -H @- \
   -H 'Content-Type: application/json' \
   --data '{"grant_id":"access-pilot-owner-2026-12","beneficiary_id":"<user-id>","duration_days":30,"reason":"Access pilot walkthrough","operator":"release owner"}'
 ```
 
 List an account's grants with `GET /ops/cloud/internal-coverage-grants?beneficiary_id=<user-id>`.
+It returns at most 100 grants, unrevoked ones first, and sets `"truncated": true` when more exist.
+A grant starts when the server holds the account lock, and a revocation is recorded when it holds
+the grant lock, so either can wait briefly behind a retention check or an Access owner write.
 Revoke one with `POST /ops/cloud/internal-coverage-grants/<grant_id>/revoke` and a JSON body
 containing `reason` and `operator`. Revoking an already revoked grant returns the original
 revocation.
