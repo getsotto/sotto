@@ -122,7 +122,13 @@ struct RevokeGrantRequest {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ListGrantsQuery {
-    beneficiary_id: String,
+    /// Limit the list to one account. Required unless `active` is set.
+    beneficiary_id: Option<String>,
+    /// Only grants that are unrevoked and have not yet ended, for every account when
+    /// `beneficiary_id` is omitted. Revoking what it returns shrinks the list, so an operator
+    /// can reach every outstanding grant before disabling the credential.
+    #[serde(default)]
+    active: bool,
 }
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -193,6 +199,7 @@ async fn insert_grant(
     if beneficiary.is_none() {
         return Err(Error::NotFound("beneficiary account not found".into()));
     }
+    lock_export_notices(tx, &request.beneficiary_id).await?;
     // The grant starts when the beneficiary lock is held. now() is the transaction start and
     // would shorten the grant by however long retention made this request wait. Whole hours keep
     // the length independent of the session time zone.
@@ -234,15 +241,16 @@ async fn revoke_grant(
     let mut tx = state.pool.begin().await?;
     // An Access owner write can hold this row FOR SHARE. Wait for it first, then record the
     // revocation time, so the export window cannot start before a write the grant allowed.
-    let exists = sqlx::query_scalar::<_, String>(
-        "SELECT grant_id FROM cloud_internal_coverage_grants WHERE grant_id = $1 FOR UPDATE",
+    let beneficiary_id = sqlx::query_scalar::<_, String>(
+        "SELECT beneficiary_id FROM cloud_internal_coverage_grants WHERE grant_id = $1 FOR UPDATE",
     )
     .bind(&grant_id)
     .fetch_optional(&mut *tx)
     .await?;
-    if exists.is_none() {
+    let Some(beneficiary_id) = beneficiary_id else {
         return Err(Error::NotFound("coverage grant not found".into()));
-    }
+    };
+    lock_export_notices(&mut tx, &beneficiary_id).await?;
     // Revoking an already revoked grant returns the original revocation unchanged.
     let revoked = sqlx::query(&format!(
         "UPDATE cloud_internal_coverage_grants \
@@ -271,18 +279,30 @@ async fn list_grants(
     query: std::result::Result<Query<ListGrantsQuery>, axum::extract::rejection::QueryRejection>,
 ) -> Result<Response> {
     require_operator(&state, &headers)?;
-    let Query(query) = query.map_err(|_| Error::BadRequest("beneficiary_id is required".into()))?;
-    validate_beneficiary(&query.beneficiary_id)?;
+    let Query(query) = query.map_err(|_| Error::BadRequest("invalid grant list request".into()))?;
+    match query.beneficiary_id.as_deref() {
+        Some(beneficiary_id) => validate_beneficiary(beneficiary_id)?,
+        None if query.active => {}
+        None => {
+            return Err(Error::BadRequest(
+                "beneficiary_id is required unless active=true".into(),
+            ))
+        }
+    }
     let rows = sqlx::query(&format!(
-        "SELECT {GRANT_COLUMNS} FROM cloud_internal_coverage_grants WHERE beneficiary_id = $1 \
-         ORDER BY (revoked_at IS NOT NULL), starts_at DESC, grant_id LIMIT $2"
+        "SELECT {GRANT_COLUMNS} FROM cloud_internal_coverage_grants \
+         WHERE ($1::text IS NULL OR beneficiary_id = $1) \
+           AND (NOT $2 OR (revoked_at IS NULL AND ends_at > clock_timestamp())) \
+         ORDER BY (revoked_at IS NULL AND ends_at > clock_timestamp()) DESC, \
+                  starts_at DESC, grant_id LIMIT $3"
     ))
     .bind(&query.beneficiary_id)
+    .bind(query.active)
     .bind(MAX_LISTED_GRANTS + 1)
     .fetch_all(&state.pool)
     .await?;
-    // Unrevoked grants come first, so an operator always sees the grants they can still revoke.
-    // Anything beyond the cap is flagged instead of silently dropped.
+    // Active grants come first, so an operator sees the grants that still matter. Anything beyond
+    // the cap is flagged, and listing with active=true shrinks as grants are revoked.
     let truncated = rows.len() as i64 > MAX_LISTED_GRANTS;
     let grants = rows
         .iter()
@@ -293,6 +313,17 @@ async fn list_grants(
         StatusCode::OK,
         Json(serde_json::json!({ "grants": grants, "truncated": truncated })),
     )
+}
+
+/// Take the lock that export notice reconciliation holds until it commits. A grant change then
+/// waits for a reconciliation that already checked the old grants, and the next reconciliation
+/// sees the change.
+async fn lock_export_notices(tx: &mut Transaction<'_, Postgres>, user_id: &str) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(crate::notifications::export_notice_lock_key(user_id))
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
 }
 
 async fn load_grant(
