@@ -145,11 +145,11 @@ msgstr "Os instaladores, a fórmula do Homebrew e a action do GitHub instalam re
 
 #: src/README.md
 msgid "See [COMPATIBILITY.md](COMPATIBILITY.md) for integration version requirements, platform claims, and the evidence currently available for them."
-msgstr "Consulte [COMPATIBILITY.md](COMPATIBILITY.md) para ver os requisitos de versão das integrações, as plataformas declaradas e as evidências de teste disponíveis atualmente."
+msgstr "Consulte o [guia de compatibilidade](COMPATIBILITY.md) para ver os requisitos de versão das integrações, as plataformas declaradas e as evidências de teste disponíveis atualmente."
 
 #: src/README.md
 msgid "To choose a release or install folder, see [installer options and examples](INSTALLING.md)."
-msgstr "Para escolher uma versão ou pasta de instalação, consulte as [opções e exemplos do instalador (em inglês)](INSTALLING.md)."
+msgstr "Para escolher uma versão ou pasta de instalação, consulte as [opções e exemplos do instalador](INSTALLING.md)."
 
 #: src/README.md
 msgid "Homebrew (preview)"
@@ -653,7 +653,7 @@ msgstr "Use as setas ou `j` e `k` para navegar. Pressione `/` para buscar, `?` p
 
 #: src/README.md
 msgid "Press `h` to [browse and restore local secret history](LOCAL-HISTORY.md) (English guide)."
-msgstr "Pressione `h` para [ver e restaurar o histórico local de um segredo](LOCAL-HISTORY.md) (guia em inglês)."
+msgstr "Pressione `h` para [consultar e restaurar versões locais de um segredo](LOCAL-HISTORY.md)."
 
 #: src/README.md
 msgid "To create a secret from normal dashboard navigation (not while typing a search or editing a field):"
@@ -761,7 +761,7 @@ msgstr "O exemplo é sintético; `actions` e as datas opcionais vêm do estado r
 
 #: src/README.md
 msgid "To add or remove an email contact for Cloud notices, see the [email contact guide](CLOUD-EMAIL.md)."
-msgstr "Para adicionar ou remover um endereço de e-mail para avisos do Cloud, consulte o [guia de contatos de e-mail (em inglês)](CLOUD-EMAIL.md)."
+msgstr "Para adicionar ou remover um endereço de e-mail para avisos do Cloud, consulte o [guia de contatos de e-mail](CLOUD-EMAIL.md)."
 
 #: src/README.md
 msgid "To move personal billing to an organisation from the Sotto Cloud account page, see the [billing transfer guide](CLOUD-BILLING-TRANSFER.md)."

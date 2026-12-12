@@ -1,0 +1,106 @@
+# Projektaufgaben mit einem lokalen Agenten ausführen
+
+Über einen MCP-Server kann Sotto einem lokalen Coding-Agenten die im Projekt deklarierten Aufgaben bereitstellen. Der Server kommuniziert über die Standardein- und -ausgabe. Der Agent kann Aufgabennamen abfragen und die Ausführung einer freigegebenen Aufgabe anfordern. Er kann weder Befehle und Argumente noch Namen oder Werte von Secrets übergeben. Diese Anleitung beschreibt das aktuelle Verhalten der CLI. Falls ein Befehl fehlt, prüfe mit `sotto --help`, welche Befehle deine installierte Sotto-Version unterstützt.
+
+## Sicherheitsgrenzen
+
+Mit der Freigabe einer Aufgabe erlaubst du dem aktuellen Projektcode, mit den Secrets einer bestimmten Sotto-Umgebung im Klartext zu arbeiten. Die Aufgabe kann diese Secrets lesen, versenden, ausgeben, umwandeln oder auf andere Weise offenlegen. Sotto führt Aufgaben ohne Sandbox aus. Gib eine Aufgabe nur frei, wenn du der Arbeitskopie des Projekts, ihrem Code und ihren Abhängigkeiten vertraust.
+
+Sotto speichert Freigaben in deinen lokalen Benutzerdaten außerhalb der Arbeitskopie des Projekts. Jede Freigabe gilt für ein bestimmtes Projekt, eine Aufgabendeklaration, den ermittelten Pfad zur ausführbaren Datei und eine Umgebung. Änderst du Felder, die sich auf die Ausführung auswirken, oder wird die ausführbare Datei unter einem anderen Pfad gefunden, musst du die Aufgabe erneut freigeben. Die Aufgabendatei im Repository legt fest, welche Aufgaben ein Agent anfordern kann. Allein dadurch erhält er keinen Zugriff auf Secrets.
+
+Der Aufgabenprozess erhält die Secrets der ausgewählten Umgebung als Umgebungsvariablen. Sotto verwirft die Standardausgabe und die Standardfehlerausgabe der Aufgabe und erstellt einen eigenen Ergebnisbericht. Dadurch werden Secrets nicht unkenntlich gemacht. Der Projektcode kann sie auf anderen Wegen offenlegen. Speichere niemals Secret-Werte in der Aufgabendatei oder in der Freigabedatenbank.
+
+## Eine Aufgabe deklarieren
+
+Falls dieses Verzeichnis noch kein Sotto-Projekt ist, führe zuerst `sotto init` aus. Lege im Stammverzeichnis des Projekts die Datei `sotto.tasks.toml` an. Das folgende Beispiel stellt das vorhandene Testskript des Projekts (`npm test`) in der Umgebung `dev` bereit.
+
+```toml
+version = 1
+
+[[task]]
+name = "test"
+description = "Run the project test suite"
+executable = "npm"
+args = ["test"]
+environments = ["dev"]
+timeout_seconds = 600
+```
+
+Die Datei verwendet TOML und enthält `version = 1` sowie mindestens einen Eintrag vom Typ `[[task]]`. Jede Aufgabe hat einen eindeutigen Namen in Kleinbuchstaben, eine Beschreibung, eine festgelegte ausführbare Datei, eine geordnete Liste von Argumenten (`args`) und mindestens eine zulässige Umgebung (`environments`). Im optionalen Feld `working_directory` kannst du einen absoluten Pfad oder einen Pfad relativ zum Projektstamm angeben. Ohne diese Angabe ist der Projektstamm das Arbeitsverzeichnis. Für das optionale Feld `timeout_seconds` sind Werte zwischen 1 und 3600 zulässig. Lässt du es weg, darf die Aufgabe bis zu 600 Sekunden laufen. Die Validierung weist unbekannte Felder und ungültige Deklarationen zurück. Gib Befehle und Argumente so an, dass sie bei der Codeprüfung sichtbar sind. Trage keine Secrets in die Datei ein.
+
+Prüfe die Deklaration, bevor du die Aufgabe freigibst.
+
+```sh
+sotto task validate
+```
+
+So listest du die im Projekt deklarierten Aufgaben auf.
+
+```sh
+sotto task ls
+```
+
+## Aufgaben über die CLI freigeben und ausführen
+
+Du erteilst die Freigabe lokal in einem interaktiven Terminal. Sotto zeigt die Projektidentität, den ermittelten Pfad zur ausführbaren Datei, alle Argumente, das Arbeitsverzeichnis, die Umgebung und die maximale Laufzeit an. Prüfe diese Angaben und lies den Sicherheitshinweis, bevor du die Freigabe bestätigst.
+
+```sh
+sotto task approve test --env dev
+```
+
+Entsperre Sotto in einem separaten Terminal und rufe die Aufgabe anschließend über ihren Namen auf.
+
+```sh
+sotto unlock
+sotto task run test --env dev
+```
+
+Die ausgewählte Umgebung muss in der Aufgabendeklaration stehen. Die CLI gibt einen von Sotto erzeugten Status und eine Zusammenfassung aus. Die Ausgabe des Kindprozesses wird verworfen. Ein Exit-Code ungleich null, eine Zeitüberschreitung, ein Abbruch oder ein fehlgeschlagener Start wird als Aufgabenfehler gemeldet.
+
+Im Projektverzeichnis kannst du lokale Freigaben einsehen und widerrufen.
+
+```sh
+sotto task approvals
+sotto task approvals --env dev
+sotto task approvals --json
+sotto task approvals --json --env staging
+sotto task revoke test --env dev
+```
+
+Mit `--json` erhältst du ein Array der gespeicherten Freigaben mit den Feldern `task` und `environment`. Gibt es keine passenden Einträge, lautet die Ausgabe `[]`. Ohne `--env` werden die Freigaben aller für dieses Projekt gespeicherten Umgebungen aufgelistet, auch außerhalb der eingestellten Standardumgebung. Die Standardausgabe enthält ausschließlich JSON. Diagnosemeldungen erscheinen auf der Standardfehlerausgabe. Die Einträge sind an die Projekt-ID und den kanonischen Pfad des Projektstammverzeichnisses gebunden. Sie sind nach Aufgabenname und anschließend nach Umgebung sortiert. Ein Eintrag garantiert nicht, dass die Aufgabe gerade ausgeführt werden kann.
+
+Wenn du die Freigabe widerrufst, lässt sich die Aufgabe in dieser Umgebung weder über die CLI noch über MCP starten, bis du sie erneut freigibst. Änderst du die Aufgabendeklaration oder den ermittelten Pfad zur ausführbaren Datei, verliert die bisherige Freigabe ebenfalls ihre Gültigkeit.
+
+## Einen MCP-Host anbinden
+
+Richte deinen lokalen MCP-Host so ein, dass er `sotto mcp` mit dem Projektstamm als Arbeitsverzeichnis startet. Das Konfigurationsformat hängt vom Host ab. Für den Prozess sind folgende Einstellungen relevant.
+
+```text
+command: sotto
+arguments: ["mcp"]
+working directory: /absolute/path/to/your/project
+transport: stdio
+```
+
+Starte den Host in dem Projekt, das die Datei `sotto.tasks.toml` enthält. Führe `sotto unlock` in einem separaten Terminal aus, bevor du den Agenten um die Ausführung einer Aufgabe bittest. Der Server liest kein Passwort aus seinem MCP-Eingabestrom. Aufgaben lassen sich auch bei gesperrter Sitzung auflisten. Ist die Sitzung gesperrt oder abgelaufen, schlägt die Ausführung fehl und Sotto zeigt an, wie du die Sitzung entsperrst.
+
+Sotto stellt zwei Werkzeuge bereit.
+
+- `list_tasks` liefert die Namen und Beschreibungen der deklarierten Aufgaben sowie die zulässigen Umgebungen. Das Werkzeug gibt weder den Freigabestatus noch Namen oder Werte von Secrets preis.
+- `run_task` erwartet eine deklarierte Aufgabe (`task`) und eine zulässige Umgebung (`environment`). Befehle, Argumente und Secret-Werte lassen sich nicht übergeben. Bei Erfolg enthält die Antwort die Felder `task`, `environment`, `status`, `exit_code` sowie eine von Sotto erstellte Zusammenfassung im Feld `summary`. Die Ausgabe des Kindprozesses wird verworfen.
+
+Für MCP-Protokollnachrichten verwendet der Server die Standardein- und -ausgabe. Starte ihn nicht über ein Programm, das eigene Meldungen auf die Standardausgabe schreibt. Zum Beenden drückst du Strg+C oder stoppst den Host. Sotto bricht laufende Aufgaben ab und wartet auf deren Ende, bevor es sich beendet.
+
+## Fehlerbehebung
+
+- **Kein Sotto-Projekt gefunden.** Führe den Befehl im Projektverzeichnis oder einem seiner Unterverzeichnisse aus. Prüfe, ob `sotto init` die Projektkonfiguration angelegt hat.
+- **Aufgabendatei fehlt oder ist ungültig.** Erstelle oder korrigiere `sotto.tasks.toml` und führe anschließend `sotto task validate` oder `sotto task ls` aus. Sotto weist unbekannte Felder, doppelte Namen und nicht unterstützte Dateiversionen zurück.
+- **Deklarationen und Freigaben prüfen.** Mit `sotto task ls` siehst du die in `sotto.tasks.toml` deklarierten Aufgaben. Mit `sotto task approvals` siehst du, welche davon lokal für welche Umgebungen freigegeben wurden.
+- **Umgebung nicht zulässig.** Ergänze die Umgebung in der Liste `environments` der Aufgabe. Prüfe die Änderung und gib die Aufgabe für diese Umgebung erneut frei.
+- **Keine gültige Freigabe.** Prüfe den angezeigten Befehl und führe `sotto task approve <name> --env <environment>` in einem interaktiven Terminal aus. Änderungen an der Deklaration oder am ermittelten Pfad der ausführbaren Datei erfordern eine neue Freigabe.
+- **Tresor gesperrt oder Sitzung abgelaufen.** Führe `sotto unlock` in einem separaten Terminal aus und versuche es erneut. Über den MCP-Protokollkanal ist keine Passwortabfrage möglich.
+- **Kein Terminal für die Freigabe verfügbar.** Führe den Freigabebefehl direkt in einem interaktiven Terminal aus. Sotto erteilt keine Freigaben über nicht interaktive Befehle oder MCP-Anfragen.
+- **Zeitlimit überschritten.** Das Zeitlimit beträgt standardmäßig 600 Sekunden und lässt sich auf bis zu 3600 Sekunden erhöhen. Benötigt die Aufgabe ein anderes Limit, passe `timeout_seconds` in der Deklaration an. Prüfe die Änderung und gib die Aufgabe erneut frei.
+- **MCP-Host findet das Projekt oder die ausführbare Datei nicht.** Lege den Projektstamm als Arbeitsverzeichnis des Hosts fest. Wenn du nur einen Programmnamen wie `npm` angibst, prüfe, ob der Host ihn über seinen `PATH` findet.
+
+Die CLI und ihr Aufgabenstarter unterstützen die für die aktuelle Sotto-Version aufgeführten Plattformen. Der MCP-Server kommuniziert lokal über die Standardein- und -ausgabe. Diese Anleitung bestätigt keine Kompatibilität mit bestimmten grafischen Agentenanwendungen. Unter Unix beendet der Aufgabenstarter die Prozessgruppe. Unter Windows beendet er den direkten Kindprozess und wartet auf dessen Ende. Ob auch dessen Nachfolgeprozesse beendet werden, ist nicht garantiert.

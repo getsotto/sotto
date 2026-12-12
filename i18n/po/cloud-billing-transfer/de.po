@@ -1,0 +1,208 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Sotto\n"
+"POT-Creation-Date: 1970-01-01 00:00+0000\n"
+"PO-Revision-Date: 2026-12-09 00:00+0000\n"
+"Last-Translator: Sotto contributors\n"
+"Language-Team: de\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: src/SUMMARY.md src/CLOUD-BILLING-TRANSFER.md
+msgid "Move personal billing to an organisation"
+msgstr "Die Abrechnung für dein persönliches Konto an eine Organisation übertragen"
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "Sotto Cloud lets an organisation take over the billing for your personal account. This guide covers that one journey: you currently pay personally, and an organisation should pay instead. It describes what you see in the web client and does not cover self-hosted servers, which apply no hosted billing."
+msgstr "Wenn du dein persönliches Sotto-Cloud-Konto bisher selbst bezahlst, kannst du eine Organisation bitten, die Zahlung zu übernehmen. Diese Anleitung beschreibt den Ablauf in der Weboberfläche von Sotto Cloud. Für selbst gehostete Server fällt keine Cloud-Abrechnung an."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "The names below (Example Studio Ltd, Priya Shah, alex@example.com) are fictional."
+msgstr "Die Angaben im Beispiel (Example Studio Ltd, Priya Shah und alex@example.com) sind frei erfunden."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "Before you start"
+msgstr "Bevor du beginnst"
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "Sign in to Sotto Cloud and open the **Cloud account** page at `/cloud` (for example `https://getsotto.co.uk/cloud`)."
+msgstr "Melde dich bei Sotto Cloud an und öffne die Seite **Cloud account** unter `/cloud` (zum Beispiel `https://getsotto.co.uk/cloud`)."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "You must belong to the organisation that should pay. You do not need to be an owner or admin to start the request."
+msgstr "Du musst Mitglied der Organisation sein, die künftig zahlen soll. Um die Anfrage zu stellen, brauchst du weder Eigentümer- noch Administratorrechte."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "Someone has to respond for the organisation: an owner or admin. If you are one yourself, see step 3 below."
+msgstr "Für die Organisation muss jemand mit Eigentümer- oder Administratorrechten antworten. Hast du diese Rechte selbst, kannst du im dritten Schritt der Anfrage die entsprechende Option auswählen."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "The **Change who pays** section only appears when you are the personal payer and your account is paid or in renewal recovery. If you do not see it, nothing is wrong with your account; the option is simply not available in its current state."
+msgstr "Der Abschnitt **Change who pays** erscheint nur, wenn du selbst zahlst und dein Konto für den aktuellen Zeitraum bezahlt ist oder eine fehlgeschlagene Verlängerungszahlung nachgeholt wird. Fehlt der Abschnitt, ist diese Option im aktuellen Kontostatus nicht verfügbar. Das allein deutet auf keinen Fehler hin."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "Payer transfers also depend on the server. If the server does not support them, the page says \"Payer transfers are not available on this server.\""
+msgstr "Auch der Server muss den Wechsel unterstützen. Andernfalls erscheint die Meldung „Payer transfers are not available on this server.“"
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "1. Start the request"
+msgstr "1. Die Anfrage stellen"
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "On the **Cloud account** page, find **Change who pays**. It explains that billing moves to an organisation at your next renewal, that the current payer remains responsible through the paid term, and that no mid-term credit is issued."
+msgstr "Öffne auf der Seite **Cloud account** den Abschnitt **Change who pays**. Dort steht, dass die Organisation die Zahlung bei der nächsten Verlängerung übernimmt. Bis zum Ende des bezahlten Zeitraums ist weiterhin der bisherige Zahler verantwortlich. Für die verbleibende Laufzeit gibt es keine Gutschrift."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "Under the organisation list, choose **Choose an organisation you belong to** and pick the organisation that should pay."
+msgstr "Öffne die Organisationsauswahl über **Choose an organisation you belong to** und wähle die Organisation, die künftig zahlen soll."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "In the next list, pick the owner or admin who will respond to the request. If you also administer the organisation, the list includes **I also administer this organisation**, so you can choose that instead of naming another person. A second person is therefore not needed in every case."
+msgstr "Wähle in der nächsten Liste die Person mit Eigentümer- oder Administratorrechten aus, die auf die Anfrage antworten soll. Wenn du die Organisation selbst verwaltest, kannst du auch selbst antworten. Wähle dafür **I also administer this organisation**. In diesem Fall brauchst du keine zweite Person."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "Select **Review payer transfer**. Sotto loads a quote that reads like this: \"At renewal on (date), the organisation would pay (amount) per (interval). No mid-term credit is due.\" If a founding price applies at that renewal, the quote says so. Nothing has been sent at this point; select **Cancel** to go back."
+msgstr "Wähle **Review payer transfer**. Sotto zeigt ein Angebot mit dem Verlängerungsdatum, dem Betrag und dem Abrechnungsintervall an, etwa „At renewal on (date), the organisation would pay (amount) per (interval). No mid-term credit is due.“ Gilt bei dieser Verlängerung ein Gründertarif, steht das im Angebot. Zu diesem Zeitpunkt wurde noch keine Anfrage verschickt. Mit **Cancel** kehrst du zurück."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "Select **Send request for acceptance**."
+msgstr "Wähle **Send request for acceptance**."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "Example: Alex (alex@example.com) chooses Example Studio Ltd as the organisation and Priya Shah, an admin of that organisation, as the person to respond. Alex reviews the quote and sends the request."
+msgstr "Im Beispiel wählt Alex (alex@example.com) die Organisation Example Studio Ltd aus. Als Ansprechperson gibt Alex Priya Shah an, die dort Administratorin ist. Alex prüft das Angebot und sendet die Anfrage."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "2. The administrator responds"
+msgstr "2. Auf die Anfrage antworten"
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "The chosen administrator opens the **Cloud account** page and finds the **Payer transfers** section. Each request is labelled **Incoming request** (for the administrator being asked) or **Outgoing request** (for the person who started it)."
+msgstr "Die ausgewählte Person öffnet die Seite **Cloud account** und sucht den Abschnitt **Payer transfers**. Für die Person, die antworten soll, ist die Anfrage als **Incoming request** gekennzeichnet. Wer sie gestellt hat, sieht **Outgoing request**."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "On an incoming request that is still waiting, the administrator can choose **Accept transfer request** or **Decline request**."
+msgstr "Solange eine eingehende Anfrage offen ist, kann die zuständige Person sie mit **Accept transfer request** annehmen oder mit **Decline request** ablehnen."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "On an outgoing request that is still waiting, the person who started it can choose **Withdraw request**."
+msgstr "Wer eine Anfrage gestellt hat, kann sie mit **Withdraw request** zurückziehen, solange die Antwort aussteht."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "These buttons only appear while the request is waiting for a response and its invitation has not expired. Once it has been accepted, declined, withdrawn or has expired, there is nothing left to choose."
+msgstr "Die Schaltflächen sind nur sichtbar, solange die Antwort aussteht und die Einladung gültig ist. Sie verschwinden, sobald die Anfrage angenommen, abgelehnt oder zurückgezogen wurde oder die Einladung abgelaufen ist."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "3. What each status means"
+msgstr "3. Die Statusmeldungen verstehen"
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "Stage"
+msgstr "Phase"
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "What the page says"
+msgstr "Meldung auf der Seite"
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "What it means"
+msgstr "Bedeutung"
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "Request sent"
+msgstr "Anfrage gesendet"
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "\"Transfer request sent. The other payer must accept it; no billing change has happened yet.\" Later: \"Waiting for the other payer to respond.\""
+msgstr "„Transfer request sent. The other payer must accept it; no billing change has happened yet.“ Später erscheint „Waiting for the other payer to respond.“"
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "The invitation is waiting for a response. Nothing about billing has changed."
+msgstr "Die Antwort auf die Einladung steht aus. An der Abrechnung hat sich nichts geändert."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "Accepted, preparing"
+msgstr "Anfrage angenommen, Wechsel in Vorbereitung"
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "\"Accepted. The billing change is being prepared; it is not complete yet.\" Then: \"The change is being prepared for the renewal date.\" and \"Payment is recorded and the payer handover is being verified.\""
+msgstr "„Accepted. The billing change is being prepared; it is not complete yet.“ Danach erscheinen „The change is being prepared for the renewal date.“ und „Payment is recorded and the payer handover is being verified.“"
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "The administrator has agreed. Sotto is preparing and verifying the change, but the payer has not changed yet."
+msgstr "Die zuständige Person hat zugestimmt. Sotto bereitet den Wechsel vor und prüft ihn. Noch ist der bisherige Zahler verantwortlich."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "Completed"
+msgstr "Wechsel abgeschlossen"
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "\"Payer change completed after provider verification.\""
+msgstr "„Payer change completed after provider verification.“"
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "The organisation is now the payer."
+msgstr "Die Organisation hat die Zahlung übernommen."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "Acceptance is not completion. The page states the timing in the same way each time:"
+msgstr "Mit der Annahme der Anfrage beginnt die Vorbereitung des Wechsels. Die Seite erklärt, wann er wirksam wird und wer bis dahin zahlt."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "The change takes effect at renewal."
+msgstr "Der Wechsel wird bei der Verlängerung wirksam."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "The current payer remains responsible through the paid term."
+msgstr "Der bisherige Zahler bleibt bis zum Ende des bezahlten Zeitraums verantwortlich."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "No mid-term credit is issued by this transfer flow."
+msgstr "Für die verbleibende Laufzeit wird bei diesem Wechsel keine Gutschrift erteilt."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "Other messages you may see:"
+msgstr "Außerdem können folgende Meldungen erscheinen."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "\"This request ended without changing the payer.\" The request did not go ahead and billing is unchanged."
+msgstr "„This request ended without changing the payer.“ Die Anfrage wurde beendet. Die Abrechnung bleibt unverändert."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "\"This invitation expired without changing the payer.\" The invitation was not answered in time."
+msgstr "„This invitation expired without changing the payer.“ Auf die Einladung wurde nicht rechtzeitig geantwortet."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "\"The previous payer is being restored after a payment issue.\" The change hit a payment problem and billing is going back to the previous payer."
+msgstr "„The previous payer is being restored after a payment issue.“ Bei der Zahlung ist ein Problem aufgetreten. Die Abrechnung wird wieder dem bisherigen Zahler zugeordnet."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "4. Checking progress and fixing problems"
+msgstr "4. Den Fortschritt prüfen und Probleme beheben"
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "Select **Refresh transfers** in the **Payer transfers** section to see the latest state."
+msgstr "Wähle im Abschnitt **Payer transfers** die Schaltfläche **Refresh transfers**, um den aktuellen Stand abzurufen."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "Each invitation has a response deadline, and the administrator needs to respond before it passes. If it expires, the page says \"This invitation expired at the renewal boundary. Ask the initiator to start a new request.\" Start again from **Change who pays** to send a fresh invitation."
+msgstr "Jede Einladung hat eine Antwortfrist. Die zuständige Person muss vor Ablauf dieser Frist antworten. Danach erscheint „This invitation expired at the renewal boundary. Ask the initiator to start a new request.“ Wer die Anfrage gestellt hat, kann unter **Change who pays** eine neue Einladung versenden."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "If the page says \"The billing terms changed. Refresh the page and request a new quote.\", reload the page and review a new quote before sending."
+msgstr "Erscheint „The billing terms changed. Refresh the page and request a new quote.“, lade die Seite neu und prüfe das neue Angebot, bevor du die Anfrage sendest."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "If the page says \"The transfer service is temporarily unavailable. Try again shortly.\", wait and try again."
+msgstr "Erscheint „The transfer service is temporarily unavailable. Try again shortly.“, warte kurz und versuche es erneut."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "If the page says \"This transfer needs support review. It will not continue automatically.\", contact Sotto support before making another billing change."
+msgstr "Erscheint „This transfer needs support review. It will not continue automatically.“, wende dich an den Sotto-Support, bevor du weitere Änderungen an der Abrechnung vornimmst."
+
+#: src/CLOUD-BILLING-TRANSFER.md
+msgid "This guide gives no completion time, because none is guaranteed. If a transfer stays in a preparing state, refresh again later, and contact Sotto support if it does not move."
+msgstr "Für den Abschluss des Wechsels gibt es keine garantierte Frist. Bleibt der Wechsel in Vorbereitung, rufe den Status später erneut ab. Ändert sich weiterhin nichts, wende dich an den Sotto-Support."
