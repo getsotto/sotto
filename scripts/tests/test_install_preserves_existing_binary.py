@@ -172,6 +172,9 @@ class InstallerPreservesExisting(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("checksum verified", result.stderr)
         self.assertEqual(self._installed(install_dir), FIXTURE_BINARY)
+        self.assertIn("'sotto completions bash'", result.stderr)
+        self.assertIn("standard output", result.stderr)
+        self.assertIn("zsh or fish", result.stderr)
         # Nothing was written into the fake HOME: no completions land outside the disposable dir.
         self.assertEqual(list((work / "home").iterdir()), [], "no writes to the user HOME")
 
