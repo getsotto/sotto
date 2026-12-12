@@ -1419,7 +1419,9 @@ grant holds a queued personal retention job at its final check. A grant written 
 check is running waits for that check to finish. Creating or revoking a grant also waits for an
 export notice reconciliation that is already running. Shared organisation warning emails are held
 back every 15 minutes while any owner or admin holds an active grant, and go out once the grant
-ends if the warning is still current. Accounts covered only by grants get no export
+ends if the warning is still current. A grant that moved every owner and admin's loss time later
+drops the old warning, and the shared scanner queues a new one with the new deadline. Accounts
+covered only by grants get no export
 notices, and retention holds them because they have no provider coverage revision.
 
 Revoking a grant early starts the account's export window at the revocation time. Every grant counts
