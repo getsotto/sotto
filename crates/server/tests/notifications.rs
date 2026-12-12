@@ -2536,3 +2536,110 @@ async fn recovery_warning_returns_when_recovery_resumes_after_a_grant() {
     assert_eq!(statuses, vec!["pending".to_owned()]);
     cleanup(&pool, USER_ID).await;
 }
+
+#[tokio::test]
+async fn a_view_from_before_a_grant_cannot_replace_the_grant_extended_notice() {
+    let _guard = notification_test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    const USER_ID: &str = "notification-test-stale-grant-view";
+    cleanup(&pool, USER_ID).await;
+    seed_user(&pool, USER_ID).await;
+    let now_epoch: i64 = sqlx::query_scalar("SELECT extract(epoch FROM now())::bigint")
+        .fetch_one(&pool)
+        .await
+        .expect("read database time");
+    let provider_term = ConfirmedPaidInterval {
+        coverage_id: "stale-grant-view-paid-term".into(),
+        source_id: "stale-grant-view-source".into(),
+        starts_at: now_epoch - 86_400,
+        paid_until: now_epoch + 86_400,
+        failed_renewal_id: None,
+    };
+    let revision = publish_coverage(
+        &pool,
+        USER_ID,
+        None,
+        "stale-grant-view-projection",
+        vec![provider_term.clone()],
+    )
+    .await;
+    let stale = eligibility_for(
+        PersonCoverage {
+            beneficiary_id: USER_ID.into(),
+            paid_intervals: vec![provider_term.clone()],
+        },
+        now_epoch,
+    );
+
+    let grant_id = "stale-grant-view-grant";
+    let grant_until = now_epoch + 10 * 86_400;
+    sqlx::query(
+        "INSERT INTO cloud_internal_coverage_grants \
+         (grant_id, beneficiary_id, starts_at, ends_at, duration_days, reason, granted_by) \
+         VALUES ($1, $2, to_timestamp($3), to_timestamp($3) + make_interval(days => 10), 10, \
+                 'test', 'test')",
+    )
+    .bind(grant_id)
+    .bind(USER_ID)
+    .bind(now_epoch)
+    .execute(&pool)
+    .await
+    .expect("insert grant");
+    let grant_interval = ConfirmedPaidInterval {
+        coverage_id: format!("internal:{grant_id}"),
+        source_id: "internal-coverage-grant".into(),
+        starts_at: now_epoch,
+        paid_until: grant_until,
+        failed_renewal_id: None,
+    };
+    let mut current = eligibility_for(
+        PersonCoverage {
+            beneficiary_id: USER_ID.into(),
+            paid_intervals: vec![provider_term, grant_interval.clone()],
+        },
+        now_epoch,
+    );
+    current.internal_coverage = vec![grant_interval];
+    assert!(notifications::reconcile_export_deadline_notice(
+        &pool,
+        USER_ID,
+        &current,
+        Some(revision),
+        now_epoch,
+    )
+    .await
+    .expect("queue the grant-extended notice"));
+    assert!(!notifications::reconcile_export_deadline_notice(
+        &pool,
+        USER_ID,
+        &stale,
+        Some(revision),
+        now_epoch,
+    )
+    .await
+    .expect("reject the view from before the grant"));
+
+    let pending: Vec<String> = sqlx::query_scalar(
+        "SELECT event_key FROM cloud_notice_outbox WHERE recipient_user_id=$1 \
+         AND kind='export_deadline' AND status='pending'",
+    )
+    .bind(USER_ID)
+    .fetch_all(&pool)
+    .await
+    .expect("load pending export notices");
+    assert_eq!(
+        pending,
+        vec![format!(
+            "cloud-export-window:{grant_until}:{}",
+            grant_until + sotto_server::cloud_coverage::EXPORT_WINDOW_SECONDS
+        )]
+    );
+    sqlx::query("DELETE FROM cloud_internal_coverage_grants WHERE beneficiary_id=$1")
+        .bind(USER_ID)
+        .execute(&pool)
+        .await
+        .expect("remove grant");
+    cleanup(&pool, USER_ID).await;
+}
