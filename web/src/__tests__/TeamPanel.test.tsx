@@ -1151,6 +1151,48 @@ describe("TeamPanel audit recovery", () => {
   });
 });
 
+describe("TeamPanel audit paging", () => {
+  const eventsNewestFirst = (count: number): AuditEvent[] =>
+    Array.from({ length: count }, (_, i) => ({
+      id: count - i,
+      actor: "user-a",
+      action: `event-${count - i}`,
+      target: null,
+      envId: null,
+      detail: null,
+      at: "2026-10-31T00:00:00Z",
+    }));
+
+  beforeEach(() => {
+    resetMocks();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([{ ...org("org-a"), role: "owner" }]);
+    vi.mocked(api.fetchMembers).mockResolvedValue([member("loaded-member")]);
+    vi.mocked(api.fetchEntitlements).mockResolvedValue({ ...freePlan, effectiveTier: "team" });
+  });
+
+  it("loads the 51st audit event on request without leaving the team panel", async () => {
+    vi.mocked(api.fetchAudit)
+      .mockResolvedValueOnce(eventsNewestFirst(51).slice(0, 50))
+      .mockResolvedValueOnce(eventsNewestFirst(51));
+
+    render(<TeamPanel master={new Uint8Array(32)} encPrivateKeys={new Uint8Array([1])} />);
+    fireEvent.click(await screen.findByRole("button", { name: /org-a/ }));
+    expect(await screen.findByText("Showing 50 most recent events.")).toBeInTheDocument();
+    expect(screen.queryByText(/event-1 - user-a/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Load older audit events" }));
+    expect(await screen.findByText(/event-1 - user-a/)).toBeInTheDocument();
+    expect(screen.getByText("Showing 51 most recent events.")).toBeInTheDocument();
+    expect(screen.getAllByText(/event-\d+ - user-a/)).toHaveLength(51);
+    expect(api.fetchAudit).toHaveBeenNthCalledWith(1, "org-a");
+    expect(api.fetchAudit).toHaveBeenNthCalledWith(2, "org-a", 100);
+    // 51 rows came back for a window of 100, so there is nothing older to offer.
+    expect(screen.queryByRole("button", { name: "Load older audit events" })).not.toBeInTheDocument();
+    expect(screen.getByText(/loaded-member/)).toBeInTheDocument();
+    expect(api.fetchMembers).toHaveBeenCalledTimes(1);
+  });
+});
+
 it("renders a populated audit response for an allowed organisation", async () => {
   resetMocks();
   vi.mocked(api.fetchOrgs).mockResolvedValue([{ ...org("org-a"), role: "owner" }]);
