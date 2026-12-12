@@ -242,12 +242,12 @@ async fn a_grant_makes_a_free_account_paid_and_revocation_starts_its_export_wind
         "a repeated revocation keeps the original record"
     );
 
-    // The grant may have lasted under a second, in which case it contributes no paid time and the
-    // account is Free again. Otherwise it enters the export window. It must never remain Paid.
-    let ended = eligibility(&pool, &session_token).await;
-    assert!(
-        matches!(ended["state"].as_str(), Some("export_only") | Some("free")),
-        "revoked grant must not stay paid: {ended}"
+    // Even a grant revoked within a second of starting leaves the account in its export window
+    // once its minimum one second of paid time has passed.
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    assert_eq!(
+        eligibility(&pool, &session_token).await["state"],
+        "export_only"
     );
 }
 
@@ -387,4 +387,29 @@ async fn revocation_waits_for_an_owner_write_the_grant_allowed() {
     let (status, revoked) = revocation.await.unwrap();
     assert_eq!(status, StatusCode::OK);
     assert!(revoked["revoked_at"].as_i64().is_some());
+}
+
+#[tokio::test]
+async fn a_grant_revoked_in_the_second_it_began_still_opens_an_export_window() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let (user_id, session_token) = create_user(&pool, "internal-grant-instant").await;
+    sqlx::query(
+        "INSERT INTO cloud_internal_coverage_grants \
+         (grant_id, beneficiary_id, starts_at, ends_at, duration_days, reason, granted_by, \
+          revoked_at, revoked_by, revoke_reason) \
+         SELECT $1, $2, instant, instant + make_interval(days => 30), 30, 'test', 'test', \
+                instant, 'test', 'issued by mistake' \
+         FROM (SELECT date_trunc('second', now()) - interval '2 seconds' AS instant) AS boundary",
+    )
+    .bind(format!("grant-{}", uuid::Uuid::new_v4()))
+    .bind(&user_id)
+    .execute(&pool)
+    .await
+    .expect("insert a grant revoked as it began");
+    assert_eq!(
+        eligibility(&pool, &session_token).await["state"],
+        "export_only"
+    );
 }
