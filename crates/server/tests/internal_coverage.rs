@@ -413,3 +413,28 @@ async fn a_grant_revoked_in_the_second_it_began_still_opens_an_export_window() {
         "export_only"
     );
 }
+
+#[tokio::test]
+async fn a_deleted_account_keeps_its_grant_id_reserved() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let (deleted_user, _) = create_user(&pool, "internal-grant-deleted").await;
+    let (other_user, _) = create_user(&pool, "internal-grant-successor").await;
+    let grant_id = format!("grant-{}", uuid::Uuid::new_v4());
+    let (created, _) = grant(&pool, &grant_id, &deleted_user, 30).await;
+    assert_eq!(created, StatusCode::CREATED);
+    sqlx::query("DELETE FROM sessions WHERE user_id = $1")
+        .bind(&deleted_user)
+        .execute(&pool)
+        .await
+        .expect("remove sessions");
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(&deleted_user)
+        .execute(&pool)
+        .await
+        .expect("delete account");
+
+    let (reused, _) = grant(&pool, &grant_id, &other_user, 30).await;
+    assert_eq!(reused, StatusCode::CONFLICT);
+}
