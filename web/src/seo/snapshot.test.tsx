@@ -358,3 +358,19 @@ describe("SEO and GEO content hygiene across all routes", () => {
     }
   });
 });
+
+describe("question permalinks", () => {
+  it("gives every question a unique id and a link that points at it", () => {
+    for (const page of guidePages) {
+      const root = parsedSnapshot(page);
+      const details = Array.from(root.querySelectorAll("details"));
+      expect(details).toHaveLength(page.faqs.length);
+      const ids = details.map((item) => item.id);
+      expect(ids).not.toContain("");
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const item of details) {
+        expect(item.querySelector(`a[href="#${item.id}"]`)).not.toBeNull();
+      }
+    }
+  });
+});
