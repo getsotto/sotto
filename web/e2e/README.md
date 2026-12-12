@@ -19,10 +19,10 @@ Check discovery without starting browsers or servers, from `web/`:
 npm run e2e -- --list catalogue-focus.spec.ts
 ```
 
-Replace `catalogue-focus.spec.ts` with your new spec's name. The default config explicitly
-excludes `stripe.spec.ts` and `stripe-test-clock.spec.ts`, which use real Stripe test-mode
-services. They remain opt-in through `playwright.stripe.config.ts`; setting the test-clock
-flag alone does not include them in the default suite. List their inventories with:
+Replace `catalogue-focus.spec.ts` with your new spec's name. Only `web/e2e/stripe.spec.ts`
+and `web/e2e/stripe-test-clock.spec.ts` use the opt-in Stripe config. An ordinary test such
+as `web/e2e/feature/stripe.spec.ts` stays in the default suite. The test-clock flag alone
+does not enable real Stripe tests. To list the opt-in cases, run
 
 ```sh
 npm run e2e -- --config=playwright.stripe.config.ts --list
