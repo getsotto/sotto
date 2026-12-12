@@ -300,6 +300,34 @@ describe("RecipientPage", () => {
     expect(api.fetchShare).toHaveBeenCalledTimes(1);
   });
 
+  it("saves the original bytes of a non-UTF-8 secret without copying a replacement character", async () => {
+    vi.mocked(wasm.share_open).mockReturnValue(Uint8Array.of(0x41, 0xff, 0x42));
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:binary-secret");
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const anchorClick = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+
+    render(<RecipientPage token="share-token" />);
+    fireEvent.click(screen.getByRole("button", { name: "Reveal secret" }));
+
+    expect(await screen.findByRole("heading", { name: "Shared secret" })).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "Shared secret" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy secret" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Download original bytes" }));
+
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    const blob = createObjectURL.mock.calls[0][0] as Blob;
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(Uint8Array.of(0x41, 0xff, 0x42));
+    expect(anchorClick).toHaveBeenCalledTimes(1);
+    expect(api.fetchShare).toHaveBeenCalledExactlyOnceWith("share-token");
+
+    createObjectURL.mockRestore();
+    revokeObjectURL.mockRestore();
+    anchorClick.mockRestore();
+  });
+
   it("reveals after correcting the passphrase without fetching again", async () => {
     const encBlob = new Uint8Array([2]);
     const salt = new Uint8Array(16).fill(3);
