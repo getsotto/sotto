@@ -2647,7 +2647,7 @@ fn ensure_cloud_sales_enabled(enabled: bool) -> Result<()> {
 
 const SPONSORED_BILLING_ENABLED_ENV: &str = "SOTTO_SPONSORED_BILLING_ENABLED";
 const BILLING_CORRECTIONS_ENABLED_ENV: &str = "SOTTO_BILLING_CORRECTIONS_ENABLED";
-const BILLING_OPERATOR_TOKEN_ENV: &str = "SOTTO_BILLING_OPERATOR_TOKEN";
+pub(crate) const BILLING_OPERATOR_TOKEN_ENV: &str = "SOTTO_BILLING_OPERATOR_TOKEN";
 const BILLING_CORRECTION_POLICY_VERSION: &str = "2026-10-04";
 
 fn sponsored_billing_enabled() -> bool {
