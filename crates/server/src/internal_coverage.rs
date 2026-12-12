@@ -61,17 +61,29 @@ pub(crate) async fn lock_paid_intervals<'e>(
     load_intervals(executor, beneficiary_id, " FOR SHARE").await
 }
 
+/// SQL expressions for a grant's whole-second paid interval. Eligibility and the email workers
+/// build their checks from the same expressions, so they agree on when a grant counts. A revoked
+/// grant ends when it was revoked, and every grant counts for at least one second. The prefix is
+/// empty or a table alias ending in a dot.
+pub(crate) fn interval_sql(prefix: &str) -> (String, String) {
+    let starts_at = format!("floor(extract(epoch FROM {prefix}starts_at))");
+    let paid_until = format!(
+        "GREATEST(floor(extract(epoch FROM LEAST({prefix}ends_at, \
+                COALESCE({prefix}revoked_at, {prefix}ends_at)))), {starts_at} + 1)"
+    );
+    (starts_at, paid_until)
+}
+
 async fn load_intervals<'e>(
     executor: impl sqlx::PgExecutor<'e>,
     beneficiary_id: &str,
     row_lock: &str,
 ) -> sqlx::Result<Vec<ConfirmedPaidInterval>> {
+    let (starts_at, paid_until) = interval_sql("");
     let rows = sqlx::query(&format!(
-        "SELECT grant_id, floor(extract(epoch FROM starts_at))::bigint AS starts_at, \
-                GREATEST(floor(extract(epoch FROM LEAST(ends_at, COALESCE(revoked_at, ends_at)))), \
-                         floor(extract(epoch FROM starts_at)) + 1)::bigint AS paid_until \
+        "SELECT grant_id, ({starts_at})::bigint AS starts_at, ({paid_until})::bigint AS paid_until \
          FROM cloud_internal_coverage_grants WHERE beneficiary_id = $1 \
-         ORDER BY starts_at, grant_id{row_lock}"
+         ORDER BY cloud_internal_coverage_grants.starts_at, grant_id{row_lock}"
     ))
     .bind(beneficiary_id)
     .fetch_all(executor)
@@ -181,10 +193,14 @@ async fn insert_grant(
     if beneficiary.is_none() {
         return Err(Error::NotFound("beneficiary account not found".into()));
     }
+    // The grant starts when the beneficiary lock is held. now() is the transaction start and
+    // would shorten the grant by however long retention made this request wait. Whole hours keep
+    // the length independent of the session time zone.
     let inserted = sqlx::query(&format!(
         "INSERT INTO cloud_internal_coverage_grants \
              (grant_id, beneficiary_id, starts_at, ends_at, duration_days, reason, granted_by) \
-         VALUES ($1, $2, now(), now() + make_interval(days => $3), $3, $4, $5) \
+         SELECT $1, $2, moment.at, moment.at + make_interval(hours => $3 * 24), $3, $4, $5 \
+         FROM (SELECT clock_timestamp() AS at) AS moment \
          ON CONFLICT (grant_id) DO NOTHING RETURNING {GRANT_COLUMNS}"
     ))
     .bind(&request.grant_id)
@@ -216,10 +232,22 @@ async fn revoke_grant(
     validate_text(&request.operator, 80, "operator")?;
 
     let mut tx = state.pool.begin().await?;
+    // An Access owner write can hold this row FOR SHARE. Wait for it first, then record the
+    // revocation time, so the export window cannot start before a write the grant allowed.
+    let exists = sqlx::query_scalar::<_, String>(
+        "SELECT grant_id FROM cloud_internal_coverage_grants WHERE grant_id = $1 FOR UPDATE",
+    )
+    .bind(&grant_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if exists.is_none() {
+        return Err(Error::NotFound("coverage grant not found".into()));
+    }
     // Revoking an already revoked grant returns the original revocation unchanged.
     let revoked = sqlx::query(&format!(
         "UPDATE cloud_internal_coverage_grants \
-         SET revoked_at = GREATEST(now(), starts_at), revoked_by = $2, revoke_reason = $3 \
+         SET revoked_at = GREATEST(clock_timestamp(), starts_at), revoked_by = $2, \
+             revoke_reason = $3 \
          WHERE grant_id = $1 AND revoked_at IS NULL RETURNING {GRANT_COLUMNS}"
     ))
     .bind(&grant_id)
@@ -247,16 +275,23 @@ async fn list_grants(
     validate_beneficiary(&query.beneficiary_id)?;
     let rows = sqlx::query(&format!(
         "SELECT {GRANT_COLUMNS} FROM cloud_internal_coverage_grants WHERE beneficiary_id = $1 \
-         ORDER BY starts_at DESC, grant_id LIMIT $2"
+         ORDER BY (revoked_at IS NOT NULL), starts_at DESC, grant_id LIMIT $2"
     ))
     .bind(&query.beneficiary_id)
-    .bind(MAX_LISTED_GRANTS)
+    .bind(MAX_LISTED_GRANTS + 1)
     .fetch_all(&state.pool)
     .await?;
-    let grants = rows.iter().map(grant_view).collect::<Result<Vec<_>>>()?;
+    // Unrevoked grants come first, so an operator always sees the grants they can still revoke.
+    // Anything beyond the cap is flagged instead of silently dropped.
+    let truncated = rows.len() as i64 > MAX_LISTED_GRANTS;
+    let grants = rows
+        .iter()
+        .take(MAX_LISTED_GRANTS as usize)
+        .map(grant_view)
+        .collect::<Result<Vec<_>>>()?;
     no_store(
         StatusCode::OK,
-        Json(serde_json::json!({ "grants": grants })),
+        Json(serde_json::json!({ "grants": grants, "truncated": truncated })),
     )
 }
 

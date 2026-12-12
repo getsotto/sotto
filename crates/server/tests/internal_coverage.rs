@@ -24,7 +24,8 @@ async fn pool_or_skip() -> Option<PgPool> {
         eprintln!("skipping: SOTTO_RUN_DB_TESTS=1 not set");
         return None;
     }
-    let database_url = std::env::var("DATABASE_URL").ok()?;
+    let database_url =
+        std::env::var("DATABASE_URL").expect("DATABASE_URL for opted-in database tests");
     let options = PgConnectOptions::from_str(&database_url).expect("parse DATABASE_URL");
     assert!(
         matches!(options.get_host(), "localhost" | "127.0.0.1" | "::1"),
@@ -399,7 +400,7 @@ async fn a_grant_revoked_in_the_second_it_began_still_opens_an_export_window() {
         "INSERT INTO cloud_internal_coverage_grants \
          (grant_id, beneficiary_id, starts_at, ends_at, duration_days, reason, granted_by, \
           revoked_at, revoked_by, revoke_reason) \
-         SELECT $1, $2, instant, instant + make_interval(days => 30), 30, 'test', 'test', \
+         SELECT $1, $2, instant, instant + make_interval(hours => 720), 30, 'test', 'test', \
                 instant, 'test', 'issued by mistake' \
          FROM (SELECT date_trunc('second', now()) - interval '2 seconds' AS instant) AS boundary",
     )
@@ -437,4 +438,172 @@ async fn a_deleted_account_keeps_its_grant_id_reserved() {
 
     let (reused, _) = grant(&pool, &grant_id, &other_user, 30).await;
     assert_eq!(reused, StatusCode::CONFLICT);
+}
+
+async fn database_epoch(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+        .fetch_one(pool)
+        .await
+        .expect("read database time")
+}
+
+#[tokio::test]
+async fn a_grant_starts_when_it_gets_the_account_lock_not_when_it_was_requested() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let (user_id, _) = create_user(&pool, "internal-grant-start-lock").await;
+    let mut retention = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM users WHERE id = $1 FOR UPDATE")
+        .bind(&user_id)
+        .fetch_one(&mut *retention)
+        .await
+        .expect("hold the account row as retention does");
+    let request_pool = pool.clone();
+    let request_user = user_id.clone();
+    let mut creation = tokio::spawn(async move {
+        grant(
+            &request_pool,
+            &format!("grant-{}", uuid::Uuid::new_v4()),
+            &request_user,
+            30,
+        )
+        .await
+    });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(1_500), &mut creation)
+            .await
+            .is_err(),
+        "creation must wait for the account lock"
+    );
+    let released_at = database_epoch(&pool).await;
+    retention.commit().await.unwrap();
+    let (status, created) = creation.await.unwrap();
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    assert!(
+        created["starts_at"].as_i64().unwrap() >= released_at,
+        "the grant must start after the lock was released: {created}"
+    );
+}
+
+#[tokio::test]
+async fn a_revocation_is_recorded_after_it_gets_the_grant_lock() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let (user_id, _) = create_user(&pool, "internal-grant-revoke-lock").await;
+    let grant_id = format!("grant-{}", uuid::Uuid::new_v4());
+    let (created, _) = grant(&pool, &grant_id, &user_id, 30).await;
+    assert_eq!(created, StatusCode::CREATED);
+    let mut owner_write = pool.begin().await.unwrap();
+    sqlx::query(
+        "SELECT grant_id FROM cloud_internal_coverage_grants WHERE grant_id = $1 FOR SHARE",
+    )
+    .bind(&grant_id)
+    .fetch_one(&mut *owner_write)
+    .await
+    .expect("hold the grant as an owner write does");
+    let revoke_pool = pool.clone();
+    let revoke_id = grant_id.clone();
+    let mut revocation =
+        tokio::spawn(async move { revoke(&revoke_pool, &revoke_id, "finished").await });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(1_500), &mut revocation)
+            .await
+            .is_err(),
+        "revocation must wait for the owner write"
+    );
+    let released_at = database_epoch(&pool).await;
+    owner_write.commit().await.unwrap();
+    let (status, revoked) = revocation.await.unwrap();
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        revoked["revoked_at"].as_i64().unwrap() >= released_at,
+        "the revocation must be recorded after the write committed: {revoked}"
+    );
+}
+
+#[tokio::test]
+async fn listing_shows_unrevoked_grants_first_and_flags_truncation() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let (user_id, _) = create_user(&pool, "internal-grant-list").await;
+    sqlx::query(
+        "INSERT INTO cloud_internal_coverage_grants \
+         (grant_id, beneficiary_id, starts_at, ends_at, duration_days, reason, granted_by, \
+          revoked_at, revoked_by, revoke_reason) \
+         SELECT 'revoked-' || $1 || '-' || n, $1, at, at + make_interval(hours => 24), 1, 'r', 'o', \
+                at + interval '1 second', 'o', 'r' \
+         FROM (SELECT n, now() - make_interval(hours => n) AS at \
+               FROM generate_series(1, 101) AS n) AS spread",
+    )
+    .bind(&user_id)
+    .execute(&pool)
+    .await
+    .expect("insert revoked grants");
+    let active_id = format!("grant-{}", uuid::Uuid::new_v4());
+    sqlx::query(
+        "INSERT INTO cloud_internal_coverage_grants \
+         (grant_id, beneficiary_id, starts_at, ends_at, duration_days, reason, granted_by) \
+         SELECT $1, $2, at, at + make_interval(hours => 24), 1, 'r', 'o' \
+         FROM (SELECT now() - interval '5000 hours' AS at) AS old",
+    )
+    .bind(&active_id)
+    .bind(&user_id)
+    .execute(&pool)
+    .await
+    .expect("insert an old unrevoked grant");
+    let (status, body) = send(
+        app(pool.clone(), Some(OPERATOR_TOKEN)),
+        "GET",
+        &format!("/ops/cloud/internal-coverage-grants?beneficiary_id={user_id}"),
+        Some(OPERATOR_TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["grants"][0]["grant_id"], active_id);
+    assert_eq!(body["grants"].as_array().unwrap().len(), 100);
+    assert_eq!(body["truncated"], true);
+}
+
+#[tokio::test]
+async fn grant_length_does_not_depend_on_the_session_time_zone() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let (user_id, _) = create_user(&pool, "internal-grant-zone").await;
+    let mut tx = pool.begin().await.unwrap();
+    // A grant that spans the autumn clock change in New York, written from a UTC session.
+    sqlx::query("SET LOCAL TIME ZONE 'UTC'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let grant_id = format!("grant-{}", uuid::Uuid::new_v4());
+    sqlx::query(
+        "INSERT INTO cloud_internal_coverage_grants \
+         (grant_id, beneficiary_id, starts_at, ends_at, duration_days, reason, granted_by) \
+         VALUES ($1, $2, '2026-10-20 12:00+00', '2026-10-20 12:00+00'::timestamptz \
+                 + make_interval(hours => 720), 30, 'r', 'o')",
+    )
+    .bind(&grant_id)
+    .bind(&user_id)
+    .execute(&mut *tx)
+    .await
+    .expect("insert a grant from a UTC session");
+    sqlx::query("SET LOCAL TIME ZONE 'America/New_York'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE cloud_internal_coverage_grants \
+         SET revoked_at = '2026-10-25 12:00+00', revoked_by = 'o', revoke_reason = 'r' \
+         WHERE grant_id = $1",
+    )
+    .bind(&grant_id)
+    .execute(&mut *tx)
+    .await
+    .expect("revoke from a New York session");
+    tx.commit().await.unwrap();
 }
