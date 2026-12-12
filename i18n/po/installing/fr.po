@@ -1,0 +1,112 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Sotto\n"
+"POT-Creation-Date: 1970-01-01 00:00+0000\n"
+"PO-Revision-Date: 2026-12-08 00:00+0000\n"
+"Last-Translator: Sotto contributors\n"
+"Language-Team: fr\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#: src/SUMMARY.md src/INSTALLING.md
+msgid "Choose a CLI version and install folder"
+msgstr "Choisir la version de la CLI et le dossier d’installation"
+
+#: src/INSTALLING.md
+msgid "The [shell installer](install.sh) and [PowerShell installer](install.ps1) accept two environment variables:"
+msgstr "Le [script d’installation shell](install.sh) et le [script d’installation PowerShell](install.ps1) acceptent deux variables d’environnement :"
+
+#: src/INSTALLING.md
+msgid "`SOTTO_VERSION`: the exact release tag, including the `v` prefix. Leave it unset or empty to install the latest published release. Choose a tag from the [releases page](https://github.com/getsotto/sotto/releases)."
+msgstr "`SOTTO_VERSION` : indiquez l’étiquette exacte de la version, avec le préfixe `v`. Si la variable est vide ou n’est pas définie, le script installe la dernière version publiée. Les étiquettes figurent sur la [page des versions](https://github.com/getsotto/sotto/releases)."
+
+#: src/INSTALLING.md
+msgid "`SOTTO_INSTALL_DIR`: where to put the executable. If unset or empty, this is `~/.local/bin` on macOS/Linux or `%LOCALAPPDATA%\\sotto\\bin` on Windows."
+msgstr "`SOTTO_INSTALL_DIR` : indiquez le dossier où placer l’exécutable. Si la variable est vide ou n’est pas définie, le script utilise `~/.local/bin` sous macOS et Linux ou `%LOCALAPPDATA%\\sotto\\bin` sous Windows."
+
+#: src/INSTALLING.md
+msgid "The examples below use `v0.9.0` as an example tag, not a claim about the latest release. Installing into a folder that already contains Sotto replaces that folder's executable. Other installations can remain on your machine."
+msgstr "L’étiquette `v0.9.0` sert d’exemple et peut désigner une version plus ancienne que la dernière version publiée. Si le dossier choisi contient déjà Sotto, l’installation remplace l’exécutable de ce dossier. Vous pouvez conserver d’autres installations sur la même machine."
+
+#: src/INSTALLING.md
+msgid "macOS and Linux"
+msgstr "macOS et Linux"
+
+#: src/INSTALLING.md
+msgid "Pass the variables to `sh`, on the right of the pipe:"
+msgstr "Passez les variables à `sh`, à droite de la barre verticale :"
+
+#: src/INSTALLING.md
+msgid "These assignments apply only to the installer process, so there is nothing to clear afterwards. Assigning them to `curl` instead would not pass them to `sh`."
+msgstr "Ces affectations ne s’appliquent qu’au processus d’installation. Vous n’avez donc aucune variable à effacer ensuite. Si vous les affectez à `curl`, leurs valeurs ne seront pas transmises à `sh`."
+
+#: src/INSTALLING.md
+msgid "Windows PowerShell"
+msgstr "Windows PowerShell"
+
+#: src/INSTALLING.md
+msgid "Set the variables before running the installer. This example saves any existing values and restores them afterwards, even if installation fails:"
+msgstr "Définissez les variables avant de lancer le script d’installation. Cet exemple enregistre leurs valeurs initiales et les restaure à la fin, même si l’installation échoue :"
+
+#: src/INSTALLING.md
+msgid "If either variable was unset before the example, restoring its null value removes the temporary override. Avoid clearing a variable blindly if you had already set it."
+msgstr "Si une variable n’était pas définie au départ, lui réaffecter sa valeur nulle supprime le réglage temporaire. Vérifiez qu’une variable n’avait pas déjà une valeur à conserver avant de l’effacer."
+
+#: src/INSTALLING.md
+msgid "Check which installation you use"
+msgstr "Vérifier quelle installation est utilisée"
+
+#: src/INSTALLING.md
+msgid "The explicit-path version commands above check the binary in your chosen folder. `command -v sotto` and `Get-Command sotto` show what a plain `sotto` command finds on `PATH`. That may still be an older installation, or no command at all."
+msgstr "Les commandes ci-dessus qui précisent le chemin complet affichent la version de l’exécutable situé dans le dossier choisi. Les commandes `command -v sotto` et `Get-Command sotto` indiquent quel exécutable le terminal trouve dans `PATH` lorsque vous tapez simplement `sotto`. Il peut encore trouver une ancienne installation ou ne rien trouver du tout."
+
+#: src/INSTALLING.md
+msgid "The installer does not change `PATH`. To prefer the example folder in your current terminal session, use the matching command below:"
+msgstr "Le script d’installation ne modifie pas `PATH`. Pour donner la priorité au dossier de l’exemple dans la session en cours, exécutez la commande correspondant à votre terminal :"
+
+#: src/INSTALLING.md
+msgid "Run the command-resolution check again. For future terminals, add the folder to your shell's startup configuration or Windows user `PATH` settings."
+msgstr "Vérifiez de nouveau quel exécutable le terminal trouve. Pour conserver ce réglage dans les futures sessions, ajoutez le dossier à la configuration de démarrage de votre shell ou à la variable `PATH` de votre compte Windows."
+
+#: src/INSTALLING.md
+msgid "`SOTTO_INSTALL_DIR` controls only the executable's location. `SOTTO_DATA_DIR` controls local application data; neither setting is a complete account migration. Keep your Emergency Kit safe when moving between installations or devices."
+msgstr "`SOTTO_INSTALL_DIR` détermine uniquement l’emplacement de l’exécutable. `SOTTO_DATA_DIR` détermine celui des données locales de l’application. Modifier ces réglages ne suffit pas à migrer un compte. Conservez votre Emergency Kit en lieu sûr lorsque vous changez d’installation ou d’appareil."
+
+#: src/INSTALLING.md
+msgid "The normal checksum and optional Sigstore checks still apply. See the [README installation section](README.md#install) for verification and Homebrew guidance, and [SECURITY.md](SECURITY.md) for manual verification steps."
+msgstr "La somme de contrôle habituelle et les vérifications facultatives avec Sigstore s’appliquent toujours. Consultez la [section Installation du README](README.md#install) pour les instructions de vérification et d’installation avec Homebrew, et [SECURITY.md](SECURITY.md) pour la procédure de vérification manuelle."
+
+#: src/INSTALLING.md
+msgid "Remove a script-installed copy"
+msgstr "Désinstaller une copie installée par script"
+
+#: src/INSTALLING.md
+msgid "The installers copy one executable, `sotto` (or `sotto.exe` on Windows), into the install folder. To remove that copy, delete only that file. For Homebrew, use the formula instructions in the [README](README.md#homebrew-preview) instead."
+msgstr "Les scripts copient un seul exécutable, `sotto` (ou `sotto.exe` sous Windows), dans le dossier d’installation. Pour désinstaller cette copie, supprimez uniquement ce fichier. Si vous avez utilisé Homebrew, suivez les instructions relatives à la formule dans le [README](README.md#homebrew-preview)."
+
+#: src/INSTALLING.md
+msgid "First look at what is in the folder and what a plain `sotto` currently resolves to. The default folder is `~/.local/bin`. For a custom installation, replace the value with the folder you passed as `SOTTO_INSTALL_DIR`, for example `\"$HOME/Sotto CLI/bin\"`. Keep the double quotes so a path with spaces stays one argument:"
+msgstr "Vérifiez d’abord le contenu du dossier et l’exécutable que le terminal trouve lorsque vous tapez `sotto`. Le dossier par défaut est `~/.local/bin`. Si vous avez choisi un autre emplacement, remplacez cette valeur par le dossier indiqué dans `SOTTO_INSTALL_DIR`, par exemple `\"$HOME/Sotto CLI/bin\"`. Gardez les guillemets doubles pour qu’un chemin contenant des espaces soit traité comme un seul argument :"
+
+#: src/INSTALLING.md
+msgid "If the listing shows the file you meant, remove just that file:"
+msgstr "Si le fichier affiché est bien celui que vous voulez supprimer, supprimez uniquement ce fichier :"
+
+#: src/INSTALLING.md
+msgid "On Windows PowerShell the default folder is `%LOCALAPPDATA%\\sotto\\bin`. For a custom installation, use your `SOTTO_INSTALL_DIR` folder instead:"
+msgstr "Sous Windows PowerShell, le dossier par défaut est `%LOCALAPPDATA%\\sotto\\bin`. Si vous avez choisi un autre emplacement, utilisez le dossier indiqué dans `SOTTO_INSTALL_DIR` :"
+
+#: src/INSTALLING.md
+msgid "Removing the executable does not touch your vault data, project files or Emergency Kit. The local store lives in the operating system's application data folder, or in `SOTTO_DATA_DIR` if you set it, and the commands above name one file only. Check that `SOTTO_DATA_DIR` does not point at the install folder before you remove anything. Completion scripts that either installer copied into your shell's completion folders, where those folders existed, are separate files and are also left in place."
+msgstr "La suppression de l’exécutable conserve les données du coffre, les fichiers du projet et l’Emergency Kit. Le stockage local se trouve dans le dossier des données d’application du système d’exploitation ou, si vous avez défini `SOTTO_DATA_DIR`, dans le dossier indiqué par cette variable. Les commandes ci-dessus ne ciblent qu’un seul fichier. Avant toute suppression, vérifiez que `SOTTO_DATA_DIR` ne pointe pas vers le dossier d’installation. Si le script d’installation a copié des scripts de complétion dans des dossiers de complétion existants de votre shell, ces fichiers distincts restent eux aussi en place."
+
+#: src/INSTALLING.md
+msgid "Then run the resolution check again:"
+msgstr "Vérifiez ensuite de nouveau quel exécutable le terminal trouve :"
+
+#: src/INSTALLING.md
+msgid "If this prints a path, another installation (for example an older copy earlier on `PATH`, or the Homebrew one) is now the one your shell finds. Run `sotto --version` on it before relying on it. If nothing is printed, no `sotto` is left on `PATH`."
+msgstr "Si un chemin s’affiche, le shell trouve désormais une autre installation, par exemple une ancienne copie placée plus tôt dans `PATH` ou la version installée par Homebrew. Vérifiez sa version avec `sotto --version` avant de l’utiliser. Si rien ne s’affiche, aucun exécutable `sotto` n’est accessible via `PATH`."
