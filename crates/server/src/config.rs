@@ -490,6 +490,8 @@ impl Config {
             ],
         )?;
         let internal_coverage_operator_token = env_nonempty(INTERNAL_COVERAGE_OPERATOR_TOKEN_ENV);
+        // Billing handlers read their operator credential directly, so compare it here too.
+        let billing_operator_token = env_nonempty(crate::billing::BILLING_OPERATOR_TOKEN_ENV);
         validate_internal_coverage_token(
             internal_coverage_operator_token.as_deref(),
             deployment_mode,
@@ -498,6 +500,7 @@ impl Config {
                 cloud_coverage_repair_token.as_deref(),
                 organisation_deletion_metrics_token.as_deref(),
                 organisation_deletion_operator_token.as_deref(),
+                billing_operator_token.as_deref(),
                 billing_transfer_operator_token.as_deref(),
                 cloud_retention_operator_token.as_deref(),
                 cloud_retention_destructive_token.as_deref(),
@@ -666,7 +669,7 @@ fn validate_cloud_operations_tokens<'a>(
 fn validate_internal_coverage_token<'a>(
     token: Option<&'a str>,
     deployment_mode: DeploymentMode,
-    other_operator_tokens: [Option<&'a str>; 7],
+    other_operator_tokens: [Option<&'a str>; 8],
 ) -> Result<()> {
     let Some(token) = token else {
         return Ok(());
@@ -2294,26 +2297,26 @@ mod tests {
     fn internal_coverage_credential_is_cloud_only_long_and_unshared() {
         let token = "i".repeat(32);
         assert!(
-            validate_internal_coverage_token(None, DeploymentMode::SelfHosted, [None; 7]).is_ok()
+            validate_internal_coverage_token(None, DeploymentMode::SelfHosted, [None; 8]).is_ok()
         );
         assert!(
-            validate_internal_coverage_token(Some(&token), DeploymentMode::Cloud, [None; 7])
+            validate_internal_coverage_token(Some(&token), DeploymentMode::Cloud, [None; 8])
                 .is_ok()
         );
         assert!(validate_internal_coverage_token(
             Some(&token),
             DeploymentMode::SelfHosted,
-            [None; 7]
+            [None; 8]
         )
         .is_err());
         assert!(
-            validate_internal_coverage_token(Some("short"), DeploymentMode::Cloud, [None; 7])
+            validate_internal_coverage_token(Some("short"), DeploymentMode::Cloud, [None; 8])
                 .is_err()
         );
         assert!(validate_internal_coverage_token(
             Some(&token),
             DeploymentMode::Cloud,
-            [None, None, None, None, None, Some(&token), None]
+            [None, None, None, None, None, None, Some(&token), None]
         )
         .is_err());
     }
