@@ -3221,3 +3221,105 @@ async fn an_internal_grant_keeps_a_lapsed_admin_eligible_for_shared_retention() 
         .expect("remove organisation");
     cleanup(&pool, &admin, &organisation_id).await;
 }
+
+struct AcceptingSender;
+
+#[async_trait::async_trait]
+impl sotto_server::notifications::NoticeSender for AcceptingSender {
+    async fn send(
+        &mut self,
+        delivery: sotto_server::notifications::NoticeDelivery,
+    ) -> sotto_server::notifications::DeliveryOutcome {
+        sotto_server::notifications::DeliveryOutcome::Accepted {
+            provider_message_id: format!("provider:{}", delivery.message_id),
+        }
+    }
+}
+
+#[tokio::test]
+async fn export_notice_emails_follow_the_grant_extended_deadline() {
+    use sotto_server::notifications::{
+        self, NoticeChannel, NoticeContent, NoticeIntent, NoticeKind,
+    };
+    let _guard = test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let user_id = format!("retention-grant-notice-user-{}", uuid::Uuid::new_v4());
+    let organisation_id = format!("retention-grant-notice-org-{}", uuid::Uuid::new_v4());
+    let contact_id = format!("contact:{user_id}");
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch from now())::bigint")
+        .fetch_one(&pool)
+        .await
+        .expect("read database time");
+    cleanup(&pool, &user_id, &organisation_id).await;
+    seed_user(&pool, &user_id).await;
+    let provider_until = now - 10 * 86_400;
+    seed_coverage_until(&pool, &user_id, provider_until, now, "grant-notice").await;
+    seed_internal_grant(&pool, &user_id, provider_until, 5).await;
+    let grant_deadline = provider_until + 5 * 86_400 + EXPORT_WINDOW_SECONDS;
+    let provider_deadline = provider_until + EXPORT_WINDOW_SECONDS;
+    notifications::record_verified_email(
+        &pool,
+        &contact_id,
+        &user_id,
+        &format!("{user_id}@example.test"),
+        now - 100,
+    )
+    .await
+    .expect("record verified contact");
+    for (event_key, deadline) in [
+        ("grant-extended", grant_deadline),
+        ("provider-only", provider_deadline),
+    ] {
+        notifications::enqueue(
+            &pool,
+            &NoticeIntent {
+                recipient_user_id: user_id.clone(),
+                event_key: event_key.into(),
+                policy_key: "cloud-export-deadline-v1".into(),
+                kind: NoticeKind::ExportDeadline,
+                channel: NoticeChannel::Email,
+                contact_id: Some(contact_id.clone()),
+                scope_id: None,
+                due_at_epoch: now - 1,
+                content: NoticeContent {
+                    title: "Your Cloud account is in its export period".into(),
+                    detail: "Download an encrypted export before your export deadline.".into(),
+                    effective_at_epoch: Some(deadline - EXPORT_WINDOW_SECONDS),
+                    deadline_epoch: Some(deadline),
+                    amount_pence: None,
+                    price_interval: None,
+                },
+            },
+        )
+        .await
+        .expect("enqueue export notice email");
+    }
+    let mut sender = AcceptingSender;
+    for _ in 0..10 {
+        if !notifications::run_once(&pool, "retention-grant-notice-worker", &mut sender)
+            .await
+            .expect("deliver due notices")
+        {
+            break;
+        }
+    }
+    let status = |event_key: &'static str| {
+        sqlx::query_scalar::<_, String>(
+            "SELECT status FROM cloud_notice_outbox WHERE recipient_user_id=$1 AND event_key=$2",
+        )
+        .bind(user_id.clone())
+        .bind(event_key)
+        .fetch_one(&pool)
+    };
+    assert_eq!(status("grant-extended").await.unwrap(), "accepted");
+    assert_eq!(status("provider-only").await.unwrap(), "suppressed");
+
+    sqlx::query("DELETE FROM cloud_verified_contacts WHERE user_id=$1")
+        .bind(&user_id)
+        .execute(&pool)
+        .await
+        .expect("remove verified contact");
+    cleanup(&pool, &user_id, &organisation_id).await;
+}
