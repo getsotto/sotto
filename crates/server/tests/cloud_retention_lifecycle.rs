@@ -3160,3 +3160,64 @@ async fn a_grant_extended_export_deadline_passes_the_final_retention_check() {
     assert_eq!(run.state.as_str(), "dry_run");
     cleanup(&pool, &user_id, &organisation_id).await;
 }
+
+#[tokio::test]
+async fn an_internal_grant_keeps_a_lapsed_admin_eligible_for_shared_retention() {
+    let _guard = test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let suffix = uuid::Uuid::new_v4();
+    let organisation_id = format!("~shared-retention-grant-{suffix}");
+    let admin = format!("shared-retention-grant-admin-{suffix}");
+    let app = state(pool.clone());
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch from now())::bigint")
+        .fetch_one(&pool)
+        .await
+        .expect("read database time");
+    cleanup(&pool, &admin, &organisation_id).await;
+    seed_user(&pool, &admin).await;
+    seed_expired_projection(&pool, &admin, now).await;
+    sqlx::query("INSERT INTO organizations(id,enc_name) VALUES($1,decode('01','hex'))")
+        .bind(&organisation_id)
+        .execute(&pool)
+        .await
+        .expect("seed organisation");
+    sqlx::query("INSERT INTO organization_memberships(org_id,user_id,role) VALUES($1,$2,'owner')")
+        .bind(&organisation_id)
+        .bind(&admin)
+        .execute(&pool)
+        .await
+        .expect("seed the lapsed owner");
+    scan_shared_organisation_until_job(&app, &organisation_id).await;
+
+    seed_internal_grant(&pool, &admin, now - 60, 30).await;
+    scan_shared_organisation(&app, &organisation_id).await;
+    let (state, hold): (String, Option<String>) = sqlx::query_as(
+        "SELECT state,hold_code FROM cloud_retention_jobs \
+         WHERE organisation_id=$1 AND scope_kind='shared_organisation'",
+    )
+    .bind(&organisation_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read shared candidate");
+    assert_eq!(state, "cancelled");
+    assert_eq!(hold.as_deref(), Some("owner_admin_still_eligible"));
+
+    sqlx::query("DELETE FROM cloud_retention_jobs WHERE organisation_id=$1")
+        .bind(&organisation_id)
+        .execute(&pool)
+        .await
+        .expect("remove shared retention jobs");
+    sqlx::query("DELETE FROM cloud_notice_outbox WHERE scope_id=$1")
+        .bind(&organisation_id)
+        .execute(&pool)
+        .await
+        .expect("remove shared notices");
+    sqlx::query("DELETE FROM organizations WHERE id=$1")
+        .bind(&organisation_id)
+        .execute(&pool)
+        .await
+        .expect("remove organisation");
+    cleanup(&pool, &admin, &organisation_id).await;
+}
