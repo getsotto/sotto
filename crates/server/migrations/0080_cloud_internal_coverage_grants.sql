@@ -6,8 +6,10 @@
 
 CREATE TABLE cloud_internal_coverage_grants (
     grant_id      TEXT PRIMARY KEY CHECK (grant_id ~ '^[A-Za-z0-9_-]{1,128}$'),
-    -- Grants describe one account and have no meaning once that account is deleted.
-    beneficiary_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    -- Deliberately not a foreign key. Rows outlive account deletion so a grant_id is never
+    -- reissued, and a delayed retry or revocation cannot reach a different account. The grant
+    -- endpoint checks and locks the account row when it creates a grant.
+    beneficiary_id TEXT NOT NULL,
     starts_at     TIMESTAMPTZ NOT NULL,
     ends_at       TIMESTAMPTZ NOT NULL,
     duration_days INTEGER NOT NULL CHECK (duration_days BETWEEN 1 AND 90),

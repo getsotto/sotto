@@ -171,8 +171,8 @@ async fn insert_grant(
     tx: &mut Transaction<'_, Postgres>,
     request: &CreateGrantRequest,
 ) -> Result<(StatusCode, GrantView)> {
-    // Key share matches the foreign key lock. Retention holds the account row FOR UPDATE through
-    // its final coverage check, so a new grant cannot appear between that check and a purge.
+    // Retention holds the account row FOR UPDATE through its final coverage check. Locking it
+    // here means a new grant cannot appear between that check and a purge.
     let beneficiary: Option<String> =
         sqlx::query_scalar("SELECT id FROM users WHERE id = $1 FOR KEY SHARE")
             .bind(&request.beneficiary_id)
