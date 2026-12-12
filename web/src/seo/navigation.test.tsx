@@ -19,6 +19,8 @@ const originalLinks = [
   ["/cli-secret-manager", "CLI secret manager"],
   ["/dotenv-alternative", "Dotenv alternative"],
   ["/ci-cd-secret-manager", "CI/CD secrets"],
+  ["/ai-agent-secrets", "AI agent secrets"],
+  ["/compare-secret-managers", "Compare"],
 ];
 
 afterEach(() => {

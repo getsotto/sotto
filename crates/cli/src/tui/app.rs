@@ -87,6 +87,9 @@ pub struct TuiApp<'a> {
     pub original_theme: Theme,
     pub available_themes: Vec<Theme>,
     pub selected_theme_index: usize,
+    /// Number of theme rows the picker showed on its last frame, written by the renderer and
+    /// used as the Page Up / Page Down step.
+    pub theme_modal_page_size: Cell<usize>,
     pub show_theme_modal: bool,
     pub show_secret_modal: bool,
     pub secret_modal_mode: SecretModalMode,
@@ -114,6 +117,10 @@ pub struct TuiApp<'a> {
     pub decrypted_cache: Option<Zeroizing<Vec<u8>>>,
     pub reveal_animation_start: Option<Instant>,
     pub show_help: bool,
+    /// First help row shown when the shortcut list overflows the popup.
+    pub help_scroll: usize,
+    /// Written by the renderer on every frame; read by the help key handler.
+    pub help_max_scroll: Cell<usize>,
     pub status_message: Option<StatusNotice>,
     pub running: bool,
 }
@@ -148,6 +155,7 @@ impl<'a> TuiApp<'a> {
             original_theme: theme.clone(),
             available_themes: Vec::new(),
             selected_theme_index: 0,
+            theme_modal_page_size: Cell::new(1),
             show_theme_modal: false,
             show_secret_modal: false,
             secret_modal_mode: SecretModalMode::New,
@@ -174,6 +182,8 @@ impl<'a> TuiApp<'a> {
             decrypted_cache: None,
             reveal_animation_start: None,
             show_help: false,
+            help_scroll: 0,
+            help_max_scroll: Cell::new(0),
             status_message: None,
             running: true,
         };
@@ -407,6 +417,28 @@ impl<'a> TuiApp<'a> {
     /// Toggle the help modal cheatsheet.
     pub fn toggle_help(&mut self) {
         self.show_help = !self.show_help;
+        self.help_scroll = 0;
+    }
+
+    /// Close the help modal so that it reopens at the first shortcut.
+    pub fn close_help(&mut self) {
+        self.show_help = false;
+        self.help_scroll = 0;
+    }
+
+    /// Scroll the help modal up by one row, stopping at the first row.
+    pub fn help_scroll_up(&mut self) {
+        self.help_scroll = self.help_scroll_clamped().saturating_sub(1);
+    }
+
+    /// Scroll the help modal down by one row, stopping at the last row.
+    pub fn help_scroll_down(&mut self) {
+        self.help_scroll = (self.help_scroll_clamped() + 1).min(self.help_max_scroll.get());
+    }
+
+    /// Help scroll offset limited to what the last rendered frame could show.
+    pub fn help_scroll_clamped(&self) -> usize {
+        self.help_scroll.min(self.help_max_scroll.get())
     }
 
     /// Record a transient status notification and its outcome.
@@ -495,6 +527,25 @@ impl<'a> TuiApp<'a> {
     pub fn theme_end(&mut self) {
         if !self.available_themes.is_empty() {
             self.selected_theme_index = self.available_themes.len() - 1;
+            self.preview_selected_theme();
+        }
+    }
+
+    /// Move the theme selection up by one visible page, stopping at the first theme.
+    pub fn theme_page_up(&mut self) {
+        if !self.available_themes.is_empty() {
+            let step = self.theme_modal_page_size.get().max(1);
+            self.selected_theme_index = self.selected_theme_index.saturating_sub(step);
+            self.preview_selected_theme();
+        }
+    }
+
+    /// Move the theme selection down by one visible page, stopping at the last theme.
+    pub fn theme_page_down(&mut self) {
+        if !self.available_themes.is_empty() {
+            let step = self.theme_modal_page_size.get().max(1);
+            let last_idx = self.available_themes.len() - 1;
+            self.selected_theme_index = (self.selected_theme_index + step).min(last_idx);
             self.preview_selected_theme();
         }
     }
@@ -634,6 +685,21 @@ impl<'a> TuiApp<'a> {
             }
             SecretModalField::Value => {
                 self.secret_modal_value.pop();
+            }
+            _ => {}
+        }
+    }
+
+    /// Clear the currently focused secret modal field without touching the vault.
+    pub fn secret_modal_clear_field(&mut self) {
+        match self.secret_modal_field {
+            SecretModalField::Name if self.secret_modal_mode == SecretModalMode::New => {
+                self.secret_modal_name.clear();
+            }
+            SecretModalField::Value => {
+                // Replace the wrapper rather than calling `clear()`, so dropping the old one
+                // wipes its whole buffer instead of leaving the bytes in spare capacity.
+                self.secret_modal_value = Zeroizing::new(String::new());
             }
             _ => {}
         }

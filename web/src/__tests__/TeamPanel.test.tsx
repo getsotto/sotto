@@ -9,6 +9,8 @@ import { TeamPanel } from "../TeamPanel";
 import * as vault from "../vault";
 
 vi.mock("../api", () => ({
+  fetchAccessConnection: async () => null,
+  fetchAccessPilotEntry: async () => null,
   organisationDeletionEnabled: false,
   acceptPayerTransfer: vi.fn(),
   beginPayerTransfer: vi.fn(),

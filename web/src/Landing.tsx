@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { fetchCommunity, type Community } from "./api";
-import { guidePages, landingFaqs } from "./seo/pages";
+import { guidePages, landingFaqs, landingSpecs } from "./seo/pages";
 import { inlineHtml } from "./seo/snapshot";
 import "./styles/landing.css";
 
@@ -46,12 +46,18 @@ export function Landing({
         </p>
         <div className="install">
           <code>{INSTALL_CMD}</code>
-          <CopyButton text={INSTALL_CMD} />
+          <CopyButton
+            text={INSTALL_CMD}
+            label="Copy macOS/Linux install command"
+          />
         </div>
         <p className="muted">On Windows, run this in PowerShell:</p>
         <div className="install">
           <code>{POWERSHELL_INSTALL_CMD}</code>
-          <CopyButton text={POWERSHELL_INSTALL_CMD} />
+          <CopyButton
+            text={POWERSHELL_INSTALL_CMD}
+            label="Copy Windows PowerShell install command"
+          />
         </div>
         <p className="muted">
           Prebuilt, signed binaries are available for macOS, Linux, and Windows x86_64. The
@@ -91,6 +97,18 @@ export function Landing({
           <a href="/ci-cd-secret-manager">CI/CD secrets</a> with expiring machine tokens, or send{" "}
           <a href="/one-time-secret-links">one-time secret links</a> that burn after reading.
         </p>
+      </section>
+
+      <section id="facts">
+        <h2>At a glance</h2>
+        <dl className="facts">
+          {landingSpecs.map((spec) => (
+            <div key={spec.label}>
+              <dt>{spec.label}</dt>
+              <dd dangerouslySetInnerHTML={{ __html: inlineHtml(spec.value) }} />
+            </div>
+          ))}
+        </dl>
       </section>
 
       <section id="trust">
@@ -310,8 +328,9 @@ function communitySummary(stats: Community | null): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-function CopyButton({ text }: { text: string }) {
+function CopyButton({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false);
+  const accessibleName = copied ? label.replace(/^Copy /, "Copied ") : label;
 
   useEffect(() => {
     if (!copied) {
@@ -324,6 +343,7 @@ function CopyButton({ text }: { text: string }) {
   return (
     <button
       className="sm"
+      aria-label={accessibleName}
       aria-live="polite"
       onClick={() => {
         void navigator.clipboard.writeText(text).then(() => setCopied(true));
@@ -373,21 +393,26 @@ function Terminal() {
         {"\n\n"}
         <span className="line l10">
           <span className="prompt">$ </span>
-          <span className="cmd c4">sotto push</span>
+          <span className="cmd c4">sotto login</span>
         </span>
-        {"\n"}
-        <span className="line l11 dim">pushed acme-api/dev - revision 1</span>
         {"\n\n"}
-        <span className="line l12">
+        <span className="line l11">
           <span className="prompt">$ </span>
-          <span className="cmd c5">sotto share DATABASE_URL</span>
+          <span className="cmd c5">sotto push</span>
         </span>
         {"\n"}
-        <span className="line l13 dim">{"share link (acme-api/dev) - burns after 1 view(s):"}</span>
-        {"\n"}
-        <span className="line l14 value">{"https://getsotto.co.uk/s/00112233445566778899aabbccddeeff#AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"}</span>
+        <span className="line l12 dim">pushed acme-api/dev - revision 1</span>
         {"\n\n"}
-        <span className="line l15">
+        <span className="line l13">
+          <span className="prompt">$ </span>
+          <span className="cmd c6">sotto share DATABASE_URL</span>
+        </span>
+        {"\n"}
+        <span className="line l14 dim">{"share link (acme-api/dev) - burns after 1 view(s):"}</span>
+        {"\n"}
+        <span className="line l15 value">{"https://getsotto.co.uk/s/00112233445566778899aabbccddeeff#AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"}</span>
+        {"\n\n"}
+        <span className="line l16">
           <span className="prompt">$ </span>
           <span className="cursor" />
         </span>
