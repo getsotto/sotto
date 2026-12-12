@@ -26,6 +26,7 @@ import { Shell } from "./Shell";
 import { TeamPanel } from "./TeamPanel";
 import {
   decryptEnvName,
+  decryptOrgName,
   decryptProjectName,
   decryptSecretName,
   decryptSecretValue,
@@ -106,6 +107,7 @@ export function VaultView({
   const [shareTo, setShareTo] = useState("");
   // Opened org keys by org id - org project/env names decrypt under these.
   const [orgKeys, setOrgKeys] = useState<Map<string, Uint8Array>>(new Map());
+  const [orgNames, setOrgNames] = useState(new Map<string, string>());
   // The caller's role per org id (rotation is admin/owner-only).
   const [orgRoles, setOrgRoles] = useState<Map<string, string>>(new Map());
   const [notice, setNotice] = useState<string | null>(null);
@@ -163,13 +165,16 @@ export function VaultView({
       // Organisation discovery is optional for personal projects. Keep it isolated so
       // a failure does not prevent the independent project request.
       const keys = new Map<string, Uint8Array>();
+      const names = new Map<string, string>();
       const roles = new Map<string, string>();
       try {
         for (const org of await fetchOrgs()) {
           roles.set(org.id, org.role);
           if (org.encOrgKey !== null) {
             try {
-              keys.set(org.id, openOrgKey(master, encPrivateKeys, org.encOrgKey));
+              const key = openOrgKey(master, encPrivateKeys, org.encOrgKey);
+              keys.set(org.id, key);
+              names.set(org.id, nameOr(org.id, () => decryptOrgName(key, org.id, org.encName)));
             } catch {
               // A copy sealed to keys we no longer hold: fall back to master-key naming.
             }
@@ -181,6 +186,7 @@ export function VaultView({
       }
       if (!current) return;
       setOrgKeys(keys);
+      setOrgNames(names);
       setOrgRoles(roles);
 
       await loadProjects(keys);
@@ -590,7 +596,9 @@ export function VaultView({
                   aria-current={activeProject?.project.id === p.project.id ? "true" : undefined}
                 >
                   {p.name}
-                  <span className="meta">{p.project.orgId !== null ? "org" : "personal"}</span>
+                  <span className="meta">{p.project.orgId === null
+                    ? "personal"
+                    : orgNames.get(p.project.orgId) || p.project.orgId}</span>
                 </button>
               </li>
             ))}
