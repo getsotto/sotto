@@ -124,6 +124,8 @@ export function TeamPanel({
   const [members, setMembers] = useState<Member[] | null>(null);
   const [membersLoading, setMembersLoading] = useState(false);
   const [audit, setAudit] = useState<AuditEvent[] | null>(null);
+  // The limit used for the audit response currently on screen.
+  const [auditLimit, setAuditLimit] = useState(50);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
   const [plan, setPlan] = useState<Entitlements | null>(null);
@@ -178,15 +180,19 @@ export function TeamPanel({
     void loadOrgs();
   }, [master, encPrivateKeys, linkedOrgId]);
 
-  async function loadAudit(orgId: string, generation: number) {
+  // `limit` is undefined for the first page, which keeps the API's default of 50.
+  async function loadAudit(orgId: string, generation: number, limit?: number) {
     const isCurrent = () => generation === orgLoadGeneration.current;
     if (!isCurrent() || auditInFlight.current) return;
     auditInFlight.current = true;
     setAuditLoading(true);
     setAuditError(null);
     try {
-      const nextAudit = await fetchAudit(orgId);
-      if (isCurrent()) setAudit(nextAudit);
+      const nextAudit = limit === undefined ? await fetchAudit(orgId) : await fetchAudit(orgId, limit);
+      if (isCurrent()) {
+        setAudit(nextAudit);
+        setAuditLimit(limit ?? 50);
+      }
     } catch (e) {
       if (isCurrent()) setAuditError(message(e));
     } finally {
@@ -210,6 +216,7 @@ export function TeamPanel({
     setMembers(null);
     setMembersLoading(true);
     setAudit(null);
+    setAuditLimit(50);
     setAuditLoading(false);
     setAuditError(null);
     auditInFlight.current = false;
@@ -400,6 +407,9 @@ export function TeamPanel({
     openOrg !== null && ["owner", "admin"].includes(openOrg.org.role) && !deletionActive;
 
   const membersGeneration = orgLoadGeneration.current;
+  // The API only takes a limit (max 500), so loading more re-requests a larger window.
+  const nextAuditLimit = audit === null ? undefined : Math.min(500, audit.length + 50);
+  const auditHasMore = audit !== null && audit.length === auditLimit && auditLimit < 500;
 
   return (
     <section>
@@ -610,7 +620,7 @@ export function TeamPanel({
               {(auditError !== null || auditLoading) && (
                 <button
                   disabled={auditLoading}
-                  onClick={() => void loadAudit(openOrg.org.id, orgLoadGeneration.current)}
+                  onClick={() => void loadAudit(openOrg.org.id, orgLoadGeneration.current, nextAuditLimit)}
                 >
                   Retry audit log
                 </button>
@@ -618,16 +628,26 @@ export function TeamPanel({
               {audit !== null && (audit.length === 0 ? (
                 <p className="muted">No events yet.</p>
               ) : (
-                <ul>
-                  {audit.map((ev) => (
-                    <li key={ev.id}>
-                      <code>{ev.at}</code> {ev.action} - {ev.actor}
-                      {ev.target !== null ? ` → ${ev.target}` : ""}
-                      {ev.envId !== null ? ` (env ${ev.envId})` : ""}
-                      {ev.detail !== null ? ` - ${ev.detail}` : ""}
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  <p className="muted">Showing {audit.length} most recent events.</p>
+                  <ul>
+                    {audit.map((ev) => (
+                      <li key={ev.id}>
+                        <code>{ev.at}</code> {ev.action} - {ev.actor}
+                        {ev.target !== null ? ` → ${ev.target}` : ""}
+                        {ev.envId !== null ? ` (env ${ev.envId})` : ""}
+                        {ev.detail !== null ? ` - ${ev.detail}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                  {auditHasMore && !auditLoading && (
+                    <button
+                      onClick={() => void loadAudit(openOrg.org.id, orgLoadGeneration.current, nextAuditLimit)}
+                    >
+                      Load older audit events
+                    </button>
+                  )}
+                </>
               ))}
             </section>
           )}
