@@ -213,6 +213,7 @@ async fn load_view_in_transaction(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: &str,
     require_current_authority: bool,
+    internal_intervals: Vec<crate::cloud_coverage::ConfirmedPaidInterval>,
 ) -> Result<(EligibilityView, Option<i64>)> {
     let account_initialized: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND public_key IS NOT NULL)",
@@ -265,7 +266,6 @@ async fn load_view_in_transaction(
     };
     // Internal grants only add paid time. An unavailable projection stays unavailable, because a
     // grant cannot prove that provider evidence we failed to read is harmless.
-    let internal_intervals = crate::internal_coverage::paid_intervals(&mut **tx, user_id).await?;
     let (coverage, coverage_revision) = match loaded_coverage {
         Ok(mut loaded) => {
             loaded.coverage.paid_intervals.extend(internal_intervals);
@@ -317,11 +317,13 @@ pub(crate) async fn load_view_with_authority_requirement(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         .execute(&mut *tx)
         .await?;
+    let internal_intervals = crate::internal_coverage::paid_intervals(&mut *tx, user_id).await?;
     let result = load_view_in_transaction(
         state,
         &mut tx,
         user_id,
         require_current_authority || state.cloud_coverage_authority_enforcement_enabled,
+        internal_intervals,
     )
     .await?;
     tx.commit().await?;
@@ -357,16 +359,13 @@ pub async fn load_view_for_policy_write(
     .fetch_optional(&mut **tx)
     .await?
     .is_some();
-    // Revocation updates the grant row, so holding the account's grants keeps a grant that
-    // allowed this write from being revoked before the write commits. A grant created meanwhile
-    // can only add paid time, so it cannot invalidate the decision.
-    sqlx::query(
-        "SELECT grant_id FROM cloud_internal_coverage_grants WHERE beneficiary_id = $1 FOR SHARE",
-    )
-    .bind(user_id)
-    .fetch_all(&mut **tx)
-    .await?;
-    let (view, revision) = load_view_in_transaction(state, tx, user_id, require_authority).await?;
+    // Revocation updates the grant row. The decision uses only the grants locked here, so none of
+    // them can be revoked before the caller's write commits. A grant committed after this read is
+    // ignored, which can only deny a write that it would have allowed.
+    let internal_intervals =
+        crate::internal_coverage::lock_paid_intervals(&mut **tx, user_id).await?;
+    let (view, revision) =
+        load_view_in_transaction(state, tx, user_id, require_authority, internal_intervals).await?;
     if revision.is_some() && !(locked_projection && locked_authority) {
         // A first publication can appear after a missing row check. Retry with its locks.
         return Err(Error::NotConfigured(

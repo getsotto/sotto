@@ -49,13 +49,30 @@ pub(crate) async fn paid_intervals<'e>(
     executor: impl sqlx::PgExecutor<'e>,
     beneficiary_id: &str,
 ) -> sqlx::Result<Vec<ConfirmedPaidInterval>> {
-    let rows = sqlx::query(
+    load_intervals(executor, beneficiary_id, "").await
+}
+
+/// Read and lock an account's grants in one statement, so a decision built from them uses only
+/// rows that cannot be revoked until the caller's transaction ends.
+pub(crate) async fn lock_paid_intervals<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    beneficiary_id: &str,
+) -> sqlx::Result<Vec<ConfirmedPaidInterval>> {
+    load_intervals(executor, beneficiary_id, " FOR SHARE").await
+}
+
+async fn load_intervals<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    beneficiary_id: &str,
+    row_lock: &str,
+) -> sqlx::Result<Vec<ConfirmedPaidInterval>> {
+    let rows = sqlx::query(&format!(
         "SELECT grant_id, floor(extract(epoch FROM starts_at))::bigint AS starts_at, \
                 GREATEST(floor(extract(epoch FROM LEAST(ends_at, COALESCE(revoked_at, ends_at)))), \
                          floor(extract(epoch FROM starts_at)) + 1)::bigint AS paid_until \
          FROM cloud_internal_coverage_grants WHERE beneficiary_id = $1 \
-         ORDER BY starts_at, grant_id",
-    )
+         ORDER BY starts_at, grant_id{row_lock}"
+    ))
     .bind(beneficiary_id)
     .fetch_all(executor)
     .await?;
