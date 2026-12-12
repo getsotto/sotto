@@ -1390,13 +1390,28 @@ Revoke one with `POST /ops/cloud/internal-coverage-grants/<grant_id>/revoke` and
 containing `reason` and `operator`. Revoking an already revoked grant returns the original
 revocation.
 
+The credential can grant Paid eligibility to any existing account on the deployment, so treat it as
+a deployment-wide entitlement credential. Keep it with the release owner and unset it when no grants
+are planned. Unsetting it disables create, list and revoke, and existing grants stay in force until
+they end. Revoke the grants you no longer need before removing the credential.
+
 Eligibility combines grants with provider coverage when it is read, so a grant can only add paid
 time. A grant ends like a lapsed subscription, with the account entering its 30-day export window.
 An account whose provider coverage is unavailable stays unavailable. Grants never reach Stripe, the
-coverage projection or billing records. For an account that also has provider coverage, export
-notices and retention use the combined view, so a grant can only postpone them. Accounts covered
-only by grants get no export notices, and retention holds them because they have no provider
-coverage revision.
+coverage projection or billing records. Export notices, the final personal retention check and the
+shared organisation admin check all use the combined view, so a grant can only postpone them. A new
+grant holds a queued personal retention job at its final check. A grant written while a retention
+check is running waits for that check to finish. Accounts covered only by grants get no export
+notices, and retention holds them because they have no provider coverage revision.
+
+Revoking a grant early starts the account's export window at the revocation time. The export notice
+for that window can only be written after the window has begun, so retention holds the episode with
+`notice_evidence_missing` until an operator reviews it.
+
+Migration 0080 adds the grant table when this release first starts. A build without that migration
+refuses to start against the upgraded database. Roll back to a build that includes it, or restore
+the database from a backup taken before the upgrade. Unsetting the credential leaves the table in
+place.
 
 ## Database security
 
