@@ -3481,6 +3481,16 @@ async fn shared_warning_emails_stop_once_an_admin_holds_a_grant() {
     .expect("read shared warning email");
     // The grant only defers the email, so it can still go out once the grant is gone.
     assert_eq!(status, "pending");
+    // A deferral gives back the claim, so it does not spend the delivery retry budget.
+    let attempts: i32 = sqlx::query_scalar(
+        "SELECT attempt_count FROM cloud_notice_outbox WHERE scope_id=$1 \
+         AND kind='shared_export_deadline' AND channel='email'",
+    )
+    .bind(&organisation_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read the attempt count");
+    assert_eq!(attempts, 0);
     sqlx::query("DELETE FROM cloud_internal_coverage_grants WHERE beneficiary_id=$1")
         .bind(&admin)
         .execute(&pool)
