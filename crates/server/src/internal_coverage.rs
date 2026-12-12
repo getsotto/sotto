@@ -132,11 +132,38 @@ async fn create_grant(
     validate_text(&request.operator, 80, "operator")?;
 
     let mut tx = state.pool.begin().await?;
-    let user_exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)")
-        .bind(&request.beneficiary_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    if !user_exists {
+    // Resolve an existing grant_id first, so every reuse returns the original grant or 409 even
+    // when the new request names a different or deleted account.
+    let (status, grant) = match load_grant(&mut tx, &request.grant_id).await? {
+        Some(existing) => (StatusCode::OK, existing),
+        None => insert_grant(&mut tx, &request).await?,
+    };
+    // A replay must describe the same grant. Its start time was fixed by the first call.
+    if status == StatusCode::OK
+        && (grant.beneficiary_id != request.beneficiary_id
+            || grant.duration_days != request.duration_days
+            || grant.reason != request.reason
+            || grant.granted_by != request.operator)
+    {
+        return Err(Error::Conflict(
+            "grant_id is already used for a different coverage grant".into(),
+        ));
+    }
+    tx.commit().await?;
+    no_store(status, Json(grant))
+}
+
+/// Insert a new grant, or return the row a concurrent request inserted under the same grant_id.
+async fn insert_grant(
+    tx: &mut Transaction<'_, Postgres>,
+    request: &CreateGrantRequest,
+) -> Result<(StatusCode, GrantView)> {
+    let beneficiary: Option<String> =
+        sqlx::query_scalar("SELECT id FROM users WHERE id = $1 FOR KEY SHARE")
+            .bind(&request.beneficiary_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    if beneficiary.is_none() {
         return Err(Error::NotFound("beneficiary account not found".into()));
     }
     let inserted = sqlx::query(&format!(
@@ -150,29 +177,15 @@ async fn create_grant(
     .bind(request.duration_days)
     .bind(&request.reason)
     .bind(&request.operator)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
-    let (status, grant) = match inserted {
-        Some(row) => (StatusCode::CREATED, grant_view(&row)?),
-        None => {
-            // A replay must describe the same grant. Its start time was fixed by the first call.
-            let existing = load_grant(&mut tx, &request.grant_id)
-                .await?
-                .ok_or_else(|| Error::Conflict("coverage grant changed; retry".into()))?;
-            if existing.beneficiary_id != request.beneficiary_id
-                || existing.duration_days != request.duration_days
-                || existing.reason != request.reason
-                || existing.granted_by != request.operator
-            {
-                return Err(Error::Conflict(
-                    "grant_id is already used for a different coverage grant".into(),
-                ));
-            }
-            (StatusCode::OK, existing)
-        }
-    };
-    tx.commit().await?;
-    no_store(status, Json(grant))
+    match inserted {
+        Some(row) => Ok((StatusCode::CREATED, grant_view(&row)?)),
+        None => load_grant(tx, &request.grant_id)
+            .await?
+            .map(|existing| (StatusCode::OK, existing))
+            .ok_or_else(|| Error::Conflict("coverage grant changed; retry".into())),
+    }
 }
 
 async fn revoke_grant(

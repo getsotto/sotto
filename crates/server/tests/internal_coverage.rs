@@ -222,6 +222,9 @@ async fn a_grant_makes_a_free_account_paid_and_revocation_starts_its_export_wind
     assert_eq!(replay, first);
     let (conflict, _) = grant(&pool, &grant_id, &user_id, 31).await;
     assert_eq!(conflict, StatusCode::CONFLICT);
+    // Reusing the grant_id for an unknown account is still a conflict with the original grant.
+    let (reused, _) = grant(&pool, &grant_id, "no-such-user", 30).await;
+    assert_eq!(reused, StatusCode::CONFLICT);
 
     let (revoked_status, revoked) = revoke(&pool, &grant_id, "walkthrough finished").await;
     assert_eq!(revoked_status, StatusCode::OK);
