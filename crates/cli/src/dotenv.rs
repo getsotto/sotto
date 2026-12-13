@@ -55,7 +55,7 @@ fn strip_export(line: &str) -> &str {
 }
 
 /// A POSIX-ish identifier: starts with a letter or `_`, then letters/digits/`_`.
-fn is_valid_key(key: &str) -> bool {
+pub fn is_valid_key(key: &str) -> bool {
     let mut chars = key.chars();
     matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
