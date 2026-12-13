@@ -43,6 +43,81 @@ pub enum TaskRunStatus {
     WaitFailed,
 }
 
+impl TaskRunStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::TimedOut => "timed_out",
+            Self::Cancelled => "cancelled",
+            Self::CouldNotStart => "could_not_start",
+            Self::WaitFailed => "wait_failed",
+        }
+    }
+}
+
+/// Stable reason codes for failures before a child starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskRunReason {
+    EnvironmentRequired,
+    ProjectUnavailable,
+    ManifestUnavailable,
+    TaskNotFound,
+    EnvironmentNotAllowed,
+    ExecutableUnavailable,
+    ApprovalUnavailable,
+    ApprovalRequired,
+    InvalidTimeout,
+    Locked,
+    NoIdentity,
+    SecretPreparationFailed,
+}
+
+impl TaskRunReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::EnvironmentRequired => "environment_required",
+            Self::ProjectUnavailable => "project_unavailable",
+            Self::ManifestUnavailable => "manifest_unavailable",
+            Self::TaskNotFound => "task_not_found",
+            Self::EnvironmentNotAllowed => "environment_not_allowed",
+            Self::ExecutableUnavailable => "executable_unavailable",
+            Self::ApprovalUnavailable => "approval_unavailable",
+            Self::ApprovalRequired => "approval_required",
+            Self::InvalidTimeout => "invalid_timeout",
+            Self::Locked => "locked",
+            Self::NoIdentity => "no_identity",
+            Self::SecretPreparationFailed => "secret_preparation_failed",
+        }
+    }
+
+    fn failure(self, error: Error) -> TaskRunFailure {
+        TaskRunFailure {
+            reason: self,
+            error,
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("{error}")]
+pub struct TaskRunFailure {
+    pub reason: TaskRunReason,
+    #[source]
+    pub error: Error,
+}
+
+/// Check project metadata and exact local approval without accessing the vault or session.
+/// Execution independently reloads that metadata and validates the unlocked session.
+pub fn preflight(
+    approvals: &ApprovalStore,
+    start_path: &Path,
+    task_name: &str,
+    environment: &str,
+) -> std::result::Result<(), TaskRunFailure> {
+    resolve_task(approvals, start_path, task_name, environment).map(|_| ())
+}
+
 impl TaskRunOutcome {
     pub fn summary(&self) -> String {
         match self.status {
@@ -83,8 +158,7 @@ impl TaskRunOutcome {
 /// Run one task after revalidating its declaration, executable and exact local approval.
 ///
 /// The caller owns unlock UX and must pass a cancellation receiver. A locked or expired session
-/// fails through `App::entries` without prompting. This API is shared by the CLI now and the
-/// local MCP transport in a later change.
+/// fails through `App::entries` without prompting. This wrapper preserves the existing CLI error type.
 pub fn run_approved_task(
     app: &App<'_>,
     approvals: &ApprovalStore,
@@ -93,73 +167,137 @@ pub fn run_approved_task(
     environment: &str,
     cancellation: watch::Receiver<bool>,
 ) -> Result<impl Future<Output = Result<TaskRunOutcome>> + Send + 'static> {
-    let prepared = prepare_task(app, approvals, start_path, task_name, environment)?;
-    Ok(execute(prepared, cancellation))
+    run_approved_task_typed(
+        app,
+        approvals,
+        start_path,
+        task_name,
+        environment,
+        cancellation,
+    )
+    .map_err(|failure| failure.error)
 }
 
-struct PreparedTask {
+/// Prepare an approved run, preserving the stage at which preparation failed.
+pub fn run_approved_task_typed(
+    app: &App<'_>,
+    approvals: &ApprovalStore,
+    start_path: &Path,
+    task_name: &str,
+    environment: &str,
+    cancellation: watch::Receiver<bool>,
+) -> std::result::Result<
+    impl Future<Output = Result<TaskRunOutcome>> + Send + 'static,
+    TaskRunFailure,
+> {
+    let (config, task) = resolve_task(approvals, start_path, task_name, environment)?;
+    let secrets = prepare_secrets(app, &config).map_err(|error| {
+        let reason = match &error {
+            Error::Locked => TaskRunReason::Locked,
+            Error::NoIdentity => TaskRunReason::NoIdentity,
+            _ => TaskRunReason::SecretPreparationFailed,
+        };
+        reason.failure(error)
+    })?;
+    Ok(execute(task, secrets, cancellation))
+}
+
+struct ResolvedTask {
     task_name: String,
     environment: String,
     executable: PathBuf,
     args: Vec<String>,
     working_directory: PathBuf,
     timeout: Duration,
-    secrets: Vec<(String, Zeroizing<String>)>,
 }
 
-fn prepare_task(
-    app: &App<'_>,
+fn resolve_task(
     approvals: &ApprovalStore,
     start_path: &Path,
     task_name: &str,
     environment: &str,
-) -> Result<PreparedTask> {
+) -> std::result::Result<(Config, ResolvedTask), TaskRunFailure> {
+    use TaskRunReason::*;
+
     if environment.is_empty() {
-        return Err(Error::Input(
+        return Err(EnvironmentRequired.failure(Error::Input(
             "task execution requires an explicit non-empty --env <ENVIRONMENT>".into(),
-        ));
+        )));
     }
-    let (mut config, discovered_root) = Config::discover(start_path)?;
-    let project_root = std::fs::canonicalize(&discovered_root)
-        .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
+    let (mut config, discovered_root) =
+        Config::discover(start_path).map_err(|error| ProjectUnavailable.failure(error))?;
+    let project_root = std::fs::canonicalize(&discovered_root).map_err(|error| {
+        ProjectUnavailable.failure(Error::Io(format!("resolving project root: {error}")))
+    })?;
     config.environment = environment.to_owned();
 
-    // Always re-read the checked-in declaration at execution time, then resolve exactly the
-    // executable whose canonical path is included in the PR2 approval fingerprint.
-    let manifest = TaskManifest::load_from(&project_root)?;
+    let manifest = TaskManifest::load_from(&project_root)
+        .map_err(|error| ManifestUnavailable.failure(error))?;
     let task = manifest
         .tasks()
         .iter()
         .find(|task| task.name() == task_name)
-        .ok_or_else(|| Error::NotFound(format!("agent task `{task_name}`")))?;
+        .ok_or_else(|| {
+            TaskNotFound.failure(Error::NotFound(format!("agent task `{task_name}`")))
+        })?;
     if !task
         .environments()
         .iter()
         .any(|allowed| allowed == environment)
     {
-        return Err(Error::Input(format!(
+        return Err(EnvironmentNotAllowed.failure(Error::Input(format!(
             "task {task_name:?} does not allow environment {environment:?}"
-        )));
+        ))));
     }
-    let executable = task.resolve_executable(&project_root)?;
-    let declaration_fingerprint = manifest.fingerprint_for(task_name)?;
-    let fingerprint = approval_fingerprint(&declaration_fingerprint, &executable)?;
+    let executable = task
+        .resolve_executable(&project_root)
+        .map_err(|error| ExecutableUnavailable.failure(error))?;
+    let declaration_fingerprint = manifest
+        .fingerprint_for(task_name)
+        .map_err(|error| ManifestUnavailable.failure(error))?;
+    let fingerprint = approval_fingerprint(&declaration_fingerprint, &executable)
+        .map_err(|error| ApprovalUnavailable.failure(error))?;
     let project_root_key = project_root_key(&project_root);
-    if !approvals.is_approved(
-        &config.project_id,
-        &project_root_key,
-        task_name,
-        environment,
-        &fingerprint,
-    )? {
-        return Err(Error::Input(format!(
+    if !approvals
+        .is_approved(
+            &config.project_id,
+            &project_root_key,
+            task_name,
+            environment,
+            &fingerprint,
+        )
+        .map_err(|error| ApprovalUnavailable.failure(error))?
+    {
+        return Err(ApprovalRequired.failure(Error::Input(format!(
             "execution denied: task {task_name:?} for environment {environment:?} has no current local approval; review the current task declaration and resolved executable, then run `sotto task approve {task_name} --env {environment}`"
-        )));
+        ))));
     }
 
-    // Decryption uses the existing command layer and session check. No prompt is attempted here.
+    let requested_timeout = task
+        .timeout_seconds()
+        .unwrap_or(DEFAULT_TASK_TIMEOUT_SECONDS);
+    if requested_timeout == 0 || requested_timeout > MAX_TASK_TIMEOUT_SECONDS {
+        return Err(InvalidTimeout.failure(Error::Config(format!(
+            "task timeout must be between 1 and {MAX_TASK_TIMEOUT_SECONDS} seconds"
+        ))));
+    }
+
+    Ok((
+        config,
+        ResolvedTask {
+            task_name: task.name().to_owned(),
+            environment: environment.to_owned(),
+            executable,
+            args: task.args().to_vec(),
+            working_directory: task.working_directory(&project_root),
+            timeout: Duration::from_secs(requested_timeout),
+        },
+    ))
+}
+
+fn prepare_secrets(app: &App<'_>, config: &Config) -> Result<Vec<(String, Zeroizing<String>)>> {
     let mut secrets = Vec::new();
-    for (name, bytes) in app.entries(&config)? {
+    for (name, bytes) in app.entries(config)? {
         validate_environment_key(&name)?;
         if is_sotto_credential_environment_name(&name) {
             return Err(Error::Input(format!(
@@ -173,25 +311,7 @@ fn prepare_task(
         })?;
         secrets.push((name, Zeroizing::new(value)));
     }
-
-    let requested_timeout = task
-        .timeout_seconds()
-        .unwrap_or(DEFAULT_TASK_TIMEOUT_SECONDS);
-    if requested_timeout == 0 || requested_timeout > MAX_TASK_TIMEOUT_SECONDS {
-        return Err(Error::Config(format!(
-            "task timeout must be between 1 and {MAX_TASK_TIMEOUT_SECONDS} seconds"
-        )));
-    }
-
-    Ok(PreparedTask {
-        task_name: task.name().to_owned(),
-        environment: environment.to_owned(),
-        executable,
-        args: task.args().to_vec(),
-        working_directory: task.working_directory(&project_root),
-        timeout: Duration::from_secs(requested_timeout),
-        secrets,
-    })
+    Ok(secrets)
 }
 
 fn validate_environment_key(key: &str) -> Result<()> {
@@ -214,7 +334,8 @@ fn is_sotto_credential_environment_name(name: &str) -> bool {
 }
 
 async fn execute(
-    prepared: PreparedTask,
+    prepared: ResolvedTask,
+    secrets: Vec<(String, Zeroizing<String>)>,
     mut cancellation: watch::Receiver<bool>,
 ) -> Result<TaskRunOutcome> {
     if *cancellation.borrow() {
@@ -231,7 +352,7 @@ async fn execute(
     for credential in CREDENTIAL_ENVIRONMENT {
         command.env_remove(credential);
     }
-    for (name, value) in &prepared.secrets {
+    for (name, value) in &secrets {
         command.env(name, OsString::from(value.as_str()));
     }
     configure_process_group(&mut command);
@@ -321,7 +442,7 @@ impl Drop for RunningChild {
 }
 
 fn outcome(
-    prepared: &PreparedTask,
+    prepared: &ResolvedTask,
     status: TaskRunStatus,
     exit_code: Option<i32>,
 ) -> TaskRunOutcome {
@@ -572,6 +693,10 @@ mod tests {
         write_task(root.path(), &script, None);
         let app = App::new(&store, &keychain);
         let (_cancel, receiver) = watch::channel(false);
+        let denied = preflight(&approvals, root.path(), "verify", "prod").unwrap_err();
+        assert_eq!(denied.reason, TaskRunReason::EnvironmentNotAllowed);
+        let unapproved = preflight(&approvals, root.path(), "verify", "dev").unwrap_err();
+        assert_eq!(unapproved.reason, TaskRunReason::ApprovalRequired);
         let environment_error =
             match run_approved_task(&app, &approvals, root.path(), "verify", "prod", receiver) {
                 Err(error) => error,
@@ -594,6 +719,8 @@ mod tests {
 
         approve(root.path(), &config, &approvals);
         write_task(root.path(), &format!("touch {:?}; exit 0", marker), None);
+        let stale = preflight(&approvals, root.path(), "verify", "dev").unwrap_err();
+        assert_eq!(stale.reason, TaskRunReason::ApprovalRequired);
         let (_cancel, receiver) = watch::channel(false);
         assert!(
             run_approved_task(&app, &approvals, root.path(), "verify", "dev", receiver).is_err()
@@ -683,6 +810,8 @@ mod tests {
         let app = App::new(&store, &keychain);
 
         session::lock(&keychain).unwrap();
+        preflight(&approvals, root.path(), "verify", "dev").unwrap();
+        assert!(!marker.exists());
         let (_cancel, receiver) = watch::channel(false);
         assert!(matches!(
             run_approved_task(&app, &approvals, root.path(), "verify", "dev", receiver),

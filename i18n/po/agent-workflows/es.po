@@ -60,6 +60,10 @@ msgid "List declared tasks in the project:"
 msgstr "Consulta las tareas declaradas en el proyecto."
 
 #: src/AGENT-WORKFLOWS.md
+msgid "The JSON array is sorted by task name. Each item contains `name`, `description` and `environments` in declaration order. See [CLI scripting](CLI-SCRIPTING.md) for preflight checks and execution results."
+msgstr "El array JSON se ordena por nombre de tarea. Cada elemento contiene `name`, `description` y `environments`. Los entornos conservan el orden de declaración. Consulta las comprobaciones previas y los resultados en [Scripts de la CLI](CLI-SCRIPTING.md)."
+
+#: src/AGENT-WORKFLOWS.md
 msgid "Approve and run from the CLI"
 msgstr "Aprobar y ejecutar tareas desde la CLI"
 

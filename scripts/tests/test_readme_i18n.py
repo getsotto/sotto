@@ -43,6 +43,14 @@ TRANSLATION = SOURCE.replace("# Title", "# Título").replace(
 
 
 class HelperTest(unittest.TestCase):
+    def test_agent_guides_link_to_the_matching_scripting_guide(self):
+        for locale in ("de", "es", "fr", "pt-BR"):
+            with self.subTest(locale=locale):
+                self.assertEqual(
+                    checker.localise_links("[CLI](CLI-SCRIPTING.md)", f"AGENT-WORKFLOWS.{locale}.md"),
+                    f"[CLI](CLI-SCRIPTING.{locale}.md)",
+                )
+
     def test_installation_link_mapping_preserves_examples_and_english_links(self):
         link = "[guide](INSTALLING.md)"
         examples = f"\n\n`{link}`\n\n```md\n{link}\n```"
