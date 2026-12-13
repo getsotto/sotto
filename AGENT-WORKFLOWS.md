@@ -6,6 +6,11 @@ it cannot provide a command, arguments, secret names, or secret values. This gui
 current CLI behaviour. The commands must be available in your installed Sotto release; check
 `sotto --help` if a command is missing.
 
+Try the [disposable reference project](examples/agent-onboarding/README.md) with synthetic
+data in a separate OS user or disposable VM before connecting a project with real credentials.
+Sotto shares OS keychain credentials across data directories within the same credential store. The reusable
+[Sotto agent skill](skills/sotto-agent-tasks/SKILL.md) guides task discovery and execution.
+
 ## Security boundary
 
 Task approval is permission to run the current project code with plaintext secrets from one chosen
@@ -107,20 +112,90 @@ unusable.
 
 ## Connect an MCP host
 
-Configure your local MCP host to launch `sotto mcp` with the Sotto project root as its working
-directory. MCP hosts use different configuration formats; the relevant process settings are:
+Check that `sotto task --help` and `sotto mcp --help` work in a terminal.
+Use the absolute path to the Sotto binary, the absolute project root and local stdio.
+The server must run on the machine that holds the Sotto store. When testing the disposable
+example, give the server the same absolute `SOTTO_DATA_DIR` as the setup terminal.
+With a normal default store, omit the `SOTTO_DATA_DIR` override.
 
-```text
-command: sotto
-arguments: ["mcp"]
-working directory: /absolute/path/to/your/project
-transport: stdio
+Keep configuration local and review it before granting host or workspace trust. Host
+trust and host tool confirmations are separate from Sotto's task approvals. Use ordinary
+host permission settings and keep passwords, tokens and secret values out of the config.
+
+### Codex CLI
+
+Put this entry in the project’s `.codex/config.toml` after reviewing the project and
+trusting it in Codex. Replace the three paths with your own. Start or restart Codex
+in the project root and use `/mcp` to check the connection.
+
+```toml
+[mcp_servers.sotto]
+command = "/absolute/path/to/sotto"
+args = ["mcp"]
+cwd = "/absolute/path/to/project"
+
+[mcp_servers.sotto.env]
+SOTTO_DATA_DIR = "/absolute/path/to/disposable-data"
 ```
 
-Start the host from the project where `sotto.tasks.toml` lives. Run `sotto unlock` separately in a
-terminal before asking the agent to run a task. The server does not read a password from its MCP
-input stream. Task discovery works while locked; task execution fails with unlock guidance if the
-session is locked or expires.
+See the [Codex configuration reference](https://developers.openai.com/codex/config-reference)
+for the stdio fields and the [Codex MCP guide](https://developers.openai.com/codex/mcp)
+for configuration and discovery.
+
+### Claude Code
+
+From the project root, add a local-scoped server and restart the session there.
+Local scope uses the project directory as the server's working directory. Use `/mcp`
+in the session to check the connection.
+
+```sh
+claude mcp add --scope local --transport stdio sotto --env "SOTTO_DATA_DIR=/absolute/path/to/disposable-data" -- "/absolute/path/to/sotto" mcp
+```
+
+For the default store, omit the `--env` option and its argument. To remove the
+demo entry, run `claude mcp remove sotto --scope local` from the demo project.
+See the [Claude Code MCP guide](https://code.claude.com/docs/en/mcp).
+
+### VS Code
+
+Open the Sotto project root as a local, single-folder workspace. Add the entry to
+`.vscode/mcp.json`, replacing the executable and data paths. Use **MCP: List Servers**
+to start or restart the server and check its status.
+
+```json
+{
+  "servers": {
+    "sotto": {
+      "type": "stdio",
+      "command": "/absolute/path/to/sotto",
+      "args": ["mcp"],
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "SOTTO_DATA_DIR": "/absolute/path/to/disposable-data"
+      }
+    }
+  }
+}
+```
+
+For the default store, omit the `env` object. In JSON, escape Windows backslashes
+as `\\`, or use forward slashes in paths. See the
+[VS Code MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
+and [server management guide](https://code.visualstudio.com/docs/agents/run/manage-mcp-servers).
+
+### Check discovery and use the skill
+
+Ask the agent to list the Sotto tasks. Run `sotto unlock` in a separate terminal with
+the same local store before requesting an approved task. The server does not read a
+password from its MCP input stream. Discovery works while locked. Execution fails with
+unlock guidance if the session is locked or expires.
+
+To use the [skill](skills/sotto-agent-tasks/SKILL.md), copy its directory into
+`.agents/skills/` at the Codex project root or `.claude/skills/` at the Claude Code
+project root and start a fresh session. With another host, load `SKILL.md` as task
+instructions if the host supports that. The skill assumes MCP is already connected.
+For example, ask it to list the tasks, then ask it to run `check-fixture` in `dev`
+if you are working through the synthetic example.
 
 Sotto exposes only two tools:
 
@@ -162,6 +237,5 @@ and Sotto waits for them to stop before exiting.
   project root and ensure a bare executable name such as `npm` resolves on the host's `PATH`.
 
 The CLI and its task runner are supported on the platforms listed for the current Sotto release.
-The MCP server uses local stdio; this guide does not certify any particular graphical agent host.
 The process runner terminates the process group on Unix. On Windows, it stops and waits for the
 direct child; descendant cleanup is not guaranteed.
