@@ -64,6 +64,12 @@ fn print_setup(host: Host, root: &Path) -> Result<()> {
         .transpose()
         .map_err(|error| Error::Io(format!("resolving data directory: {error}")))?;
 
+    if let Some(dir) = &data {
+        let canonical_root = std::fs::canonicalize(root)
+            .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
+        crate::ensure_approval_data_dir_outside_project(dir, &canonical_root)?;
+    }
+
     let root = path_text(root)?;
     let config = render(
         host,
