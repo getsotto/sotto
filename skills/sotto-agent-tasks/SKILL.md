@@ -27,6 +27,10 @@ confirming approval or unlocking, or resolving a blocker does not authorise a ru
 
 ## When blocked
 
+For local checks, approval and unlocking, use the same project and data directory
+as the MCP server. If the host sets `SOTTO_DATA_DIR`, set it to the same absolute
+path in the local terminal.
+
 - **Connection or declaration:** Ask the user to check the host's Sotto executable and
   project working directory. The local checks are `sotto task validate` and `sotto task ls`.
 - **Approval missing or stale:** The user reviews the current task code, dependencies and
