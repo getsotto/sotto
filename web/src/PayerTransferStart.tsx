@@ -222,7 +222,9 @@ export function PersonalTransferStart() {
   }
 
   async function createInvitation() {
-    if (quote === null || (!retryingQuote && (quoteExpired || quoteHasExpired(quote)))) return;
+    if (quote === null) return;
+    const quoteIsFresh = !quoteExpired && !quoteHasExpired(quote);
+    if (!retryingQuote && !quoteIsFresh) return;
     setSubmittedQuote(quote);
     setBusy(true); setError(null); setNotice(null);
     try {
@@ -362,7 +364,9 @@ export function SponsoredTransferStart({
   }
 
   async function createInvitation() {
-    if (quote === null || (!retryingQuote && (quoteExpired || quoteHasExpired(quote)))) return;
+    if (quote === null) return;
+    const quoteIsFresh = !quoteExpired && !quoteHasExpired(quote);
+    if (!retryingQuote && !quoteIsFresh) return;
     setSubmittedQuote(quote);
     setBusy(true); setError(null); setNotice(null);
     try {
