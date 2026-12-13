@@ -35,7 +35,8 @@ path in the local terminal.
   project working directory. The local checks are `sotto task validate` and `sotto task ls`.
 - **Approval missing or stale:** The user reviews the current task code, dependencies and
   displayed command in a local terminal, then decides whether to run
-  `sotto task approve <task> --env <environment>`.
+  `sotto task approve <task> --env <environment>`. Quote or escape the environment
+  as one argument for the user's shell, for example `--env "Production US"`.
 - **Locked or expired:** The user runs `sotto unlock` in a separate local terminal using
   the same Sotto data directory as the server. If this blocked a requested run,
   resume it after the user confirms the vault is unlocked.
