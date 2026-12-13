@@ -12,6 +12,11 @@ and task approvals. Sotto uses the same `sotto` service and credential names acr
 data directories in the same OS credential store. Initialising or locking the demo
 under your usual OS user can overwrite its Sotto key or clear its cached session.
 
+On Linux, use a session with an unlocked Secret Service credential store. If you
+use the published Sotto 0.12.0 Linux ARM64 binary, use a distribution with glibc
+2.39 or newer, such as Debian 13. Check that `sotto --version` works before setting
+up the project.
+
 Run one of these blocks from the Sotto repository root in a disposable terminal.
 The temporary project and data directory are siblings so the host can open the project alone.
 
@@ -52,7 +57,6 @@ Use an absolute interpreter path in the declaration if the host and terminal hav
 ## Initialise and discover
 
 ```sh
-sotto data-dir
 sotto init --name agent-onboarding --env dev
 sotto unlock
 sotto set SOTTO_ONBOARDING_FIXTURE --env dev
@@ -60,7 +64,8 @@ sotto task validate
 sotto task ls
 ```
 
-Check that `sotto data-dir` reports the disposable data directory before initialising.
+Before initialising, check that the data path printed by the setup block points to
+the temporary directory you just created.
 Choose a disposable master password and enter `synthetic-onboarding` at the hidden
 `set` prompt. Keep the disposable identity and its Emergency Kit local. Use only
 synthetic data for this exercise.
@@ -83,13 +88,15 @@ sotto task run check-fixture --env dev
 
 Ask the agent to run the declared `check-fixture` task in `dev` through Sotto. Expect
 a generated success result with exit code zero. The value is absent from the result.
-If you want to check revocation, revoke the task and ask the agent to run it once more.
-Expect discovery to still list the task and execution to be refused.
+Revoke the approval while the vault is still unlocked.
 
 ```sh
 sotto task revoke check-fixture --env dev
-sotto lock
 ```
+
+Ask the agent to list the tasks and try `check-fixture` in `dev` once more. Expect
+discovery to still list the task and execution to be refused because it lacks
+a current approval. Then run `sotto lock` in the terminal.
 
 Stop the host session and remove its disposable Sotto server entry if stored outside
 the project. Close the disposable terminal and delete the temporary parent directory
