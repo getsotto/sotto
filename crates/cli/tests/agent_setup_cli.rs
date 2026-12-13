@@ -31,7 +31,7 @@ fn write_project(root: &Path) {
 #[test]
 fn config_uses_the_nearest_project_and_emits_only_the_required_fields() {
     let scratch = tempdir().unwrap();
-    let outer = scratch.path();
+    let outer = &scratch.path().join("outer");
     let root = outer.join("project's root");
     let child = root.join("child");
     fs::create_dir_all(&child).unwrap();
@@ -54,7 +54,7 @@ fn config_uses_the_nearest_project_and_emits_only_the_required_fields() {
         let mut command = setup(&cwd);
         command.arg(host);
         if override_store {
-            command.env("SOTTO_DATA_DIR", data_name);
+            command.env("SOTTO_DATA_DIR", scratch.path().join(data_name));
         }
         let output = command.output().unwrap();
         assert!(
@@ -68,10 +68,7 @@ fn config_uses_the_nearest_project_and_emits_only_the_required_fields() {
         assert!(!stderr.contains("-canary"));
         let mut expected = json!({ "command": executable, "args": ["mcp"] });
         if override_store {
-            // current_dir uses the OS spelling of the working directory, including on macOS
-            // when the temporary directory was reached through /var.
-            let expected_cwd = fs::canonicalize(&cwd).unwrap();
-            let expected_data = expected_cwd.join(data_name);
+            let expected_data = scratch.path().join(data_name);
             let expected_data = expected_data.to_str().unwrap();
             let expected_data = expected_data.strip_prefix(r"\\?\").unwrap_or(expected_data);
             expected["env"] = json!({ "SOTTO_DATA_DIR": expected_data });
@@ -110,7 +107,7 @@ fn claude_command_passes_literal_paths_to_a_stub_from_the_project_root() {
     let child = root.join("child");
     fs::create_dir_all(&child).unwrap();
     write_project(&root);
-    let data_name = r#"data's "\$(false)""#;
+    let data_name = r#"../../data's "\$(false)""#;
 
     for override_store in [false, true] {
         let mut command = setup(&child);
@@ -184,6 +181,17 @@ fn setup_errors_leave_stdout_and_local_state_untouched() {
     assert!(!stderr.contains("canary"), "{stderr}");
 
     write_project(root);
+    for host in ["codex", "claude", "vscode"] {
+        let output = setup(root)
+            .arg(host)
+            .env("SOTTO_DATA_DIR", "unused-data")
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("outside the project checkout"));
+        assert!(!data.exists());
+    }
     for (host, override_dir, diagnostic) in [
         (
             "other",
@@ -193,7 +201,7 @@ fn setup_errors_leave_stdout_and_local_state_untouched() {
         ("codex", "", "SOTTO_DATA_DIR is set but empty"),
         (
             "vscode",
-            "${env:SOME_VARIABLE}",
+            "../${env:SOME_VARIABLE}",
             "VS Code may expand variable references",
         ),
     ] {
