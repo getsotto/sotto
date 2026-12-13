@@ -16,6 +16,8 @@ use clap::{CommandFactory, Parser, Subcommand};
 use inquire::Confirm;
 use zeroize::{Zeroize, Zeroizing};
 
+use sotto_cli::agent_approvals::ApprovalStore;
+use sotto_cli::agent_runner::{self, TaskRunFailure, TaskRunReason, TaskRunStatus};
 use sotto_cli::clipboard;
 use sotto_cli::commands::App;
 use sotto_cli::config::{self, Config};
@@ -397,7 +399,11 @@ enum EnvCommand {
 #[derive(Subcommand)]
 enum TaskCommand {
     /// List declared tasks from the current project's manifest.
-    Ls,
+    Ls {
+        /// Output task names, descriptions and environments as a JSON array.
+        #[arg(long)]
+        json: bool,
+    },
     /// Validate `sotto.tasks.toml` without opening the local secret store.
     Validate,
     /// Approve one declared task for one environment after reviewing its full command.
@@ -421,7 +427,22 @@ or resolved executable can make an old approval unusable."#)]
     /// Revoke approval for one task and environment.
     Revoke { name: String },
     /// Run one locally approved task with the selected Sotto environment.
-    Run { name: String },
+    Run {
+        name: String,
+        /// Output the task outcome and stable reason code as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check the task declaration, executable and local approval without opening the vault.
+    #[command(
+        after_help = "Requires an explicit --env. A ready result describes the local task approval; running still needs an unlocked session."
+    )]
+    Check {
+        name: String,
+        /// Output the approval check and stable reason code as JSON.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -557,11 +578,25 @@ fn run() -> Result<()> {
     // them before opening local state or the keychain, so they cannot prompt or initialise secret data.
     if let Some(Command::Task { command }) = &cli.command {
         match command {
-            TaskCommand::Ls => {
+            TaskCommand::Ls { json } => {
                 let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
                 let (_, manifest) = sotto_cli::agent_tasks::TaskManifest::discover(&cwd)?;
                 let mut tasks = manifest.tasks().to_vec();
                 tasks.sort_by(|a, b| a.name().cmp(b.name()));
+                if *json {
+                    let records: Vec<_> = tasks
+                        .iter()
+                        .map(|task| {
+                            serde_json::json!({
+                                "name": task.name(),
+                                "description": task.description(),
+                                "environments": task.environments(),
+                            })
+                        })
+                        .collect();
+                    println!("{}", to_json(&records)?);
+                    return Ok(());
+                }
                 for task in &tasks {
                     println!("{}: {}", task.name(), task.description());
                     println!("  environments: {}", task.environments().join(", "));
@@ -603,14 +638,20 @@ fn run() -> Result<()> {
                 })?;
                 return revoke_task_approval(name, environment);
             }
-            TaskCommand::Run { .. } => {
+            TaskCommand::Check { name, json } => {
+                return check_task_cli(name, cli.env.as_deref(), *json);
+            }
+            TaskCommand::Run { name, json: true } => {
+                return run_task_json(name, cli.env.as_deref());
+            }
+            TaskCommand::Run { json: false, .. } => {
                 cli.env.as_deref().ok_or_else(|| {
                     Error::MissingArgument(
                         "missing required option --env <ENVIRONMENT> for task execution".into(),
                     )
                 })?;
             }
-            TaskCommand::Ls | TaskCommand::Validate => {}
+            TaskCommand::Ls { .. } | TaskCommand::Validate => {}
         }
     }
 
@@ -851,14 +892,16 @@ fn run() -> Result<()> {
             Ok(())
         }
         Command::Task { command } => match command {
-            TaskCommand::Ls
+            TaskCommand::Ls { .. }
             | TaskCommand::Validate
             | TaskCommand::Approve { .. }
             | TaskCommand::Approvals { .. }
-            | TaskCommand::Revoke { .. } => {
+            | TaskCommand::Revoke { .. }
+            | TaskCommand::Check { .. }
+            | TaskCommand::Run { json: true, .. } => {
                 unreachable!("task commands are handled before store init")
             }
-            TaskCommand::Run { name } => run_approved_task_cli(
+            TaskCommand::Run { name, json: false } => run_approved_task_cli(
                 &app,
                 &cwd,
                 &name,
@@ -1078,33 +1121,158 @@ fn run_approved_task_cli(app: &App, cwd: &Path, task_name: &str, environment: &s
     let project_root = std::fs::canonicalize(&discovered_root)
         .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
     let approvals = open_task_approval_store(&project_root)?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| Error::Io(format!("starting task runtime: {error}")))?;
-    let (cancel, receiver) = tokio::sync::watch::channel(false);
-    let signal_sender = cancel.clone();
-    runtime.spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
-            let _ = signal_sender.send(true);
-        }
-    });
-    let run = sotto_cli::agent_runner::run_approved_task(
-        app,
-        &approvals,
-        cwd,
-        task_name,
-        environment,
-        receiver,
-    )?;
+    let (runtime, receiver) = task_runtime()?;
+    let run =
+        agent_runner::run_approved_task(app, &approvals, cwd, task_name, environment, receiver)?;
     let outcome = runtime.block_on(run)?;
     match outcome.status {
-        sotto_cli::agent_runner::TaskRunStatus::Completed => {
+        TaskRunStatus::Completed => {
             eprintln!("{}", outcome.summary());
             Ok(())
         }
         _ => Err(Error::Input(outcome.summary())),
     }
+}
+
+fn task_runtime() -> Result<(tokio::runtime::Runtime, tokio::sync::watch::Receiver<bool>)> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| Error::Io(format!("starting task runtime: {error}")))?;
+    let (signal_sender, receiver) = tokio::sync::watch::channel(false);
+    runtime.spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            let _ = signal_sender.send(true);
+        }
+    });
+    Ok((runtime, receiver))
+}
+
+fn task_preflight_context(
+    environment: Option<&str>,
+) -> std::result::Result<(&str, PathBuf, ApprovalStore), TaskRunFailure> {
+    let environment = environment
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| TaskRunFailure {
+            reason: TaskRunReason::EnvironmentRequired,
+            error: Error::MissingArgument("task requires an explicit --env <ENVIRONMENT>".into()),
+        })?;
+    let project_error = |error| TaskRunFailure {
+        reason: TaskRunReason::ProjectUnavailable,
+        error,
+    };
+    let cwd = std::env::current_dir().map_err(|error| project_error(error.into()))?;
+    let (_, root) = Config::discover(&cwd).map_err(project_error)?;
+    let root = root
+        .canonicalize()
+        .map_err(|error| project_error(error.into()))?;
+    let approvals = open_task_approval_store(&root).map_err(|error| TaskRunFailure {
+        reason: TaskRunReason::ApprovalUnavailable,
+        error,
+    })?;
+    Ok((environment, cwd, approvals))
+}
+
+fn check_task_cli(name: &str, environment: Option<&str>, json: bool) -> Result<()> {
+    let checked = task_preflight_context(environment).and_then(|(env, cwd, approvals)| {
+        agent_runner::preflight(&approvals, &cwd, name, env)?;
+        Ok(env)
+    });
+    match checked {
+        Ok(env) if json => print_task_result(name, Some(env), "ready", None, None),
+        Ok(env) => {
+            println!("task {name:?} has a current approval for environment {env:?}");
+            Ok(())
+        }
+        Err(failure) => {
+            if json {
+                print_task_result(
+                    name,
+                    environment,
+                    "blocked",
+                    Some(failure.reason.as_str()),
+                    None,
+                )?;
+            }
+            Err(failure.error)
+        }
+    }
+}
+
+fn run_task_json(name: &str, environment: Option<&str>) -> Result<()> {
+    let (env, cwd, approvals) = match task_preflight_context(environment) {
+        Ok(context) => context,
+        Err(failure) => {
+            print_task_result(
+                name,
+                environment,
+                "blocked",
+                Some(failure.reason.as_str()),
+                None,
+            )?;
+            return Err(failure.error);
+        }
+    };
+    let open_store = || {
+        let path = sotto_cli::paths::store_path()?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        Store::open(&path)
+    };
+    let outcome = (|| {
+        let store = open_store().map_err(|error| ("secret_store_unavailable", error))?;
+        let keychain = OsKeychain::new(KEYCHAIN_SERVICE);
+        let app = App::new(&store, &keychain);
+        let (runtime, receiver) = task_runtime().map_err(|error| ("runtime_unavailable", error))?;
+        let run =
+            agent_runner::run_approved_task_typed(&app, &approvals, &cwd, name, env, receiver)
+                .map_err(|failure| (failure.reason.as_str(), failure.error))?;
+        runtime
+            .block_on(run)
+            .map_err(|error| ("execution_failed", error))
+    })();
+
+    match outcome {
+        Ok(outcome) => {
+            let completed = outcome.status == TaskRunStatus::Completed;
+            let status = outcome.status.as_str();
+            print_task_result(
+                name,
+                environment,
+                status,
+                (!completed).then_some(status),
+                outcome.exit_code,
+            )?;
+            if completed {
+                Ok(())
+            } else {
+                Err(Error::Input(outcome.summary()))
+            }
+        }
+        Err((reason, error)) => {
+            print_task_result(name, environment, "blocked", Some(reason), None)?;
+            Err(error)
+        }
+    }
+}
+
+fn print_task_result(
+    name: &str,
+    environment: Option<&str>,
+    status: &str,
+    reason: Option<&str>,
+    exit_code: Option<i32>,
+) -> Result<()> {
+    let result = serde_json::json!({
+        "task": name,
+        "environment": environment,
+        "status": status,
+        "reason": reason,
+        "exit_code": exit_code,
+    });
+    println!("{}", to_json(&result)?);
+    Ok(())
 }
 
 fn run_mcp_server() -> Result<()> {
