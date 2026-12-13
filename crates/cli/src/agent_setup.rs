@@ -3,6 +3,7 @@ use std::path::Path;
 
 use clap::{Subcommand, ValueEnum};
 use serde_json::json;
+use sotto_cli::agent_tasks::TaskManifest;
 use sotto_cli::config::Config;
 use sotto_cli::error::{Error, Result};
 use sotto_cli::paths::{data_dir_override, DATA_DIR_ENV};
@@ -14,6 +15,11 @@ pub enum AgentCommand {
         after_help = "Run from a Sotto project or one of its subdirectories. Review the output before applying it. This command leaves the vault and host configuration untouched.\n\nFor Codex, merge the entry into the project’s .codex/config.toml.\nFor Claude Code, review and run the printed command in a POSIX-compatible shell.\nFor VS Code, open the discovered project root as a local, single-folder workspace and merge the entry into .vscode/mcp.json."
     )]
     Setup { host: Host },
+    /// Check the local Sotto project and task manifest.
+    #[command(
+        after_help = "Checks project discovery and sotto.tasks.toml from the current directory or a subdirectory. Reports whether the manifest is valid. Host configuration, vault state and task execution are outside this check."
+    )]
+    Doctor,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -24,7 +30,7 @@ pub enum Host {
     VsCode,
 }
 
-pub fn run(AgentCommand::Setup { host }: &AgentCommand) -> Result<()> {
+pub fn run(command: &AgentCommand) -> Result<()> {
     let cwd = std::env::current_dir()
         .map_err(|error| Error::Io(format!("resolving current directory: {error}")))?;
     let (_, root) = Config::discover(&cwd).map_err(|error| match error {
@@ -32,6 +38,24 @@ pub fn run(AgentCommand::Setup { host }: &AgentCommand) -> Result<()> {
         Error::Config(_) => Error::Config("invalid project configuration in sotto.toml".into()),
         error => error,
     })?;
+    match command {
+        AgentCommand::Setup { host } => print_setup(*host, &root),
+        AgentCommand::Doctor => doctor(&root),
+    }
+}
+
+fn doctor(root: &Path) -> Result<()> {
+    TaskManifest::load_from(root).map_err(|error| match error {
+        Error::Config(_) => {
+            Error::Config("invalid sotto.tasks.toml. Run `sotto task validate` for details".into())
+        }
+        error => error,
+    })?;
+    println!("Valid project configuration and task manifest in {root:?}");
+    Ok(())
+}
+
+fn print_setup(host: Host, root: &Path) -> Result<()> {
     let executable = std::env::current_exe()
         .map_err(|error| Error::Io(format!("resolving Sotto executable: {error}")))?;
     // Relative overrides are interpreted from the invoking directory, before the host changes cwd.
@@ -40,9 +64,9 @@ pub fn run(AgentCommand::Setup { host }: &AgentCommand) -> Result<()> {
         .transpose()
         .map_err(|error| Error::Io(format!("resolving data directory: {error}")))?;
 
-    let root = path_text(&root)?;
+    let root = path_text(root)?;
     let config = render(
-        *host,
+        host,
         path_text(&executable)?,
         root,
         data.as_deref().map(path_text).transpose()?,
