@@ -136,7 +136,7 @@ To use the [skill](skills/sotto-agent-tasks/SKILL.md), copy its directory into `
 O Sotto oferece duas ferramentas.
 
 - `list_tasks` retorna os nomes, as descrições e os ambientes permitidos das tarefas declaradas. A ferramenta não revela o status das aprovações nem os nomes ou valores dos segredos.
-- `run_task` aceita uma tarefa declarada (`task`) e um ambiente permitido (`environment`). Não aceita comandos, argumentos nem valores de segredos. Em caso de sucesso, a resposta contém `task`, `environment`, `status`, `exit_code` e um resumo gerado pelo Sotto no campo `summary`. A saída do processo filho é descartada.
+- `run_task` accepts a declared `task` and an allowed `environment`. It accepts no command, arguments or secret values. A successful response contains `task`, `environment`, `status`, `exit_code` and a Sotto-generated `summary`; child output is discarded. If the tool schema lists the optional boolean `include_reason`, pass `true` to receive a stable `reason` code with `status: "error"`. For example, `approval_required` and `environment_not_allowed` distinguish a missing approval from a disallowed environment. Omitting the option preserves the default result fields.
 
 O servidor usa a entrada e a saída padrão para as mensagens do protocolo MCP. Evite iniciá-lo por meio de um programa que escreva suas próprias mensagens na saída padrão. Para encerrar o servidor, pressione Ctrl+C ou pare o host. O Sotto cancela as tarefas em andamento e aguarda o encerramento delas antes de sair.
 
