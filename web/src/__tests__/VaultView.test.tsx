@@ -330,6 +330,40 @@ describe("VaultView selection loading", () => {
     expect(screen.getByText("No secrets in this environment.")).toBeInTheDocument();
   });
 
+  it("shows a loading status while the selected project's environments load", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValueOnce([environment("env-a")]);
+    const pending = deferred<Environment[]>();
+    vi.mocked(api.fetchEnvironments).mockReturnValueOnce(pending.promise);
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    await screen.findByRole("button", { name: "env-a" });
+
+    const projectB = screen.getByRole("button", { name: /project-b/ });
+    fireEvent.click(projectB);
+
+    expect(screen.getByText("Loading environments…", { selector: '[role="status"]' })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "env-a" })).not.toBeInTheDocument();
+    expect(projectB).toHaveAttribute("aria-busy", "true");
+
+    await act(async () => pending.resolve([environment("env-b")]));
+    expect(await screen.findByRole("button", { name: "env-b" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading environments…", { selector: '[role="status"]' })).not.toBeInTheDocument();
+    expect(projectB).not.toHaveAttribute("aria-busy");
+  });
+
+  it("clears the loading status when the selected project's environments fail", async () => {
+    vi.mocked(api.fetchEnvironments).mockRejectedValueOnce(new Error("projects unavailable"));
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    expect(screen.getByText("Loading environments…", { selector: '[role="status"]' })).toBeInTheDocument();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("projects unavailable");
+    expect(screen.queryByText("Loading environments…", { selector: '[role="status"]' })).not.toBeInTheDocument();
+  });
+
   it("stops when the account has no environment grant", async () => {
     vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
     vi.mocked(api.fetchMyGrant).mockResolvedValue(null);
@@ -1105,7 +1139,8 @@ describe("VaultView navigation ordering", () => {
       "project-bpersonal",
     ]);
     fireEvent.click(screen.getByRole("button", { name: /project-a/ }));
-    const environments = await screen.findByRole("heading", { name: "Environments" });
+    await screen.findByRole("button", { name: "env-a" });
+    const environments = screen.getByRole("heading", { name: "Environments" });
     expect([...environments.parentElement!.querySelectorAll("button")].map((button) => button.textContent))
       .toEqual(["env-a", "env-b"]);
   });
