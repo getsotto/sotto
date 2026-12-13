@@ -59,7 +59,10 @@ List declared tasks in the project:
 
 ```sh
 sotto task ls
+sotto task ls --json
 ```
+
+The JSON array is sorted by task name. Each item contains `name`, `description` and `environments` in declaration order. See [CLI scripting](CLI-SCRIPTING.md) for preflight checks and execution results.
 
 ## Approve and run from the CLI
 
@@ -126,6 +129,10 @@ Sotto exposes only two tools:
 - `run_task` accepts a declared `task` and an allowed `environment`. It accepts no command,
   arguments or secret values. A successful response contains `task`, `environment`, `status`,
   `exit_code` and a Sotto-generated `summary`; child output is discarded.
+  If the tool schema lists the optional boolean `include_reason`, pass `true` to receive
+  a stable `reason` code with `status: "error"`. For example, `approval_required` and
+  `environment_not_allowed` distinguish a missing approval from a disallowed environment.
+  Omitting the option preserves the default result fields.
 
 The server uses stdin and stdout for MCP protocol messages. Do not wrap it in a launcher that writes
 ordinary output to stdout. Press Ctrl+C or stop the host to shut it down; active tasks are cancelled

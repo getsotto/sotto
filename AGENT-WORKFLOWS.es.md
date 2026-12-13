@@ -38,7 +38,10 @@ Consulta las tareas declaradas en el proyecto.
 
 ```sh
 sotto task ls
+sotto task ls --json
 ```
+
+El array JSON se ordena por nombre de tarea. Cada elemento contiene `name`, `description` y `environments`. Los entornos conservan el orden de declaración. Consulta las comprobaciones previas y los resultados en [Scripts de la CLI](CLI-SCRIPTING.md).
 
 ## Aprobar y ejecutar tareas desde la CLI
 
@@ -87,7 +90,7 @@ Inicia la aplicación desde el proyecto que contiene `sotto.tasks.toml`. Antes d
 Sotto ofrece dos herramientas.
 
 - `list_tasks` devuelve los nombres, las descripciones y los entornos permitidos de las tareas declaradas. No revela el estado de las aprobaciones ni los nombres o valores de los secretos.
-- `run_task` acepta una tarea declarada (`task`) y un entorno permitido (`environment`). No acepta comandos, argumentos ni valores secretos. Si la tarea se ejecuta correctamente, la respuesta contiene `task`, `environment`, `status`, `exit_code` y un campo `summary` generado por Sotto. Se descarta la salida del proceso hijo.
+- `run_task` acepta una tarea declarada (`task`) y un entorno permitido (`environment`). No acepta comandos, argumentos ni valores secretos. Si la tarea se ejecuta correctamente, la respuesta contiene `task`, `environment`, `status`, `exit_code` y un campo `summary` generado por Sotto. Se descarta la salida del proceso hijo. Si el esquema incluye el booleano opcional `include_reason`, pasa `true` para recibir un código estable en `reason` cuando se devuelva `status: "error"`. Así puedes distinguir una aprobación pendiente (`approval_required`) de un entorno no permitido (`environment_not_allowed`). Si omites la opción, los campos de respuesta no cambian.
 
 El servidor usa la entrada y la salida estándar para los mensajes del protocolo MCP. Evita iniciarlo mediante un programa que escriba mensajes ordinarios en la salida estándar. Para cerrarlo, pulsa Ctrl+C o detén la aplicación MCP. Sotto cancela las tareas en curso y espera a que se detengan antes de salir.
 

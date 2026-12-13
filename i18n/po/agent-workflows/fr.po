@@ -56,6 +56,10 @@ msgid "List declared tasks in the project:"
 msgstr "Affichez la liste des tâches déclarées dans le projet."
 
 #: src/AGENT-WORKFLOWS.md
+msgid "The JSON array is sorted by task name. Each item contains `name`, `description` and `environments` in declaration order. See [CLI scripting](CLI-SCRIPTING.md) for preflight checks and execution results."
+msgstr "Le tableau JSON est trié par nom de tâche. Chaque élément contient `name`, `description` et `environments`. Les environnements gardent leur ordre de déclaration. Consultez les vérifications préalables et les résultats dans [Scripts en ligne de commande](CLI-SCRIPTING.md)."
+
+#: src/AGENT-WORKFLOWS.md
 msgid "Approve and run from the CLI"
 msgstr "Approuver et exécuter une tâche en ligne de commande"
 
@@ -104,8 +108,8 @@ msgid "`list_tasks` returns declared task names, descriptions and allowed enviro
 msgstr "`list_tasks` renvoie les noms des tâches déclarées, leur description et leurs environnements autorisés. Cet outil ne révèle ni l’état des approbations, ni les noms ou les valeurs des secrets."
 
 #: src/AGENT-WORKFLOWS.md
-msgid "`run_task` accepts a declared `task` and an allowed `environment`. It accepts no command, arguments or secret values. A successful response contains `task`, `environment`, `status`, `exit_code` and a Sotto-generated `summary`; child output is discarded."
-msgstr "`run_task` accepte une tâche déclarée (`task`) et un environnement autorisé (`environment`). Il n’accepte ni commande, ni arguments, ni valeurs secrètes. En cas de succès, la réponse contient les champs `task`, `environment`, `status`, `exit_code` et un résumé produit par Sotto dans le champ `summary`. La sortie du processus enfant est ignorée."
+msgid "`run_task` accepts a declared `task` and an allowed `environment`. It accepts no command, arguments or secret values. A successful response contains `task`, `environment`, `status`, `exit_code` and a Sotto-generated `summary`; child output is discarded. If the tool schema lists the optional boolean `include_reason`, pass `true` to receive a stable `reason` code with `status: \"error\"`. For example, `approval_required` and `environment_not_allowed` distinguish a missing approval from a disallowed environment. Omitting the option preserves the default result fields."
+msgstr "`run_task` accepte une tâche déclarée (`task`) et un environnement autorisé (`environment`). Il n’accepte ni commande, ni arguments, ni valeurs secrètes. En cas de succès, la réponse contient les champs `task`, `environment`, `status`, `exit_code` et un résumé produit par Sotto dans le champ `summary`. La sortie du processus enfant est ignorée. Si le schéma propose le booléen facultatif `include_reason`, passez `true` pour recevoir un code stable dans `reason` en cas de `status: \"error\"`. Vous pouvez ainsi distinguer une approbation manquante (`approval_required`) d’un environnement interdit (`environment_not_allowed`). Sans cette option, les champs de réponse restent inchangés."
 
 #: src/AGENT-WORKFLOWS.md
 msgid "The server uses stdin and stdout for MCP protocol messages. Do not wrap it in a launcher that writes ordinary output to stdout. Press Ctrl+C or stop the host to shut it down; active tasks are cancelled and Sotto waits for them to stop before exiting."
