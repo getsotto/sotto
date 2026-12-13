@@ -10,11 +10,18 @@ use std::path::{Path, PathBuf};
 use crate::error::{Error, Result};
 
 /// Overrides the data directory (handy for tests and power users).
-const DATA_DIR_ENV: &str = "SOTTO_DATA_DIR";
+pub const DATA_DIR_ENV: &str = "SOTTO_DATA_DIR";
 
 /// The directory holding the local store: `SOTTO_DATA_DIR` if set, else the OS data directory.
 pub fn data_dir() -> Result<PathBuf> {
     resolve_data_dir(std::env::var_os(DATA_DIR_ENV), platform_data_dir)
+}
+
+/// The explicit data directory override, if configured.
+pub fn data_dir_override() -> Result<Option<PathBuf>> {
+    std::env::var_os(DATA_DIR_ENV)
+        .map(|dir| resolve_data_dir(Some(dir), || None))
+        .transpose()
 }
 
 /// The decision logic behind [`data_dir`], with its inputs passed in so tests need not touch the
