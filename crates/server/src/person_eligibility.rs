@@ -391,6 +391,20 @@ pub(crate) async fn load_view_for_policy(
         .map(|(view, _)| view)
 }
 
+/// Reuse the caller's snapshot when authorisation depends on both coverage and other facts.
+pub(crate) async fn load_view_for_policy_in_snapshot(
+    state: &AppState,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: &str,
+) -> Result<EligibilityView> {
+    let require_authority = state.cloud_coverage_authority_enforcement_enabled
+        || state.cloud_coverage_authority_shadow_enabled;
+    let internal_intervals = crate::internal_coverage::paid_intervals(&mut **tx, user_id).await?;
+    load_view_in_transaction(state, tx, user_id, require_authority, internal_intervals)
+        .await
+        .map(|(view, _)| view)
+}
+
 async fn get_eligibility(
     State(state): State<AppState>,
     user: AuthUser,
