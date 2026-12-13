@@ -38,7 +38,10 @@ So listest du die im Projekt deklarierten Aufgaben auf.
 
 ```sh
 sotto task ls
+sotto task ls --json
 ```
+
+Das JSON-Array ist nach Aufgabennamen sortiert. Jeder Eintrag enthält `name`, `description` und `environments`. Die Umgebungen stehen in der Reihenfolge der Deklaration. Hinweise zu Vorabprüfungen und Ergebnissen findest du unter [CLI-Skripte](CLI-SCRIPTING.md).
 
 ## Aufgaben über die CLI freigeben und ausführen
 
@@ -87,7 +90,7 @@ Starte den Host in dem Projekt, das die Datei `sotto.tasks.toml` enthält. Führ
 Sotto stellt zwei Werkzeuge bereit.
 
 - `list_tasks` liefert die Namen und Beschreibungen der deklarierten Aufgaben sowie die zulässigen Umgebungen. Das Werkzeug gibt weder den Freigabestatus noch Namen oder Werte von Secrets preis.
-- `run_task` erwartet eine deklarierte Aufgabe (`task`) und eine zulässige Umgebung (`environment`). Befehle, Argumente und Secret-Werte lassen sich nicht übergeben. Bei Erfolg enthält die Antwort die Felder `task`, `environment`, `status`, `exit_code` sowie eine von Sotto erstellte Zusammenfassung im Feld `summary`. Die Ausgabe des Kindprozesses wird verworfen.
+- `run_task` erwartet eine deklarierte Aufgabe (`task`) und eine zulässige Umgebung (`environment`). Befehle, Argumente und Secret-Werte lassen sich nicht übergeben. Bei Erfolg enthält die Antwort die Felder `task`, `environment`, `status`, `exit_code` sowie eine von Sotto erstellte Zusammenfassung im Feld `summary`. Die Ausgabe des Kindprozesses wird verworfen. Wenn das Schema das optionale boolesche Feld `include_reason` enthält, setze es auf `true`, um bei `status: "error"` einen stabilen Code in `reason` zu erhalten. So unterscheidest du eine fehlende Freigabe (`approval_required`) von einer unzulässigen Umgebung (`environment_not_allowed`). Ohne diese Option bleiben die Antwortfelder unverändert.
 
 Für MCP-Protokollnachrichten verwendet der Server die Standardein- und -ausgabe. Starte ihn nicht über ein Programm, das eigene Meldungen auf die Standardausgabe schreibt. Zum Beenden drückst du Strg+C oder stoppst den Host. Sotto bricht laufende Aufgaben ab und wartet auf deren Ende, bevor es sich beendet.
 
