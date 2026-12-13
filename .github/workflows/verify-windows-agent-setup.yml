@@ -1,0 +1,36 @@
+name: One-off Windows agent setup verification
+on:
+  push:
+    branches: [verify-windows-agent-setup]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+      - run: cargo test --locked -p sotto-cli --test agent_setup_cli --test agent_doctor_cli
+      - name: Check Claude quoting and MCP startup through Git Bash
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe="$(cygpath -aw target/debug/sotto.exe)"
+          root="$RUNNER_TEMP/project's root"
+          mkdir -p "$root/child"
+          cd "$root"
+          printf 'project_id = "11111111-1111-1111-1111-111111111111"\nproject = "example"\nenvironment = "dev"\n' > sotto.toml
+          export SOTTO_DATA_DIR="data's path"
+          cd child
+          expected="$(cygpath -aw "$PWD")\\$SOTTO_DATA_DIR"
+          command_text="$("$exe" agent setup claude)"
+          claude() {
+            [[ "$(pwd -W)" == "$(cygpath -am "$root")" ]] || return 1
+            [[ "$9" == "SOTTO_DATA_DIR=$expected" && "${11}" == "$exe" && "${12}" == mcp ]] || return 1
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' | env "$9" "${11}" "${12}" | grep '"serverInfo"'
+          }
+          eval "$command_text"
