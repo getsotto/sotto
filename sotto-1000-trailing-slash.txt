@@ -1,0 +1,86 @@
+diff --git a/web/src/__tests__/AppRouting.test.tsx b/web/src/__tests__/AppRouting.test.tsx
+index 9f0fb3a..a68fa2f 100644
+--- a/web/src/__tests__/AppRouting.test.tsx
++++ b/web/src/__tests__/AppRouting.test.tsx
+@@ -6,7 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import { App } from "../App";
+ 
+ vi.mock("../Landing", () => ({ Landing: () => <div>landing</div> }));
+-vi.mock("../VaultApp", () => ({ VaultApp: () => <div>vault</div> }));
++vi.mock("../VaultApp", () => ({
++  VaultApp: ({ destination }: { destination?: unknown }) => (
++    <div data-destination={destination === undefined ? undefined : JSON.stringify(destination)}>vault</div>
++  ),
++}));
+ vi.mock("../AccountApp", () => ({ AccountApp: () => <div>account</div> }));
+ vi.mock("../AuthCallback", () => ({ AuthCallback: () => <div>callback</div> }));
+ vi.mock("../seo/SeoPage", () => ({ SeoPage: () => <div>guide</div> }));
+@@ -84,6 +88,37 @@ describe("App document titles", () => {
+   });
+ });
+ 
++describe("App vault destination routing", () => {
++  it.each([
++    ["/app/orgs/demo/members", { kind: "members", orgId: "demo" }],
++    ["/app/orgs/demo/members/", { kind: "members", orgId: "demo" }],
++    ["/app/orgs/demo/environments/staging", { kind: "environment", orgId: "demo", envId: "staging" }],
++    ["/app/orgs/demo/environments/staging/", { kind: "environment", orgId: "demo", envId: "staging" }],
++  ])("routes %s to the vault with its destination", (path, destination) => {
++    visit(path);
++
++    render(<App />);
++
++    expect(screen.getByText("vault")).toHaveAttribute("data-destination", JSON.stringify(destination));
++    expect(screen.queryByText("landing")).not.toBeInTheDocument();
++  });
++
++  it.each([
++    "/app/orgs/demo/members//",
++    "/app/orgs/demo/members/extra",
++    "/app/orgs/demo/environments/staging//",
++    "/app/orgs/demo/environments/staging/extra",
++    "/app/orgs/demo/environments/",
++  ])("keeps %s on the landing fallback", (path) => {
++    visit(path);
++
++    render(<App />);
++
++    expect(screen.getByText("landing")).toBeInTheDocument();
++    expect(screen.queryByText("vault")).not.toBeInTheDocument();
++  });
++});
++
+ describe("App share-link routing", () => {
+   it("routes the account surface separately from the vault", () => {
+     visit("/cloud");
+diff --git a/web/src/__tests__/AuthCallback.test.tsx b/web/src/__tests__/AuthCallback.test.tsx
+index 91b0d28..8f674c5 100644
+--- a/web/src/__tests__/AuthCallback.test.tsx
++++ b/web/src/__tests__/AuthCallback.test.tsx
+@@ -36,6 +36,10 @@ describe("AuthCallback", () => {
+     ["/app", "/app"],
+     ["/app/orgs/team_1/members", "/app/orgs/team_1/members"],
+     ["/app/orgs/o/environments/e", "/app/orgs/o/environments/e"],
++    ["/app/orgs/team_1/members/", "/app/orgs/team_1/members/"],
++    ["/app/orgs/o/environments/e/", "/app/orgs/o/environments/e/"],
++    ["/app/orgs/o/members//", "/app"],
++    ["/app/orgs/o/members/extra", "/app"],
+     ["/app/orgs/o/members?next=https://example.com", "/app"],
+     ["//example.com/app/orgs/o/members", "/app"],
+     ["/app/orgs/o/environments/%2e%2e", "/app"],
+diff --git a/web/src/vaultDestination.ts b/web/src/vaultDestination.ts
+index c70950c..0a3471f 100644
+--- a/web/src/vaultDestination.ts
++++ b/web/src/vaultDestination.ts
+@@ -4,8 +4,10 @@ export type VaultDestination =
+ 
+ // Match the opaque identifier alphabet accepted by the sync API. Only these local
+ // paths may survive OAuth. Never forward arbitrary return URLs, queries or fragments.
++// One trailing slash is accepted, as for /app/ and /s/:token/, so a pasted or bookmarked
++// link like /app/orgs/demo/members/ opens the same destination instead of the landing page.
+ export function vaultDestination(path: string): VaultDestination | null {
+-  const match = /^\/app\/orgs\/([A-Za-z0-9_-]{1,128})\/(members|environments\/([A-Za-z0-9_-]{1,128}))$/.exec(path);
++  const match = /^\/app\/orgs\/([A-Za-z0-9_-]{1,128})\/(members|environments\/([A-Za-z0-9_-]{1,128}))\/?$/.exec(path);
+   if (!match || match[0] !== path) return null;
+   return match[3] ? { kind: "environment", orgId: match[1], envId: match[3] }
+     : { kind: "members", orgId: match[1] };
