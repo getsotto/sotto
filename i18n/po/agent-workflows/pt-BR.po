@@ -140,10 +140,8 @@ msgid "Check discovery and use the skill"
 msgstr ""
 
 #: src/AGENT-WORKFLOWS.md
-#, fuzzy
-#| msgid "Start the host from the project where `sotto.tasks.toml` lives. Run `sotto unlock` separately in a terminal before asking the agent to run a task. The server does not read a password from its MCP input stream. Task discovery works while locked; task execution fails with unlock guidance if the session is locked or expires."
 msgid "Ask the agent to list the Sotto tasks. Run `sotto unlock` in a separate terminal with the same local store before requesting an approved task. The server does not read a password from its MCP input stream. Discovery works while locked. Execution fails with unlock guidance if the session is locked or expires."
-msgstr "Inicie o host no projeto que contém `sotto.tasks.toml`. Antes de pedir ao agente que execute uma tarefa, execute `sotto unlock` em outro terminal. O servidor não lê senhas pelo fluxo de entrada do MCP. Você pode consultar as tarefas mesmo com a sessão bloqueada. Se a sessão estiver bloqueada ou tiver expirado, a execução falhará e o Sotto indicará como desbloqueá-la."
+msgstr "Peça ao agente que liste as tarefas do Sotto. Antes de solicitar uma tarefa aprovada, execute `sotto unlock` em outro terminal com o mesmo armazenamento local. O servidor não lê senhas do fluxo de entrada do MCP. É possível listar tarefas com a sessão bloqueada. Se a sessão estiver bloqueada ou expirada, a execução falhará com instruções para desbloqueá-la."
 
 #: src/AGENT-WORKFLOWS.md
 msgid "To use the [skill](skills/sotto-agent-tasks/SKILL.md), copy its directory into `.agents/skills/` at the Codex project root or `.claude/skills/` at the Claude Code project root and start a fresh session. With another host, load `SKILL.md` as task instructions if the host supports that. The skill assumes MCP is already connected. For example, ask it to list the tasks, then ask it to run `check-fixture` in `dev` if you are working through the synthetic example."
@@ -158,10 +156,8 @@ msgid "`list_tasks` returns declared task names, descriptions and allowed enviro
 msgstr "`list_tasks` retorna os nomes, as descrições e os ambientes permitidos das tarefas declaradas. A ferramenta não revela o status das aprovações nem os nomes ou valores dos segredos."
 
 #: src/AGENT-WORKFLOWS.md
-#, fuzzy
-#| msgid "`run_task` accepts a declared `task` and an allowed `environment`. It accepts no command, arguments or secret values. A successful response contains `task`, `environment`, `status`, `exit_code` and a Sotto-generated `summary`; child output is discarded."
 msgid "`run_task` accepts a declared `task` and an allowed `environment`. It accepts no command, arguments or secret values. A successful response contains `task`, `environment`, `status`, `exit_code` and a Sotto-generated `summary`; child output is discarded. If the tool schema lists the optional boolean `include_reason`, pass `true` to receive a stable `reason` code with `status: \"error\"`. For example, `approval_required` and `environment_not_allowed` distinguish a missing approval from a disallowed environment. Omitting the option preserves the default result fields."
-msgstr "`run_task` aceita uma tarefa declarada (`task`) e um ambiente permitido (`environment`). Não aceita comandos, argumentos nem valores de segredos. Em caso de sucesso, a resposta contém `task`, `environment`, `status`, `exit_code` e um resumo gerado pelo Sotto no campo `summary`. A saída do processo filho é descartada."
+msgstr "`run_task` aceita uma tarefa declarada (`task`) e um ambiente permitido (`environment`). Não aceita comandos, argumentos nem valores de segredos. Em caso de sucesso, a resposta contém `task`, `environment`, `status`, `exit_code` e um resumo gerado pelo Sotto no campo `summary`. A saída do processo filho é descartada. Se o esquema incluir o booleano opcional `include_reason`, passe `true` para receber um código estável em `reason` quando houver `status: \"error\"`. Assim você distingue uma aprovação ausente (`approval_required`) de um ambiente não permitido (`environment_not_allowed`). Se omitir a opção, os campos da resposta permanecem iguais."
 
 #: src/AGENT-WORKFLOWS.md
 msgid "The server uses stdin and stdout for MCP protocol messages. Do not wrap it in a launcher that writes ordinary output to stdout. Press Ctrl+C or stop the host to shut it down; active tasks are cancelled and Sotto waits for them to stop before exiting."
@@ -208,10 +204,8 @@ msgid "**MCP host cannot find the project or executable:** set the host's workin
 msgstr "**O host MCP não encontra o projeto ou o executável.** Defina a raiz do projeto como diretório de trabalho do host. Se você indicar apenas o nome do executável, por exemplo `npm`, confira se o host consegue encontrá-lo usando o próprio `PATH`."
 
 #: src/AGENT-WORKFLOWS.md
-#, fuzzy
-#| msgid "The CLI and its task runner are supported on the platforms listed for the current Sotto release. The MCP server uses local stdio; this guide does not certify any particular graphical agent host. The process runner terminates the process group on Unix. On Windows, it stops and waits for the direct child; descendant cleanup is not guaranteed."
 msgid "The CLI and its task runner are supported on the platforms listed for the current Sotto release. The process runner terminates the process group on Unix. On Windows, it stops and waits for the direct child; descendant cleanup is not guaranteed."
-msgstr "A CLI e o executor de tarefas são compatíveis com as plataformas indicadas para a versão atual do Sotto. O servidor MCP usa a entrada e a saída padrão locais. Este guia não certifica a compatibilidade de nenhum host gráfico específico para agentes. No Unix, o executor encerra o grupo de processos. No Windows, ele encerra o processo filho direto e aguarda seu término. O encerramento dos processos descendentes não é garantido."
+msgstr "A CLI e o executor de tarefas são compatíveis com as plataformas indicadas para a versão atual do Sotto. No Unix, o executor encerra o grupo de processos. No Windows, ele interrompe o processo filho direto e aguarda seu término. Outros descendentes podem continuar em execução."
 
 #~ msgid "Configure your local MCP host to launch `sotto mcp` with the Sotto project root as its working directory. MCP hosts use different configuration formats; the relevant process settings are:"
 #~ msgstr "Configure o host MCP local para iniciar `sotto mcp` usando a raiz do projeto Sotto como diretório de trabalho. O formato da configuração varia conforme o host. Os parâmetros de execução são os seguintes."
