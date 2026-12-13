@@ -1,0 +1,42 @@
+name: One-off Windows onboarding verification
+on:
+  push:
+    branches: [verify-windows-onboarding]
+permissions:
+  contents: read
+jobs:
+  walkthrough:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install the published Sotto CLI
+        uses: getsotto/sotto-action@v1.1.0
+        with:
+          sotto-version: v0.12.0
+      - name: Run the walkthrough with Windows Credential Manager
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --only-binary=:all: pywinpty==3.0.2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $runner = Join-Path $PWD '.github/scripts/verify-windows-onboarding.py'
+          $demo = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+          $project = Join-Path $demo 'project'
+          $data = Join-Path $demo 'data'
+          New-Item -ItemType Directory -Path $demo, $project, $data | Out-Null
+          Copy-Item -Path 'examples/agent-onboarding/sotto.tasks.toml', 'examples/agent-onboarding/check_fixture.py' -Destination $project
+          Set-Location -LiteralPath $project
+          Remove-Item Env:SOTTO_PASSWORD, Env:SOTTO_TOKEN, Env:SOTTO_SECRET_KEY -ErrorAction SilentlyContinue
+          $env:SOTTO_DATA_DIR = $data
+          Get-Command sotto, python | Select-Object Name
+          (Get-Content -Raw sotto.tasks.toml).Replace('executable = "python3"', 'executable = "python"') | Set-Content -Encoding utf8NoBOM sotto.tasks.toml
+          try {
+            python $runner
+            if ($LASTEXITCODE) { throw "Windows onboarding verification failed ($LASTEXITCODE)" }
+          } finally {
+            cmdkey /delete:session.sotto | Out-Null
+            cmdkey /delete:secret-key.sotto | Out-Null
+            Set-Location -LiteralPath $env:RUNNER_TEMP
+            Remove-Item -Recurse -Force -LiteralPath $demo
+          }
