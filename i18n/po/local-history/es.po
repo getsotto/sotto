@@ -1,0 +1,64 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Sotto\n"
+"POT-Creation-Date: 1970-01-01 00:00+0000\n"
+"PO-Revision-Date: 2026-12-09 00:00+0000\n"
+"Last-Translator: Sotto contributors\n"
+"Language-Team: es\n"
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: src/SUMMARY.md src/LOCAL-HISTORY.md
+msgid "Restore a local secret version"
+msgstr "Restaurar una versión local de un secreto"
+
+#: src/LOCAL-HISTORY.md
+msgid "The dashboard can show earlier versions stored on this device. You need an initialised project, a local identity and an unlocked store, but no server login or network connection. See [opening the dashboard](README.md#interactive-dashboard)."
+msgstr "El panel muestra las versiones anteriores guardadas en este dispositivo. Necesitas un proyecto inicializado, una identidad local y el almacén desbloqueado. Puedes consultar el historial sin iniciar sesión en el servidor y sin conexión a la red. Consulta [cómo abrir el panel](README.md#interactive-dashboard)."
+
+#: src/LOCAL-HISTORY.md
+msgid "Select the right environment, choose a secret such as `DEMO_API_KEY`, then press `h` to open its history. Only versions held on this device appear. For versions on the server, use the separate [server history guide](README.md#restore-an-earlier-secret-version)."
+msgstr "Selecciona el entorno correcto, elige un secreto como `DEMO_API_KEY` y pulsa `h` para abrir su historial. Solo se muestran las versiones guardadas en este dispositivo. Para consultar las que están en el servidor, lee la [guía del historial del servidor](README.md#restore-an-earlier-secret-version)."
+
+#: src/LOCAL-HISTORY.md
+msgid "Look through the versions"
+msgstr "Consultar las versiones"
+
+#: src/LOCAL-HISTORY.md
+msgid "Values start hidden. In the history dialogue:"
+msgstr "Al abrir el historial, los valores están ocultos. En el cuadro de diálogo puedes hacer lo siguiente."
+
+#: src/LOCAL-HISTORY.md
+msgid "Use the arrow keys or `j` and `k` to choose a version."
+msgstr "Usa las flechas del teclado o las teclas `j` y `k` para elegir una versión."
+
+#: src/LOCAL-HISTORY.md
+msgid "Press `r` or Space to show or hide values."
+msgstr "Pulsa `r` o la barra espaciadora para mostrar u ocultar los valores."
+
+#: src/LOCAL-HISTORY.md
+msgid "Press `c` to copy the selected value. This needs a readable UTF-8 value and a working clipboard."
+msgstr "Pulsa `c` para copiar el valor seleccionado. Para copiarlo, el valor debe ser legible como texto UTF-8 y el portapapeles debe funcionar."
+
+#: src/LOCAL-HISTORY.md
+msgid "Press `Esc` or `q` to close history without restoring anything."
+msgstr "Pulsa `Esc` o `q` para cerrar el historial sin restaurar nada."
+
+#: src/LOCAL-HISTORY.md
+msgid "Restore a version"
+msgstr "Restaurar una versión"
+
+#: src/LOCAL-HISTORY.md
+msgid "Press `Enter` or `b` to restore the selected version immediately. There is no confirmation prompt. These keys change the secret, rather than just previewing it."
+msgstr "Pulsa `Enter` o `b` para restaurar de inmediato la versión seleccionada. Ambas teclas cambian el valor del secreto sin pedir confirmación. Si solo quieres ver el valor, usa la opción de mostrarlo."
+
+#: src/LOCAL-HISTORY.md
+msgid "Sotto saves the chosen value as a new local version and keeps the older history. On success, the dialogue closes and a status message shows the new version number. An unreadable version cannot be restored; retrying does not guarantee recovery."
+msgstr "Sotto guarda el valor elegido como una nueva versión local y conserva las versiones anteriores. Cuando termina la restauración, el cuadro de diálogo se cierra y un mensaje indica el número de la nueva versión. Si una versión no se puede leer, tampoco se puede restaurar. Volver a intentarlo no garantiza que se recupere."
+
+#: src/LOCAL-HISTORY.md
+msgid "Restoring does not push the change to the server. If you want to sync it, quit the dashboard and push using the same environment. A dashboard environment switch does not change the project's default, so pass the environment explicitly if needed. See [environment selection](README.md#environments) and [logging in and pushing](README.md#quick-start)."
+msgstr "Al restaurar una versión, el cambio se guarda solo en este dispositivo. Para sincronizarlo, sal del panel y envía el cambio al servidor desde el mismo entorno. Cambiar de entorno en el panel no cambia el entorno predeterminado del proyecto, así que indica el entorno de forma explícita si hace falta. Consulta [cómo seleccionar el entorno](README.md#environments) y [cómo iniciar sesión y enviar los cambios](README.md#quick-start)."

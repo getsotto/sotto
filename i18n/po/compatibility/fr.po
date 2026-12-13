@@ -1,0 +1,212 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Sotto\n"
+"POT-Creation-Date: 1970-01-01 00:00+0000\n"
+"PO-Revision-Date: 2026-12-09 00:00+0000\n"
+"Last-Translator: Sotto contributors\n"
+"Language-Team: fr\n"
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#: src/SUMMARY.md src/COMPATIBILITY.md
+msgid "Sotto compatibility"
+msgstr "Compatibilité de Sotto"
+
+#: src/COMPATIBILITY.md
+msgid "This page records the current CLI release, the version expectations of Sotto's maintained adoption paths, and the platform evidence available for them. A declared target is not necessarily covered by a real-CLI test. The evidence column says what has actually been exercised and links to the source record where possible."
+msgstr "Cette page indique la version de la CLI, les versions requises par les intégrations maintenues par Sotto et les résultats des essais sur chaque plateforme. Certaines plateformes annoncées n’ont pas fait l’objet de tests avec la véritable CLI. La colonne des résultats précise ce qui a été testé et renvoie, dans la mesure du possible, au compte rendu correspondant."
+
+#: src/COMPATIBILITY.md
+msgid "CLI release baseline"
+msgstr "Version de référence de la CLI"
+
+#: src/COMPATIBILITY.md
+msgid "The latest published CLI at the time of Access qualification was [v0.11.1](https://github.com/getsotto/sotto/releases/tag/v0.11.1), published on 25 November 2026. It includes the local MCP commands introduced in [PR #624](https://github.com/getsotto/sotto/pull/624)."
+msgstr "Lors de la qualification d’Access, la dernière version publiée de la CLI était la [v0.11.1](https://github.com/getsotto/sotto/releases/tag/v0.11.1), sortie le 25 novembre 2026. Elle inclut les commandes MCP locales introduites dans la [PR nº 624](https://github.com/getsotto/sotto/pull/624)."
+
+#: src/COMPATIBILITY.md
+msgid "The release workflow builds packages for macOS Apple Silicon and Intel, Linux x86_64 and ARM64, and Windows x86_64. Its build and test matrix is defined in the [CLI release workflow](.github/workflows/release.yml). Building a release target does not by itself prove every interactive or keychain behaviour on that operating system."
+msgstr "Le processus de publication produit des paquets pour macOS sur Apple Silicon et Intel, Linux sur x86_64 et ARM64, et Windows sur x86_64. Le [workflow de publication de la CLI](.github/workflows/release.yml) définit la matrice de compilation et de test. La compilation pour une plateforme ne suffit pas à vérifier toutes les interactions avec l’utilisateur ou avec le trousseau de clés du système."
+
+#: src/COMPATIBILITY.md
+msgid "Sotto Access"
+msgstr "Sotto Access"
+
+#: src/COMPATIBILITY.md
+msgid "The first mainline revision containing the complete version 1 server contract and web navigation is `1cce26194223f004f3fec5441ef3bf1669cee1eb`. The proposed 0.12.0 release uses the same schema. The source pair used for the release rehearsal is pinned below."
+msgstr "La première révision de la branche principale qui inclut le contrat serveur complet en version 1 et la navigation web est `1cce26194223f004f3fec5441ef3bf1669cee1eb`. La version 0.12.0 proposée utilise le même schéma. Les révisions exactes utilisées pour la répétition de la publication figurent ci-dessous."
+
+#: src/COMPATIBILITY.md
+msgid "Component"
+msgstr "Composant"
+
+#: src/COMPATIBILITY.md
+msgid "Qualification input"
+msgstr "Référence utilisée pour la qualification"
+
+#: src/COMPATIBILITY.md
+msgid "Sotto server, Caddyfile, web app and OpenAPI"
+msgstr "Serveur Sotto, Caddyfile, application web et OpenAPI"
+
+#: src/COMPATIBILITY.md
+msgid "[0.12.0 candidate source](https://github.com/getsotto/sotto/tree/2fe07addec009aea8c1412d754073cb93d13c143)"
+msgstr "[Code source de la version candidate 0.12.0](https://github.com/getsotto/sotto/tree/2fe07addec009aea8c1412d754073cb93d13c143)"
+
+#: src/COMPATIBILITY.md
+msgid "Spring Access client and restore rehearsal"
+msgstr "Client Access pour Spring et essai de restauration"
+
+#: src/COMPATIBILITY.md
+msgid "[Access source](https://github.com/getsotto/sotto-access/tree/888d6dca3779fbd45069e506f64ee885d28a617b)"
+msgstr "[Code source d’Access](https://github.com/getsotto/sotto-access/tree/888d6dca3779fbd45069e506f64ee885d28a617b)"
+
+#: src/COMPATIBILITY.md
+msgid "Canonical schema"
+msgstr "Schéma de référence"
+
+#: src/COMPATIBILITY.md
+msgid "[Version 1 OpenAPI](https://github.com/getsotto/sotto/blob/2fe07addec009aea8c1412d754073cb93d13c143/contracts/access/v1.openapi.yaml), SHA256 `e2b65d53b324ec1e32464d12d726676cbf0cd46b1a29486dcd105d7341485327`"
+msgstr "[Spécification OpenAPI de la version 1](https://github.com/getsotto/sotto/blob/2fe07addec009aea8c1412d754073cb93d13c143/contracts/access/v1.openapi.yaml), SHA256 `e2b65d53b324ec1e32464d12d726676cbf0cd46b1a29486dcd105d7341485327`"
+
+#: src/COMPATIBILITY.md
+msgid "With Access disabled, the upgrade rehearsal started v0.11.1, created a session and a direct environment grant, then restarted the candidate against the same PostgreSQL 16 database. The existing session and grant worked after migrations 77 through 79, as did a fresh login and a new direct grant. With Access enabled, the rehearsal started at the first complete integration revision, kept the database, URLs and keys, and verified the original connection receipt and scoped credential through Caddy after upgrading. [Reproduce the server upgrades](scripts/access-protocol-fixture.md#rehearse-a-server-upgrade)"
+msgstr "Lors de l’essai de mise à niveau avec Access désactivé, la version v0.11.1 a été démarrée, une session a été créée et un droit d’accès direct à un environnement a été accordé. La version candidate a ensuite été démarrée avec la même base PostgreSQL 16. Après les migrations 77 à 79, la session et le droit existants fonctionnaient toujours. Une nouvelle connexion et l’octroi d’un autre droit direct ont également abouti. Avec Access activé, l’essai a débuté à la première révision où l’intégration était complète. La base, les URL et les clés ont été conservées. Après la mise à niveau, le reçu de connexion d’origine et l’identifiant d’accès à portée limitée ont été vérifiés via Caddy. [Reproduire les mises à niveau du serveur](scripts/access-protocol-fixture.md#rehearse-a-server-upgrade)"
+
+#: src/COMPATIBILITY.md
+msgid "To repeat the Spring checks, use an isolated checkout of each revision above. In the Access checkout, set `contracts/sotto/revision` to the Sotto candidate commit for this run. The Access runner checks the source revision and compares both schema files before starting the server. Run its `--connections`, `--catalogue` and `--restore` gates against the Sotto checkout and Caddy. The catalogue exercises browser sign in and request navigation. The restore gate checks a database archive, owner rotation and permanent deletion. The separate Playwright workflow navigation scenario exercises reviewer appointment and direct sharing in different browser sessions. [Spring protocol gates](https://github.com/getsotto/sotto-access/blob/888d6dca3779fbd45069e506f64ee885d28a617b/docs/protocol-gate.md)"
+msgstr "Pour répéter les vérifications Spring, préparez une copie de travail distincte de chaque révision ci-dessus. Dans celle d’Access, inscrivez dans `contracts/sotto/revision` le commit de la version candidate de Sotto à tester. Avant de démarrer le serveur, l’outil de test d’Access vérifie la révision du code et compare les deux fichiers de schéma. Exécutez ses vérifications `--connections`, `--catalogue` et `--restore` avec la copie de travail de Sotto et Caddy. Le catalogue teste la connexion dans le navigateur et la navigation parmi les demandes. Le test de restauration vérifie une archive de la base de données, le changement de propriétaire et la suppression définitive. Un scénario Playwright distinct teste la désignation d’un réviseur et le partage direct dans des sessions de navigateur différentes. [Vérifications du protocole avec Spring](https://github.com/getsotto/sotto-access/blob/888d6dca3779fbd45069e506f64ee885d28a617b/docs/protocol-gate.md)"
+
+#: src/COMPATIBILITY.md
+msgid "For the standalone `--application` sign in gate at this Access revision, provision a disposable Access database, export its `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` and `SPRING_DATASOURCE_PASSWORD`, and run the following from the Access checkout. The test configuration excludes database auto configuration, but the retention service needs JDBC when the issuer is configured. Supplying the data source explicitly let all four sign in tests run against the candidate. [Test database setup](https://github.com/getsotto/sotto-access/blob/888d6dca3779fbd45069e506f64ee885d28a617b/docs/database.md)"
+msgstr "Pour exécuter séparément le test de connexion `--application` à cette révision d’Access, préparez une base Access temporaire, exportez les variables `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` et `SPRING_DATASOURCE_PASSWORD` correspondantes, puis exécutez la commande suivante depuis la copie de travail d’Access. Les tests désactivent la configuration automatique de la base, mais le service de conservation des données a besoin de JDBC lorsque l’émetteur est configuré. La configuration explicite de la source de données a permis d’exécuter les quatre tests de connexion avec la version candidate. [Configurer la base de test](https://github.com/getsotto/sotto-access/blob/888d6dca3779fbd45069e506f64ee885d28a617b/docs/database.md)"
+
+#: src/COMPATIBILITY.md
+msgid "Self hosted Access backups have a 30 day recovery window. If Sotto also needs recovery, replay the newest cumulative deletion journal before admitting traffic. [Sotto recovery prerequisites](deploy/ACCESS-ISSUER.md#check-connection-and-purge-status)"
+msgstr "Les sauvegardes des installations auto-hébergées d’Access offrent une fenêtre de récupération de 30 jours. Si Sotto doit lui aussi être restauré, rejouez le journal cumulatif des suppressions le plus récent avant d’accepter du trafic. [Prérequis de récupération de Sotto](deploy/ACCESS-ISSUER.md#check-connection-and-purge-status)"
+
+#: src/COMPATIBILITY.md
+msgid "Verify the published pair"
+msgstr "Vérifier les versions publiées de Sotto et d’Access"
+
+#: src/COMPATIBILITY.md
+msgid "After the approved Sotto release, resolve tag `v0.12.0` to its commit, compare the tagged `contracts/access/v1.openapi.yaml` with the signed release asset and the Access copy, and record both image manifest digests for `ghcr.io/getsotto/sotto-server:v0.12.0` and `ghcr.io/getsotto/sotto-web:v0.12.0`. The tag workflows build the CLI, contract and images from the same revision. Pin those digests and the tag commit when qualifying the separately released Access image. [Release verification](SECURITY.md#verifying-releases) · [Image workflow](.github/workflows/images.yml)"
+msgstr "Après la publication de la version approuvée de Sotto, identifiez le commit auquel correspond le tag `v0.12.0`. Comparez le fichier `contracts/access/v1.openapi.yaml` de ce tag avec le fichier signé de la publication et avec la copie d’Access. Relevez les empreintes des manifestes des images `ghcr.io/getsotto/sotto-server:v0.12.0` et `ghcr.io/getsotto/sotto-web:v0.12.0`. Les workflows déclenchés par le tag construisent la CLI, le contrat et les images à partir de la même révision. Utilisez ces empreintes et le commit du tag comme références fixes pour qualifier l’image Access, publiée séparément. [Vérification des versions publiées](SECURITY.md#verifying-releases) · [Workflow de construction des images](.github/workflows/images.yml)"
+
+#: src/COMPATIBILITY.md
+msgid "Adoption paths"
+msgstr "Modes d’intégration"
+
+#: src/COMPATIBILITY.md
+msgid "The adoption paths below were surveyed on 1 November 2026."
+msgstr "Les intégrations ci-dessous ont été examinées le 1er novembre 2026."
+
+#: src/COMPATIBILITY.md
+msgid "Path"
+msgstr "Intégration"
+
+#: src/COMPATIBILITY.md
+msgid "CLI version policy"
+msgstr "Versions de la CLI"
+
+#: src/COMPATIBILITY.md
+msgid "Declared scope"
+msgstr "Périmètre annoncé"
+
+#: src/COMPATIBILITY.md
+msgid "Current evidence and limits"
+msgstr "Résultats des tests et limites"
+
+#: src/COMPATIBILITY.md
+msgid "[Homebrew tap](https://github.com/getsotto/homebrew-tap)"
+msgstr "[Dépôt de formules Homebrew](https://github.com/getsotto/homebrew-tap)"
+
+#: src/COMPATIBILITY.md
+msgid "Formula currently packages v0.9.0. Users receive the formula's reviewed release."
+msgstr "La formule distribue actuellement la v0.9.0. Les utilisateurs reçoivent la version qui a été examinée pour cette formule."
+
+#: src/COMPATIBILITY.md
+msgid "macOS 15 or newer; Apple Silicon primary, Intel best-effort and Homebrew Tier 3."
+msgstr "macOS 15 ou ultérieur. Apple Silicon est la plateforme prioritaire. Sur Intel, la prise en charge se fait dans la mesure du possible et relève du niveau 3 de Homebrew."
+
+#: src/COMPATIBILITY.md
+msgid "Formula and package checks cover macOS 15 and 26 on Apple Silicon and Intel. The tap remains a preview. Workflow PR creation, a controlled bot-created update PR, and the isolated Apple Silicon identity smoke remain launch gates; the scheduled updater run and Intel identity smoke are also unverified. See the [readiness record](https://github.com/getsotto/homebrew-tap/blob/main/releases/READINESS.md)."
+msgstr "Les tests de la formule et du paquet couvrent macOS 15 et 26 sur Apple Silicon et Intel. Le dépôt de formules reste en avant-première. Avant le lancement, il reste à vérifier la création d’une PR par le workflow, la création contrôlée d’une PR de mise à jour par le robot et le fonctionnement de l’identité dans un test isolé sur Apple Silicon. L’exécution planifiée de l’outil de mise à jour et le test élémentaire de l’identité sur Intel restent eux aussi à vérifier. Consultez le [bilan de préparation au lancement](https://github.com/getsotto/homebrew-tap/blob/main/releases/READINESS.md)."
+
+#: src/COMPATIBILITY.md
+msgid "[VS Code extension](https://github.com/getsotto/sotto-vscode)"
+msgstr "[Extension VS Code](https://github.com/getsotto/sotto-vscode)"
+
+#: src/COMPATIBILITY.md
+msgid "Requires Sotto CLI 0.9.0 or newer."
+msgstr "Nécessite la CLI Sotto 0.9.0 ou ultérieure."
+
+#: src/COMPATIBILITY.md
+msgid "Desktop VS Code 1.85 or newer on macOS, Windows, and Linux. Remote SSH, WSL, dev containers, and VS Code for the Web are unsupported."
+msgstr "VS Code pour ordinateur de bureau à partir de la version 1.85 sur macOS, Windows et Linux. Remote SSH, WSL, les conteneurs de développement et VS Code pour le web ne sont pas pris en charge."
+
+#: src/COMPATIBILITY.md
+msgid "Hosted extension tests pass on all three desktop operating systems with a probe CLI and VS Code 1.142.0. A real CLI check on macOS stopped at the expected missing-identity error before keychain access. Real unlock prompting, terminal echo, the declared VS Code minimum, and real-CLI behaviour on Windows and Linux are unverified. The extension is a local preview, not yet published to the Marketplace; see its [platform test record](https://github.com/getsotto/sotto-vscode/blob/main/spike/RESULTS.md)."
+msgstr "Les tests de l’extension réussissent dans des environnements hébergés sur les trois systèmes de bureau avec une CLI de test et VS Code 1.142.0. Sur macOS, un essai avec la véritable CLI s’est arrêté, comme prévu, sur une erreur d’identité manquante avant l’accès au trousseau. L’invite de déverrouillage réelle, l’écho du terminal, la version minimale annoncée de VS Code et le comportement de la véritable CLI sous Windows et Linux restent à vérifier. L’extension est disponible en avant-première pour un usage local et n’a pas encore été publiée sur le Marketplace. Consultez le [compte rendu des tests par plateforme](https://github.com/getsotto/sotto-vscode/blob/main/spike/RESULTS.md)."
+
+#: src/COMPATIBILITY.md
+msgid "[GitHub Action](https://github.com/getsotto/sotto-action)"
+msgstr "[Action GitHub](https://github.com/getsotto/sotto-action)"
+
+#: src/COMPATIBILITY.md
+msgid "The workflow author must choose an exact published `vX.Y.Z` CLI release. The action does not choose or float to the latest CLI automatically. Its CI currently tests with CLI v0.5.0; v0.4.0 was the first release with the full target set."
+msgstr "L’auteur du workflow doit choisir une version publiée précise de la CLI au format `vX.Y.Z`. L’action ne sélectionne pas automatiquement la dernière version et ne la suit pas au fil des publications. Sa CI utilise actuellement la CLI v0.5.0. La v0.4.0 a été la première version à couvrir toutes les cibles."
+
+#: src/COMPATIBILITY.md
+msgid "Linux x86_64 and ARM64, macOS x86_64 and ARM64, and Windows x86_64."
+msgstr "Linux sur x86_64 et ARM64, macOS sur x86_64 et ARM64, et Windows sur x86_64."
+
+#: src/COMPATIBILITY.md
+msgid "The action test workflow exercises its install paths across the release target matrix and validates failure cases on Linux and Windows. This verifies installation behaviour for the pinned version, not every CLI runtime feature on every target. See the [action test workflow](https://github.com/getsotto/sotto-action/blob/main/.github/workflows/test.yml) and [platform documentation](https://github.com/getsotto/sotto-action#inputs-and-outputs)."
+msgstr "Le workflow de test de l’action vérifie les procédures d’installation sur les plateformes de la matrice de publication et les cas d’échec sous Linux et Windows. Ces essais couvrent l’installation de la version choisie. Ils ne vérifient pas toutes les fonctionnalités de la CLI sur chaque plateforme. Consultez le [workflow de test de l’action](https://github.com/getsotto/sotto-action/blob/main/.github/workflows/test.yml) et la [documentation des plateformes](https://github.com/getsotto/sotto-action#inputs-and-outputs)."
+
+#: src/COMPATIBILITY.md
+msgid "[Example repo](https://github.com/getsotto/sotto-example)"
+msgstr "[Dépôt d’exemples](https://github.com/getsotto/sotto-example)"
+
+#: src/COMPATIBILITY.md
+msgid "Its Linux local-Sotto walkthrough currently pins CLI v0.9.0. This is a test pin, not a minimum supported version."
+msgstr "Le parcours d’utilisation locale de Sotto sous Linux fixe la version de la CLI à v0.9.0 pour les essais. Cette version ne constitue pas un minimum requis."
+
+#: src/COMPATIBILITY.md
+msgid "Nine language examples are checked on Linux, macOS, and Windows."
+msgstr "Des exemples dans neuf langages sont vérifiés sous Linux, macOS et Windows."
+
+#: src/COMPATIBILITY.md
+msgid "The language checks run on all three operating systems. The end-to-end local CLI walkthrough (`status`, `init`, `env`, `set`, `ls`, `run`, `import`, and `lock`/`unlock`) runs on Ubuntu with a disposable GNOME keyring; it does not establish local CLI or keychain behaviour on macOS or Windows. See the [example workflow](https://github.com/getsotto/sotto-example/blob/main/.github/workflows/check-examples.yml)."
+msgstr "Les tests des exemples s’exécutent sur les trois systèmes. Le parcours de bout en bout avec la CLI locale (`status`, `init`, `env`, `set`, `ls`, `run`, `import` et `lock`/`unlock`) s’exécute sous Ubuntu avec un trousseau GNOME temporaire. Il ne valide pas le comportement de la CLI locale ni celui du trousseau sous macOS ou Windows. Consultez le [workflow des exemples](https://github.com/getsotto/sotto-example/blob/main/.github/workflows/check-examples.yml)."
+
+#: src/COMPATIBILITY.md
+msgid "Local MCP"
+msgstr "MCP local"
+
+#: src/COMPATIBILITY.md
+msgid "Requires a CLI release containing `sotto mcp`, available in v0.11.1."
+msgstr "Nécessite une version de la CLI qui inclut `sotto mcp`, disponible dans la v0.11.1."
+
+#: src/COMPATIBILITY.md
+msgid "Local MCP over stdio. No particular graphical agent host is certified. The CLI's platform targets do not on their own establish MCP support on each platform."
+msgstr "MCP local sur les flux d’entrée et de sortie standard. Aucun hôte graphique d’agents particulier n’est certifié. La liste des cibles de la CLI ne suffit pas à établir la prise en charge de MCP sur chacune d’elles."
+
+#: src/COMPATIBILITY.md
+msgid "A manual stdio-client smoke used synthetic secrets on macOS 26.5.2 arm64 against source revision `153d85ab`. It exercised separate unlock, session expiry, secret injection, and suppression of child output from the MCP result. Linux and Windows MCP smoke tests and graphical-host tests have not been run. See the [agent workflow guide](AGENT-WORKFLOWS.md) for the supported interaction and security boundary."
+msgstr "Un essai manuel avec un client utilisant les flux standard a été réalisé sous macOS 26.5.2 arm64 avec des secrets synthétiques et la révision `153d85ab`. Il a couvert le déverrouillage séparé, l’expiration de la session, l’injection de secrets et l’exclusion de la sortie du processus enfant du résultat MCP. Les tests élémentaires de MCP sous Linux et Windows et les tests avec des hôtes graphiques n’ont pas été exécutés. Consultez le [guide des tâches pour agents](AGENT-WORKFLOWS.md) pour connaître les interactions prises en charge et les limites de sécurité."
+
+#: src/COMPATIBILITY.md
+msgid "Keeping this page accurate"
+msgstr "Tenir cette page à jour"
+
+#: src/COMPATIBILITY.md
+msgid "Update this page with each CLI release and whenever an integration changes its minimum CLI version, declared platform scope, or verified platform evidence. Keep platform claims tied to the integration's own tests or recorded manual evidence. Where only source on `main` has the feature, label it as unreleased until a published CLI includes it."
+msgstr "Mettez cette page à jour à chaque publication de la CLI et lorsqu’une intégration change de version minimale de la CLI, de plateformes annoncées ou de résultats de test par plateforme. Appuyez chaque affirmation sur les tests propres à l’intégration ou sur un compte rendu d’essai manuel. Lorsqu’une fonctionnalité n’existe que dans le code de `main`, indiquez qu’elle reste à publier jusqu’à sa disponibilité dans une version de la CLI."
+
+#: src/COMPATIBILITY.md
+msgid "This page describes compatibility evidence, not security certification. Sotto is pre-1.0 and has not had a third-party cryptographic audit; read the [security policy](SECURITY.md) before deciding whether it suits your use."
+msgstr "Cette page présente les résultats des tests de compatibilité. Elle ne constitue pas une certification de sécurité. Sotto n’a pas encore atteint la version 1.0 ni fait l’objet d’un audit cryptographique indépendant. Consultez la [politique de sécurité](SECURITY.md) avant de décider s’il convient à votre usage."
