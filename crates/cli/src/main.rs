@@ -201,7 +201,7 @@ changes."#)]
         #[command(subcommand)]
         command: TaskCommand,
     },
-    /// Prepare a local MCP host configuration for review.
+    /// Set up and check local agent workflows.
     Agent {
         #[command(subcommand)]
         command: agent_setup::AgentCommand,
