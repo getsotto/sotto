@@ -387,6 +387,11 @@ enum EnvCommand {
         #[arg(long)]
         confirm: bool,
     },
+    /// Print blank dotenv assignments for the selected environment's secret names.
+    #[command(
+        after_help = "Examples:\n  sotto env template\n  sotto env template --env staging > .env.example\n\nPrints one blank NAME= line per live secret, in alphabetical order. Values are never read or decrypted, so binary and multiline secrets are safe."
+    )]
+    Template,
 }
 
 #[derive(Subcommand)]
@@ -1038,6 +1043,13 @@ fn run() -> Result<()> {
                 let config = effective_config(&cwd, cli.env.as_deref())?;
                 ensure_unlocked(&store, &keychain)?;
                 env_copy(&app, &config, &src, &dst, confirm)
+            }
+            EnvCommand::Template => {
+                let config = effective_config(&cwd, cli.env.as_deref())?;
+                ensure_unlocked(&store, &keychain)?;
+                let names = app.list(&config)?;
+                print!("{}", env_template(&names)?);
+                Ok(())
             }
         },
         Command::Completions { .. } => unreachable!("completions are handled before store init"),
@@ -2335,6 +2347,27 @@ fn env_copy(app: &App, config: &Config, src: &str, dst: &str, confirm: bool) -> 
     Ok(())
 }
 
+/// Render blank dotenv assignments for `names`, sorted, so a starter `.env.example` can be
+/// redirected to a file. Only names are used: no value is decrypted. A name that the dotenv
+/// syntax cannot represent fails the whole command before any assignment is written.
+fn env_template(names: &[String]) -> Result<String> {
+    let mut sorted: Vec<&str> = names.iter().map(String::as_str).collect();
+    sorted.sort_unstable();
+    for name in &sorted {
+        if name.trim() != *name || !dotenv::is_valid_key(name) {
+            return Err(Error::Input(format!(
+                "cannot write `{name}` as a dotenv name: it must start with a letter or `_`, contain only letters, digits and `_`, and have no surrounding whitespace"
+            )));
+        }
+    }
+    let mut rendered = String::new();
+    for name in sorted {
+        rendered.push_str(name);
+        rendered.push_str("=\n");
+    }
+    Ok(rendered)
+}
+
 fn env_use(
     store: &Store,
     cwd: &Path,
@@ -2754,9 +2787,11 @@ fn machine_export(token: &str, format: ExportFormat, reveal: bool) -> Result<()>
 
 #[cfg(test)]
 mod tests {
+    use super::env_template;
     use clap::{CommandFactory, Parser};
     use sotto_cli::commands::App;
     use sotto_cli::config::Config;
+    use sotto_cli::dotenv;
     use sotto_cli::keychain::MemoryKeychain;
     use sotto_cli::remote::api::{MachineTokenInfo, MemberInfo};
     use sotto_cli::remote::sync::HistoryVersion;
@@ -3718,6 +3753,47 @@ mod tests {
             panic!("expected EnvCommand::Ls");
         };
         assert!(!json);
+    }
+
+    #[test]
+    fn env_template_prints_blank_sorted_assignments() {
+        let names = vec!["PAYMENTS_URL".to_string(), "CA_CERT".to_string()];
+        let rendered = env_template(&names).expect("template should render");
+        assert_eq!(rendered, "CA_CERT=\nPAYMENTS_URL=\n");
+        let parsed = dotenv::parse(&rendered).expect("template should parse as dotenv");
+        assert_eq!(parsed.len(), 2);
+        assert!(parsed.iter().all(|(_, value)| value.is_empty()));
+    }
+
+    #[test]
+    fn env_template_of_an_empty_environment_is_empty() {
+        assert_eq!(env_template(&[]).expect("empty template should render"), "");
+    }
+
+    #[test]
+    fn env_template_rejects_a_name_dotenv_cannot_represent() {
+        for bad in ["BAD NAME", "1LEADING", "WITH-EQUALS", " SPACED", "SPACED "] {
+            let names = vec!["GOOD_KEY".to_string(), bad.to_string()];
+            let error = env_template(&names).expect_err("invalid name should be refused");
+            let message = error.to_string();
+            assert!(
+                message.contains(bad),
+                "error should name the offending key: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn env_template_parses_with_a_global_env_override() {
+        let cli = Cli::try_parse_from(["sotto", "--env", "staging", "env", "template"])
+            .expect("sotto --env staging env template should parse");
+        assert_eq!(cli.env.as_deref(), Some("staging"));
+        let Some(Command::Env {
+            command: EnvCommand::Template,
+        }) = cli.command
+        else {
+            panic!("expected EnvCommand::Template");
+        };
     }
 
     #[test]
