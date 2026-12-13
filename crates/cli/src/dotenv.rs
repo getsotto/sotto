@@ -2,7 +2,7 @@
 //!
 //! Unlike shell / dotenvy semantics, values are **not** variable-expanded and inline comments
 //! are **not** stripped - a `$` or `#` inside a value is never mangled. Supported syntax:
-//! - `KEY=value` and `export KEY=value`
+//! - `KEY=value` and `export KEY=value` (`export` may be followed by spaces, tabs or both)
 //! - `#` comment lines and blank lines (skipped)
 //! - one optional UTF-8 byte-order mark (U+FEFF) at the very start is ignored
 //! - single-quoted values (literal) and double-quoted values (interpret `\n \r \t \\ \"`)
@@ -24,7 +24,7 @@ pub fn parse(text: &str) -> Result<Vec<(String, String)>> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let line = line.strip_prefix("export ").unwrap_or(line);
+        let line = strip_export(line);
         let (key, value) = line.split_once('=').ok_or_else(|| {
             Error::Input(format!(
                 "invalid .env line {}: expected KEY=value",
@@ -41,6 +41,17 @@ pub fn parse(text: &str) -> Result<Vec<(String, String)>> {
         out.push((key.to_string(), parse_value(value)));
     }
     Ok(out)
+}
+
+/// Drop a leading `export` keyword and the horizontal whitespace after it.
+///
+/// A shell accepts any run of spaces and tabs between `export` and the name, so a file a
+/// shell can read imports the same way. `exportMODE=ok` is a name, not a keyword.
+fn strip_export(line: &str) -> &str {
+    match line.strip_prefix("export") {
+        Some(rest) if rest.starts_with([' ', '\t']) => rest.trim_start_matches([' ', '\t']),
+        _ => line,
+    }
 }
 
 /// A POSIX-ish identifier: starts with a letter or `_`, then letters/digits/`_`.
@@ -153,6 +164,46 @@ export BAZ=qux
             parse("TOKEN=abc=def==").unwrap()[0].1,
             "abc=def==".to_string()
         );
+    }
+
+    #[test]
+    fn export_may_be_followed_by_any_horizontal_whitespace() {
+        assert_eq!(
+            parse("export\tDEMO=ok").unwrap(),
+            vec![("DEMO".to_string(), "ok".to_string())]
+        );
+        assert_eq!(
+            parse("export\t\tDEMO=ok").unwrap(),
+            vec![("DEMO".to_string(), "ok".to_string())]
+        );
+        assert_eq!(
+            parse("export  DEMO=ok").unwrap(),
+            vec![("DEMO".to_string(), "ok".to_string())]
+        );
+        assert_eq!(
+            parse("export \t DEMO=ok\nexport\tTAB=ok").unwrap(),
+            vec![
+                ("DEMO".to_string(), "ok".to_string()),
+                ("TAB".to_string(), "ok".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_name_that_starts_with_export_keeps_its_letters() {
+        assert_eq!(
+            parse("exportMODE=ok").unwrap(),
+            vec![("exportMODE".to_string(), "ok".to_string())]
+        );
+        assert_eq!(
+            parse("export=ok").unwrap(),
+            vec![("export".to_string(), "ok".to_string())]
+        );
+    }
+
+    #[test]
+    fn whitespace_inside_a_name_is_still_rejected_after_export() {
+        assert!(matches!(parse("export\tBAD KEY=1"), Err(Error::Input(_))));
     }
 
     #[test]

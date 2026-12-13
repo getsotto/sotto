@@ -58,9 +58,9 @@ O instalador verifica a soma de verificação SHA-256 do arquivo compactado, e s
 
 Os instaladores, a fórmula do Homebrew e a action do GitHub instalam releases publicadas, enquanto este README acompanha a branch `main`, que pode estar à frente da release mais recente. Por isso, um comando descrito aqui pode ainda não existir na versão que você instalou. `sotto --help` lista os comandos que a sua versão suporta.
 
-Consulte [COMPATIBILITY.md](COMPATIBILITY.md) para ver os requisitos de versão das integrações, as plataformas declaradas e as evidências de teste disponíveis atualmente.
+Consulte o [guia de compatibilidade](COMPATIBILITY.pt-BR.md) para ver os requisitos de versão das integrações, as plataformas declaradas e as evidências de teste disponíveis atualmente.
 
-Para escolher uma versão ou pasta de instalação, consulte as [opções e exemplos do instalador (em inglês)](INSTALLING.md).
+Para escolher uma versão ou pasta de instalação, consulte as [opções e exemplos do instalador](INSTALLING.pt-BR.md).
 
 ### Homebrew (prévia)
 
@@ -183,7 +183,7 @@ Não exponha o listener de loopback publicamente. Para entrar no seu próprio se
 
 ## Fluxos de trabalho com agentes
 
-Agentes de programação locais podem descobrir e executar tarefas declaradas pelo projeto usando o servidor MCP local do Sotto. Consulte o [guia de tarefas para agentes](AGENT-WORKFLOWS.md) para configuração, aprovações e limites de segurança.
+Agentes de programação locais podem descobrir e executar tarefas declaradas pelo projeto usando o servidor MCP local do Sotto. Consulte o [guia de tarefas para agentes](AGENT-WORKFLOWS.pt-BR.md) para configuração, aprovações e limites de segurança.
 
 ## Usando o Sotto
 
@@ -532,7 +532,7 @@ Você precisa ter uma identidade local desbloqueada antes de abrir o painel. Se 
 
 Use as setas ou `j` e `k` para navegar. Pressione `/` para buscar, `?` para ver a ajuda, Tab para ir ao próximo ambiente e Shift+Tab para voltar ao anterior. A troca vale apenas durante a sessão do painel; `sotto env use` altera o ambiente padrão do projeto. Pressione `r` para mostrar ou ocultar o valor selecionado, `R` para recarregar os segredos locais do ambiente atual, `c` para copiá-lo para a área de transferência e `q` para sair. `Esc` fecha a busca ou a caixa de diálogo atual; na tela principal, limpa uma busca ativa ou sai.
 
-Pressione `h` para [ver e restaurar o histórico local de um segredo](LOCAL-HISTORY.md) (guia em inglês).
+Pressione `h` para [consultar e restaurar versões locais de um segredo](LOCAL-HISTORY.pt-BR.md).
 
 Para criar um segredo na navegação normal do painel (não enquanto digita uma busca ou edita um campo):
 
@@ -642,9 +642,9 @@ O formato JSON é útil para scripts. Sua estrutura de nível superior é:
 
 O exemplo é sintético; `actions` e as datas opcionais vêm do estado retornado da conta, e servidores antigos podem retornar null para qualquer um dos dois endpoints. `sotto cloud status` apenas informa o status e pode mostrar uma URL de cobrança. Ele não inicia uma compra nem altera a elegibilidade. Para diagnósticos do cofre local e dos ambientes, use `sotto status`; essa visão é separada das informações do servidor e da conta acima.
 
-Para adicionar ou remover um endereço de e-mail para avisos do Cloud, consulte o [guia de contatos de e-mail (em inglês)](CLOUD-EMAIL.md).
+Para adicionar ou remover um endereço de e-mail para avisos do Cloud, consulte o [guia de contatos de e-mail](CLOUD-EMAIL.pt-BR.md).
 
-Para mover a cobrança pessoal para uma organização a partir da página de conta do Sotto Cloud, consulte o [guia de transferência de cobrança](CLOUD-BILLING-TRANSFER.md).
+Para mover a cobrança pessoal para uma organização a partir da página de conta do Sotto Cloud, consulte o [guia de transferência de cobrança](CLOUD-BILLING-TRANSFER.pt-BR.md).
 
 ### Temas de saída
 
@@ -702,7 +702,7 @@ Cada linha contém `version`, `readable` (se foi possível descriptografar o val
 
 Se não houver histórico no servidor, confira o ambiente selecionado e se ele já foi enviado. Enviar agora não recupera valores antigos que nunca foram sincronizados. Para uma versão ilegível, siga a sugestão da CLI: execute `sotto pull` e tente novamente; isso não garante que as chaves disponíveis permitam descriptografar essa versão.
 
-Para scripts de shell e CI, consulte a [referência de scripts e códigos de saída da CLI](CLI-SCRIPTING.md).
+Para scripts de shell e CI, consulte a [referência de scripts e códigos de saída da CLI](CLI-SCRIPTING.pt-BR.md).
 
 ### Variáveis de ambiente
 
