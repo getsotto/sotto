@@ -40,7 +40,10 @@ Consulta las tareas declaradas en el proyecto.
 
 ```sh
 sotto task ls
+sotto task ls --json
 ```
+
+El array JSON se ordena por nombre de tarea. Cada elemento contiene `name`, `description` y `environments`. Los entornos conservan el orden de declaración. Consulta las comprobaciones previas y los resultados en [Scripts de la CLI](CLI-SCRIPTING.es.md).
 
 ## Aprobar y ejecutar tareas desde la CLI
 
