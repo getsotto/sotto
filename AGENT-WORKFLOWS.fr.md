@@ -129,14 +129,14 @@ For the default store, omit the `env` object. In JSON, escape Windows backslashe
 
 ### Check discovery and use the skill
 
-Ask the agent to list the Sotto tasks. Run `sotto unlock` in a separate terminal with the same local store before requesting an approved task. The server does not read a password from its MCP input stream. Discovery works while locked. Execution fails with unlock guidance if the session is locked or expires.
+Demandez à l’agent de lister les tâches Sotto. Avant de demander une tâche approuvée, exécutez `sotto unlock` dans un autre terminal avec le même stockage local. Le serveur ne lit aucun mot de passe dans le flux d’entrée MCP. La liste reste accessible lorsque la session est verrouillée. Si la session est verrouillée ou a expiré, l’exécution échoue et indique comment la déverrouiller.
 
 To use the [skill](skills/sotto-agent-tasks/SKILL.md), copy its directory into `.agents/skills/` at the Codex project root or `.claude/skills/` at the Claude Code project root and start a fresh session. With another host, load `SKILL.md` as task instructions if the host supports that. The skill assumes MCP is already connected. For example, ask it to list the tasks, then ask it to run `check-fixture` in `dev` if you are working through the synthetic example.
 
 Sotto propose deux outils.
 
 - `list_tasks` renvoie les noms des tâches déclarées, leur description et leurs environnements autorisés. Cet outil ne révèle ni l’état des approbations, ni les noms ou les valeurs des secrets.
-- `run_task` accepts a declared `task` and an allowed `environment`. It accepts no command, arguments or secret values. A successful response contains `task`, `environment`, `status`, `exit_code` and a Sotto-generated `summary`; child output is discarded. If the tool schema lists the optional boolean `include_reason`, pass `true` to receive a stable `reason` code with `status: "error"`. For example, `approval_required` and `environment_not_allowed` distinguish a missing approval from a disallowed environment. Omitting the option preserves the default result fields.
+- `run_task` accepte une tâche déclarée (`task`) et un environnement autorisé (`environment`). Il n’accepte ni commande, ni arguments, ni valeurs secrètes. En cas de succès, la réponse contient les champs `task`, `environment`, `status`, `exit_code` et un résumé produit par Sotto dans le champ `summary`. La sortie du processus enfant est ignorée. Si le schéma propose le booléen facultatif `include_reason`, passez `true` pour recevoir un code stable dans `reason` en cas de `status: "error"`. Vous pouvez ainsi distinguer une approbation manquante (`approval_required`) d’un environnement interdit (`environment_not_allowed`). Sans cette option, les champs de réponse restent inchangés.
 
 Le serveur utilise l’entrée et la sortie standard pour les messages du protocole MCP. Évitez de le démarrer au moyen d’un lanceur qui écrit ses propres messages sur la sortie standard. Pour arrêter le serveur, appuyez sur Ctrl+C ou arrêtez l’hôte. Sotto annule les tâches en cours et attend leur arrêt avant de quitter.
 
@@ -152,4 +152,4 @@ Le serveur utilise l’entrée et la sortie standard pour les messages du protoc
 - **Durée maximale dépassée.** La limite par défaut est de 600 secondes et peut aller jusqu’à 3600 secondes. Si la tâche nécessite une autre limite, modifiez `timeout_seconds` dans sa déclaration, vérifiez la modification et approuvez-la à nouveau.
 - **L’hôte MCP ne trouve pas le projet ou l’exécutable.** Utilisez la racine du projet comme répertoire de travail de l’hôte. Si vous indiquez uniquement un nom d’exécutable, par exemple `npm`, vérifiez que l’hôte peut le trouver dans son `PATH`.
 
-The CLI and its task runner are supported on the platforms listed for the current Sotto release. The process runner terminates the process group on Unix. On Windows, it stops and waits for the direct child; descendant cleanup is not guaranteed.
+La CLI et son exécuteur de tâches prennent en charge les plateformes indiquées pour la version actuelle de Sotto. Sous Unix, l’exécuteur arrête le groupe de processus. Sous Windows, il arrête le processus enfant direct et attend sa fin. Les autres descendants peuvent continuer à fonctionner.
