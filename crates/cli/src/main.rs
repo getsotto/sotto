@@ -33,6 +33,8 @@ use sotto_cli::store::Store;
 use sotto_cli::tui;
 use sotto_cli::vault::Vault;
 
+mod agent_setup;
+
 /// How long an unlocked session lasts before the master password is needed again.
 const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60);
 /// Keychain service name under which the secret key and session are stored.
@@ -201,6 +203,11 @@ changes."#)]
     Task {
         #[command(subcommand)]
         command: TaskCommand,
+    },
+    /// Set up and check local agent workflows.
+    Agent {
+        #[command(subcommand)]
+        command: agent_setup::AgentCommand,
     },
     /// Start a local MCP server over stdio for project-declared agent tasks.
     #[command(
@@ -653,6 +660,10 @@ fn run() -> Result<()> {
         return print_data_dir(&sotto_cli::paths::data_dir()?);
     }
 
+    if let Some(Command::Agent { command }) = &cli.command {
+        return agent_setup::run(command);
+    }
+
     // Task declaration listing and validation need only the project config and task file. Handle
     // them before opening local state or the keychain, so they cannot prompt or initialise secret data.
     if let Some(Command::Task { command }) = &cli.command {
@@ -1001,6 +1012,7 @@ fn run() -> Result<()> {
                 })?,
             ),
         },
+        Command::Agent { .. } => unreachable!("agent setup runs before store init"),
         Command::Mcp => Err(Error::Input(
             "MCP server must start before local command setup".into(),
         )),
