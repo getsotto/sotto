@@ -23,7 +23,8 @@ def interactive(args, exchanges):
                 try:
                     received += child.read()
                 except EOFError:
-                    raise RuntimeError(f'{args[0]} ended before the {prompt!r} prompt') from None
+                    details = repr(received[-2400:]) if args[0] == 'task' else '<omitted>'
+                    raise RuntimeError(f'{args[0]} ended before the {prompt!r} prompt: {details}') from None
             child.write(response + '\r')
         try:
             while child.read():
