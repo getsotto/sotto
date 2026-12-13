@@ -15,7 +15,10 @@ def cli(*args):
     return sp.check_output(['sotto', *args], text=True, timeout=30, stderr=sp.STDOUT)
 
 def interactive(args, exchanges):
-    child = winpty.PtyProcess.spawn([shutil.which('sotto'), *args])
+    # The pseudoterminal represents a developer terminal rather than a CI command.
+    terminal_env = dict(os.environ)
+    terminal_env.pop('CI', None)
+    child = winpty.PtyProcess.spawn([shutil.which('sotto'), *args], env=terminal_env)
     try:
         for prompt, response in exchanges:
             received = ''
