@@ -194,10 +194,18 @@ impl<'a> App<'a> {
 
     /// Plan (and with `apply`, perform) a copy of `src`'s secrets onto `dst` - the promotion flow.
     /// Add/update only: keys equal in both are skipped, and keys present only in `dst` are never
-    /// deleted (no pruning - that's the prod-overwrite footgun this design avoids). Values are
-    /// re-encrypted under `dst`'s vault key through the normal set path, so versions and history
-    /// behave as if each secret had been set by hand.
-    pub fn env_copy(&self, config: &Config, src: &str, dst: &str, apply: bool) -> Result<CopyPlan> {
+    /// deleted (no pruning - that's the prod-overwrite footgun this design avoids). When `only` is
+    /// set, restrict the copy to that single named secret from `src` (returning [`Error::NotFound`]
+    /// if it is absent). Values are re-encrypted under `dst`'s vault key through the normal set
+    /// path, so versions and history behave as if each secret had been set by hand.
+    pub fn env_copy(
+        &self,
+        config: &Config,
+        src: &str,
+        dst: &str,
+        apply: bool,
+        only: Option<&str>,
+    ) -> Result<CopyPlan> {
         if src == dst {
             return Err(Error::Input(
                 "source and destination environments are the same".into(),
@@ -206,10 +214,20 @@ impl<'a> App<'a> {
         let mut plan = CopyPlan::default();
         let src_entries = self.entries_for(config, src)?;
         let dst_vault = self.vault_for(config, dst)?;
+        let selected = match only {
+            Some(target) => {
+                let entry = src_entries
+                    .into_iter()
+                    .find(|(name, _)| name == target)
+                    .ok_or_else(|| Error::NotFound(target.to_string()))?;
+                vec![entry]
+            }
+            None => src_entries,
+        };
         let dst_map: std::collections::BTreeMap<String, Vec<u8>> =
             dst_vault.entries()?.into_iter().collect();
 
-        for (name, value) in src_entries {
+        for (name, value) in selected {
             match dst_map.get(&name) {
                 Some(existing) if *existing == value => plan.unchanged.push(name),
                 Some(_) => {
@@ -422,7 +440,9 @@ mod tests {
         let (store, keychain, config) = seeded_for_promotion();
         let app = App::new(&store, &keychain);
 
-        let plan = app.env_copy(&config, "dev", "staging", false).unwrap();
+        let plan = app
+            .env_copy(&config, "dev", "staging", false, None)
+            .unwrap();
         assert_eq!(plan.create, vec!["DEV_ONLY"]);
         assert_eq!(plan.update, vec!["CHANGED"]);
         assert_eq!(plan.unchanged, vec!["SHARED"]);
@@ -441,7 +461,7 @@ mod tests {
         let (store, keychain, config) = seeded_for_promotion();
         let app = App::new(&store, &keychain);
 
-        let plan = app.env_copy(&config, "dev", "staging", true).unwrap();
+        let plan = app.env_copy(&config, "dev", "staging", true, None).unwrap();
         assert_eq!(plan.create, vec!["DEV_ONLY"]);
         assert_eq!(plan.update, vec!["CHANGED"]);
 
@@ -460,7 +480,7 @@ mod tests {
         ));
 
         // Re-copying is a no-op: everything is now unchanged.
-        let again = app.env_copy(&config, "dev", "staging", true).unwrap();
+        let again = app.env_copy(&config, "dev", "staging", true, None).unwrap();
         assert!(again.create.is_empty() && again.update.is_empty());
         assert_eq!(again.unchanged.len(), 3);
     }
@@ -493,7 +513,8 @@ mod tests {
             ]
         );
 
-        app.env_copy(&config, "dev", "staging", false).unwrap();
+        app.env_copy(&config, "dev", "staging", false, None)
+            .unwrap();
 
         // Same keys, current values, versions, timestamps, and bytes on both sides.
         assert_eq!(
@@ -514,7 +535,7 @@ mod tests {
         let dev_before = histories(&app, &config, "dev");
         let stg_before = histories(&app, &config, "staging");
 
-        let plan = app.env_copy(&config, "dev", "staging", true).unwrap();
+        let plan = app.env_copy(&config, "dev", "staging", true, None).unwrap();
         assert_eq!(plan.create, vec!["DEV_ONLY"]);
         assert_eq!(plan.update, vec!["CHANGED"]);
         assert_eq!(plan.unchanged, vec!["SHARED"]);
@@ -548,11 +569,11 @@ mod tests {
     fn env_copy_reapply_adds_no_versions() {
         let (store, keychain, config) = seeded_for_promotion();
         let app = App::new(&store, &keychain);
-        app.env_copy(&config, "dev", "staging", true).unwrap();
+        app.env_copy(&config, "dev", "staging", true, None).unwrap();
         let dev_applied = histories(&app, &config, "dev");
         let stg_applied = histories(&app, &config, "staging");
 
-        let again = app.env_copy(&config, "dev", "staging", true).unwrap();
+        let again = app.env_copy(&config, "dev", "staging", true, None).unwrap();
         assert_eq!(
             again,
             CopyPlan {
@@ -565,15 +586,87 @@ mod tests {
     }
 
     #[test]
+    fn env_copy_only_selects_one_entry() {
+        let (store, keychain, config) = seeded_for_promotion();
+        let app = App::new(&store, &keychain);
+        let stg = Config {
+            environment: "staging".into(),
+            ..config.clone()
+        };
+        let dev_before = histories(&app, &config, "dev");
+        let stg_before = histories(&app, &config, "staging");
+
+        // Dry-run plans only DEV_ONLY and writes nothing.
+        let plan = app
+            .env_copy(&config, "dev", "staging", false, Some("DEV_ONLY"))
+            .unwrap();
+        assert_eq!(
+            plan,
+            CopyPlan {
+                create: vec!["DEV_ONLY".into()],
+                ..CopyPlan::default()
+            }
+        );
+        assert_eq!(app.get(&stg, "CHANGED").unwrap(), b"stg-value");
+        assert!(matches!(app.get(&stg, "DEV_ONLY"), Err(Error::NotFound(_))));
+        assert_eq!(histories(&app, &config, "staging"), stg_before);
+
+        // Apply creates DEV_ONLY while leaving CHANGED, SHARED, and STG_ONLY untouched.
+        let plan = app
+            .env_copy(&config, "dev", "staging", true, Some("DEV_ONLY"))
+            .unwrap();
+        assert_eq!(
+            plan,
+            CopyPlan {
+                create: vec!["DEV_ONLY".into()],
+                ..CopyPlan::default()
+            }
+        );
+        assert_eq!(app.get(&stg, "DEV_ONLY").unwrap(), b"d");
+        assert_eq!(app.get(&stg, "CHANGED").unwrap(), b"stg-value");
+        let stg_after = histories(&app, &config, "staging");
+        assert_eq!(stg_after["CHANGED"], stg_before["CHANGED"]);
+        assert_eq!(stg_after["SHARED"], stg_before["SHARED"]);
+        assert_eq!(stg_after["STG_ONLY"], stg_before["STG_ONLY"]);
+        assert_eq!(stg_after["DEV_ONLY"].len(), 1);
+        assert_eq!(stg_after["DEV_ONLY"][0].version, 1);
+        assert_eq!(
+            stg_after["DEV_ONLY"][0].value.as_deref(),
+            Some(b"d".as_slice())
+        );
+        assert_eq!(histories(&app, &config, "dev"), dev_before);
+
+        // Selecting an already-equal key plans only unchanged.
+        let plan = app
+            .env_copy(&config, "dev", "staging", false, Some("SHARED"))
+            .unwrap();
+        assert_eq!(
+            plan,
+            CopyPlan {
+                unchanged: vec!["SHARED".into()],
+                ..CopyPlan::default()
+            }
+        );
+        assert_eq!(histories(&app, &config, "staging"), stg_after);
+
+        // A missing source name errors with NotFound and leaves staging untouched.
+        assert!(matches!(
+            app.env_copy(&config, "dev", "staging", true, Some("MISSING")),
+            Err(Error::NotFound(_))
+        ));
+        assert_eq!(histories(&app, &config, "staging"), stg_after);
+    }
+
+    #[test]
     fn env_copy_rejects_same_env_and_missing_env() {
         let (store, keychain, config) = seeded_for_promotion();
         let app = App::new(&store, &keychain);
         assert!(matches!(
-            app.env_copy(&config, "dev", "dev", false),
+            app.env_copy(&config, "dev", "dev", false, None),
             Err(Error::Input(_))
         ));
         assert!(matches!(
-            app.env_copy(&config, "dev", "nope", false),
+            app.env_copy(&config, "dev", "nope", false, None),
             Err(Error::NotFound(_))
         ));
         assert!(matches!(
