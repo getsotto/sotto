@@ -15,7 +15,7 @@ use tokio::sync::{watch, Mutex as AsyncMutex};
 use tokio::task::JoinSet;
 
 use crate::agent_approvals::ApprovalStore;
-use crate::agent_runner::{run_approved_task, TaskRunOutcome, TaskRunStatus};
+use crate::agent_runner::{run_approved_task_typed, TaskRunOutcome, TaskRunStatus};
 use crate::agent_tasks::TaskManifest;
 use crate::commands::App;
 use crate::error::{Error, Result};
@@ -140,13 +140,16 @@ impl SottoMcpServer {
         task: &str,
         environment: &str,
         cancellation: watch::Receiver<bool>,
-    ) -> Result<impl Future<Output = Result<TaskRunOutcome>> + Send + 'static> {
+    ) -> std::result::Result<
+        impl Future<Output = Result<TaskRunOutcome>> + Send + 'static,
+        (String, &'static str),
+    > {
         let state = self
             .state
             .lock()
-            .map_err(|_| Error::Input("Sotto MCP state is unavailable".into()))?;
+            .map_err(|_| ("Sotto MCP state is unavailable".into(), "state_unavailable"))?;
         let app = App::new(&state.store, state.keychain.as_ref());
-        run_approved_task(
+        run_approved_task_typed(
             &app,
             &state.approvals,
             &state.project_root,
@@ -154,33 +157,36 @@ impl SottoMcpServer {
             environment,
             cancellation,
         )
+        .map_err(|failure| (safe_error_message(&failure.error), failure.reason.as_str()))
     }
 
     async fn execute_task(
         &self,
         task: &str,
         environment: &str,
+        include_reason: bool,
         cancelled: watch::Receiver<bool>,
     ) -> ToolResult {
+        let error_result = |message, reason| {
+            run_error(task, environment, message, include_reason.then_some(reason))
+        };
         let (cancel, receiver) = watch::channel(false);
         let run = match self.prepare_run(task, environment, receiver) {
             Ok(run) => run,
-            Err(error) => return run_error(task, environment, safe_error_message(&error)),
+            Err((message, reason)) => return error_result(message, reason),
         };
         tokio::pin!(run);
 
-        tokio::select! {
-            result = &mut run => match result {
-                Ok(outcome) => outcome_result(outcome),
-                Err(error) => run_error(task, environment, safe_error_message(&error)),
-            },
+        let result = tokio::select! {
+            result = &mut run => result,
             () = wait_cancelled(cancelled) => {
                 let _ = cancel.send(true);
-                match run.await {
-                    Ok(outcome) => outcome_result(outcome),
-                    Err(error) => run_error(task, environment, safe_error_message(&error)),
-                }
+                run.await
             }
+        };
+        match result {
+            Ok(outcome) => outcome_result(outcome),
+            Err(error) => error_result(safe_error_message(&error), "execution_error"),
         }
     }
 
@@ -204,8 +210,10 @@ impl SottoMcpServer {
                 }
             }
             RUN_TASK => {
-                let (task, environment) = parse_run_arguments(arguments)?;
-                Ok(self.execute_task(&task, &environment, cancelled).await)
+                let (task, environment, include_reason) = parse_run_arguments(arguments)?;
+                Ok(self
+                    .execute_task(task, environment, include_reason, cancelled)
+                    .await)
             }
             _ => Err(RpcError::invalid_params("unknown Sotto tool")),
         }
@@ -500,7 +508,12 @@ fn tool_definitions() -> Vec<Value> {
                         "maxLength": 64,
                         "pattern": "^[a-z0-9_-]+$"
                     },
-                    "environment": { "type": "string", "minLength": 1, "maxLength": 4096 }
+                    "environment": { "type": "string", "minLength": 1, "maxLength": 4096 },
+                    "include_reason": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Include a stable reason code when status is error."
+                    }
                 },
                 "required": ["task", "environment"],
                 "additionalProperties": false
@@ -515,7 +528,11 @@ fn tool_definitions() -> Vec<Value> {
                         "enum": ["completed", "failed", "timed_out", "cancelled", "could_not_start", "wait_failed", "error"]
                     },
                     "exit_code": { "type": ["integer", "null"] },
-                    "summary": { "type": "string" }
+                    "summary": { "type": "string" },
+                    "reason": {
+                        "type": "string",
+                        "description": "Stable snake_case error code, returned only when include_reason is true and status is error."
+                    }
                 },
                 "required": ["task", "environment", "status", "exit_code", "summary"],
                 "additionalProperties": false
@@ -526,10 +543,13 @@ fn tool_definitions() -> Vec<Value> {
 
 fn parse_run_arguments(
     arguments: &Map<String, Value>,
-) -> std::result::Result<(String, String), RpcError> {
-    if arguments.len() != 2 {
+) -> std::result::Result<(&str, &str, bool), RpcError> {
+    if arguments
+        .keys()
+        .any(|key| !matches!(key.as_str(), "task" | "environment" | "include_reason"))
+    {
         return Err(RpcError::invalid_params(
-            "run_task requires exactly task and environment",
+            "run_task accepts task, environment and optional include_reason",
         ));
     }
     let task = arguments
@@ -542,7 +562,12 @@ fn parse_run_arguments(
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty() && value.len() <= 4096 && !value.contains('\0'))
         .ok_or_else(|| RpcError::invalid_params("environment must be a valid environment name"))?;
-    Ok((task.to_owned(), environment.to_owned()))
+    let include_reason = match arguments.get("include_reason") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(RpcError::invalid_params("include_reason must be a boolean")),
+    };
+    Ok((task, environment, include_reason))
 }
 
 fn valid_task_name(value: &str) -> bool {
@@ -561,24 +586,13 @@ fn outcome_result(outcome: TaskRunOutcome) -> ToolResult {
     let value = json!({
         "task": outcome.task_name,
         "environment": outcome.environment,
-        "status": status_name(outcome.status),
+        "status": outcome.status.as_str(),
         "exit_code": outcome.exit_code,
         "summary": outcome.summary(),
     });
     ToolResult {
         is_error: outcome.status != TaskRunStatus::Completed,
         structured: value,
-    }
-}
-
-fn status_name(status: TaskRunStatus) -> &'static str {
-    match status {
-        TaskRunStatus::Completed => "completed",
-        TaskRunStatus::Failed => "failed",
-        TaskRunStatus::TimedOut => "timed_out",
-        TaskRunStatus::Cancelled => "cancelled",
-        TaskRunStatus::CouldNotStart => "could_not_start",
-        TaskRunStatus::WaitFailed => "wait_failed",
     }
 }
 
@@ -602,15 +616,19 @@ fn tool_error(message: String) -> ToolResult {
     }
 }
 
-fn run_error(task: &str, environment: &str, message: String) -> ToolResult {
+fn run_error(task: &str, environment: &str, message: String, reason: Option<&str>) -> ToolResult {
+    let mut structured = json!({
+        "task": task,
+        "environment": environment,
+        "status": "error",
+        "exit_code": null,
+        "summary": message,
+    });
+    if let Some(reason) = reason {
+        structured["reason"] = json!(reason);
+    }
     ToolResult {
-        structured: json!({
-            "task": task,
-            "environment": environment,
-            "status": "error",
-            "exit_code": null,
-            "summary": message,
-        }),
+        structured,
         is_error: true,
     }
 }
@@ -738,13 +756,10 @@ mod tests {
             run_task["inputSchema"]["required"],
             json!(["task", "environment"])
         );
-        assert_eq!(
-            run_task["inputSchema"]["properties"]
-                .as_object()
-                .unwrap()
-                .len(),
-            2
-        );
+        let properties = run_task["inputSchema"]["properties"].as_object().unwrap();
+        assert_eq!(properties.len(), 3);
+        assert_eq!(properties["include_reason"]["type"], "boolean");
+        assert_eq!(properties["include_reason"]["default"], false);
         let output_schema = &run_task["outputSchema"];
         assert_eq!(output_schema["additionalProperties"], false);
         assert_eq!(
@@ -771,6 +786,12 @@ mod tests {
             parse_run_arguments(json!({"task":"test","environment":1}).as_object().unwrap())
                 .is_err()
         );
+        assert!(parse_run_arguments(
+            json!({"task":"test", "environment":"dev", "include_reason":"true"})
+                .as_object()
+                .unwrap(),
+        )
+        .is_err());
     }
 
     #[cfg(unix)]
@@ -848,9 +869,13 @@ mod tests {
         }
         std::thread::sleep(Duration::from_millis(10));
         let expired = client
-            .call_tool(RUN_TASK, json!({"task":"verify", "environment":"dev"}))
+            .call_tool(
+                RUN_TASK,
+                json!({"task":"verify", "environment":"dev", "include_reason": true}),
+            )
             .await;
         assert_eq!(expired["isError"], true);
+        assert_eq!(expired["structuredContent"]["reason"], "locked");
         assert!(expired["structuredContent"]["summary"]
             .as_str()
             .unwrap()
@@ -932,8 +957,12 @@ mod tests {
         assert!(!serialized.contains("child output"), "{serialized}");
 
         let failed = client
-            .call_tool(RUN_TASK, json!({"task":"fail", "environment":"dev"}))
+            .call_tool(
+                RUN_TASK,
+                json!({"task":"fail", "environment":"dev", "include_reason": true}),
+            )
             .await;
+        assert!(failed["structuredContent"].get("reason").is_none());
         assert_eq!(failed["isError"], true);
         assert_eq!(failed["structuredContent"]["status"], "failed");
         assert_eq!(failed["structuredContent"]["exit_code"], 7);

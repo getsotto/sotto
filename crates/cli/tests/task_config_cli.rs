@@ -1,7 +1,196 @@
 use std::fs;
+use std::path::Path;
 use std::process::Command;
 
+use serde_json::{json, Value};
+use sotto_cli::agent_approvals::{approval_fingerprint, project_root_key, ApprovalStore};
+use sotto_cli::agent_tasks::TaskManifest;
 use tempfile::tempdir;
+
+const PROJECT_ID: &str = "11111111-1111-1111-1111-111111111111";
+
+fn write_project_config(project: &Path) {
+    fs::create_dir_all(project).unwrap();
+    fs::write(
+        project.join("sotto.toml"),
+        format!("project_id = \"{PROJECT_ID}\"\nproject = \"example\"\nenvironment = \"dev\"\n"),
+    )
+    .unwrap();
+}
+
+fn task_cli(project: &Path, data: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .arg("task")
+        .args(args)
+        .current_dir(project)
+        .env("SOTTO_DATA_DIR", data)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn task_ls_json_lists_sorted_declarations_from_the_nearest_project_without_local_state() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    let nested = project.join("deep/nested");
+    fs::create_dir_all(&nested).unwrap();
+    write_project_config(temp.path());
+    write_project_config(&project);
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        r#"version = 1
+
+[[task]]
+name = "test"
+description = "Run the suite"
+executable = "cargo"
+environments = ["dev"]
+
+[[task]]
+name = "build"
+description = 'Build "ação" in C:\work'
+executable = "this-binary-definitely-does-not-exist-12345"
+environments = ["staging", "dev"]
+"#,
+    )
+    .unwrap();
+
+    let output = task_cli(&nested, &data, &["ls", "--json"]);
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        json!([
+            {"name": "build", "description": r#"Build "ação" in C:\work"#, "environments": ["staging", "dev"]},
+            {"name": "test", "description": "Run the suite", "environments": ["dev"]},
+        ])
+    );
+    assert!(!data.exists());
+}
+
+#[test]
+fn task_ls_json_keeps_manifest_errors_on_stderr() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    write_project_config(&project);
+    for contents in [None, Some("version = 2"), Some("version = 1\ntask = []")] {
+        if let Some(contents) = contents {
+            fs::write(project.join("sotto.tasks.toml"), contents).unwrap();
+        }
+        let output = task_cli(&project, &data, &["ls", "--json"]);
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("sotto.tasks.toml"));
+        assert!(!data.exists());
+    }
+}
+
+#[test]
+fn task_run_and_check_json_report_typed_blockers() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    write_project_config(&project);
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        r#"version = 1
+[[task]]
+name = "test"
+description = "Run tests"
+executable = "cargo"
+environments = ["dev"]
+"#,
+    )
+    .unwrap();
+
+    for command in ["check", "run"] {
+        for (task, environment, code, reason) in [
+            ("test", None, 2, "environment_required"),
+            ("missing", Some("dev"), 3, "task_not_found"),
+            ("test", Some("prod"), 1, "environment_not_allowed"),
+            ("test", Some("dev"), 1, "approval_required"),
+        ] {
+            let mut args = vec![command, task, "--json"];
+            if let Some(environment) = environment {
+                args.extend(["--env", environment]);
+            }
+            let output = task_cli(&project, &data, &args);
+            assert_eq!(output.status.code(), Some(code), "{output:?}");
+            assert!(!output.stderr.is_empty());
+            assert_eq!(
+                serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+                json!({
+                    "task": task,
+                    "environment": environment,
+                    "status": "blocked",
+                    "reason": reason,
+                    "exit_code": null,
+                }),
+            );
+            if command == "check" {
+                assert!(!data.join("store.db").exists());
+            }
+        }
+    }
+}
+
+#[test]
+fn task_check_json_detects_stale_approval_without_opening_the_secret_store() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    write_project_config(&project);
+    let declaration = r#"version = 1
+[[task]]
+name = "test"
+description = "Run tests"
+executable = "cargo"
+args = ["test"]
+environments = ["dev"]
+"#;
+    let path = project.join("sotto.tasks.toml");
+    fs::write(&path, declaration).unwrap();
+    let root = project.canonicalize().unwrap();
+    let manifest = TaskManifest::load_from(&root).unwrap();
+    let executable = manifest.tasks()[0].resolve_executable(&root).unwrap();
+    let fingerprint =
+        approval_fingerprint(&manifest.fingerprint_for("test").unwrap(), &executable).unwrap();
+    ApprovalStore::open(&data)
+        .unwrap()
+        .approve(
+            PROJECT_ID,
+            &project_root_key(&root),
+            "test",
+            "dev",
+            &fingerprint,
+        )
+        .unwrap();
+
+    let args = ["check", "test", "--env", "dev", "--json"];
+    let output = task_cli(&project, &data, &args);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        json!({"task": "test", "environment": "dev", "status": "ready", "reason": null, "exit_code": null}),
+    );
+    assert!(!data.join("store.db").exists());
+
+    fs::write(
+        &path,
+        declaration.replace("args = [\"test\"]", "args = [\"check\"]"),
+    )
+    .unwrap();
+    let output = task_cli(&project, &data, &args);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()["reason"],
+        "approval_required",
+    );
+    assert!(!data.join("store.db").exists());
+}
 
 #[test]
 fn valid_project_task_file_can_be_validated_without_opening_the_store() {

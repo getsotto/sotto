@@ -40,7 +40,10 @@ So listest du die im Projekt deklarierten Aufgaben auf.
 
 ```sh
 sotto task ls
+sotto task ls --json
 ```
+
+Das JSON-Array ist nach Aufgabennamen sortiert. Jeder Eintrag enthält `name`, `description` und `environments`. Die Umgebungen stehen in der Reihenfolge der Deklaration. Hinweise zu Vorabprüfungen und Ergebnissen findest du unter [CLI-Skripte](CLI-SCRIPTING.de.md).
 
 ## Aufgaben über die CLI freigeben und ausführen
 

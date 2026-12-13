@@ -64,7 +64,10 @@ List declared tasks in the project:
 
 ```sh
 sotto task ls
+sotto task ls --json
 ```
+
+The JSON array is sorted by task name. Each item contains `name`, `description` and `environments` in declaration order. See [CLI scripting](CLI-SCRIPTING.md) for preflight checks and execution results.
 
 ## Approve and run from the CLI
 
