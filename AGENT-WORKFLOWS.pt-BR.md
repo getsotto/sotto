@@ -2,6 +2,8 @@
 
 O Sotto disponibiliza as tarefas declaradas pelo projeto a um agente de programação local por meio de um servidor MCP que se comunica pela entrada e pela saída padrão. O agente pode consultar os nomes das tarefas e pedir a execução de uma tarefa aprovada. Ele não pode fornecer comandos, argumentos, nomes de segredos nem seus valores. Este guia descreve o comportamento atual da CLI. Se um comando estiver ausente, consulte `sotto --help` para ver quais comandos a versão instalada do Sotto oferece.
 
+Try the [disposable reference project](examples/agent-onboarding/README.md) with synthetic data in a separate OS user or disposable VM before connecting a project with real credentials. Sotto shares OS keychain credentials across data directories within the same credential store. The reusable [Sotto agent skill](skills/sotto-agent-tasks/SKILL.md) guides task discovery and execution.
+
 ## Limites de segurança
 
 Ao aprovar uma tarefa, você autoriza o código atual do projeto a ser executado com os segredos em texto claro de um ambiente específico do Sotto. A tarefa pode ler, enviar, exibir, transformar ou divulgar esses segredos de outras formas. O Sotto não executa a tarefa em um ambiente isolado. Só aprove a tarefa se você confiar na cópia de trabalho do projeto, no código e nas dependências.
@@ -73,21 +75,68 @@ Ao revogar uma aprovação, você impede que a CLI ou o servidor MCP execute a t
 
 ## Conecte um host MCP
 
-Configure o host MCP local para iniciar `sotto mcp` usando a raiz do projeto Sotto como diretório de trabalho. O formato da configuração varia conforme o host. Os parâmetros de execução são os seguintes.
+Check that `sotto task --help` and `sotto mcp --help` work in a terminal. Use the absolute path to the Sotto binary, the absolute project root and local stdio. The server must run on the machine that holds the Sotto store. When testing the disposable example, give the server the same absolute `SOTTO_DATA_DIR` as the setup terminal. With a normal default store, omit the `SOTTO_DATA_DIR` override.
 
-```text
-command: sotto
-arguments: ["mcp"]
-working directory: /absolute/path/to/your/project
-transport: stdio
+Keep configuration local and review it before granting host or workspace trust. Host trust and host tool confirmations are separate from Sotto's task approvals. Use ordinary host permission settings and keep passwords, tokens and secret values out of the config.
+
+### Codex CLI
+
+Put this entry in the project’s `.codex/config.toml` after reviewing the project and trusting it in Codex. Replace the three paths with your own. Start or restart Codex in the project root and use `/mcp` to check the connection.
+
+```toml
+[mcp_servers.sotto]
+command = "/absolute/path/to/sotto"
+args = ["mcp"]
+cwd = "/absolute/path/to/project"
+
+[mcp_servers.sotto.env]
+SOTTO_DATA_DIR = "/absolute/path/to/disposable-data"
 ```
 
-Inicie o host no projeto que contém `sotto.tasks.toml`. Antes de pedir ao agente que execute uma tarefa, execute `sotto unlock` em outro terminal. O servidor não lê senhas pelo fluxo de entrada do MCP. Você pode consultar as tarefas mesmo com a sessão bloqueada. Se a sessão estiver bloqueada ou tiver expirado, a execução falhará e o Sotto indicará como desbloqueá-la.
+See the [Codex configuration reference](https://developers.openai.com/codex/config-reference) for the stdio fields and the [Codex MCP guide](https://developers.openai.com/codex/mcp) for configuration and discovery.
+
+### Claude Code
+
+From the project root, add a local-scoped server and restart the session there. Local scope uses the project directory as the server's working directory. Use `/mcp` in the session to check the connection.
+
+```sh
+claude mcp add --scope local --transport stdio sotto --env "SOTTO_DATA_DIR=/absolute/path/to/disposable-data" -- "/absolute/path/to/sotto" mcp
+```
+
+For the default store, omit the `--env` option and its argument. To remove the demo entry, run `claude mcp remove sotto --scope local` from the demo project. See the [Claude Code MCP guide](https://code.claude.com/docs/en/mcp).
+
+### VS Code
+
+Open the Sotto project root as a local, single-folder workspace. Add the entry to `.vscode/mcp.json`, replacing the executable and data paths. Use **MCP: List Servers** to start or restart the server and check its status.
+
+```json
+{
+  "servers": {
+    "sotto": {
+      "type": "stdio",
+      "command": "/absolute/path/to/sotto",
+      "args": ["mcp"],
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "SOTTO_DATA_DIR": "/absolute/path/to/disposable-data"
+      }
+    }
+  }
+}
+```
+
+For the default store, omit the `env` object. In JSON, escape Windows backslashes as `\\`, or use forward slashes in paths. See the [VS Code MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) and [server management guide](https://code.visualstudio.com/docs/agents/run/manage-mcp-servers).
+
+### Check discovery and use the skill
+
+Peça ao agente que liste as tarefas do Sotto. Antes de solicitar uma tarefa aprovada, execute `sotto unlock` em outro terminal com o mesmo armazenamento local. O servidor não lê senhas do fluxo de entrada do MCP. É possível listar tarefas com a sessão bloqueada. Se a sessão estiver bloqueada ou expirada, a execução falhará com instruções para desbloqueá-la.
+
+To use the [skill](skills/sotto-agent-tasks/SKILL.md), copy its directory into `.agents/skills/` at the Codex project root or `.claude/skills/` at the Claude Code project root and start a fresh session. With another host, load `SKILL.md` as task instructions if the host supports that. The skill assumes MCP is already connected. For example, ask it to list the tasks, then ask it to run `check-fixture` in `dev` if you are working through the synthetic example.
 
 O Sotto oferece duas ferramentas.
 
 - `list_tasks` retorna os nomes, as descrições e os ambientes permitidos das tarefas declaradas. A ferramenta não revela o status das aprovações nem os nomes ou valores dos segredos.
-- `run_task` aceita uma tarefa declarada (`task`) e um ambiente permitido (`environment`). Não aceita comandos, argumentos nem valores de segredos. Em caso de sucesso, a resposta contém `task`, `environment`, `status`, `exit_code` e um resumo gerado pelo Sotto no campo `summary`. A saída do processo filho é descartada.
+- `run_task` aceita uma tarefa declarada (`task`) e um ambiente permitido (`environment`). Não aceita comandos, argumentos nem valores de segredos. Em caso de sucesso, a resposta contém `task`, `environment`, `status`, `exit_code` e um resumo gerado pelo Sotto no campo `summary`. A saída do processo filho é descartada. Se o esquema incluir o booleano opcional `include_reason`, passe `true` para receber um código estável em `reason` quando houver `status: "error"`. Assim você distingue uma aprovação ausente (`approval_required`) de um ambiente não permitido (`environment_not_allowed`). Se omitir a opção, os campos da resposta permanecem iguais.
 
 O servidor usa a entrada e a saída padrão para as mensagens do protocolo MCP. Evite iniciá-lo por meio de um programa que escreva suas próprias mensagens na saída padrão. Para encerrar o servidor, pressione Ctrl+C ou pare o host. O Sotto cancela as tarefas em andamento e aguarda o encerramento delas antes de sair.
 
@@ -103,4 +152,4 @@ O servidor usa a entrada e a saída padrão para as mensagens do protocolo MCP. 
 - **A tarefa excedeu o tempo limite.** O limite padrão é de 600 segundos e o máximo é de 3600 segundos. Se a tarefa precisar de outro limite, ajuste `timeout_seconds` na declaração. Revise a alteração e aprove a tarefa novamente.
 - **O host MCP não encontra o projeto ou o executável.** Defina a raiz do projeto como diretório de trabalho do host. Se você indicar apenas o nome do executável, por exemplo `npm`, confira se o host consegue encontrá-lo usando o próprio `PATH`.
 
-A CLI e o executor de tarefas são compatíveis com as plataformas indicadas para a versão atual do Sotto. O servidor MCP usa a entrada e a saída padrão locais. Este guia não certifica a compatibilidade de nenhum host gráfico específico para agentes. No Unix, o executor encerra o grupo de processos. No Windows, ele encerra o processo filho direto e aguarda seu término. O encerramento dos processos descendentes não é garantido.
+A CLI e o executor de tarefas são compatíveis com as plataformas indicadas para a versão atual do Sotto. No Unix, o executor encerra o grupo de processos. No Windows, ele interrompe o processo filho direto e aguarda seu término. Outros descendentes podem continuar em execução.
