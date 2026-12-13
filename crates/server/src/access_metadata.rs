@@ -194,9 +194,9 @@ async fn eligibility(
     let role = member_role(&mut tx, &org_id, &user_id)
         .await?
         .ok_or_else(|| Error::NotFound("organisation member not found".into()))?;
-    // The existing eligibility evaluator acquires its own database connections.
+    let view =
+        person_eligibility::load_view_for_policy_in_snapshot(&app, &mut tx, &user_id).await?;
     tx.commit().await?;
-    let view = person_eligibility::load_view_for_policy(&app, &user_id).await?;
     if view.state == EligibilityState::Unavailable {
         return Err(Error::NotConfigured(
             "Cloud eligibility is unavailable".into(),
