@@ -966,18 +966,18 @@ fn draw_history_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
                 let prefix_width = value_width.saturating_sub(Span::raw(ellipsis).width());
                 let span = Span::raw(value_repr.as_str());
                 let mut used = 0;
-                let mut end = 0;
+                let mut preview = String::new();
                 for grapheme in span.styled_graphemes(Style::default()) {
                     used += Span::raw(grapheme.symbol).width();
                     if used > prefix_width {
                         break;
                     }
-                    end += grapheme.symbol.len();
+                    preview.push_str(grapheme.symbol);
                 }
-                value_repr.truncate(end);
                 if value_width > 0 {
-                    value_repr.push_str(ellipsis);
+                    preview.push_str(ellipsis);
                 }
+                value_repr = preview;
             }
 
             let row_spans = vec![
@@ -2020,7 +2020,11 @@ mod tests {
         let (store, keychain, config) = unlocked();
         let theme = Theme::default();
         let app = App::new(&store, &keychain);
-        let long_value = format!("a{}{}", "\u{0301}".repeat(20_000), "wide 東京 ".repeat(150));
+        let long_value = format!(
+            "\ta{}{}",
+            "\u{0301}".repeat(20_000),
+            "wide 東京 ".repeat(150)
+        );
         app.set(&config, "DEMO", b"first").unwrap();
         app.set(&config, "DEMO", long_value.as_bytes()).unwrap();
         let mut tui = TuiApp::new(&app, &store, config, &theme).unwrap();
