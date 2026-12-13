@@ -898,11 +898,12 @@ def check_cloud_eligibility(client, container, restart_cloud):
         response_headers, body = client.request(path, status, headers=headers)
         return response_headers, body
 
-    def decisions(person, submit, review, read_history, withdraw_own):
+    def decisions(person, submit, review, read_history, withdraw_own, manage_catalogue=False):
         headers, body = query(person, 200)
         assert headers["Cache-Control"] == "no-store"
         assert json.loads(body) == dict(submit=submit, review=review, read_history=read_history,
-                                        withdraw_own=withdraw_own)
+                                        withdraw_own=withdraw_own, publish=manage_catalogue,
+                                        relabel=manage_catalogue, unpublish=manage_catalogue)
 
     for headers in ({}, owner, {"Authorization": "Bearer sac_invalid"}):
         response_headers, _ = query(member_id, 401, headers)
@@ -911,7 +912,8 @@ def check_cloud_eligibility(client, container, restart_cloud):
     query(outsider_id, 401, organisation=f"{root}/orgs/{other_org}")
     query(outsider_id, 404)
     decisions(member_id, True, False, True, True)
-    decisions(admin_id, True, True, True, True)
+    decisions(owner_id, True, True, True, True, manage_catalogue=True)
+    decisions(admin_id, True, True, True, True, manage_catalogue=True)
     db("""UPDATE organization_memberships SET role = 'member'
           WHERE org_id = :'org' AND user_id = :'admin';""", org=org_id, admin=admin_id)
     decisions(admin_id, True, False, True, True)
@@ -919,7 +921,14 @@ def check_cloud_eligibility(client, container, restart_cloud):
           WHERE org_id = :'org' AND user_id = :'admin';""", org=org_id, admin=admin_id)
 
     db("""UPDATE cloud_coverage_revision_facts
-          SET paid_until = extract(epoch FROM now() - interval '1 day')::bigint
+          SET paid_until = extract(epoch FROM now() - interval '1 hour')::bigint,
+              failed_renewal_id = 'fixture-failed-renewal'
+          WHERE beneficiary_id = :'admin';""", admin=admin_id)
+    decisions(admin_id, True, True, True, True, manage_catalogue=True)
+
+    db("""UPDATE cloud_coverage_revision_facts
+          SET paid_until = extract(epoch FROM now() - interval '1 day')::bigint,
+              failed_renewal_id = NULL
           WHERE beneficiary_id IN (:'owner', :'admin', :'member');""",
        owner=owner_id, admin=admin_id, member=member_id)
     for person in (owner_id, admin_id, member_id):
@@ -945,6 +954,10 @@ def check_cloud_eligibility(client, container, restart_cloud):
     client.request(connection, 403, "DELETE", admin)
     decisions(owner_id, False, False, False, False)
     client.request(connection + "/rotate", 402, "POST", owner)
+    db("""UPDATE cloud_coverage_revision_facts
+          SET paid_until = extract(epoch FROM now() - interval '1 day')::bigint
+          WHERE beneficiary_id = :'owner';""", owner=owner_id)
+    decisions(owner_id, False, False, True, True)
     restart_cloud([])
     client.request(entry, 404, headers=admin)
     query(owner_id, 401)
