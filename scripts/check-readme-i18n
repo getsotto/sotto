@@ -35,6 +35,9 @@ LOCALISED_LINKS = {
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.es.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.es.md",
     },
+    "AGENT-WORKFLOWS.es.md": {
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.es.md",
+    },
     "COMPATIBILITY.es.md": {
         "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.es.md",
     },
@@ -52,6 +55,9 @@ LOCALISED_LINKS = {
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.fr.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.fr.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.fr.md",
+    },
+    "AGENT-WORKFLOWS.fr.md": {
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.fr.md",
     },
     "COMPATIBILITY.fr.md": {
         "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.fr.md",
@@ -75,6 +81,9 @@ LOCALISED_LINKS = {
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.de.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.de.md",
     },
+    "AGENT-WORKFLOWS.de.md": {
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.de.md",
+    },
     "COMPATIBILITY.de.md": {
         "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.de.md",
     },
@@ -96,6 +105,9 @@ LOCALISED_LINKS = {
         "CLOUD-EMAIL.md": "CLOUD-EMAIL.pt-BR.md",
         "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.pt-BR.md",
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.pt-BR.md",
+    },
+    "AGENT-WORKFLOWS.pt-BR.md": {
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.pt-BR.md",
     },
     "COMPATIBILITY.pt-BR.md": {
         "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.pt-BR.md",
