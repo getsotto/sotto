@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use ratatui::buffer::CellWidth;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -937,7 +938,7 @@ fn draw_history_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
             let latest_tag = if idx == 0 { " (latest)" } else { "" };
             let time_str = format_relative_time(item.created_at);
 
-            let mut value_repr = if app.history_modal_revealed {
+            let value_repr = if app.history_modal_revealed {
                 if let Some(val) = &item.value {
                     match std::str::from_utf8(val) {
                         Ok(text) => text.lines().next().unwrap_or("").to_string(),
@@ -961,23 +962,25 @@ fn draw_history_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
                     + Span::raw(time.as_str()).width()
                     + 1,
             );
-            if Span::raw(value_repr.as_str()).width() > value_width {
-                let ellipsis = "…";
-                let prefix_width = value_width.saturating_sub(Span::raw(ellipsis).width());
-                let span = Span::raw(value_repr.as_str());
-                let mut used = 0;
-                let mut preview = String::new();
-                for grapheme in span.styled_graphemes(Style::default()) {
-                    used += Span::raw(grapheme.symbol).width();
-                    if used > prefix_width {
-                        break;
+            let ellipsis = "…";
+            let ellipsis_width = usize::from(ellipsis.cell_width());
+            let span = Span::raw(value_repr.as_str());
+            let mut used = 0;
+            let mut preview = String::new();
+            let mut ellipsis_at = 0;
+            for grapheme in span.styled_graphemes(Style::default()) {
+                used += usize::from(grapheme.symbol.cell_width());
+                if used > value_width {
+                    preview.truncate(ellipsis_at);
+                    if ellipsis_width <= value_width {
+                        preview.push_str(ellipsis);
                     }
-                    preview.push_str(grapheme.symbol);
+                    break;
                 }
-                if value_width > 0 {
-                    preview.push_str(ellipsis);
+                preview.push_str(grapheme.symbol);
+                if used + ellipsis_width <= value_width {
+                    ellipsis_at = preview.len();
                 }
-                value_repr = preview;
             }
 
             let row_spans = vec![
@@ -999,7 +1002,7 @@ fn draw_history_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
                 ),
                 Span::styled(time, styles.muted()),
                 Span::styled(
-                    format!(" {value_repr}"),
+                    format!(" {preview}"),
                     if is_selected {
                         styles.selected()
                     } else {
@@ -2043,6 +2046,38 @@ mod tests {
             tui.history_modal_items[0].value.as_deref(),
             Some(long_value.as_bytes())
         );
+    }
+
+    #[test]
+    fn revealed_history_uses_the_renderers_cell_widths() {
+        let (store, keychain, config) = unlocked();
+        let theme = Theme::nord();
+        let app = App::new(&store, &keychain);
+        let mut tui = TuiApp::new(&app, &store, config, &theme).unwrap();
+        tui.show_history_modal = true;
+        tui.history_modal_revealed = true;
+        tui.history_modal_secret_name = "HISTORY".into();
+
+        for value in ["لا".repeat(44), "ｶﾞ".repeat(100)] {
+            tui.history_modal_items = (1..=11)
+                .rev()
+                .map(|version| crate::commands::SecretHistoryItem {
+                    version,
+                    created_at: 0,
+                    value: Some(value.as_bytes().to_vec()),
+                })
+                .collect();
+            tui.history_modal_selected_index = 10;
+            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+            terminal.draw(|frame| draw(frame, &tui)).unwrap();
+            let lines = buffer_lines(&terminal);
+            assert!(lines
+                .iter()
+                .any(|line| line.contains("▸ v1 ") && line.contains('…')));
+            assert!(lines
+                .iter()
+                .any(|line| line.contains("[Enter] Restore") && line.contains("[Esc] Close")));
+        }
     }
 
     #[test]
