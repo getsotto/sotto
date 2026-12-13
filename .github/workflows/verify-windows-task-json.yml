@@ -1,0 +1,41 @@
+name: One-off Windows task JSON verification
+on:
+  push:
+    branches: [verify-windows-task-json]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+      - name: Build the checkout's CLI
+        run: cargo build --locked -p sotto-cli --bin sotto
+      - name: Verify the task JSON outcomes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --only-binary=:all: pywinpty==3.0.2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $runner = Join-Path $PWD '.github/scripts/verify-windows-task-json.py'
+          $sotto = Join-Path $PWD 'target/debug/sotto.exe'
+          $demo = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+          $project = Join-Path $demo 'project'
+          $data = Join-Path $demo 'data'
+          New-Item -ItemType Directory -Path $demo, $project, $data | Out-Null
+          Remove-Item Env:SOTTO_PASSWORD, Env:SOTTO_TOKEN, Env:SOTTO_SECRET_KEY -ErrorAction SilentlyContinue
+          $env:SOTTO_DATA_DIR = $data
+          Set-Location -LiteralPath $project
+          try {
+            python $runner $sotto
+            if ($LASTEXITCODE) { throw "Windows task JSON verification failed ($LASTEXITCODE)" }
+          } finally {
+            cmdkey /delete:session.sotto | Out-Null
+            cmdkey /delete:secret-key.sotto | Out-Null
+            Set-Location -LiteralPath $env:RUNNER_TEMP
+            Remove-Item -Recurse -Force -LiteralPath $demo
+          }
