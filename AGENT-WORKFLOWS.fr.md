@@ -2,6 +2,8 @@
 
 Sotto permet à un agent de programmation local d’accéder aux tâches déclarées par le projet via un serveur MCP qui communique sur l’entrée et la sortie standard. L’agent peut consulter les noms des tâches et demander l’exécution d’une tâche approuvée. Il ne peut fournir ni commande, ni arguments, ni noms ou valeurs de secrets. Ce guide décrit le fonctionnement actuel de la CLI. Si une commande manque, consultez `sotto --help` pour vérifier quelles commandes votre version de Sotto prend en charge.
 
+Try the [disposable reference project](examples/agent-onboarding/README.md) with synthetic data in a separate OS user or disposable VM before connecting a project with real credentials. Sotto shares OS keychain credentials across data directories within the same credential store. The reusable [Sotto agent skill](skills/sotto-agent-tasks/SKILL.md) guides task discovery and execution.
+
 ## Limites de sécurité
 
 Approuver une tâche, c’est autoriser le code actuel du projet à s’exécuter avec les secrets en clair d’un environnement Sotto précis. La tâche peut lire ces secrets, les transmettre, les afficher, les transformer ou les divulguer par d’autres moyens. Sotto n’isole pas les tâches dans un bac à sable. N’approuvez une tâche que si vous faites confiance à la copie de travail du projet, à son code et à ses dépendances.
@@ -38,7 +40,10 @@ Affichez la liste des tâches déclarées dans le projet.
 
 ```sh
 sotto task ls
+sotto task ls --json
 ```
+
+Le tableau JSON est trié par nom de tâche. Chaque élément contient `name`, `description` et `environments`. Les environnements gardent leur ordre de déclaration. Consultez les vérifications préalables et les résultats dans [Scripts en ligne de commande](CLI-SCRIPTING.fr.md).
 
 ## Approuver et exécuter une tâche en ligne de commande
 
@@ -73,21 +78,68 @@ Révoquer une approbation empêche toute nouvelle exécution de la tâche dans c
 
 ## Connecter un hôte MCP
 
-Configurez votre hôte MCP local pour qu’il lance `sotto mcp` avec la racine du projet Sotto comme répertoire de travail. Le format de configuration dépend de l’hôte. Voici les paramètres de lancement à renseigner.
+Check that `sotto task --help` and `sotto mcp --help` work in a terminal. Use the absolute path to the Sotto binary, the absolute project root and local stdio. The server must run on the machine that holds the Sotto store. When testing the disposable example, give the server the same absolute `SOTTO_DATA_DIR` as the setup terminal. With a normal default store, omit the `SOTTO_DATA_DIR` override.
 
-```text
-command: sotto
-arguments: ["mcp"]
-working directory: /absolute/path/to/your/project
-transport: stdio
+Keep configuration local and review it before granting host or workspace trust. Host trust and host tool confirmations are separate from Sotto's task approvals. Use ordinary host permission settings and keep passwords, tokens and secret values out of the config.
+
+### Codex CLI
+
+Put this entry in the project’s `.codex/config.toml` after reviewing the project and trusting it in Codex. Replace the three paths with your own. Start or restart Codex in the project root and use `/mcp` to check the connection.
+
+```toml
+[mcp_servers.sotto]
+command = "/absolute/path/to/sotto"
+args = ["mcp"]
+cwd = "/absolute/path/to/project"
+
+[mcp_servers.sotto.env]
+SOTTO_DATA_DIR = "/absolute/path/to/disposable-data"
 ```
 
-Démarrez l’hôte depuis le projet qui contient `sotto.tasks.toml`. Exécutez `sotto unlock` dans un terminal séparé avant de demander à l’agent d’exécuter une tâche. Le serveur ne lit pas de mot de passe sur son flux d’entrée MCP. Vous pouvez consulter les tâches quand la session est verrouillée. Si la session est verrouillée ou a expiré, l’exécution échoue et Sotto indique comment la déverrouiller.
+See the [Codex configuration reference](https://developers.openai.com/codex/config-reference) for the stdio fields and the [Codex MCP guide](https://developers.openai.com/codex/mcp) for configuration and discovery.
+
+### Claude Code
+
+From the project root, add a local-scoped server and restart the session there. Local scope uses the project directory as the server's working directory. Use `/mcp` in the session to check the connection.
+
+```sh
+claude mcp add --scope local --transport stdio sotto --env "SOTTO_DATA_DIR=/absolute/path/to/disposable-data" -- "/absolute/path/to/sotto" mcp
+```
+
+For the default store, omit the `--env` option and its argument. To remove the demo entry, run `claude mcp remove sotto --scope local` from the demo project. See the [Claude Code MCP guide](https://code.claude.com/docs/en/mcp).
+
+### VS Code
+
+Open the Sotto project root as a local, single-folder workspace. Add the entry to `.vscode/mcp.json`, replacing the executable and data paths. Use **MCP: List Servers** to start or restart the server and check its status.
+
+```json
+{
+  "servers": {
+    "sotto": {
+      "type": "stdio",
+      "command": "/absolute/path/to/sotto",
+      "args": ["mcp"],
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "SOTTO_DATA_DIR": "/absolute/path/to/disposable-data"
+      }
+    }
+  }
+}
+```
+
+For the default store, omit the `env` object. In JSON, escape Windows backslashes as `\\`, or use forward slashes in paths. See the [VS Code MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) and [server management guide](https://code.visualstudio.com/docs/agents/run/manage-mcp-servers).
+
+### Check discovery and use the skill
+
+Demandez à l’agent de lister les tâches Sotto. Avant de demander une tâche approuvée, exécutez `sotto unlock` dans un autre terminal avec le même stockage local. Le serveur ne lit aucun mot de passe dans le flux d’entrée MCP. La liste reste accessible lorsque la session est verrouillée. Si la session est verrouillée ou a expiré, l’exécution échoue et indique comment la déverrouiller.
+
+To use the [skill](skills/sotto-agent-tasks/SKILL.md), copy its directory into `.agents/skills/` at the Codex project root or `.claude/skills/` at the Claude Code project root and start a fresh session. With another host, load `SKILL.md` as task instructions if the host supports that. The skill assumes MCP is already connected. For example, ask it to list the tasks, then ask it to run `check-fixture` in `dev` if you are working through the synthetic example.
 
 Sotto propose deux outils.
 
 - `list_tasks` renvoie les noms des tâches déclarées, leur description et leurs environnements autorisés. Cet outil ne révèle ni l’état des approbations, ni les noms ou les valeurs des secrets.
-- `run_task` accepte une tâche déclarée (`task`) et un environnement autorisé (`environment`). Il n’accepte ni commande, ni arguments, ni valeurs secrètes. En cas de succès, la réponse contient les champs `task`, `environment`, `status`, `exit_code` et un résumé produit par Sotto dans le champ `summary`. La sortie du processus enfant est ignorée.
+- `run_task` accepte une tâche déclarée (`task`) et un environnement autorisé (`environment`). Il n’accepte ni commande, ni arguments, ni valeurs secrètes. En cas de succès, la réponse contient les champs `task`, `environment`, `status`, `exit_code` et un résumé produit par Sotto dans le champ `summary`. La sortie du processus enfant est ignorée. Si le schéma propose le booléen facultatif `include_reason`, passez `true` pour recevoir un code stable dans `reason` en cas de `status: "error"`. Vous pouvez ainsi distinguer une approbation manquante (`approval_required`) d’un environnement interdit (`environment_not_allowed`). Sans cette option, les champs de réponse restent inchangés.
 
 Le serveur utilise l’entrée et la sortie standard pour les messages du protocole MCP. Évitez de le démarrer au moyen d’un lanceur qui écrit ses propres messages sur la sortie standard. Pour arrêter le serveur, appuyez sur Ctrl+C ou arrêtez l’hôte. Sotto annule les tâches en cours et attend leur arrêt avant de quitter.
 
@@ -103,4 +155,4 @@ Le serveur utilise l’entrée et la sortie standard pour les messages du protoc
 - **Durée maximale dépassée.** La limite par défaut est de 600 secondes et peut aller jusqu’à 3600 secondes. Si la tâche nécessite une autre limite, modifiez `timeout_seconds` dans sa déclaration, vérifiez la modification et approuvez-la à nouveau.
 - **L’hôte MCP ne trouve pas le projet ou l’exécutable.** Utilisez la racine du projet comme répertoire de travail de l’hôte. Si vous indiquez uniquement un nom d’exécutable, par exemple `npm`, vérifiez que l’hôte peut le trouver dans son `PATH`.
 
-La CLI et son exécuteur de tâches prennent en charge les plateformes indiquées pour la version actuelle de Sotto. Le serveur MCP communique localement par l’entrée et la sortie standard. Ce guide ne certifie la compatibilité d’aucune application graphique particulière pour les agents. Sous Unix, l’exécuteur arrête le groupe de processus. Sous Windows, il arrête le processus enfant direct et attend sa fin. L’arrêt des processus descendants n’est pas garanti.
+La CLI et son exécuteur de tâches prennent en charge les plateformes indiquées pour la version actuelle de Sotto. Sous Unix, l’exécuteur arrête le groupe de processus. Sous Windows, il arrête le processus enfant direct et attend sa fin. Les autres descendants peuvent continuer à fonctionner.
