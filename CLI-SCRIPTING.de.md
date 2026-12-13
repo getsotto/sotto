@@ -66,3 +66,15 @@ sotto run -- sh -c 'exit 42'
 ```
 
 Nach erfolgreichem Start ist 42 der Exit-Code des Programms. Sotto definiert dafür keine eigene Fehlerkategorie. Ein Programm kann aus eigenen Gründen auch einen Code von 1 bis 7 zurückgeben. An der Zahl allein erkennst du also nicht, ob Sotto vor dem Start gescheitert ist oder das Programm diesen Code zurückgegeben hat. Berücksichtige das bei der Fehlerbehandlung in Build-Skripten und CI-Jobs.
+
+## Script project tasks
+
+Use `sotto task ls --json` to discover declarations. It returns an array ordered by task name. Each item contains `name`, `description` and `environments`. Discovery works without opening the vault or approval store.
+
+Run `sotto task check <task> --env <environment> --json` to check the declaration, executable and current local approval before attempting execution. It does not open the vault or inspect unlock state. A `ready` result means the approval checks passed. Execution rechecks them and can still fail if the vault is locked or the project changes.
+
+Run `sotto task run <task> --env <environment> --json` for the execution outcome. Both commands emit an object with `task`, `environment`, `status`, `reason` and `exit_code`. Check the process status as well. Argument parser errors can occur before a JSON result is available. The child exit code, when available, appears in `exit_code`. Child output is discarded.
+
+Use `reason` for automated decisions. For example, `approval_required` needs local approval, `environment_not_allowed` means the task declaration disallows that environment, and `locked` means the developer needs to unlock the vault separately.
+
+Through MCP, pass the optional boolean `include_reason: true` to `run_task` to receive a `reason` field on a result whose status is `error`. Existing callers can omit the argument and receive the existing result shape. Task execution outcomes such as `failed` and `timed_out` already have distinct status values.
