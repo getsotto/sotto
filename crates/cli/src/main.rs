@@ -4,6 +4,7 @@
 //! master password (hidden, or `SOTTO_PASSWORD`), enforces TTY-safe output, and renders results.
 //! All logic lives in the `sotto_cli` library.
 
+use std::collections::BTreeSet;
 use std::io::{self, IsTerminal, Read, Write};
 #[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
@@ -12,7 +13,7 @@ use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use clap::{CommandFactory, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
 use inquire::Confirm;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -319,6 +320,11 @@ Values are imported literally: $OTHER and ${OTHER} are not expanded, and an inli
         #[arg(long)]
         cloud: bool,
     },
+    /// Check that all names in a dotenv template exist in the local environment.
+    #[command(
+        after_help = "Exits 0 when all required names exist, or nonzero when names are missing or an error occurs. Empty assignments declare required names. Extra vault entries are allowed."
+    )]
+    Check(CheckArgs),
     /// Manage the metadata of links created by `sotto share` (ciphertext and fragment keys are never listed).
     Shares {
         #[command(subcommand)]
@@ -507,6 +513,73 @@ enum OrgCommand {
     },
 }
 
+#[derive(Args)]
+struct CheckArgs {
+    /// Path to a dotenv template, such as .env.example.
+    file: PathBuf,
+    /// Print a JSON object with a sorted `missing` array.
+    #[arg(long)]
+    json: bool,
+}
+
+impl CheckArgs {
+    fn run(
+        &self,
+        cwd: &Path,
+        env_override: Option<&str>,
+        store_path: &Path,
+        keychain: &dyn Keychain,
+        mut output: impl Write,
+    ) -> Result<()> {
+        let file = cwd.join(&self.file);
+        let text = Zeroizing::new(
+            std::fs::read_to_string(&file)
+                .map_err(|e| Error::Io(format!("reading {}: {e}", file.display())))?,
+        );
+        // A parser diagnostic can include the contents of an invalid name.
+        let mut assignments = Zeroizing::new(dotenv::parse(&text).map_err(|_| {
+            Error::Input(format!("{} is a malformed dotenv template", file.display()))
+        })?);
+        drop(text);
+        let required: BTreeSet<_> = assignments
+            .iter_mut()
+            .map(|(name, value)| {
+                value.zeroize();
+                std::mem::take(name)
+            })
+            .collect();
+
+        let config = effective_config(cwd, env_override)?;
+        let store = Store::open_read_only(store_path)?;
+        ensure_unlocked(&store, keychain)?;
+        let stored = App::new(&store, keychain).list(&config)?;
+        // App::list returns sorted names.
+        let missing: Vec<_> = required
+            .into_iter()
+            .filter(|name| stored.binary_search(name).is_err())
+            .collect();
+
+        if self.json {
+            writeln!(
+                output,
+                "{}",
+                to_json(&serde_json::json!({ "missing": missing }))?
+            )?;
+        } else if missing.is_empty() {
+            writeln!(output, "All required names are present")?;
+        } else {
+            for name in &missing {
+                writeln!(output, "{name}")?;
+            }
+        }
+        if missing.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::Input("missing required names".into()))
+        }
+    }
+}
+
 fn main() {
     if let Err(e) = run() {
         eprintln!("error: {e}");
@@ -688,6 +761,16 @@ fn run() -> Result<()> {
 
     if matches!(&cli.command, Some(Command::Mcp)) {
         return run_mcp_server();
+    }
+
+    if let Some(Command::Check(args)) = &cli.command {
+        return args.run(
+            &std::env::current_dir()?,
+            cli.env.as_deref(),
+            &sotto_cli::paths::store_path()?,
+            &OsKeychain::new(KEYCHAIN_SERVICE),
+            io::stdout(),
+        );
     }
 
     let store_path = sotto_cli::paths::store_path()?;
@@ -1066,6 +1149,7 @@ fn run() -> Result<()> {
         Command::Completions { .. } => unreachable!("completions are handled before store init"),
         Command::Theme { .. } => unreachable!("theme commands are handled before store init"),
         Command::DataDir => unreachable!("data-dir is handled before store init"),
+        Command::Check(_) => unreachable!("check opens the store read-only"),
     }
 }
 
@@ -2828,7 +2912,10 @@ mod tests {
 
     /// An unlocked in-memory store and keychain holding one project, configured for `dev`.
     fn unlocked_project() -> (Store, MemoryKeychain, Config) {
-        let store = Store::open_in_memory().expect("in-memory store");
+        project_fixture(Store::open_in_memory().expect("in-memory store"))
+    }
+
+    fn project_fixture(store: Store) -> (Store, MemoryKeychain, Config) {
         let keychain = MemoryKeychain::default();
         session::init(&store, &keychain, b"pw", Duration::from_secs(3600))
             .expect("initialise test identity");
@@ -2844,6 +2931,106 @@ mod tests {
             org_id: None,
         };
         (store, keychain, config)
+    }
+
+    #[test]
+    fn check_cli_reports_sorted_missing_names_and_honours_environment_override() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("vault.db");
+        let (store, keychain, dev) = project_fixture(Store::open(&db_path).unwrap());
+        dev.save_to(dir.path()).unwrap();
+        let app = App::new(&store, &keychain);
+        let staging = Config {
+            environment: "staging".into(),
+            ..dev.clone()
+        };
+        app.set(&dev, "PRESENT", b"stored-value-canary").unwrap();
+        app.set(&dev, "EXTRA", b"extra-value-canary").unwrap();
+        for name in ["PRESENT", "ALPHA", "ZULU", "EXTRA"] {
+            app.set(&staging, name, b"staging-value-canary").unwrap();
+        }
+        drop(store);
+        let before = std::fs::read(&db_path).unwrap();
+        let template = "\u{feff}# template\nZULU=template-canary\nexport ALPHA=\nPRESENT=\nZULU='another-canary'\n";
+        let template_path = dir.path().join(".env.example");
+        std::fs::write(&template_path, template).unwrap();
+
+        let check = |options: &[&str]| {
+            let cli = Cli::try_parse_from(
+                ["sotto", "check", ".env.example"]
+                    .into_iter()
+                    .chain(options.iter().copied()),
+            )
+            .unwrap();
+            let Some(Command::Check(args)) = cli.command else {
+                panic!("expected check command");
+            };
+            let mut output = Vec::new();
+            let result = args.run(
+                dir.path(),
+                cli.env.as_deref(),
+                &db_path,
+                &keychain,
+                &mut output,
+            );
+            (result, String::from_utf8(output).unwrap())
+        };
+
+        let (result, output) = check(&[]);
+        let error = result.unwrap_err();
+        assert_eq!(error.exit_code(), 1);
+        assert_eq!(error.to_string(), "missing required names");
+        assert_eq!(output, "ALPHA\nZULU\n");
+
+        let (result, output) = check(&["--json"]);
+        assert_eq!(result.unwrap_err().exit_code(), 1);
+        assert_eq!(output, "{\"missing\":[\"ALPHA\",\"ZULU\"]}\n");
+
+        let (result, output) = check(&["--env", "staging"]);
+        result.unwrap();
+        assert_eq!(output, "All required names are present\n");
+
+        let (result, output) = check(&["--json", "--env", "staging"]);
+        result.unwrap();
+        assert_eq!(output, "{\"missing\":[]}\n");
+
+        assert_eq!(Config::load_from(dir.path()).unwrap(), dev);
+        assert_eq!(std::fs::read_to_string(&template_path).unwrap(), template);
+        assert_eq!(std::fs::read(&db_path).unwrap(), before);
+    }
+
+    #[test]
+    fn check_cli_rejects_bad_templates_without_disclosing_contents_or_creating_a_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("vault.db");
+        let cli = Cli::try_parse_from(["sotto", "check", ".env.example", "--json"]).unwrap();
+        let Some(Command::Check(args)) = cli.command else {
+            panic!("expected check command");
+        };
+        let keychain = MemoryKeychain::default();
+        let mut output = Vec::new();
+
+        let unreadable = args
+            .run(dir.path(), None, &db_path, &keychain, &mut output)
+            .unwrap_err();
+        assert!(matches!(unreadable, Error::Io(_)));
+
+        std::fs::write(
+            dir.path().join(".env.example"),
+            "sensitive invalid name=template-canary",
+        )
+        .unwrap();
+        let malformed = args
+            .run(dir.path(), None, &db_path, &keychain, &mut output)
+            .unwrap_err();
+        assert!(matches!(malformed, Error::Input(_)));
+        assert!(malformed
+            .to_string()
+            .ends_with("is a malformed dotenv template"));
+        assert!(!malformed.to_string().contains("sensitive invalid name"));
+        assert!(!malformed.to_string().contains("template-canary"));
+        assert!(output.is_empty());
+        assert!(!db_path.exists());
     }
 
     const IMPORT_UPDATED: &str = "SYNTHETIC_UPDATED";
