@@ -174,6 +174,26 @@ function footerHtml(page: SeoPageData): string {
   return `<footer><nav aria-label="Guides">${guides}<a href="/#pricing">Pricing</a><a href="https://github.com/getsotto/sotto">GitHub</a></nav><p class="muted">Sotto (getsotto): open-source zero-knowledge secret manager. Apache-2.0.</p></footer>`;
 }
 
+// The readable name of a cited source is the name of the document the URL
+// points at: the last path segment (THREAT-MODEL.md, SECURITY.md). A URL
+// without a file-like last segment keeps the URL itself as its name.
+function citationName(url: string): string {
+  const last = url
+    .split(/[?#]/)[0]
+    .replace(/\/+$/, "")
+    .split("/")
+    .pop();
+  return last && last.includes(".") ? last : url;
+}
+
+function sourcesHtml(page: SeoPageData): string {
+  if (!page.citations || page.citations.length === 0) return "";
+  const items = page.citations
+    .map((citation) => `<li><a href="${escapeHtml(citation)}">${escapeHtml(citationName(citation))}</a></li>`)
+    .join("");
+  return `<section><h2>Primary sources</h2><ul>${items}</ul></section>\n`;
+}
+
 export function snapshotFor(page: SeoPageData): string {
   const quickFacts =
     page.quickFacts && page.quickFacts.length > 0
@@ -196,7 +216,7 @@ export function snapshotFor(page: SeoPageData): string {
 ${quickFacts}<section><h2>${escapeHtml(page.stepsTitle)}</h2><ol class="steps">${steps}</ol>${terminalHtml(page.terminal)}</section>
 ${comparison}<section><h2>Questions, answered</h2>${faqs}</section>
 <section><h2>${escapeHtml(page.closingTitle)}</h2><p>${inlineHtml(page.closingBody)}</p><div class="cta-row"><a class="btn primary" href="/#start">Get Sotto</a></div></section>
-${footerHtml(page)}
+${sourcesHtml(page)}${footerHtml(page)}
 </main>`;
 }
 
