@@ -32,6 +32,7 @@ TARGET = "x86_64-unknown-linux-gnu"          # pinned by the uname stub, so the 
 ASSET = f"sotto-{VERSION}-{TARGET}.tar.gz"
 INNER_DIR = f"sotto-{VERSION}-{TARGET}"      # the directory install.sh extracts and reads from
 FIXTURE_BINARY = b"sotto test fixture - not a real executable\n" * 4
+FIXTURE_FISH_COMPLETION = b"# fish completion fixture\ncomplete -c sotto\n"
 
 # install.sh is POSIX sh. Run it with the first shell we can find; SOTTO_TEST_SHELL lets a developer
 # point the suite at a specific binary. If no shell is present the tests skip rather than fail.
@@ -84,7 +85,7 @@ exit 1
 """
 
 
-def _archive_bytes():
+def _archive_bytes(fish_completion=None):
     """A synthetic release archive holding the layout install.sh expects: INNER_DIR/sotto."""
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w", format=tarfile.GNU_FORMAT) as tar:
@@ -92,6 +93,11 @@ def _archive_bytes():
         info.size = len(FIXTURE_BINARY)
         info.mode = 0o755
         tar.addfile(info, io.BytesIO(FIXTURE_BINARY))
+        if fish_completion is not None:
+            comp_info = tarfile.TarInfo(f"{INNER_DIR}/completions/sotto.fish")
+            comp_info.size = len(fish_completion)
+            comp_info.mode = 0o644
+            tar.addfile(comp_info, io.BytesIO(fish_completion))
     return gzip.compress(buf.getvalue(), mtime=0)
 
 
@@ -112,6 +118,8 @@ class InstallerPreservesExisting(unittest.TestCase):
         fail_archive=False,
         fail_manifest=False,
         seed_existing=True,
+        fish_completion=None,
+        prepare=None,
     ):
         work = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (work / "bin").mkdir()
@@ -120,7 +128,7 @@ class InstallerPreservesExisting(unittest.TestCase):
         install_dir = work / "install dir with spaces"      # acceptance: a destination with spaces
 
         archive = work / "fixtures" / ASSET
-        archive_bytes = _archive_bytes()
+        archive_bytes = _archive_bytes(fish_completion=fish_completion)
         archive.write_bytes(archive_bytes)
         digest = hashlib.sha256(archive_bytes).hexdigest()
         if wrong_digest:
@@ -157,6 +165,9 @@ class InstallerPreservesExisting(unittest.TestCase):
             env["SOTTO_ARCHIVE_FAIL"] = "1"
         if fail_manifest:
             env["SOTTO_MANIFEST_FAIL"] = "1"
+        env.pop("XDG_CONFIG_HOME", None)
+        if prepare is not None:
+            prepare(work, env)
 
         result = subprocess.run(
             [SHELL, "./install.sh"], cwd=str(work), env=env, capture_output=True, text=True
@@ -199,6 +210,75 @@ class InstallerPreservesExisting(unittest.TestCase):
         self.assertIn("download failed", result.stderr)
         self.assertIn("SHA256SUMS", result.stderr)
         self.assertEqual(self._installed(install_dir), pre_existing, "existing bytes preserved")
+
+    def test_fish_completion_installs_into_xdg_config_home_with_spaces(self):
+        def prepare(work, env):
+            xdg = work / "xdg config with spaces"
+            (xdg / "fish" / "completions").mkdir(parents=True)
+            env["XDG_CONFIG_HOME"] = str(xdg)
+
+        result, work, _, _ = self.run_installer(
+            fish_completion=FIXTURE_FISH_COMPLETION,
+            prepare=prepare,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        comp = work / "xdg config with spaces" / "fish" / "completions" / "sotto.fish"
+        self.assertTrue(comp.is_file())
+        self.assertEqual(comp.read_bytes(), FIXTURE_FISH_COMPLETION)
+        self.assertIn("installed shell completions for: fish", result.stderr)
+
+    def test_fish_completion_uses_default_home_config_when_xdg_config_home_unset_or_empty(self):
+        for xdg_value in (None, ""):
+            with self.subTest(xdg_config_home=xdg_value):
+                def prepare(work, env, val=xdg_value):
+                    (work / "home" / ".config" / "fish" / "completions").mkdir(parents=True)
+                    if val is not None:
+                        env["XDG_CONFIG_HOME"] = val
+
+                result, work, _, _ = self.run_installer(
+                    fish_completion=FIXTURE_FISH_COMPLETION,
+                    prepare=prepare,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                comp = work / "home" / ".config" / "fish" / "completions" / "sotto.fish"
+                self.assertTrue(comp.is_file())
+                self.assertEqual(comp.read_bytes(), FIXTURE_FISH_COMPLETION)
+
+    def test_fish_completion_skips_without_creating_directory_when_absent(self):
+        for use_xdg in (False, True):
+            with self.subTest(use_xdg=use_xdg):
+                def prepare(work, env, with_xdg=use_xdg):
+                    if with_xdg:
+                        xdg = work / "xdg empty"
+                        xdg.mkdir()
+                        env["XDG_CONFIG_HOME"] = str(xdg)
+
+                result, work, _, _ = self.run_installer(
+                    fish_completion=FIXTURE_FISH_COMPLETION,
+                    prepare=prepare,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertFalse((work / "home" / ".config").exists())
+                self.assertFalse((work / "xdg empty" / "fish").exists())
+                self.assertNotIn("installed shell completions for:", result.stderr)
+
+    def test_fish_completion_prefers_xdg_config_home_when_both_directories_exist(self):
+        def prepare(work, env):
+            xdg = work / "xdg config"
+            (xdg / "fish" / "completions").mkdir(parents=True)
+            (work / "home" / ".config" / "fish" / "completions").mkdir(parents=True)
+            env["XDG_CONFIG_HOME"] = str(xdg)
+
+        result, work, _, _ = self.run_installer(
+            fish_completion=FIXTURE_FISH_COMPLETION,
+            prepare=prepare,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        xdg_comp = work / "xdg config" / "fish" / "completions" / "sotto.fish"
+        home_comp = work / "home" / ".config" / "fish" / "completions" / "sotto.fish"
+        self.assertTrue(xdg_comp.is_file())
+        self.assertEqual(xdg_comp.read_bytes(), FIXTURE_FISH_COMPLETION)
+        self.assertFalse(home_comp.exists())
 
 
 if __name__ == "__main__":
