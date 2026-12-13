@@ -74,9 +74,14 @@ fn config_uses_the_nearest_project_and_emits_only_the_required_fields() {
             expected["env"] = json!({ "SOTTO_DATA_DIR": expected_data });
         }
         if host == "codex" {
+            // Windows keeps the short spelling of the runner's temporary directory
+            // in the child process. Canonicalising it would expand that alias.
+            #[cfg(windows)]
+            let expected_root = cwd.parent().unwrap();
+            #[cfg(not(windows))]
             let expected_root = fs::canonicalize(&root).unwrap();
             let expected_root = expected_root.to_str().unwrap();
-            expected["cwd"] = json!(expected_root.strip_prefix(r"\\?\").unwrap_or(expected_root));
+            expected["cwd"] = json!(expected_root);
             let parsed: toml::Value = toml::from_str(&stdout).unwrap();
             assert_eq!(
                 serde_json::to_value(parsed).unwrap(),
