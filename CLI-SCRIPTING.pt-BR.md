@@ -67,14 +67,14 @@ sotto run -- sh -c 'exit 42'
 
 Se o programa iniciar com sucesso, 42 é o código de saída dele. Não existe uma categoria de erro do Sotto com esse número. Um programa também pode retornar códigos de 1 a 7 por motivos próprios. Só pelo número não dá para saber se o Sotto falhou antes de iniciar o programa ou se o próprio programa retornou aquele código. Leve isso em conta ao tratar falhas em scripts de build e tarefas de CI.
 
-## Script project tasks
+## Crie scripts para tarefas do projeto
 
-Use `sotto task ls --json` to discover declarations. It returns an array ordered by task name. Each item contains `name`, `description` and `environments`. Discovery works without opening the vault or approval store.
+Use `sotto task ls --json` para descobrir as declarações. O comando retorna um array ordenado pelo nome da tarefa. Cada item contém `name`, `description` e `environments`. A descoberta funciona sem abrir o cofre nem o armazenamento de aprovações.
 
-Run `sotto task check <task> --env <environment> --json` to check the declaration, executable and current local approval before attempting execution. It does not open the vault or inspect unlock state. A `ready` result means the approval checks passed. Execution rechecks them and can still fail if the vault is locked or the project changes.
+Execute `sotto task check <task> --env <environment> --json` para verificar a declaração, o executável e a aprovação local atual antes de tentar executar. O comando não abre o cofre nem verifica se ele está desbloqueado. Um resultado `ready` indica que as verificações de aprovação passaram. A execução verifica tudo novamente e ainda pode falhar se o cofre estiver bloqueado ou se o projeto mudar.
 
-Run `sotto task run <task> --env <environment> --json` for the execution outcome. Both commands emit an object with `task`, `environment`, `status`, `reason` and `exit_code`. Check the process status as well. Argument parser errors can occur before a JSON result is available. The child exit code, when available, appears in `exit_code`. Child output is discarded.
+Execute `sotto task run <task> --env <environment> --json` para obter o resultado da execução. Ambos os comandos emitem um objeto com `task`, `environment`, `status`, `reason` e `exit_code`. Verifique também o status do processo. Podem ocorrer erros no analisador de argumentos antes que um resultado JSON esteja disponível. Quando disponível, o código de saída do processo filho aparece em `exit_code`. A saída do processo filho é descartada.
 
-Use `reason` for automated decisions. For example, `approval_required` needs local approval, `environment_not_allowed` means the task declaration disallows that environment, and `locked` means the developer needs to unlock the vault separately.
+Use `reason` para decisões automatizadas. Por exemplo, `approval_required` exige aprovação local, `environment_not_allowed` significa que a declaração da tarefa não permite esse ambiente e `locked` significa que a pessoa desenvolvedora precisa desbloquear o cofre separadamente.
 
-Through MCP, pass the optional boolean `include_reason: true` to `run_task` to receive a `reason` field on a result whose status is `error`. Existing callers can omit the argument and receive the existing result shape. Task execution outcomes such as `failed` and `timed_out` already have distinct status values.
+Pelo MCP, passe o booleano opcional `include_reason: true` para `run_task` para receber o campo `reason` quando o status do resultado for `error`. Os chamadores atuais podem omitir o argumento e continuar recebendo o formato de resultado existente. Resultados de execução de tarefas, como `failed` e `timed_out`, já têm valores de status distintos.
