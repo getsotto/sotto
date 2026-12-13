@@ -20,6 +20,10 @@ msgid "Sotto can expose project-declared tasks to a local coding agent through a
 msgstr "Über einen MCP-Server kann Sotto einem lokalen Coding-Agenten die im Projekt deklarierten Aufgaben bereitstellen. Der Server kommuniziert über die Standardein- und -ausgabe. Der Agent kann Aufgabennamen abfragen und die Ausführung einer freigegebenen Aufgabe anfordern. Er kann weder Befehle und Argumente noch Namen oder Werte von Secrets übergeben. Diese Anleitung beschreibt das aktuelle Verhalten der CLI. Falls ein Befehl fehlt, prüfe mit `sotto --help`, welche Befehle deine installierte Sotto-Version unterstützt."
 
 #: src/AGENT-WORKFLOWS.md
+msgid "Try the [disposable reference project](examples/agent-onboarding/README.md) with synthetic data in a separate OS user or disposable VM before connecting a project with real credentials. Sotto shares OS keychain credentials across data directories within the same credential store. The reusable [Sotto agent skill](skills/sotto-agent-tasks/SKILL.md) guides task discovery and execution."
+msgstr ""
+
+#: src/AGENT-WORKFLOWS.md
 msgid "Security boundary"
 msgstr "Sicherheitsgrenzen"
 
@@ -92,12 +96,60 @@ msgid "Connect an MCP host"
 msgstr "Einen MCP-Host anbinden"
 
 #: src/AGENT-WORKFLOWS.md
-msgid "Configure your local MCP host to launch `sotto mcp` with the Sotto project root as its working directory. MCP hosts use different configuration formats; the relevant process settings are:"
-msgstr "Richte deinen lokalen MCP-Host so ein, dass er `sotto mcp` mit dem Projektstamm als Arbeitsverzeichnis startet. Das Konfigurationsformat hängt vom Host ab. Für den Prozess sind folgende Einstellungen relevant."
+msgid "Check that `sotto task --help` and `sotto mcp --help` work in a terminal. Use the absolute path to the Sotto binary, the absolute project root and local stdio. The server must run on the machine that holds the Sotto store. When testing the disposable example, give the server the same absolute `SOTTO_DATA_DIR` as the setup terminal. With a normal default store, omit the `SOTTO_DATA_DIR` override."
+msgstr ""
 
 #: src/AGENT-WORKFLOWS.md
-msgid "Start the host from the project where `sotto.tasks.toml` lives. Run `sotto unlock` separately in a terminal before asking the agent to run a task. The server does not read a password from its MCP input stream. Task discovery works while locked; task execution fails with unlock guidance if the session is locked or expires."
-msgstr "Starte den Host in dem Projekt, das die Datei `sotto.tasks.toml` enthält. Führe `sotto unlock` in einem separaten Terminal aus, bevor du den Agenten um die Ausführung einer Aufgabe bittest. Der Server liest kein Passwort aus seinem MCP-Eingabestrom. Aufgaben lassen sich auch bei gesperrter Sitzung auflisten. Ist die Sitzung gesperrt oder abgelaufen, schlägt die Ausführung fehl und Sotto zeigt an, wie du die Sitzung entsperrst."
+msgid "Keep configuration local and review it before granting host or workspace trust. Host trust and host tool confirmations are separate from Sotto's task approvals. Use ordinary host permission settings and keep passwords, tokens and secret values out of the config."
+msgstr ""
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Codex CLI"
+msgstr ""
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Put this entry in the project’s `.codex/config.toml` after reviewing the project and trusting it in Codex. Replace the three paths with your own. Start or restart Codex in the project root and use `/mcp` to check the connection."
+msgstr ""
+
+#: src/AGENT-WORKFLOWS.md
+msgid "See the [Codex configuration reference](https://developers.openai.com/codex/config-reference) for the stdio fields and the [Codex MCP guide](https://developers.openai.com/codex/mcp) for configuration and discovery."
+msgstr ""
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Claude Code"
+msgstr ""
+
+#: src/AGENT-WORKFLOWS.md
+msgid "From the project root, add a local-scoped server and restart the session there. Local scope uses the project directory as the server's working directory. Use `/mcp` in the session to check the connection."
+msgstr ""
+
+#: src/AGENT-WORKFLOWS.md
+msgid "For the default store, omit the `--env` option and its argument. To remove the demo entry, run `claude mcp remove sotto --scope local` from the demo project. See the [Claude Code MCP guide](https://code.claude.com/docs/en/mcp)."
+msgstr ""
+
+#: src/AGENT-WORKFLOWS.md
+msgid "VS Code"
+msgstr ""
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Open the Sotto project root as a local, single-folder workspace. Add the entry to `.vscode/mcp.json`, replacing the executable and data paths. Use **MCP: List Servers** to start or restart the server and check its status."
+msgstr ""
+
+#: src/AGENT-WORKFLOWS.md
+msgid "For the default store, omit the `env` object. In JSON, escape Windows backslashes as `\\\\`, or use forward slashes in paths. See the [VS Code MCP configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) and [server management guide](https://code.visualstudio.com/docs/agents/run/manage-mcp-servers)."
+msgstr ""
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Check discovery and use the skill"
+msgstr ""
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Ask the agent to list the Sotto tasks. Run `sotto unlock` in a separate terminal with the same local store before requesting an approved task. The server does not read a password from its MCP input stream. Discovery works while locked. Execution fails with unlock guidance if the session is locked or expires."
+msgstr "Bitte den Agenten, die Sotto-Aufgaben aufzulisten. Führe vor dem Start einer freigegebenen Aufgabe `sotto unlock` in einem separaten Terminal mit demselben lokalen Speicher aus. Der Server liest kein Passwort aus dem MCP-Eingabestrom. Die Auflistung funktioniert auch im gesperrten Zustand. Bei gesperrter oder abgelaufener Sitzung schlägt die Ausführung mit einem Hinweis zum Entsperren fehl."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "To use the [skill](skills/sotto-agent-tasks/SKILL.md), copy its directory into `.agents/skills/` at the Codex project root or `.claude/skills/` at the Claude Code project root and start a fresh session. With another host, load `SKILL.md` as task instructions if the host supports that. The skill assumes MCP is already connected. For example, ask it to list the tasks, then ask it to run `check-fixture` in `dev` if you are working through the synthetic example."
+msgstr ""
 
 #: src/AGENT-WORKFLOWS.md
 msgid "Sotto exposes only two tools:"
@@ -156,5 +208,8 @@ msgid "**MCP host cannot find the project or executable:** set the host's workin
 msgstr "**MCP-Host findet das Projekt oder die ausführbare Datei nicht.** Lege den Projektstamm als Arbeitsverzeichnis des Hosts fest. Wenn du nur einen Programmnamen wie `npm` angibst, prüfe, ob der Host ihn über seinen `PATH` findet."
 
 #: src/AGENT-WORKFLOWS.md
-msgid "The CLI and its task runner are supported on the platforms listed for the current Sotto release. The MCP server uses local stdio; this guide does not certify any particular graphical agent host. The process runner terminates the process group on Unix. On Windows, it stops and waits for the direct child; descendant cleanup is not guaranteed."
-msgstr "Die CLI und ihr Aufgabenstarter unterstützen die für die aktuelle Sotto-Version aufgeführten Plattformen. Der MCP-Server kommuniziert lokal über die Standardein- und -ausgabe. Diese Anleitung bestätigt keine Kompatibilität mit bestimmten grafischen Agentenanwendungen. Unter Unix beendet der Aufgabenstarter die Prozessgruppe. Unter Windows beendet er den direkten Kindprozess und wartet auf dessen Ende. Ob auch dessen Nachfolgeprozesse beendet werden, ist nicht garantiert."
+msgid "The CLI and its task runner are supported on the platforms listed for the current Sotto release. The process runner terminates the process group on Unix. On Windows, it stops and waits for the direct child; descendant cleanup is not guaranteed."
+msgstr "Die CLI und der Aufgabenrunner unterstützen die für die aktuelle Sotto-Version angegebenen Plattformen. Unter Unix beendet der Runner die Prozessgruppe. Unter Windows beendet er den direkten Kindprozess und wartet auf dessen Ende. Weitere Nachkommen können weiterlaufen."
+
+#~ msgid "Configure your local MCP host to launch `sotto mcp` with the Sotto project root as its working directory. MCP hosts use different configuration formats; the relevant process settings are:"
+#~ msgstr "Richte deinen lokalen MCP-Host so ein, dass er `sotto mcp` mit dem Projektstamm als Arbeitsverzeichnis startet. Das Konfigurationsformat hängt vom Host ab. Für den Prozess sind folgende Einstellungen relevant."
