@@ -224,6 +224,27 @@ fn setup_errors_leave_stdout_and_local_state_untouched() {
 }
 
 #[test]
+fn setup_rejects_an_existing_file_outside_the_project() {
+    let scratch = tempdir().unwrap();
+    let root = scratch.path().join("project");
+    fs::create_dir(&root).unwrap();
+    write_project(&root);
+    let file = scratch.path().join("data");
+    fs::write(&file, "unchanged").unwrap();
+    for host in ["codex", "claude", "vscode"] {
+        let output = setup(&root)
+            .arg(host)
+            .env("SOTTO_DATA_DIR", &file)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("must name a directory"));
+    }
+    assert_eq!(fs::read_to_string(file).unwrap(), "unchanged");
+}
+
+#[test]
 fn setup_help_describes_how_to_apply_each_output() {
     let scratch = tempdir().unwrap();
     let output = setup(scratch.path()).arg("--help").output().unwrap();
