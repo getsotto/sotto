@@ -135,6 +135,16 @@ fn stdio_mcp_lists_only_strict_task_tools_and_never_spawns_without_approval() {
             "tools/call",
             json!({"name":"run_task","arguments":{"task":"danger","environment":"prod"}}),
         ),
+        request(
+            7,
+            "tools/call",
+            json!({"name":"run_task","arguments":{"task":"danger","environment":"prod","include_reason":true}}),
+        ),
+        request(
+            8,
+            "tools/call",
+            json!({"name":"run_task","arguments":{"task":"danger","environment":"dev","include_reason":false}}),
+        ),
     ];
     input.push(String::new());
     let output = run_stdio_mcp(&project, &data, &input.join("\n"));
@@ -201,6 +211,29 @@ fn stdio_mcp_lists_only_strict_task_tools_and_never_spawns_without_approval() {
         .as_str()
         .unwrap()
         .contains("does not allow environment"));
+    assert_eq!(
+        run_schema["inputSchema"]["properties"]["include_reason"]["type"],
+        "boolean"
+    );
+    assert_eq!(
+        run_schema["outputSchema"]["properties"]["reason"]["type"],
+        "string"
+    );
+    let typed_denial = &by_id(7)["result"];
+    assert_eq!(typed_denial["isError"], true);
+    assert_eq!(
+        typed_denial["structuredContent"]["reason"],
+        "environment_not_allowed"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(typed_denial["content"][0]["text"].as_str().unwrap())
+            .unwrap(),
+        typed_denial["structuredContent"]
+    );
+    assert!(by_id(6)["result"]["structuredContent"]
+        .get("reason")
+        .is_none());
+    assert_eq!(by_id(5)["result"], by_id(8)["result"]);
     assert!(!marker.exists(), "an unapproved task must not spawn");
     assert!(!stdout.contains("parent-token-canary"));
     assert!(!stdout.contains("parent-password-canary"));
