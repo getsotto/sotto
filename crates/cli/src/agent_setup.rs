@@ -70,7 +70,9 @@ fn print_setup(host: Host, root: &Path) -> Result<()> {
         crate::ensure_approval_data_dir_outside_project(dir, &canonical_root)?;
         match std::fs::metadata(dir) {
             Ok(metadata) if !metadata.is_dir() => {
-                return Err(Error::Input(format!("{DATA_DIR_ENV} must name a directory")));
+                return Err(Error::Input(format!(
+                    "{DATA_DIR_ENV} must name a directory"
+                )));
             }
             Ok(_) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
