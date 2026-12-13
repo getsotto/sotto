@@ -129,14 +129,14 @@ For the default store, omit the `env` object. In JSON, escape Windows backslashe
 
 ### Check discovery and use the skill
 
-Ask the agent to list the Sotto tasks. Run `sotto unlock` in a separate terminal with the same local store before requesting an approved task. The server does not read a password from its MCP input stream. Discovery works while locked. Execution fails with unlock guidance if the session is locked or expires.
+Bitte den Agenten, die Sotto-Aufgaben aufzulisten. Führe vor dem Start einer freigegebenen Aufgabe `sotto unlock` in einem separaten Terminal mit demselben lokalen Speicher aus. Der Server liest kein Passwort aus dem MCP-Eingabestrom. Die Auflistung funktioniert auch im gesperrten Zustand. Bei gesperrter oder abgelaufener Sitzung schlägt die Ausführung mit einem Hinweis zum Entsperren fehl.
 
 To use the [skill](skills/sotto-agent-tasks/SKILL.md), copy its directory into `.agents/skills/` at the Codex project root or `.claude/skills/` at the Claude Code project root and start a fresh session. With another host, load `SKILL.md` as task instructions if the host supports that. The skill assumes MCP is already connected. For example, ask it to list the tasks, then ask it to run `check-fixture` in `dev` if you are working through the synthetic example.
 
 Sotto stellt zwei Werkzeuge bereit.
 
 - `list_tasks` liefert die Namen und Beschreibungen der deklarierten Aufgaben sowie die zulässigen Umgebungen. Das Werkzeug gibt weder den Freigabestatus noch Namen oder Werte von Secrets preis.
-- `run_task` accepts a declared `task` and an allowed `environment`. It accepts no command, arguments or secret values. A successful response contains `task`, `environment`, `status`, `exit_code` and a Sotto-generated `summary`; child output is discarded. If the tool schema lists the optional boolean `include_reason`, pass `true` to receive a stable `reason` code with `status: "error"`. For example, `approval_required` and `environment_not_allowed` distinguish a missing approval from a disallowed environment. Omitting the option preserves the default result fields.
+- `run_task` erwartet eine deklarierte Aufgabe (`task`) und eine zulässige Umgebung (`environment`). Befehle, Argumente und Secret-Werte lassen sich nicht übergeben. Bei Erfolg enthält die Antwort die Felder `task`, `environment`, `status`, `exit_code` sowie eine von Sotto erstellte Zusammenfassung im Feld `summary`. Die Ausgabe des Kindprozesses wird verworfen. Wenn das Schema das optionale boolesche Feld `include_reason` enthält, setze es auf `true`, um bei `status: "error"` einen stabilen Code in `reason` zu erhalten. So unterscheidest du eine fehlende Freigabe (`approval_required`) von einer unzulässigen Umgebung (`environment_not_allowed`). Ohne diese Option bleiben die Antwortfelder unverändert.
 
 Für MCP-Protokollnachrichten verwendet der Server die Standardein- und -ausgabe. Starte ihn nicht über ein Programm, das eigene Meldungen auf die Standardausgabe schreibt. Zum Beenden drückst du Strg+C oder stoppst den Host. Sotto bricht laufende Aufgaben ab und wartet auf deren Ende, bevor es sich beendet.
 
@@ -152,4 +152,4 @@ Für MCP-Protokollnachrichten verwendet der Server die Standardein- und -ausgabe
 - **Zeitlimit überschritten.** Das Zeitlimit beträgt standardmäßig 600 Sekunden und lässt sich auf bis zu 3600 Sekunden erhöhen. Benötigt die Aufgabe ein anderes Limit, passe `timeout_seconds` in der Deklaration an. Prüfe die Änderung und gib die Aufgabe erneut frei.
 - **MCP-Host findet das Projekt oder die ausführbare Datei nicht.** Lege den Projektstamm als Arbeitsverzeichnis des Hosts fest. Wenn du nur einen Programmnamen wie `npm` angibst, prüfe, ob der Host ihn über seinen `PATH` findet.
 
-The CLI and its task runner are supported on the platforms listed for the current Sotto release. The process runner terminates the process group on Unix. On Windows, it stops and waits for the direct child; descendant cleanup is not guaranteed.
+Die CLI und der Aufgabenrunner unterstützen die für die aktuelle Sotto-Version angegebenen Plattformen. Unter Unix beendet der Runner die Prozessgruppe. Unter Windows beendet er den direkten Kindprozess und wartet auf dessen Ende. Weitere Nachkommen können weiterlaufen.

@@ -129,14 +129,14 @@ For the default store, omit the `env` object. In JSON, escape Windows backslashe
 
 ### Check discovery and use the skill
 
-Ask the agent to list the Sotto tasks. Run `sotto unlock` in a separate terminal with the same local store before requesting an approved task. The server does not read a password from its MCP input stream. Discovery works while locked. Execution fails with unlock guidance if the session is locked or expires.
+Peça ao agente que liste as tarefas do Sotto. Antes de solicitar uma tarefa aprovada, execute `sotto unlock` em outro terminal com o mesmo armazenamento local. O servidor não lê senhas do fluxo de entrada do MCP. É possível listar tarefas com a sessão bloqueada. Se a sessão estiver bloqueada ou expirada, a execução falhará com instruções para desbloqueá-la.
 
 To use the [skill](skills/sotto-agent-tasks/SKILL.md), copy its directory into `.agents/skills/` at the Codex project root or `.claude/skills/` at the Claude Code project root and start a fresh session. With another host, load `SKILL.md` as task instructions if the host supports that. The skill assumes MCP is already connected. For example, ask it to list the tasks, then ask it to run `check-fixture` in `dev` if you are working through the synthetic example.
 
 O Sotto oferece duas ferramentas.
 
 - `list_tasks` retorna os nomes, as descrições e os ambientes permitidos das tarefas declaradas. A ferramenta não revela o status das aprovações nem os nomes ou valores dos segredos.
-- `run_task` accepts a declared `task` and an allowed `environment`. It accepts no command, arguments or secret values. A successful response contains `task`, `environment`, `status`, `exit_code` and a Sotto-generated `summary`; child output is discarded. If the tool schema lists the optional boolean `include_reason`, pass `true` to receive a stable `reason` code with `status: "error"`. For example, `approval_required` and `environment_not_allowed` distinguish a missing approval from a disallowed environment. Omitting the option preserves the default result fields.
+- `run_task` aceita uma tarefa declarada (`task`) e um ambiente permitido (`environment`). Não aceita comandos, argumentos nem valores de segredos. Em caso de sucesso, a resposta contém `task`, `environment`, `status`, `exit_code` e um resumo gerado pelo Sotto no campo `summary`. A saída do processo filho é descartada. Se o esquema incluir o booleano opcional `include_reason`, passe `true` para receber um código estável em `reason` quando houver `status: "error"`. Assim você distingue uma aprovação ausente (`approval_required`) de um ambiente não permitido (`environment_not_allowed`). Se omitir a opção, os campos da resposta permanecem iguais.
 
 O servidor usa a entrada e a saída padrão para as mensagens do protocolo MCP. Evite iniciá-lo por meio de um programa que escreva suas próprias mensagens na saída padrão. Para encerrar o servidor, pressione Ctrl+C ou pare o host. O Sotto cancela as tarefas em andamento e aguarda o encerramento delas antes de sair.
 
@@ -152,4 +152,4 @@ O servidor usa a entrada e a saída padrão para as mensagens do protocolo MCP. 
 - **A tarefa excedeu o tempo limite.** O limite padrão é de 600 segundos e o máximo é de 3600 segundos. Se a tarefa precisar de outro limite, ajuste `timeout_seconds` na declaração. Revise a alteração e aprove a tarefa novamente.
 - **O host MCP não encontra o projeto ou o executável.** Defina a raiz do projeto como diretório de trabalho do host. Se você indicar apenas o nome do executável, por exemplo `npm`, confira se o host consegue encontrá-lo usando o próprio `PATH`.
 
-The CLI and its task runner are supported on the platforms listed for the current Sotto release. The process runner terminates the process group on Unix. On Windows, it stops and waits for the direct child; descendant cleanup is not guaranteed.
+A CLI e o executor de tarefas são compatíveis com as plataformas indicadas para a versão atual do Sotto. No Unix, o executor encerra o grupo de processos. No Windows, ele interrompe o processo filho direto e aguarda seu término. Outros descendentes podem continuar em execução.
