@@ -11,6 +11,8 @@ data in a separate OS user or disposable VM before connecting a project with rea
 Sotto shares OS keychain credentials across data directories within the same credential store. The reusable
 [Sotto agent skill](skills/sotto-agent-tasks/SKILL.md) guides task discovery and execution.
 
+For text evaluations in an isolated sandbox, see the [local model broker](MODEL-BROKER.md).
+
 ## Security boundary
 
 Task approval is permission to run the current project code with plaintext secrets from one chosen

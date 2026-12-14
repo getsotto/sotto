@@ -43,7 +43,7 @@ pub enum SessionCommand {
     Revoke { id: String },
 }
 
-fn lifetime(value: &str) -> std::result::Result<u64, String> {
+pub(crate) fn lifetime(value: &str) -> std::result::Result<u64, String> {
     let bad = || "expected a lifetime from 1s to 24h, for example 30m".to_owned();
     let (digits, scale) = match value.as_bytes().last() {
         Some(b's') => (&value[..value.len() - 1], 1),
