@@ -129,6 +129,16 @@ impl ApprovalStore {
         Ok(session)
     }
 
+    /// Return live scope for a pinned MCP server. Inspection remains available after expiry.
+    pub fn active_session(&self, project: &str, root: &str, id: &str) -> Result<AgentSession> {
+        let session = self.inspect_session(project, root, id)?;
+        if session.revoked || session.runs >= session.max_runs || session.expires_at_ms <= now_ms()?
+        {
+            return Err(unavailable());
+        }
+        Ok(session)
+    }
+
     pub fn revoke_session(&self, project: &str, root: &str, id: &str) -> Result<()> {
         initialise_schema(&self.connection)?;
         let updated = self.connection.execute(

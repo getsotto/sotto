@@ -148,3 +148,16 @@ They do not stop an authorised launch or shorten a task’s own timeout.
 This is a local limit on participating callers. An unrestricted shell can
 omit the option or use other commands. There is no network sandbox or
 delegation mechanism. Names and session metadata are local plaintext.
+
+### Pin a local MCP server
+
+Start `sotto mcp --session <id>` from the checkout where the developer created
+the execution session. Pass the ID in the host's server arguments. Neither
+`list_tasks` nor `run_task` accepts a session override. The pinned server
+only lists unchanged tasks in the selected environment. Approval and vault
+unlock still apply when running them.
+
+The CLI and all servers using that ID share its launch budget. If the ID is
+expired, revoked, exhausted or belongs to a different checkout, stop and ask
+the developer to inspect it. Restart the server with an authorised replacement
+ID when needed. Never silently switch to an unrestricted server.
