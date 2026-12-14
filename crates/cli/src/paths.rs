@@ -43,7 +43,7 @@ fn resolve_data_dir(
 }
 
 #[cfg(target_os = "macos")]
-fn platform_data_dir() -> Option<PathBuf> {
+pub(crate) fn platform_data_dir() -> Option<PathBuf> {
     macos_data_dir(std::env::var_os("HOME"))
 }
 
@@ -53,7 +53,7 @@ fn macos_data_dir(home: Option<OsString>) -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "windows")]
-fn platform_data_dir() -> Option<PathBuf> {
+pub(crate) fn platform_data_dir() -> Option<PathBuf> {
     windows_data_dir(std::env::var_os("APPDATA"))
 }
 
@@ -63,7 +63,7 @@ fn windows_data_dir(appdata: Option<OsString>) -> Option<PathBuf> {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn platform_data_dir() -> Option<PathBuf> {
+pub(crate) fn platform_data_dir() -> Option<PathBuf> {
     xdg_data_dir(std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME"))
 }
 
