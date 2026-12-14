@@ -4,10 +4,13 @@
 //! through the normal Sotto command layer, and never returns or logs child output.
 
 use std::ffi::OsString;
-use std::future::Future;
+use std::future::{poll_fn, Future};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::process::Stdio;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use tokio::io::AsyncReadExt;
@@ -529,15 +532,45 @@ fn monitor(
     cancellation: watch::Receiver<bool>,
     start: tokio::time::Instant,
 ) -> impl Future<Output = Result<TaskRunOutcome>> + Send + 'static {
-    // Start monitoring now, and keep the JoinSet in the returned future so dropping it
-    // aborts monitoring and drops the child guard.
+    let monitor = MonitorGuard(Arc::new(Mutex::new(Some(Box::pin(monitor_child(
+        prepared,
+        started,
+        cancellation,
+        start,
+    ))))));
+    let task_monitor = monitor.clone();
     let mut tasks = tokio::task::JoinSet::new();
-    tasks.spawn(monitor_child(prepared, started, cancellation, start));
+    tasks.spawn(poll_fn(move |cx| task_monitor.poll(cx)));
     async move {
+        // The caller can stop polling the runtime immediately after dropping this future.
+        // Its guard drops the child synchronously. The task's guard covers runtime shutdown.
+        let _monitor = monitor;
         match tasks.join_next().await {
-            Some(Ok(outcome)) => outcome,
+            Some(Ok(Some(outcome))) => outcome,
             _ => Err(Error::Io("task monitor stopped unexpectedly".into())),
         }
+    }
+}
+
+type ChildMonitor = Pin<Box<dyn Future<Output = Result<TaskRunOutcome>> + Send>>;
+
+#[derive(Clone)]
+struct MonitorGuard(Arc<Mutex<Option<ChildMonitor>>>);
+
+impl MonitorGuard {
+    fn poll(&self, cx: &mut Context<'_>) -> Poll<Option<Result<TaskRunOutcome>>> {
+        let mut monitor = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match monitor.as_mut() {
+            Some(future) => future.as_mut().poll(cx).map(Some),
+            None => Poll::Ready(None),
+        }
+    }
+}
+
+impl Drop for MonitorGuard {
+    fn drop(&mut self) {
+        let monitor = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        drop(monitor);
     }
 }
 
@@ -1191,8 +1224,19 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
-    async fn dropping_the_runner_future_terminates_the_process_group() {
+    #[test]
+    fn dropping_the_runner_future_terminates_the_process_group_without_polling_the_runtime() {
+        assert_monitor_cleans_up_process_group(false);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn runtime_shutdown_terminates_the_process_group_with_the_future_still_held() {
+        assert_monitor_cleans_up_process_group(true);
+    }
+
+    #[cfg(unix)]
+    fn assert_monitor_cleans_up_process_group(shutdown_runtime: bool) {
         let root = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
         let (store, keychain, config, approvals) = fixture(root.path(), data.path());
@@ -1204,34 +1248,44 @@ mod tests {
         let app = App::new(&store, &keychain);
         let (_cancel, receiver) = watch::channel(false);
 
-        let run =
-            run_approved_task(&app, &approvals, root.path(), "verify", "dev", receiver).unwrap();
-        let child_pid = tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                if let Some(pid) = std::fs::read_to_string(&pid_file)
-                    .ok()
-                    .and_then(|pid| pid.trim().parse().ok())
-                {
-                    break nix::unistd::Pid::from_raw(pid);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (run, child_pid) = runtime.block_on(async {
+            let run = run_approved_task(&app, &approvals, root.path(), "verify", "dev", receiver)
+                .unwrap();
+            let child_pid = tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if let Some(pid) = std::fs::read_to_string(&pid_file)
+                        .ok()
+                        .and_then(|pid| pid.trim().parse().ok())
+                    {
+                        break nix::unistd::Pid::from_raw(pid);
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
                 }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("child should report its PID");
-        drop(run);
+            })
+            .await
+            .expect("child should report its PID");
+            (run, child_pid)
+        });
+        if shutdown_runtime {
+            drop(runtime);
+        } else {
+            drop(run);
+        }
 
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while nix::sys::signal::kill(child_pid, None) != Err(nix::errno::Errno::ESRCH) {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("dropping the future should terminate and reap the child");
-        tokio::time::sleep(Duration::from_millis(2200)).await;
+        // The other owner stays alive here without polling.
+        std::thread::sleep(Duration::from_millis(2200));
         assert!(
             !marker.exists(),
             "a descendant survived the process group kill"
+        );
+        assert_eq!(
+            nix::sys::signal::kill(child_pid, None),
+            Err(nix::errno::Errno::ESRCH),
+            "cleanup should terminate and reap the child"
         );
     }
 
