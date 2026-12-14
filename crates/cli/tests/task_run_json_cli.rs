@@ -22,6 +22,7 @@ const FIXTURE: (&str, &[&str], &str) = (
     &["task-fixture.sh"],
     r#"
 [ "$SOTTO_TASK_JSON_FIXTURE" = synthetic-task-json-value ] || exit 99
+[ -z "$PARENT_CANARY" ] || exit 98
 printf 'child stdout: %s\n' "$SOTTO_TASK_JSON_FIXTURE"
 printf 'child stderr: %s\n' "$SOTTO_TASK_JSON_FIXTURE" >&2
 read -r code < fixture-exit-code || exit 99
@@ -36,6 +37,7 @@ const FIXTURE: (&str, &[&str], &str) = (
     &["/d", "/c", "task-fixture.cmd"],
     "@echo off\r\n\
      if not \"%SOTTO_TASK_JSON_FIXTURE%\"==\"synthetic-task-json-value\" exit /b 99\r\n\
+     if defined PARENT_CANARY exit /b 98\r\n\
      echo child stdout: %SOTTO_TASK_JSON_FIXTURE%\r\n\
      echo child stderr: %SOTTO_TASK_JSON_FIXTURE% 1>&2\r\n\
      set /p code=<fixture-exit-code\r\n\
@@ -126,7 +128,7 @@ fn approved_task_run_json_reports_child_outcomes_without_leaking_output() {
     fs::write(
         project.join("sotto.tasks.toml"),
         format!(
-            r#"version = 1
+            r#"version = 2
 
 [[task]]
 name = "{TASK}"
@@ -135,6 +137,9 @@ executable = {executable:?}
 args = {args:?}
 environments = ["dev"]
 timeout_seconds = 10
+
+[task.permissions]
+secrets = ["SOTTO_TASK_JSON_FIXTURE"]
 "#,
         ),
     )
@@ -171,6 +176,7 @@ timeout_seconds = 10
             .args(["task", "run", TASK, "--env", "dev", "--json"])
             .current_dir(&project)
             .env("SOTTO_DATA_DIR", &data)
+            .env("PARENT_CANARY", "must-not-inherit")
             .env_remove("SOTTO_TASK_JSON_FIXTURE")
             .output()
             .unwrap();
