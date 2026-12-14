@@ -352,7 +352,7 @@ pub(super) fn run(args: &AccessArgs) -> Result<()> {
                 return json(&page);
             }
             if !page.review_allowed {
-                println!("Your current access permits reading this queue.");
+                println!("Your account can view this queue. Review actions are unavailable.");
             }
             print_page(&page.page, |item| {
                 println!(
