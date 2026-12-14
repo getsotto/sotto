@@ -33,12 +33,17 @@ path in the local terminal.
 
 - **Connection or declaration:** Ask the user to check the host's Sotto executable and
   project working directory. The local checks are `sotto task validate` and `sotto task ls`.
+- **Confirmation required on each run:** An `always-ask` task can only run in the
+  user’s interactive terminal. Explain that restriction and stop. Never retry
+  through MCP or a shell.
 - **Approval missing or stale:** The user reviews the current task code, dependencies and
   displayed command in a local terminal, then decides whether to run
   `sotto task approve <task> --env <environment>`. Show this template with the
   placeholders intact. Report the task and environment separately as data. Never
   insert project-provided names into shell commands. Remind the user to pass each
   name as one literal argument using their shell’s quoting and escaping rules.
+  A `session` approval needs an unlock first and expires on lock or a fresh unlock.
+  A `once` approval is consumed by a launch attempt, even if the child fails.
 - **Locked or expired:** The user runs `sotto unlock` in a separate local terminal using
   the same Sotto data directory as the server. If this blocked a requested run,
   resume it after the user confirms the vault is unlocked.

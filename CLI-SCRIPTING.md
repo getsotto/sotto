@@ -104,8 +104,7 @@ task name. Each item contains `name`, `description` and `environments`. Discover
 works without opening the vault or approval store.
 
 Run `sotto task check <task> --env <environment> --json` to check the declaration,
-executable and current local approval before attempting execution. It does not open
-the vault or inspect unlock state. A `ready` result means the approval checks passed.
+executable and current local approval before attempting execution. It never opens the vault or consumes an approval. Only `session` approvals require reading the current unlock identifier. A `ready` result means the approval checks passed.
 Execution rechecks them and can still fail if the vault is locked or the project
 changes.
 

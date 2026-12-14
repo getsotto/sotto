@@ -57,6 +57,10 @@ O array JSON é ordenado por nome da tarefa. Cada item contém `name`, `descript
 
 ## Aprove e execute tarefas pela CLI
 
+Na versão 2, defina `approval` em `[task.permissions]`. O padrão `persistent` mantém o comportamento da versão 1. Com `once`, as verificações e falhas ao preparar segredos preservam a aprovação. Uma única execução a consome antes da inicialização, mesmo que o processo não inicie. Com `session`, desbloqueie antes de aprovar. Bloqueio, expiração ou novo desbloqueio invalidam a aprovação. Registros expirados podem continuar visíveis.
+
+Com `always-ask`, execute a tarefa em um terminal interativo com `sotto task run` sem `--json`. Revise o comando a cada execução. Esse modo não armazena aprovações e bloqueia o MCP e execuções não interativas. O exemplo a seguir vale para os outros modos.
+
 A aprovação é local e interativa. Antes de pedir sua confirmação, o Sotto mostra a identidade do projeto, o caminho do executável encontrado, cada argumento, o diretório de trabalho, o ambiente e o tempo limite. Confira essas informações e leia o aviso de segurança antes de aprovar.
 
 ```sh
