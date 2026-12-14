@@ -8,6 +8,22 @@ Lors de la qualification d’Access, la dernière version publiée de la CLI ét
 
 Le processus de publication produit des paquets pour macOS sur Apple Silicon et Intel, Linux sur x86_64 et ARM64, et Windows sur x86_64. Le [workflow de publication de la CLI](.github/workflows/release.yml) définit la matrice de compilation et de test. La compilation pour une plateforme ne suffit pas à vérifier toutes les interactions avec l’utilisateur ou avec le trousseau de clés du système.
 
+## API HTTP de Sotto
+
+La CLI et l’application web demandent la version majeure 1 au moyen de l’en-tête `Sotto-API-Version: 1`. Les versions de l’API sont indépendantes des numéros de version de Sotto. Les requêtes sans cet en-tête utilisent par défaut la version 1 afin que les clients existants puissent conserver les mêmes URL.
+
+Pour vérifier un déploiement, consultez les en-têtes de la réponse à `GET /server/info`.
+
+```sh
+curl -i -H 'Sotto-API-Version: 1' "$SOTTO_SERVER/server/info"
+```
+
+Les serveurs qui gèrent les versions renvoient `Sotto-API-Version: 1` et incluent `Sotto-API-Version` dans `Vary`. Les serveurs plus anciens peuvent ignorer l’en-tête de la requête et omettre celui de la réponse. Configurez les proxys inverses pour transmettre les deux en-têtes et les caches partagés pour respecter `Vary`.
+
+Seule la valeur `1` est acceptée, une seule fois. Si la valeur est vide, répétée, fournie sous forme de liste séparée par des virgules ou non prise en charge, le serveur répond avec le code HTTP 400 et `X-Sotto-Error-Code: bad_request` avant d’exécuter l’opération. Les clients doivent ignorer les champs inconnus de la réponse. Toute rupture de compatibilité exige une nouvelle version majeure et doit conserver la version 1 par défaut pour les requêtes sans version explicite.
+
+Les contrôles de disponibilité, les routes d’administration, les redirections de connexion et de retour de GitHub, les webhooks des fournisseurs, la télémétrie et Sotto Access ont leurs propres contrats.
+
 ## Sotto Access
 
 La première révision de la branche principale qui inclut le contrat serveur complet en version 1 et la navigation web est `1cce26194223f004f3fec5441ef3bf1669cee1eb`. La version 0.12.0 proposée utilise le même schéma. Les révisions exactes utilisées pour la répétition de la publication figurent ci-dessous.
