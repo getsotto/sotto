@@ -364,21 +364,35 @@ fn write_redirect_file(url: &str) -> std::io::Result<std::path::PathBuf> {
         .collect();
     let path =
         std::env::temp_dir().join(format!("sotto-login-{}-{nonce}.html", std::process::id()));
+    create_redirect_file(&path, |file| {
+        // Escape for the double-quoted attribute; the query separators must survive verbatim.
+        let escaped = url.replace('&', "&amp;").replace('"', "&quot;");
+        write!(
+            file,
+            "<!doctype html><html><head><meta http-equiv=\"refresh\" content=\"0;url={escaped}\">\
+             </head><body><p>Sotto: authorise this login by opening \
+             <a href=\"{escaped}\">this link</a>.</p></body></html>"
+        )?;
+        file.sync_all()
+    })?;
+    Ok(path)
+}
+
+fn create_redirect_file(
+    path: &std::path::Path,
+    prepare: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     options.mode(0o600);
-    let mut file = options.open(&path)?;
-    // Escape for the double-quoted attribute; the query separators must survive verbatim.
-    let escaped = url.replace('&', "&amp;").replace('"', "&quot;");
-    write!(
-        file,
-        "<!doctype html><html><head><meta http-equiv=\"refresh\" content=\"0;url={escaped}\">\
-         </head><body><p>Sotto: authorise this login by opening \
-         <a href=\"{escaped}\">this link</a>.</p></body></html>"
-    )?;
-    file.sync_all()?;
-    Ok(path)
+    let mut file = options.open(path)?;
+    let result = prepare(&mut file);
+    drop(file);
+    if result.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    result
 }
 
 /// Best-effort opener spawn; failure is fine (the URL is printed too).
@@ -694,6 +708,25 @@ mod tests {
             "unexpected error: {err}"
         );
         assert!(start.elapsed() < Duration::from_secs(10), "hung");
+    }
+
+    #[test]
+    fn removes_a_partially_prepared_redirect_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("consent.html");
+        let error = create_redirect_file(&path, |file| {
+            file.write_all(b"partial consent page")?;
+            Err(std::io::ErrorKind::WriteZero.into())
+        })
+        .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::WriteZero);
+        assert!(!path.exists());
+
+        std::fs::write(&path, "pre-existing file").unwrap();
+        let error = create_redirect_file(&path, |_| panic!("must not overwrite an existing file"))
+            .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "pre-existing file");
     }
 
     #[test]
