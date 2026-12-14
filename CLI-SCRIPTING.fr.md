@@ -66,3 +66,17 @@ sotto run -- sh -c 'exit 42'
 ```
 
 Si le lancement réussit, 42 est le code de sortie du programme. Il ne correspond à aucune catégorie d’erreur de Sotto. Un programme peut aussi renvoyer un code entre 1 et 7 pour ses propres raisons. Le nombre seul ne permet pas de savoir si Sotto a échoué avant le lancement ou si le programme a renvoyé ce code. Tenez-en compte lorsque vous traitez les erreurs dans vos scripts de compilation et vos tâches de CI.
+
+## Scriptifier les tâches du projet
+
+Utilisez `sotto task ls --json` pour découvrir les déclarations de tâches. La commande renvoie un tableau trié par nom de tâche. Chaque élément contient `name`, `description` et `environments`. La découverte fonctionne sans ouvrir le coffre-fort ni le magasin des approbations.
+
+Exécutez `sotto task check <task> --env <environment> --json` pour vérifier la déclaration, l’exécutable et l’approbation locale actuelle avant toute tentative d’exécution. La commande n’ouvre pas le coffre-fort et ne consomme aucune approbation. Seul le mode `session` nécessite de lire l’identifiant de session en cours. Un résultat `ready` signifie que les vérifications d’approbation ont réussi. L’exécution les vérifie à nouveau et peut tout de même échouer si le coffre-fort est verrouillé ou si le projet a changé.
+
+Exécutez `sotto task run <task> --env <environment> --json` pour obtenir le résultat de l’exécution. Les deux commandes émettent un objet contenant `task`, `environment`, `status`, `reason` et `exit_code`. Vérifiez également le statut du processus. Des erreurs d’analyse des arguments peuvent survenir avant qu’un résultat JSON soit disponible. Le code de sortie du processus enfant apparaît dans `exit_code`, s’il est disponible. La sortie du processus enfant est ignorée.
+
+Utilisez `reason` pour les décisions automatisées. Pour `approval_required`, vérifiez le mode d’approbation de la tâche. Une tâche en mode `always-ask` exige d’exécuter `sotto task run <task> --env <environment>` dans un terminal local interactif, sans `--json`. `sotto task approve` refuse les tâches en mode `always-ask`. Les autres modes exigent une approbation locale en cours de validité. `environment_not_allowed` signifie que la déclaration de la tâche n’autorise pas cet environnement, et `locked` signifie que la personne chargée du développement doit déverrouiller le coffre-fort séparément.
+
+Pour une requête limitée par `sotto mcp --session <id>`, utilisez le même ID pour le relais vers un terminal interactif. Exécutez `sotto task run <task> --env <environment> --session <id>` dans un terminal local interactif, sans `--json`. N’omettez jamais l’ID. Si le résultat est `approval_unavailable`, vérifiez l’approbation de la tâche et la session avant de réessayer avec le même ID.
+
+Avec MCP, transmettez le booléen facultatif `include_reason: true` à `run_task` pour recevoir un champ `reason` dans un résultat dont le statut est `error`. Les appels existants peuvent omettre cet argument et continuer à recevoir le format de résultat actuel. Les résultats d’exécution tels que `failed` et `timed_out` ont déjà des valeurs de statut distinctes.

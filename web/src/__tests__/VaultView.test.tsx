@@ -15,6 +15,7 @@ vi.mock("../api", () => ({
   createGrant: vi.fn(),
   createShare: vi.fn(),
   fetchEnvironments: vi.fn(),
+  fetchEnvironmentProject: vi.fn(),
   fetchGrantHolders: vi.fn(),
   fetchHistory: vi.fn(),
   fetchMachineTokens: vi.fn(),
@@ -115,6 +116,40 @@ describe("VaultView selection loading", () => {
     expect(alert.querySelector("b")).toBeNull();
     expect(api.createShare).toHaveBeenCalledExactlyOnceWith(new Uint8Array([1]), 1);
     expect(screen.getByRole("textbox", { name: "Alpha" })).toHaveValue("synthetic-value");
+  });
+
+  it("filters loaded projects locally and opens a matching result", async () => {
+    const ordinaryProjects = Array.from({ length: 40 }, (_value, index) => project(`project-${index}`));
+    vi.mocked(api.fetchProjects).mockResolvedValue([
+      ...ordinaryProjects,
+      project("north-ledger"),
+      project("south-ledger"),
+    ]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("ledger-env")]);
+
+    renderVault();
+
+    const filter = await screen.findByRole("searchbox", { name: "Filter projects by name" });
+    fireEvent.change(filter, { target: { value: "LEDGER" } });
+
+    const matches = screen.getAllByRole("button", { name: /ledger/ });
+    expect(matches).toHaveLength(2);
+    expect(matches[0]).toHaveTextContent("north-ledger");
+    expect(matches[1]).toHaveTextContent("south-ledger");
+    expect(screen.queryByRole("button", { name: /project-0/ })).not.toBeInTheDocument();
+    expect(api.fetchProjects).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(matches[0]);
+    expect(await screen.findByRole("button", { name: "ledger-env" })).toBeInTheDocument();
+    expect(api.fetchEnvironments).toHaveBeenCalledWith("north-ledger");
+
+    fireEvent.change(filter, { target: { value: "missing" } });
+    expect(screen.getByText("No projects match this filter.")).toBeInTheDocument();
+
+    fireEvent.change(filter, { target: { value: "" } });
+    expect(screen.getByRole("button", { name: /project-0/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /north-ledger/ })).toBeInTheDocument();
+    expect(api.fetchProjects).toHaveBeenCalledTimes(1);
   });
 
   it("filters loaded secret names locally and clears the query on environment switch", async () => {
@@ -327,6 +362,40 @@ describe("VaultView selection loading", () => {
     await act(async () => secrets.resolve([]));
     expect(screen.queryByText("Opening environment…", { selector: '[role="status"]' })).not.toBeInTheDocument();
     expect(screen.getByText("No secrets in this environment.")).toBeInTheDocument();
+  });
+
+  it("shows a loading status while the selected project's environments load", async () => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValueOnce([environment("env-a")]);
+    const pending = deferred<Environment[]>();
+    vi.mocked(api.fetchEnvironments).mockReturnValueOnce(pending.promise);
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    await screen.findByRole("button", { name: "env-a" });
+
+    const projectB = screen.getByRole("button", { name: /project-b/ });
+    fireEvent.click(projectB);
+
+    expect(screen.getByText("Loading environments…", { selector: '[role="status"]' })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "env-a" })).not.toBeInTheDocument();
+    expect(projectB).toHaveAttribute("aria-busy", "true");
+
+    await act(async () => pending.resolve([environment("env-b")]));
+    expect(await screen.findByRole("button", { name: "env-b" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading environments…", { selector: '[role="status"]' })).not.toBeInTheDocument();
+    expect(projectB).not.toHaveAttribute("aria-busy");
+  });
+
+  it("clears the loading status when the selected project's environments fail", async () => {
+    vi.mocked(api.fetchEnvironments).mockRejectedValueOnce(new Error("projects unavailable"));
+    renderVault();
+
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    expect(screen.getByText("Loading environments…", { selector: '[role="status"]' })).toBeInTheDocument();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("projects unavailable");
+    expect(screen.queryByText("Loading environments…", { selector: '[role="status"]' })).not.toBeInTheDocument();
   });
 
   it("stops when the account has no environment grant", async () => {
@@ -1028,6 +1097,45 @@ describe("VaultView project loading recovery", () => {
     expect(await screen.findByRole("button", { name: /project-recovered/ })).toBeInTheDocument();
     expect(api.fetchProjects).toHaveBeenCalledTimes(2);
   });
+
+  it("retries a failed direct environment lookup without leaving the URL", async () => {
+    vi.resetAllMocks();
+    const linked = { id: "proj-1", encName: new Uint8Array([1]), orgId: "o1" };
+    vi.mocked(api.fetchOrgs).mockResolvedValue([]);
+    vi.mocked(api.fetchProjects).mockResolvedValue([linked]);
+    vi.mocked(api.fetchEnvironmentProject)
+      .mockRejectedValueOnce(new Error("Could not open the environment (503)."))
+      .mockResolvedValueOnce("proj-1");
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("e1")]);
+    vi.mocked(api.fetchMembers).mockResolvedValue([]);
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(new Uint8Array([7]));
+    vi.mocked(api.fetchSecrets).mockResolvedValue([]);
+    vi.mocked(vault.decryptProjectName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.decryptEnvName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.openEnvGrant).mockReturnValue(new Uint8Array([8]));
+
+    render(
+      <VaultView
+        master={new Uint8Array(32)}
+        encPrivateKeys={new Uint8Array([9])}
+        onLogout={vi.fn()}
+        destination={{ kind: "environment", orgId: "o1", envId: "e1" }}
+      />,
+    );
+
+    expect(await screen.findByRole("heading", { name: "Requested environment" })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not open the environment (503).");
+    expect(api.fetchEnvironmentProject).toHaveBeenCalledExactlyOnceWith("o1", "e1");
+    expect(screen.getByRole("link", { name: "Back to vault" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByText("proj-1 / e1")).toBeInTheDocument();
+    expect(await screen.findByText("No secrets in this environment.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(api.fetchEnvironmentProject).toHaveBeenCalledTimes(2);
+    expect(api.fetchEnvironmentProject).toHaveBeenNthCalledWith(2, "o1", "e1");
+  });
 });
 
 
@@ -1065,7 +1173,8 @@ describe("VaultView navigation ordering", () => {
       "project-bpersonal",
     ]);
     fireEvent.click(screen.getByRole("button", { name: /project-a/ }));
-    const environments = await screen.findByRole("heading", { name: "Environments" });
+    await screen.findByRole("button", { name: "env-a" });
+    const environments = screen.getByRole("heading", { name: "Environments" });
     expect([...environments.parentElement!.querySelectorAll("button")].map((button) => button.textContent))
       .toEqual(["env-a", "env-b"]);
   });
@@ -1569,5 +1678,19 @@ describe("VaultView empty states", () => {
     expect(
       await screen.findByText("No environments are available in this project."),
     ).toBeInTheDocument();
+  });
+
+  it("keeps the Cloud billing and recovery link available with no projects or organisations", async () => {
+    vi.resetAllMocks();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([]);
+    vi.mocked(api.fetchProjects).mockResolvedValue([]);
+    renderVault();
+
+    expect(
+      await screen.findByText(/No synced projects are available for this account/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Manage Cloud billing and recovery" }),
+    ).toHaveAttribute("href", "/cloud");
   });
 });
