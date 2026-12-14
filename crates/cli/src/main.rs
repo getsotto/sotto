@@ -34,6 +34,7 @@ use sotto_cli::store::Store;
 use sotto_cli::tui;
 use sotto_cli::vault::Vault;
 
+mod agent_session_cli;
 mod agent_setup;
 
 /// How long an unlocked session lasts before the master password is needed again.
@@ -199,11 +200,16 @@ changes."#)]
     Lock,
     /// Manage project-declared tasks for local agent workflows.
     #[command(
-        after_help = "Examples:\n  sotto task validate\n  sotto task approve test --env dev\n  sotto task approvals\n  sotto task run test --env dev\n  sotto task revoke test --env dev\n\nTask approval requires a local interactive terminal. Running a task requires a current approval and an unlocked Sotto session. Approved project code receives plaintext secrets from the selected environment; Sotto is not a sandbox."
+        after_help = "Examples:\n  sotto task show build-docs\n  sotto task validate\n  sotto task approve test --env dev\n  sotto task approvals\n  sotto task run test --env dev\n  sotto task revoke test --env dev\n\nTask approval requires a local interactive terminal. Running a task requires a current approval and an unlocked Sotto session. Approved project code receives plaintext secrets from the selected environment; Sotto is not a sandbox."
     )]
     Task {
         #[command(subcommand)]
         command: TaskCommand,
+    },
+    /// Manage local execution limits for approved tasks in this checkout.
+    Session {
+        #[command(subcommand)]
+        command: agent_session_cli::SessionCommand,
     },
     /// Set up and check local agent workflows.
     Agent {
@@ -214,7 +220,11 @@ changes."#)]
     #[command(
         after_help = "The server uses stdin/stdout for MCP messages. Configure your MCP host to launch `sotto mcp` from the project directory. Run `sotto unlock` separately before calling run_task."
     )]
-    Mcp,
+    Mcp {
+        /// Pin every tool request to this local execution session.
+        #[arg(long)]
+        session: Option<String>,
+    },
     /// Show identity, session, and project status.
     Status {
         /// Output as a JSON object.
@@ -424,6 +434,8 @@ enum TaskCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Show one declared task's executable, arguments, working directory and timeout.
+    Show { name: String },
     /// Validate `sotto.tasks.toml` without opening the local secret store.
     Validate,
     /// Approve one declared task for one environment after reviewing its full command.
@@ -460,6 +472,9 @@ or resolved executable can make an old approval unusable."#)]
     /// Run one locally approved task with the selected Sotto environment.
     Run {
         name: String,
+        /// Restrict this request to a named execution session ID.
+        #[arg(long)]
+        session: Option<String>,
         /// Output the task outcome and stable reason code as JSON.
         #[arg(long)]
         json: bool,
@@ -470,6 +485,9 @@ or resolved executable can make an old approval unusable."#)]
     )]
     Check {
         name: String,
+        /// Restrict this request to a named execution session ID.
+        #[arg(long)]
+        session: Option<String>,
         /// Output the approval check and stable reason code as JSON.
         #[arg(long)]
         json: bool,
@@ -672,6 +690,10 @@ fn run() -> Result<()> {
         return print_data_dir(&sotto_cli::paths::data_dir()?);
     }
 
+    if let Some(Command::Session { command }) = &cli.command {
+        return agent_session_cli::run(command, cli.env.as_deref());
+    }
+
     if let Some(Command::Agent { command }) = &cli.command {
         return agent_setup::run(command);
     }
@@ -703,6 +725,18 @@ fn run() -> Result<()> {
                     println!("{}: {}", task.name(), task.description());
                     println!("  environments: {}", task.environments().join(", "));
                 }
+                return Ok(());
+            }
+            TaskCommand::Show { name } => {
+                let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
+                let (project_root, manifest) =
+                    sotto_cli::agent_tasks::TaskManifest::discover(&cwd)?;
+                let task = manifest
+                    .tasks()
+                    .iter()
+                    .find(|task| task.name() == name)
+                    .ok_or_else(|| Error::NotFound(format!("agent task `{name}`")))?;
+                print_task_declaration(task, &project_root);
                 return Ok(());
             }
             TaskCommand::Validate => {
@@ -742,11 +776,19 @@ fn run() -> Result<()> {
                 })?;
                 return revoke_task_approval(name, environment);
             }
-            TaskCommand::Check { name, json } => {
-                return check_task_cli(name, cli.env.as_deref(), *json);
+            TaskCommand::Check {
+                name,
+                json,
+                session,
+            } => {
+                return check_task_cli(name, cli.env.as_deref(), *json, session.clone());
             }
-            TaskCommand::Run { name, json: true } => {
-                return run_task_json(name, cli.env.as_deref());
+            TaskCommand::Run {
+                name,
+                json: true,
+                session,
+            } => {
+                return run_task_json(name, cli.env.as_deref(), session.clone());
             }
             TaskCommand::Run { json: false, .. } => {
                 cli.env.as_deref().ok_or_else(|| {
@@ -755,7 +797,7 @@ fn run() -> Result<()> {
                     )
                 })?;
             }
-            TaskCommand::Ls { .. } | TaskCommand::Validate => {}
+            TaskCommand::Ls { .. } | TaskCommand::Show { .. } | TaskCommand::Validate => {}
         }
     }
 
@@ -825,8 +867,8 @@ fn run() -> Result<()> {
         std::process::exit(2);
     }
 
-    if matches!(&cli.command, Some(Command::Mcp)) {
-        return run_mcp_server();
+    if let Some(Command::Mcp { session }) = &cli.command {
+        return run_mcp_server(session.as_deref());
     }
 
     if let Some(Command::Check(args)) = &cli.command {
@@ -1007,6 +1049,7 @@ fn run() -> Result<()> {
         }
         Command::Task { command } => match command {
             TaskCommand::Ls { .. }
+            | TaskCommand::Show { .. }
             | TaskCommand::Validate
             | TaskCommand::Approve { .. }
             | TaskCommand::Approvals { .. }
@@ -1016,10 +1059,15 @@ fn run() -> Result<()> {
             | TaskCommand::Run { json: true, .. } => {
                 unreachable!("task commands are handled before store init")
             }
-            TaskCommand::Run { name, json: false } => run_approved_task_cli(
+            TaskCommand::Run {
+                name,
+                json: false,
+                session,
+            } => run_approved_task_cli(
                 &app,
                 &cwd,
                 &name,
+                session,
                 cli.env.as_deref().ok_or_else(|| {
                     Error::MissingArgument(
                         "missing required option --env <ENVIRONMENT> for task execution".into(),
@@ -1027,8 +1075,9 @@ fn run() -> Result<()> {
                 })?,
             ),
         },
+        Command::Session { .. } => unreachable!("sessions run before store init"),
         Command::Agent { .. } => unreachable!("agent setup runs before store init"),
-        Command::Mcp => Err(Error::Input(
+        Command::Mcp { .. } => Err(Error::Input(
             "MCP server must start before local command setup".into(),
         )),
         Command::Status { json } => status(&app, &cwd, json, &theme),
@@ -1238,11 +1287,20 @@ fn print_data_dir(dir: &Path) -> Result<()> {
         .map_err(|error| Error::Io(error.to_string()))
 }
 
-fn run_approved_task_cli(app: &App, cwd: &Path, task_name: &str, environment: &str) -> Result<()> {
+fn run_approved_task_cli(
+    app: &App,
+    cwd: &Path,
+    task_name: &str,
+    session: Option<String>,
+    environment: &str,
+) -> Result<()> {
     let (_, discovered_root) = Config::discover(cwd)?;
     let project_root = std::fs::canonicalize(&discovered_root)
         .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
-    let approvals = open_task_approval_store(&project_root)?;
+    let mut approvals = open_task_approval_store(&project_root)?;
+    if let Some(id) = session {
+        approvals = approvals.with_agent_session(id);
+    }
     let (runtime, receiver) = task_runtime()?;
     let _guard = runtime.enter();
     let run = agent_runner::run_with_confirmation(
@@ -1280,6 +1338,7 @@ fn task_runtime() -> Result<(tokio::runtime::Runtime, tokio::sync::watch::Receiv
 }
 
 fn task_preflight_context(
+    session: Option<String>,
     environment: Option<&str>,
 ) -> std::result::Result<(&str, PathBuf, ApprovalStore), TaskRunFailure> {
     let environment = environment
@@ -1301,11 +1360,20 @@ fn task_preflight_context(
         reason: TaskRunReason::ApprovalUnavailable,
         error,
     })?;
+    let approvals = match session {
+        Some(id) => approvals.with_agent_session(id),
+        None => approvals,
+    };
     Ok((environment, cwd, approvals))
 }
 
-fn check_task_cli(name: &str, environment: Option<&str>, json: bool) -> Result<()> {
-    let checked = task_preflight_context(environment).and_then(|(env, cwd, approvals)| {
+fn check_task_cli(
+    name: &str,
+    environment: Option<&str>,
+    json: bool,
+    session: Option<String>,
+) -> Result<()> {
+    let checked = task_preflight_context(session, environment).and_then(|(env, cwd, approvals)| {
         agent_runner::preflight(&approvals, &cwd, name, env)?;
         Ok(env)
     });
@@ -1330,8 +1398,8 @@ fn check_task_cli(name: &str, environment: Option<&str>, json: bool) -> Result<(
     }
 }
 
-fn run_task_json(name: &str, environment: Option<&str>) -> Result<()> {
-    let (env, cwd, approvals) = match task_preflight_context(environment) {
+fn run_task_json(name: &str, environment: Option<&str>, session: Option<String>) -> Result<()> {
+    let (env, cwd, approvals) = match task_preflight_context(session, environment) {
         Ok(context) => context,
         Err(failure) => {
             print_task_result(
@@ -1410,15 +1478,20 @@ fn print_task_result(
     Ok(())
 }
 
-fn run_mcp_server() -> Result<()> {
+fn run_mcp_server(session: Option<&str>) -> Result<()> {
     let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
-    let (_, discovered_root) = Config::discover(&cwd)?;
+    let (config, discovered_root) = Config::discover(&cwd)?;
     let project_root = std::fs::canonicalize(&discovered_root)
         .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
     // Fail startup before creating local Sotto state if the project's task declaration is
     // missing or invalid. The server reloads it for listing and the runner revalidates on launch.
     sotto_cli::agent_tasks::TaskManifest::load_from(&project_root)?;
-    let approvals = open_task_approval_store(&project_root)?;
+    let mut approvals = open_task_approval_store(&project_root)?;
+    if let Some(id) = session {
+        let root_key = sotto_cli::agent_approvals::project_root_key(&project_root);
+        approvals.active_session(&config.project_id, &root_key, id)?;
+        approvals = approvals.with_agent_session(id.to_owned());
+    }
 
     let store_path = sotto_cli::paths::store_path()?;
     if let Some(parent) = store_path.parent() {
@@ -1441,6 +1514,28 @@ fn run_mcp_server() -> Result<()> {
         .build()
         .map_err(|error| Error::Io(format!("starting MCP runtime: {error}")))?;
     runtime.block_on(sotto_cli::agent_mcp::serve_stdio(server))
+}
+
+fn print_task_declaration(task: &TaskDeclaration, project_root: &Path) {
+    println!("Task: {:?}", task.name());
+    println!("Description: {}", task.description());
+    println!("Executable: {:?}", task.executable());
+    if task.args().is_empty() {
+        println!("Arguments: (none)");
+    } else {
+        for (index, argument) in task.args().iter().enumerate() {
+            println!("Argument {index}: {argument:?}");
+        }
+    }
+    println!(
+        "Working directory: {:?}",
+        task.working_directory(project_root)
+    );
+    let timeout = task
+        .timeout_seconds()
+        .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
+    println!("Execution timeout: {timeout} seconds");
+    println!("Environments: {}", task.environments().join(", "));
 }
 
 fn confirm_task(
