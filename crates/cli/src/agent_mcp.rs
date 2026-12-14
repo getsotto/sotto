@@ -493,7 +493,7 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": RUN_TASK,
-            "description": "Run a declared task with one allowed Sotto environment after local approval. Task permissions control which plaintext secrets the task receives. Returns task, environment, status, exit_code, and a Sotto-generated summary. Child output is discarded.",
+            "description": "Run a declared task with one allowed Sotto environment after local approval. Task permissions control which plaintext secrets the task receives. Returns task, environment, status, exit_code, and a Sotto-generated summary. Opted-in tasks may also return test counts and duration. Raw child output is discarded.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -524,6 +524,17 @@ fn tool_definitions() -> Vec<Value> {
                     },
                     "exit_code": { "type": ["integer", "null"] },
                     "summary": { "type": "string" },
+                    "test_summary": {
+                        "type": "object",
+                        "properties": {
+                            "passed": {"type":"integer","minimum":0},
+                            "failed": {"type":"integer","minimum":0},
+                            "skipped": {"type":"integer","minimum":0},
+                            "duration_ms": {"type":"integer","minimum":0}
+                        },
+                        "required":["passed","failed","skipped","duration_ms"],
+                        "additionalProperties": false
+                    },
                     "reason": {
                         "type": "string",
                         "description": "Stable snake_case error code, returned only when include_reason is true and status is error."
@@ -578,13 +589,16 @@ fn valid_task_name(value: &str) -> bool {
 }
 
 fn outcome_result(outcome: TaskRunOutcome) -> ToolResult {
-    let value = json!({
+    let mut value = json!({
         "task": outcome.task_name,
         "environment": outcome.environment,
         "status": outcome.status.as_str(),
         "exit_code": outcome.exit_code,
         "summary": outcome.summary(),
     });
+    if let Some(report) = outcome.test_summary {
+        value["test_summary"] = json!(report);
+    }
     ToolResult {
         is_error: outcome.status != TaskRunStatus::Completed,
         structured: value,
@@ -952,8 +966,38 @@ mod tests {
             marker
         );
         let manifest = format!(
-            "version = 1\n\n[[task]]\nname = \"verify\"\ndescription = \"Canary test\"\nexecutable = \"/bin/sh\"\nargs = [\"-c\", {:?}]\nenvironments = [\"dev\"]\n\n[[task]]\nname = \"fail\"\ndescription = \"Failure mapping test\"\nexecutable = \"/bin/sh\"\nargs = [\"-c\", \"printf 'hidden failure output'; exit 7\"]\nenvironments = [\"dev\"]\n\n[[task]]\nname = \"slow\"\ndescription = \"Timeout mapping test\"\nexecutable = \"/bin/sh\"\nargs = [\"-c\", \"sleep 5\"]\nenvironments = [\"dev\"]\ntimeout_seconds = 1\n",
-            script
+            r#"version = 2
+
+[[task]]
+name = "verify"
+description = "Canary test"
+executable = "/bin/sh"
+args = ["-c", {script:?}]
+environments = ["dev"]
+[task.permissions]
+secrets = ["MCP_CANARY"]
+
+[[task]]
+name = "fail"
+description = "Failure mapping test"
+executable = "/bin/sh"
+args = ["-c", "echo 'hidden failure output'; echo 'Tests: 1 failed, 1 total' >&2; exit 7"]
+environments = ["dev"]
+[task.permissions]
+secrets = []
+[task.result]
+format = "test-summary"
+
+[[task]]
+name = "slow"
+description = "Timeout mapping test"
+executable = "/bin/sh"
+args = ["-c", "sleep 5"]
+environments = ["dev"]
+timeout_seconds = 1
+[task.permissions]
+secrets = []
+"#
         );
         std::fs::write(root.path().join("sotto.tasks.toml"), manifest).unwrap();
         let app = App::new(&store, &keychain);
@@ -1003,6 +1047,8 @@ mod tests {
         assert_eq!(failed["isError"], true);
         assert_eq!(failed["structuredContent"]["status"], "failed");
         assert_eq!(failed["structuredContent"]["exit_code"], 7);
+        assert_eq!(failed["structuredContent"]["test_summary"]["failed"], 1);
+        assert!(result["structuredContent"].get("test_summary").is_none());
         assert!(!serde_json::to_string(&failed)
             .unwrap()
             .contains("hidden failure output"));

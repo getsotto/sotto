@@ -64,3 +64,26 @@ sandbox the task. Keep credentials and secret values out of chat, host configura
 task declarations and tool arguments. Leave trust decisions, approval and unlocking to
 the user. Keep the requested run within the declared MCP task. Do not work around a
 blocked task with shell execution, secret export, another environment or changed declarations.
+
+## Interpret test results
+
+For a version 2 test task, the developer can add this table after its permissions
+and approve the updated declaration.
+
+```toml
+[task.result]
+format = "test-summary"
+```
+
+The CLI JSON and MCP results may then include `test_summary` with integer
+`passed`, `failed`, `skipped` and `duration_ms` fields. The runner measures time.
+The child controls the counts. Use the process status to determine success and
+treat the counts as advisory. Never rely on them as proof that a test ran.
+
+Use plain output without colour. Sotto recognises selected Cargo, pytest, Jest,
+Vitest, Playwright and Gradle summaries on either stdout or stderr. Cargo suites
+are combined. Ignored and pending tests count as skipped. Gradle support covers
+failure summaries. A report must fit the supported grammar and count limits
+(1,024 bytes per report line and 1,000,000 tests). Unsupported, conflicting or
+incomplete reports can leave the field absent. Absence does not mean zero tests.
+Raw logs, names of failed tests and assertion messages are never returned.
