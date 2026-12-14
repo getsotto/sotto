@@ -48,7 +48,11 @@ path in the local terminal.
   session expire invalidates its approvals. Repeating `sotto unlock` during a valid
   session leaves its expiry and approvals unchanged. For a legacy session, the user
   runs `sotto lock` and then `sotto unlock` before approving.
+  The final keychain check authorises the launch attempt. A later lock or expiry
+  cannot cancel that attempt, even if the operating system is still starting the child.
   A `once` approval is consumed by a launch attempt, even if the child fails.
+  If MCP reports `approval_unavailable` during a concurrent write, check the
+  current approval before retrying.
 - **Locked or expired:** The user runs `sotto unlock` in a separate local terminal using
   the same Sotto data directory as the server. If this blocked a requested run,
   resume it after the user confirms the vault is unlocked.
