@@ -1,4 +1,6 @@
-//! Present delegated Access workflow reads without opening the vault or storing credentials.
+//! Access workflows without opening the vault or storing credentials.
+
+mod actions;
 
 use std::io::Read;
 use std::time::Duration;
@@ -58,9 +60,15 @@ enum AccessCommand {
     },
     /// Show a single request's status and direct link.
     Show { id: Uuid },
+    #[command(flatten)]
+    Action(actions::Action),
 }
 
 fn organisation_id(value: &str) -> std::result::Result<String, String> {
+    identifier(value, "organisation")
+}
+
+fn identifier(value: &str, kind: &str) -> std::result::Result<String, String> {
     if !value.is_empty()
         && value.len() <= 128
         && value
@@ -69,7 +77,7 @@ fn organisation_id(value: &str) -> std::result::Result<String, String> {
     {
         Ok(value.to_owned())
     } else {
-        Err("enter the exact organisation ID".into())
+        Err(format!("enter the exact {kind} ID"))
     }
 }
 
@@ -148,13 +156,17 @@ struct RequestStatus {
     link: String,
 }
 
-fn client() -> Result<Client> {
+fn client_builder() -> reqwest::blocking::ClientBuilder {
     let builder = Client::builder();
     #[cfg(target_os = "linux")]
     let builder = builder.use_rustls_tls();
     builder
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(5))
+}
+
+fn client() -> Result<Client> {
+    client_builder()
         .build()
         .map_err(|_| Error::Network("could not create the Access client".into()))
 }
@@ -302,6 +314,9 @@ fn list_url(
 }
 
 pub(super) fn run(args: &AccessArgs) -> Result<()> {
+    if matches!(args.command, AccessCommand::Action(_)) {
+        actions::require_terminal()?;
+    }
     let server = match config::server_url_override(args.server.as_deref()) {
         Some(server) => server,
         None => config::server_url(None, &sotto_cli::paths::config_path()?)?,
@@ -310,9 +325,15 @@ pub(super) fn run(args: &AccessArgs) -> Result<()> {
     let origin = issuer.access_origin();
     let browser = endpoint(origin, &format!("/orgs/{}/environments", args.org));
     let http = client()?;
+    if matches!(args.command, AccessCommand::Action(_)) {
+        issuer.require_actions()?;
+    }
     let token = issuer.authorize()?;
     let scope = format!("/api/workflow/v1/orgs/{}", args.org);
     match &args.command {
+        AccessCommand::Action(action) => actions::run(
+            action, &http, &issuer, &args.org, &browser, token, args.json,
+        ),
         AccessCommand::Environments { cursor } => {
             let url = list_url(origin, &scope, "environments", None, cursor.as_deref());
             let page: Page<Environment> = read(&http, url, &token, &browser)?;
