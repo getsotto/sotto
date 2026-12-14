@@ -14,10 +14,12 @@
 use sotto_core::vault as core_vault;
 use sotto_core::wrap;
 use uuid::Uuid;
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::error::{Error, Result};
 use crate::store::{Project, SecretRow, Store};
+
+type SelectedEntry = (String, Zeroizing<Vec<u8>>);
 
 /// Symmetric key length shared across the hierarchy.
 const KEY_LEN: usize = core_vault::KEY_LEN;
@@ -139,6 +141,29 @@ impl<'a> Vault<'a> {
             .find_by_name(name)?
             .ok_or_else(|| Error::NotFound(name.to_string()))?;
         self.decrypt_value(&row)
+    }
+
+    /// Resolve all requested names against one query, decrypting only selected values.
+    pub(crate) fn selected_entries<'n>(
+        &self,
+        names: impl Iterator<Item = &'n str>,
+    ) -> Result<Vec<SelectedEntry>> {
+        let mut missing: std::collections::HashSet<_> = names.collect();
+        let mut selected = Vec::with_capacity(missing.len());
+        if missing.is_empty() {
+            return Ok(selected);
+        }
+        // Separate queries could mix credentials from opposite sides of a rotation.
+        for row in self.store.list_secrets(&self.env_id)? {
+            let name = self.decrypt_name(&row)?;
+            if missing.remove(name.as_str()) {
+                selected.push((name, Zeroizing::new(self.decrypt_value(&row)?)));
+                if missing.is_empty() {
+                    return Ok(selected);
+                }
+            }
+        }
+        Err(Error::NotFound("required task secret".into()))
     }
 
     /// List the names of all non-deleted secrets, sorted.
@@ -331,6 +356,20 @@ mod tests {
                 ("B_KEY".to_string(), b"b".to_vec()),
             ]
         );
+    }
+
+    #[test]
+    fn selected_entries_require_a_single_complete_snapshot() {
+        let (store, keypair, pid) = project();
+        let vault = Vault::open(&store, &keypair, &pid, "dev").unwrap();
+        vault.set("FIRST", b"before").unwrap();
+        let selection = ["FIRST", "SECOND"].into_iter().inspect(|name| {
+            if *name == "SECOND" {
+                vault.delete("FIRST").unwrap();
+                vault.set("SECOND", b"after").unwrap();
+            }
+        });
+        assert!(vault.selected_entries(selection).is_err());
     }
 
     #[test]
