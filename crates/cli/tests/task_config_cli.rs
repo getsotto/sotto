@@ -18,14 +18,40 @@ fn write_project_config(project: &Path) {
     .unwrap();
 }
 
-fn task_cli(project: &Path, data: &Path, args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_sotto"))
+fn task_command(project: &Path, data: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_sotto"));
+    command
         .arg("task")
-        .args(args)
         .current_dir(project)
-        .env("SOTTO_DATA_DIR", data)
-        .output()
-        .unwrap()
+        .env("SOTTO_DATA_DIR", data);
+    command
+}
+
+fn task_cli(project: &Path, data: &Path, args: &[&str]) -> std::process::Output {
+    task_command(project, data).args(args).output().unwrap()
+}
+
+fn write_v2_approval_task(project: &Path, mode: &str) {
+    write_project_config(project);
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        format!(
+            r#"version = 2
+
+[[task]]
+name = "test"
+description = "Review the fixture task"
+executable = "cargo"
+args = ["--version"]
+environments = ["dev"]
+
+[task.permissions]
+secrets = []
+approval = "{mode}"
+"#
+        ),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -70,12 +96,61 @@ environments = ["staging", "dev"]
 }
 
 #[test]
+fn task_ls_json_lists_v2_tasks_without_permissions() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    write_project_config(&project);
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        r#"version = 2
+
+[[task]]
+name = "test"
+description = "Run the suite"
+executable = "cargo"
+environments = ["dev"]
+
+[task.permissions]
+secrets = ["SYNTHETIC_KEY"]
+inherit_environment = false
+
+[[task]]
+name = "build"
+description = "Build the project"
+executable = "cargo"
+environments = ["dev"]
+
+[task.permissions]
+secrets = ["SYNTHETIC_KEY"]
+inherit_environment = false
+"#,
+    )
+    .unwrap();
+
+    let output = task_cli(&project, &data, &["ls", "--json"]);
+    assert!(output.status.success(), "{:?}", output.stderr);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&stdout).unwrap(),
+        json!([
+            {"name": "build", "description": "Build the project", "environments": ["dev"]},
+            {"name": "test", "description": "Run the suite", "environments": ["dev"]},
+        ])
+    );
+    assert!(!stdout.contains("permissions"));
+    assert!(!stdout.contains("SYNTHETIC_KEY"));
+    assert!(!stdout.contains("inherit_environment"));
+    assert!(!data.exists());
+}
+
+#[test]
 fn task_ls_json_keeps_manifest_errors_on_stderr() {
     let temp = tempdir().unwrap();
     let project = temp.path().join("project");
     let data = temp.path().join("sotto-data");
     write_project_config(&project);
-    for contents in [None, Some("version = 2"), Some("version = 1\ntask = []")] {
+    for contents in [None, Some("version = 3"), Some("version = 1\ntask = []")] {
         if let Some(contents) = contents {
             fs::write(project.join("sotto.tasks.toml"), contents).unwrap();
         }
@@ -132,6 +207,39 @@ environments = ["dev"]
             if command == "check" {
                 assert!(!data.join("store.db").exists());
             }
+        }
+    }
+}
+
+#[test]
+fn always_ask_run_and_check_json_return_approval_required_without_prompting() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    write_v2_approval_task(&project, "always-ask");
+
+    for subcommand in ["check", "run"] {
+        let output = task_cli(
+            &project,
+            &data,
+            &[subcommand, "test", "--env", "dev", "--json"],
+        );
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("confirmation on each run"), "{stderr}");
+        assert!(!stderr.contains("Run this task now?"), "{stderr}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+            json!({
+                "task": "test",
+                "environment": "dev",
+                "status": "blocked",
+                "reason": "approval_required",
+                "exit_code": null,
+            }),
+        );
+        if subcommand == "check" {
+            assert!(!data.join("store.db").exists());
         }
     }
 }
@@ -238,6 +346,45 @@ environments = ["dev"]
 }
 
 #[test]
+fn v2_project_task_file_with_permissions_can_be_validated_without_opening_the_store() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    write_project_config(&project);
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        r#"version = 2
+
+[[task]]
+name = "test"
+description = "Run the test suite"
+executable = "cargo"
+args = ["test"]
+environments = ["dev"]
+
+[task.permissions]
+secrets = ["SYNTHETIC_KEY"]
+inherit_environment = false
+"#,
+    )
+    .unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .args(["task", "validate"])
+        .current_dir(&project)
+        .env("SOTTO_DATA_DIR", &data)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "valid: 1 task\n");
+    assert!(!data.exists());
+}
+
+#[test]
 fn invalid_task_file_reports_its_path_without_opening_the_store() {
     let temp = tempdir().unwrap();
     let project = temp.path().join("project");
@@ -251,7 +398,7 @@ fn invalid_task_file_reports_its_path_without_opening_the_store() {
     let manifest = project.join("sotto.tasks.toml");
     fs::write(
         &manifest,
-        "version = 2\n\n[[task]]\nname = \"test\"\ndescription = \"Run tests\"\nexecutable = \"cargo\"\nenvironments = [\"dev\"]\n",
+        "version = 3\n\n[[task]]\nname = \"test\"\ndescription = \"Run tests\"\nexecutable = \"cargo\"\nenvironments = [\"dev\"]\n",
     )
     .unwrap();
 
@@ -266,7 +413,7 @@ fn invalid_task_file_reports_its_path_without_opening_the_store() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains(&manifest.display().to_string()), "{stderr}");
     assert!(
-        stderr.contains("unsupported task file version 2"),
+        stderr.contains("unsupported task file version 3"),
         "{stderr}"
     );
     assert!(
@@ -685,6 +832,104 @@ mod interactive_approval_tests {
         )
         .unwrap();
         (temp, project, data)
+    }
+
+    fn task_on_pty(project: &Path, data: &Path, subcommand: &str, input: &[u8]) -> PtyRun {
+        run_on_pty(
+            task_command(project, data)
+                .args([subcommand, "test", "--env", "dev"])
+                .env_remove("CI")
+                .env("TERM", "xterm-256color"),
+            input,
+        )
+    }
+
+    #[test]
+    fn interactive_task_approve_refuses_always_ask() {
+        let temp = tempdir().unwrap();
+        let project = temp.path().join("project");
+        let data = temp.path().join("sotto-data");
+        write_v2_approval_task(&project, "always-ask");
+
+        let refused = task_on_pty(&project, &data, "approve", b"y\n");
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert_eq!(refused.status.code(), Some(1), "{stderr}");
+        assert!(
+            stderr.contains("confirmation during `sotto task run`"),
+            "{stderr}"
+        );
+        assert!(refused.stdout.is_empty(), "{:?}", refused.stdout);
+        assert!(!data.exists());
+    }
+
+    #[test]
+    fn interactive_always_ask_run_reviews_the_task_and_stores_no_grant_when_declined() {
+        let temp = tempdir().unwrap();
+        let project = temp.path().join("project");
+        let data = temp.path().join("sotto-data");
+        write_v2_approval_task(&project, "always-ask");
+
+        let declined = task_on_pty(&project, &data, "run", b"n\n");
+        let stderr = String::from_utf8_lossy(&declined.stderr);
+        assert_eq!(declined.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains("Run this task now?"), "{stderr}");
+        assert!(stderr.contains("task execution cancelled"), "{stderr}");
+        let stdout = String::from_utf8_lossy(&declined.stdout);
+        for expected in [
+            "Review this task",
+            "Approval mode: always-ask",
+            "Selected secret names: []",
+        ] {
+            assert!(stdout.contains(expected), "{stdout}");
+        }
+
+        let listed = task_cli(&project, &data, &["approvals", "--json"]);
+        assert!(listed.status.success(), "{listed:?}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&listed.stdout).unwrap(),
+            json!([])
+        );
+    }
+
+    #[test]
+    fn task_check_does_not_consume_a_one_time_approval() {
+        let temp = tempdir().unwrap();
+        let project = temp.path().join("project");
+        let data = temp.path().join("sotto-data");
+        write_v2_approval_task(&project, "once");
+
+        let approved = task_on_pty(&project, &data, "approve", b"y\n");
+        let stderr = String::from_utf8_lossy(&approved.stderr);
+        assert!(approved.status.success(), "{stderr}");
+        assert!(stderr.contains("approved task"), "{stderr}");
+        let stdout = String::from_utf8_lossy(&approved.stdout);
+        assert!(stdout.contains("Approval mode: once"), "{stdout}");
+
+        for _ in 0..2 {
+            let checked = task_cli(
+                &project,
+                &data,
+                &["check", "test", "--env", "dev", "--json"],
+            );
+            assert!(checked.status.success(), "{checked:?}");
+            assert_eq!(
+                serde_json::from_slice::<Value>(&checked.stdout).unwrap(),
+                json!({
+                    "task": "test",
+                    "environment": "dev",
+                    "status": "ready",
+                    "reason": null,
+                    "exit_code": null,
+                }),
+            );
+        }
+        let listed = task_cli(&project, &data, &["approvals", "--json"]);
+        assert!(listed.status.success(), "{listed:?}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&listed.stdout).unwrap(),
+            json!([{"task": "test", "environment": "dev"}]),
+        );
+        assert!(!data.join("store.db").exists());
     }
 
     #[test]

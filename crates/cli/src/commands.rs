@@ -66,7 +66,7 @@ pub struct SecretHistoryItem {
 /// Secret operations bound to a store and keychain.
 pub struct App<'a> {
     store: &'a Store,
-    keychain: &'a dyn Keychain,
+    pub(crate) keychain: &'a dyn Keychain,
 }
 
 impl<'a> App<'a> {
@@ -262,7 +262,7 @@ impl<'a> App<'a> {
     }
 
     /// Open the vault for the configured project/environment, requiring an unlocked session.
-    fn vault(&self, config: &Config) -> Result<Vault<'a>> {
+    pub(crate) fn vault(&self, config: &Config) -> Result<Vault<'a>> {
         self.vault_for(config, &config.environment)
     }
 

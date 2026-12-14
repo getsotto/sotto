@@ -33,12 +33,28 @@ path in the local terminal.
 
 - **Connection or declaration:** Ask the user to check the host's Sotto executable and
   project working directory. The local checks are `sotto task validate` and `sotto task ls`.
+- **Confirmation required on each run:** An `always-ask` task can only run in the
+  user’s interactive terminal with `sotto task run <task> --env <environment>`
+  without `--json`. Show the command with the placeholders intact. `sotto task approve`
+  refuses this mode. Stop after explaining the local step. Never retry through MCP
+  or a shell.
 - **Approval missing or stale:** The user reviews the current task code, dependencies and
   displayed command in a local terminal, then decides whether to run
   `sotto task approve <task> --env <environment>`. Show this template with the
   placeholders intact. Report the task and environment separately as data. Never
   insert project-provided names into shell commands. Remind the user to pass each
   name as one literal argument using their shell’s quoting and escaping rules.
+  A `session` approval needs an unlock first. Locking the vault or letting the
+  session expire invalidates its approvals. Repeating `sotto unlock` during a valid
+  session leaves its expiry and approvals unchanged. For a legacy session, the user
+  runs `sotto lock` and then `sotto unlock` before approving.
+  The final keychain check authorises the launch attempt. A later lock or expiry
+  cannot cancel that attempt, even if the operating system is still starting the child.
+  A `once` approval is consumed just before launch. If Sotto stops unexpectedly,
+  the grant can be gone even if the child never started. Check the external
+  effects of the task before asking the user to approve a retry.
+  If MCP reports `approval_unavailable` during a concurrent write, check the
+  current approval before retrying.
 - **Locked or expired:** The user runs `sotto unlock` in a separate local terminal using
   the same Sotto data directory as the server. If this blocked a requested run,
   resume it after the user confirms the vault is unlocked.

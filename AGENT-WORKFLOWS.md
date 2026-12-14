@@ -54,6 +54,16 @@ omitted, the task may run for up to 600 seconds.
 Unknown fields and invalid declarations fail validation. Keep commands and arguments visible in
 code review; do not put secrets in this file.
 
+Version 1 passes all secrets and inherits the parent environment. To limit access, change the file to `version = 2` and add a `[task.permissions]` table to each task. Use actual secret names, never values. These names are visible in the checkout. Use `secrets = []` for no secrets. Missing or unusable selections block execution. The vault must still be unlocked.
+
+```toml
+[task.permissions]
+secrets = ["TEST_DATABASE_URL"]
+inherit_environment = false
+```
+
+Version 2 clears inherited variables by default. Check that the program can run without your usual `PATH` and home directory settings. Set `inherit_environment = true` only if you trust the task with other parent variables, which may contain credentials. Sotto removes its own credential variables in both versions. Review and approve again after changing permissions.
+
 Validate the declaration before approving it:
 
 ```sh
@@ -71,18 +81,22 @@ The JSON array is sorted by task name. Each item contains `name`, `description` 
 
 ## Approve and run from the CLI
 
+In version 2, set `approval` in `[task.permissions]`. The default `persistent` keeps the version 1 behaviour. With `once`, checks and failed secret preparation leave the approval intact. A single run claims it before launch, even if the child fails to start. With `session`, unlock before approving. Locking the vault or letting the session expire ends the session and invalidates its approvals. Running `sotto unlock` again during a valid session leaves its expiry and approvals unchanged. If you have a legacy session, run `sotto lock` and then `sotto unlock` before approving. Stored records can remain visible after expiry.
+
+With `always-ask`, run the task in an interactive terminal using `sotto task run` without `--json`. Review the command each time. This mode stores no approval and blocks MCP and non-interactive runs. The following approval example applies to the other modes.
+
 Approval is a local, interactive action. Sotto displays the project identity, resolved executable,
 each argument, working directory, environment and timeout, then asks for confirmation. Read that
 display and the trust warning before accepting:
 
 ```sh
+sotto unlock
 sotto task approve test --env dev
 ```
 
-Unlock Sotto in a separate terminal, then run the named task:
+Run the named task in the same unlock session. If the session has ended, unlock again and renew any session approval before running.
 
 ```sh
-sotto unlock
 sotto task run test --env dev
 ```
 
@@ -205,8 +219,9 @@ Sotto exposes only two tools:
   arguments or secret values. A successful response contains `task`, `environment`, `status`,
   `exit_code` and a Sotto-generated `summary`; child output is discarded.
   If the tool schema lists the optional boolean `include_reason`, pass `true` to receive
-  a stable `reason` code with `status: "error"`. For example, `approval_required` and
-  `environment_not_allowed` distinguish a missing approval from a disallowed environment.
+  a stable `reason` code with `status: "error"`. For example, `approval_required` means
+  the task needs local approval or interactive confirmation. `environment_not_allowed`
+  means the task declaration disallows that environment.
   Omitting the option preserves the default result fields.
 
 The server uses stdin and stdout for MCP protocol messages. Do not wrap it in a launcher that writes
@@ -223,7 +238,8 @@ and Sotto waits for them to stop before exiting.
 - **Inspect project declarations vs. approvals:** `sotto task ls` lists declared tasks in `sotto.tasks.toml`, while `sotto task approvals` lists which of those declarations have received local developer approval for specific environments.
 - **Environment not allowed:** add the environment to that task's `environments` array, review
   the change, and approve the task/environment pair again.
-- **No current approval:** inspect the displayed command and run
+- **No current approval:** for `always-ask`, use `sotto task run` without `--json`
+  in an interactive terminal. For other modes, inspect the displayed command and run
   `sotto task approve <name> --env <environment>` in an interactive terminal. Changes to the declaration or resolved executable
   require another approval.
 - **Vault locked or session expired:** run `sotto unlock` in a separate terminal and retry. MCP
