@@ -179,6 +179,9 @@ struct Eligibility {
     review: bool,
     read_history: bool,
     withdraw_own: bool,
+    publish: bool,
+    relabel: bool,
+    unpublish: bool,
 }
 
 async fn eligibility(
@@ -191,9 +194,9 @@ async fn eligibility(
     let role = member_role(&mut tx, &org_id, &user_id)
         .await?
         .ok_or_else(|| Error::NotFound("organisation member not found".into()))?;
-    // The existing eligibility evaluator acquires its own database connections.
+    let view =
+        person_eligibility::load_view_for_policy_in_snapshot(&app, &mut tx, &user_id).await?;
     tx.commit().await?;
-    let view = person_eligibility::load_view_for_policy(&app, &user_id).await?;
     if view.state == EligibilityState::Unavailable {
         return Err(Error::NotConfigured(
             "Cloud eligibility is unavailable".into(),
@@ -201,11 +204,16 @@ async fn eligibility(
     }
     let allows =
         |action| cloud_action_policy::decide(action, view.state) == ShadowDecision::Allowed;
+    let manage_catalogue =
+        role.is_at_least(Role::Admin) && allows(ActionClass::AccessCatalogueManage);
     Ok(Json(Eligibility {
         submit: allows(ActionClass::AccessSubmit),
         review: role.is_at_least(Role::Admin) && allows(ActionClass::AccessReview),
         read_history: allows(ActionClass::AccessHistoryRead),
         withdraw_own: allows(ActionClass::AccessWithdrawOwn),
+        publish: manage_catalogue,
+        relabel: manage_catalogue,
+        unpublish: manage_catalogue,
     }))
 }
 

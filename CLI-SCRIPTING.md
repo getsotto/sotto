@@ -96,3 +96,34 @@ After a successful launch, 42 is the program's status, not an undocumented Sotto
 category. A program may also return 1-7 for its own reasons. The number alone cannot
 tell you whether Sotto failed before launch or the program returned that number.
 Keep this distinction when handling failures in build scripts and CI jobs.
+
+## Script project tasks
+
+Use `sotto task ls --json` to discover declarations. It returns an array ordered by
+task name. Each item contains `name`, `description` and `environments`. Discovery
+works without opening the vault or approval store.
+
+Run `sotto task check <task> --env <environment> --json` to check the declaration,
+executable and current local approval before attempting execution. It never opens the vault or consumes an approval. Only `session` approvals require reading the current unlock identifier. A `ready` result means the approval checks passed.
+Execution rechecks them and can still fail if the vault is locked or the project
+changes.
+
+Run `sotto task run <task> --env <environment> --json` for the execution outcome.
+Both commands emit an object with `task`, `environment`, `status`, `reason` and
+`exit_code`. Check the process status as well. Argument parser errors can occur
+before a JSON result is available. The child exit code, when available, appears in
+`exit_code`. Child output is discarded.
+
+Use `reason` for automated decisions. For `approval_required`, check the task's
+approval mode. An `always-ask` task requires `sotto task run <task> --env <environment>`
+in a local interactive terminal without `--json`. `sotto task approve` refuses
+`always-ask` tasks. Other modes require a current local approval.
+`environment_not_allowed` means the task declaration disallows that environment,
+and `locked` means the developer needs to unlock the vault separately.
+
+For a request scoped by `sotto mcp --session <id>`, use the same ID for an interactive handoff. Run `sotto task run <task> --env <environment> --session <id>` in a local interactive terminal without `--json`. Never omit the ID. If the result is `approval_unavailable`, check the task approval and session before retrying with the same ID.
+
+Through MCP, pass the optional boolean `include_reason: true` to `run_task` to
+receive a `reason` field on a result whose status is `error`. Existing callers
+can omit the argument and receive the existing result shape. Task execution
+outcomes such as `failed` and `timed_out` already have distinct status values.
