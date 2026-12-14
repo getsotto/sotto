@@ -11,6 +11,7 @@ from http.cookies import SimpleCookie
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import signal
 import socket
@@ -24,6 +25,7 @@ import uuid
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = "/auth/github/access-fixture"
 PRODUCTION_PREFIX = "/integrations/access/oidc"
+WORKFLOW_PREFIX = "/integrations/access/workflow/v1"
 CLIENT = "sotto-access-fixture"
 
 
@@ -164,14 +166,18 @@ class Client:
 
     def login(self, subject):
         query = urllib.parse.urlencode({"redirect_uri": self.origin + "/", "state": "fixture"})
-        headers, _ = self.request("/auth/github/login?" + query, 303)
+        _, cookie, user_id = self.browser_login("/auth/github/login?" + query, subject)
+        return cookie, user_id
+
+    def browser_login(self, path, subject):
+        headers, _ = self.request(path, 303)
         state = redirect_query(headers)["state"][0]
         callback = urllib.parse.urlencode({"state": state, "code": subject})
         headers, _ = self.request("/auth/github/callback?" + callback, 303)
         cookie = SimpleCookie(headers["Set-Cookie"])["sotto_session"].value
-        headers = {"Cookie": f"sotto_session={cookie}"}
-        _, content = self.request("/auth/me", 200, headers=headers)
-        return headers, json.loads(content)["user_id"]
+        session = {"Cookie": f"sotto_session={cookie}"}
+        _, content = self.request("/auth/me", 200, headers=session)
+        return headers, session, json.loads(content)["user_id"]
 
     def authorisation_path(self, verifier, nonce, callback=None):
         query = urllib.parse.urlencode({
@@ -354,6 +360,143 @@ def fixture_sql(container, statement, **variables):
         command += ["-v", f"{name}={value}"]
     return output(*command, input=statement.encode()).decode().strip()
 
+
+def form_post(client, path, status, fields, headers=None):
+    return client.request(path, status, "POST", {
+        **(headers or {}), "Content-Type": "application/x-www-form-urlencoded",
+    }, urllib.parse.urlencode(fields))
+
+
+def check_workflow_disabled(client, issuer_configured):
+    for route in ("metadata", "authorize"):
+        client.request(f"{WORKFLOW_PREFIX}/{route}", 404)
+    for route in ("consent", "token", "introspect"):
+        client.request(f"{WORKFLOW_PREFIX}/{route}", 404, "POST")
+    form_post(client, WORKFLOW_PREFIX + "/revoke", 200 if issuer_configured else 404,
+              {"token": secrets.token_urlsafe(32)})
+
+
+def check_workflow_delegation(client, container):
+    cli, scope = "sotto-access-cli", "workflow:read"
+    callback = f"http://127.0.0.1:{port()}/access/callback"
+    authorize, consent, token, inspect, revoke = (
+        f"{WORKFLOW_PREFIX}/{route}" for route in ("authorize", "consent", "token", "introspect", "revoke")
+    )
+    _, metadata = client.request(WORKFLOW_PREFIX + "/metadata", 200)
+    assert json.loads(metadata) == {
+        "version": 1, "issuer": client.issuer, "audience": CLIENT, "client_id": cli, "scope": scope,
+        "authorization_endpoint": client.origin + authorize, "token_endpoint": client.origin + token,
+        "introspection_endpoint": client.origin + inspect, "revocation_endpoint": client.origin + revoke,
+    }
+
+    def authorisation(redirect_uri=callback):
+        verifier, state = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        query = urllib.parse.urlencode({
+            "client_id": cli, "redirect_uri": redirect_uri, "response_type": "code", "scope": scope,
+            "state": state, "code_challenge": b64url(hashlib.sha256(verifier.encode()).digest()),
+            "code_challenge_method": "S256",
+        })
+        return authorize + "?" + query, verifier, state
+
+    def consent_nonce(path, session):
+        headers, page = client.request(path, 200, headers=session)
+        assert headers["Cache-Control"] == "no-store"
+        assert b'value="allow"' in page and b'value="cancel"' in page
+        match = re.search(rb'name="nonce" value="([A-Za-z0-9_-]{43})"', page)
+        assert match is not None, "consent form is missing its nonce"
+        return match[1].decode()
+
+    def decide(session, nonce, decision, status=303, *, origin=client.origin):
+        headers, _ = form_post(client, consent, status, {"nonce": nonce, "decision": decision},
+                               {**session, "Origin": origin})
+        if status == 303:
+            assert headers["Location"].partition("?")[0] == callback
+            return redirect_query(headers)
+
+    def exchange(code, verifier, status=200):
+        headers, body = form_post(client, token, status, {
+            "client_id": cli, "grant_type": "authorization_code", "redirect_uri": callback,
+            "code": code, "code_verifier": verifier,
+        })
+        assert headers["Cache-Control"] == "no-store"
+        result = json.loads(body)
+        if status == 400:
+            assert result == {"error": "invalid_grant"}
+            return
+        assert result["token_type"] == "Bearer" and result["scope"] == scope
+        assert type(result["expires_in"]) is int and 0 < result["expires_in"] <= 900
+        return result["access_token"]
+
+    def approve(session, nonce, state):
+        result = decide(session, nonce, "allow")
+        assert set(result) == {"code", "state"} and result["state"] == [state]
+        return result["code"][0]
+
+    def issue(session):
+        path, verifier, state = authorisation()
+        return exchange(approve(session, consent_nonce(path, session), state), verifier)
+
+    def introspect(access_token):
+        return client.signed_post(inspect, {"token": access_token}, 200)
+
+    invalid_path, _, _ = authorisation("https://example.invalid/access/callback")
+    client.request(invalid_path, 400)
+    path, verifier, state = authorisation()
+    headers, _ = client.request(path, 303)
+    login = urllib.parse.urlsplit(headers["Location"])
+    assert f"{login.scheme}://{login.netloc}" == client.origin and login.path == "/auth/github/login"
+    headers, session, actor = client.browser_login(login.path + "?" + login.query, "fixture-workflow")
+    resume = urllib.parse.urlsplit(headers["Location"])
+    assert f"{resume.scheme}://{resume.netloc}" == client.origin and resume.path == authorize
+    assert urllib.parse.parse_qs(resume.query) == urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+    nonce = consent_nonce(resume.path + "?" + resume.query, session)
+    other_session, same_actor = client.login("fixture-workflow")
+    assert same_actor == actor and other_session != session
+    decide(other_session, nonce, "allow", 401)
+    decide(session, nonce, "allow", 401, origin="https://example.invalid")
+    code = approve(session, nonce, state)
+    decide(session, nonce, "allow", 401)
+    exchange(code, secrets.token_urlsafe(32), 400)
+    access_token = exchange(code, verifier)
+    exchange(code, verifier, 400)
+
+    path, _, state = authorisation()
+    cancelled = consent_nonce(path, session)
+    assert decide(session, cancelled, "cancel") == {"error": ["access_denied"], "state": [state]}
+    decide(session, cancelled, "allow", 401)
+
+    payload = {"token": access_token}
+    client.request(inspect, 401, "POST", {"Content-Type": "application/json"}, json.dumps(payload))
+    expiry = int(fixture_sql(container, """
+        SELECT floor(extract(epoch FROM d.expires_at))::bigint
+        FROM access_workflow_delegations d JOIN sessions s ON s.token_hash = d.session_hash
+        WHERE s.user_id = :'actor' AND d.phase = 'token';
+    """, actor=actor))
+    assert int(time.time()) < expiry <= int(time.time()) + 900
+    assert introspect(access_token) == {
+        "version": 1, "active": True, "iss": client.issuer, "sub": actor, "aud": CLIENT,
+        "client_id": cli, "scope": scope, "exp": expiry,
+    }
+    form_post(client, revoke, 200, payload)
+    assert introspect(access_token) == {"active": False}
+
+    access_token = issue(session)
+    assert introspect(access_token)["active"] is True
+    client.request("/auth/logout", 204, "POST", {**session, "Origin": client.origin})
+    client.request("/auth/me", 401, headers=session)
+    assert introspect(access_token) == {"active": False}
+
+    access_token = issue(other_session)
+    assert introspect(access_token)["active"] is True
+    expired = fixture_sql(container, """
+        UPDATE access_workflow_delegations d SET expires_at = now() - interval '1 second'
+        FROM sessions s WHERE s.token_hash = d.session_hash AND s.user_id = :'actor' AND d.phase = 'token'
+        RETURNING 1;
+    """, actor=actor)
+    assert expired == "1"
+    assert introspect(access_token) == {"active": False}
+    client.request("/auth/me", 200, headers=other_session)
+    print("passed: workflow login resume, consent, exchange, signed introspection, revocation, logout and expiry")
 
 
 def check_connections(client, container):
@@ -1017,6 +1160,7 @@ def main():
     parser.add_argument("--postgres-image", default="postgres:16", help="PostgreSQL image reference or digest")
     parser.add_argument("--issuer-key-overlap", action="store_true", help="publish a previous production issuer key")
     parser.add_argument("--connection-lifecycle", action="store_true", help="exercise owner-managed production connections")
+    parser.add_argument("--workflow-delegation", action="store_true", help="exercise opt-in Access CLI delegation")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="exercise the fixture through Caddy and exit")
     mode.add_argument("--check-cloud-eligibility", action="store_true",
@@ -1029,6 +1173,8 @@ def main():
         parser.error("--connection-lifecycle requires --production-issuer --check")
     if args.check_cloud_eligibility and not args.production_issuer:
         parser.error("--check-cloud-eligibility requires --production-issuer")
+    if args.workflow_delegation and not (args.production_issuer and (args.check or args.check_cloud_eligibility)):
+        parser.error("--workflow-delegation requires --production-issuer and either --check or --check-cloud-eligibility")
     if args.issuer_key_overlap and not args.production_issuer:
         parser.error("--issuer-key-overlap requires --production-issuer")
     if args.production_issuer and args.check_default:
@@ -1070,6 +1216,8 @@ def main():
             env["SOTTO_ACCESS_SETUP_CALLBACK_URL"] = urllib.parse.urljoin(args.callback, "/access/setup")
         if args.connection_lifecycle:
             env["SOTTO_ORGANISATION_DELETION_WORKER_ENABLED"] = "1"
+        if args.workflow_delegation and args.check:
+            env["SOTTO_ACCESS_WORKFLOW_DELEGATION"] = "1"
         config = edge_config(args.caddy, directory, env, edge_port)
         initial = args.check_upgrade or args.server
         server = start(stack, [str(initial.resolve())], env, directory / "server.log")
@@ -1108,10 +1256,16 @@ def main():
                 assert refused.returncode != 0 and b"SOTTO_CLOUD_ACCESS_PILOT=1" in refused.stderr
                 cloud["SOTTO_CLOUD_ACCESS_PILOT"] = "1"
                 cloud["SOTTO_CLOUD_ACCESS_PILOT_ORGS"] = ",".join(organisations)
+                if args.workflow_delegation:
+                    cloud["SOTTO_ACCESS_WORKFLOW_DELEGATION"] = "1"
                 server = start(stack, [str(args.server.resolve())], cloud, directory / "cloud-server.log")
                 wait_for("Cloud Sotto and Caddy", ready)
 
             check_cloud_eligibility(client, container, restart_cloud)
+            if args.workflow_delegation:
+                check_workflow_delegation(client, container)
+            else:
+                check_workflow_disabled(client, issuer_configured=True)
         elif args.check_default:
             client.request(PREFIX + "/.well-known/openid-configuration", 404)
             client.request(PREFIX + "/jwks", 404)
@@ -1122,9 +1276,14 @@ def main():
             for route in ("/.well-known/openid-configuration", "/jwks", "/authorize"):
                 client.request(PRODUCTION_PREFIX + route, 404)
             client.request(PRODUCTION_PREFIX + "/token", 404, "POST")
+            check_workflow_disabled(client, issuer_configured=False)
             print("passed: default Sotto build has no Access routes without configuration")
         elif args.check:
             check(client, container, args.issuer_key_overlap)
+            if args.workflow_delegation:
+                check_workflow_delegation(client, container)
+            elif args.production_issuer:
+                check_workflow_disabled(client, issuer_configured=True)
             if args.connection_lifecycle:
                 dump = output("docker", "exec", container, "pg_dump", "-U", "postgres", "-Fc", "postgres")
                 purged_org, before_purge = check_connections(client, container)
