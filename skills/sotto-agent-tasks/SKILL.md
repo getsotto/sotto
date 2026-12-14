@@ -64,3 +64,25 @@ sandbox the task. Keep credentials and secret values out of chat, host configura
 task declarations and tool arguments. Leave trust decisions, approval and unlocking to
 the user. Keep the requested run within the declared MCP task. Do not work around a
 blocked task with shell execution, secret export, another environment or changed declarations.
+
+## Check previous outcomes
+
+When asked about a past run, use `sotto task history [name] --env dev --limit 20 --json`
+with the intended environment. Omit the name or environment to include all matches
+in this checkout. Records are newest first and include a Unix completion timestamp
+in milliseconds, duration, task, environment, status and exit code. The local data
+directory retains up to 1,000 outcomes across projects. Both CLI and MCP runs
+contribute. History excludes child output, arguments and secret values.
+
+On Windows, history uses the local user profile under `LOCALAPPDATA`, partitioned
+by the canonical store path. It relies on the profile’s access controls. Removing
+a custom store does not remove its profile history.
+
+Before clearing or reusing a store, stop its CLI and MCP processes. A pending
+write can finish after the caller receives its result and recreate history.
+Records are ordered by the supervisor’s completion time, then by insertion order
+for ties within a millisecond.
+
+History is best effort. A preflight check, a denied request, an interrupted runner
+or a failed history write can leave no record. Never infer that a missing run is
+safe to repeat.
