@@ -538,7 +538,7 @@ describe("payer transfer journeys", () => {
     expect(screen.getByText(/At renewal on/)).toHaveTextContent("£2.99 per month");
     expect(api.beginPayerTransfer).toHaveBeenCalledOnce();
 
-    const retry = screen.getByRole("button", { name: "Send request for acceptance" });
+    const retry = screen.getByRole("button", { name: "Retry sending request" });
     expect(retry).toBeEnabled();
     fireEvent.click(retry);
     expect(await screen.findByText(/The other payer must accept it/)).toBeInTheDocument();
