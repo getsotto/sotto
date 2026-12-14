@@ -158,7 +158,7 @@ impl ApprovalStore {
 }
 
 fn valid_policy(policy: &Policy) -> bool {
-    policy.provider == "openai"
+    matches!(policy.provider.as_str(), "openai" | "anthropic")
         && is_valid_key(&policy.credential)
         && !policy.environment.is_empty()
         && (1..=86_400).contains(&policy.ttl_seconds)
