@@ -170,10 +170,23 @@ pub fn restore(
 }
 
 /// Remove the local credentials after a restore whose resource import failed.
-pub fn rollback_restore(store: &Store, keychain: &dyn Keychain) -> Result<()> {
+pub(crate) fn rollback_restore(
+    store: &Store,
+    keychain: &dyn Keychain,
+    restored_salt: &[u8],
+) -> Result<()> {
+    // Keep the ownership check and all cleanup together. A retried initialisation
+    // must not lose its session after the failed import releases the identity.
+    let _guard = keychain.session_guard(true)?;
+    if !store
+        .get_identity()?
+        .is_some_and(|identity| identity.kdf_salt == restored_salt)
+    {
+        return Ok(());
+    }
     let store_result = store.clear_identity();
     let _ = keychain.delete(KC_SECRET_KEY);
-    let _ = lock(keychain);
+    let _ = keychain.delete(KC_SESSION);
     store_result
 }
 
@@ -480,6 +493,18 @@ mod tests {
         fn delete(&self, key: &str) -> Result<()> {
             self.0.delete(key)
         }
+    }
+
+    #[test]
+    fn failed_restore_cleanup_preserves_a_replacement_identity() {
+        let (store, kc) = setup();
+        init(&store, &kc, b"pw", TTL).unwrap();
+        let salt = store.get_identity().unwrap().unwrap().kdf_salt;
+        reinit(&store, &kc, b"new", TTL).unwrap();
+        let replacement = unlock_id(&kc).unwrap();
+        rollback_restore(&store, &kc, &salt).unwrap();
+        assert!(store.get_identity().unwrap().is_some());
+        assert_eq!(unlock_id(&kc).unwrap(), replacement);
     }
 
     #[test]
