@@ -1359,7 +1359,7 @@ fn run_task_json(name: &str, environment: Option<&str>) -> Result<()> {
                 environment,
                 status,
                 (!completed).then_some(status),
-                outcome.exit_code,
+                Some(&outcome),
             )?;
             if completed {
                 Ok(())
@@ -1379,15 +1379,18 @@ fn print_task_result(
     environment: Option<&str>,
     status: &str,
     reason: Option<&str>,
-    exit_code: Option<i32>,
+    outcome: Option<&agent_runner::TaskRunOutcome>,
 ) -> Result<()> {
-    let result = serde_json::json!({
+    let mut result = serde_json::json!({
         "task": name,
         "environment": environment,
         "status": status,
         "reason": reason,
-        "exit_code": exit_code,
+        "exit_code": outcome.and_then(|run| run.exit_code),
     });
+    if let Some(report) = outcome.and_then(|run| run.test_summary.as_ref()) {
+        result["test_summary"] = serde_json::json!(report);
+    }
     println!("{}", to_json(&result)?);
     Ok(())
 }
@@ -1438,6 +1441,9 @@ fn confirm_task(
     }
     println!("Review this task before approving it:");
     let environment = &config.environment;
+    if task.test_summary() {
+        println!("Test summary: share recognised counts from stdout or stderr and elapsed time");
+    }
     println!("Approval mode: {}", task.approval_mode().as_str());
 
     println!("Project identity: {:?}", config.project_id);
