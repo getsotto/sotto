@@ -649,11 +649,10 @@ mod tests {
             let mut response: TokenResponse = serde_json::from_value(response.clone()).unwrap();
             response.sub = subject.map(str::to_owned);
             let grant = validate_token(response, &origin, SCOPE).unwrap();
-            let error = grant
-                .into_subject_bound()
-                .err()
-                .expect("missing subject")
-                .to_string();
+            let Err(error) = grant.into_subject_bound() else {
+                panic!("expected missing subject to be rejected");
+            };
+            let error = error.to_string();
             assert!(error.contains("did not identify the consenting account"));
             assert!(!error.contains(CODE));
         }
@@ -677,11 +676,12 @@ mod tests {
         let (_, subject) = grant(SCOPE, Some("private-read-account"))
             .into_subject_bound()
             .unwrap();
-        let error = grant(ACTION_SCOPE, Some("private-action-account"))
-            .into_matching_token(&subject)
-            .err()
-            .expect("subjects differ")
-            .to_string();
+        let Err(error) =
+            grant(ACTION_SCOPE, Some("private-action-account")).into_matching_token(&subject)
+        else {
+            panic!("expected different subjects to be rejected");
+        };
+        let error = error.to_string();
         assert!(error.contains("different Sotto account"));
         assert!(!error.contains(&subject) && !error.contains("private-action-account"));
         assert!(!error.contains(CODE));
