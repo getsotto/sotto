@@ -316,15 +316,27 @@ pub fn run_with_confirmation(
                 .map_err(|_| TaskRunStatus::CouldNotStart)
         }
     };
-    Ok(monitor(
-        task,
-        started,
-        cancellation,
-        tokio::time::Instant::now(),
-    ))
+    let data_dir = approvals.data_dir().to_owned();
+    let root = task.root_key.clone();
+    let start = tokio::time::Instant::now();
+    Ok(monitor(async move {
+        let outcome = monitor_child(task, started, cancellation, start).await?;
+        let duration_ms = start.elapsed().as_millis() as u64;
+        let entry = outcome.clone();
+        // A history write must never change the result of a command that has already run.
+        let saved = tokio::task::spawn_blocking(move || {
+            crate::agent_history::record(&data_dir, &config.project_id, &root, &entry, duration_ms)
+        })
+        .await;
+        if !matches!(saved, Ok(Ok(()))) {
+            eprintln!("warning: task history could not be saved");
+        }
+        Ok(outcome)
+    }))
 }
 
 struct ResolvedTask {
+    root_key: String,
     task_name: String,
     environment: String,
     executable: PathBuf,
@@ -433,7 +445,7 @@ fn resolve_task(
             .map_err(|error| ApprovalUnavailable.failure(error))?
             .ok_or_else(approval_required)?;
         if mode == ApprovalMode::Once {
-            once = Some((root_key, fingerprint, grant_id));
+            once = Some((root_key.clone(), fingerprint, grant_id));
         }
     }
 
@@ -449,6 +461,7 @@ fn resolve_task(
     Ok((
         config,
         ResolvedTask {
+            root_key,
             task_name: task.name().to_owned(),
             environment: environment.to_owned(),
             executable,
@@ -527,17 +540,9 @@ fn is_sotto_credential_environment_name(name: &str) -> bool {
 }
 
 fn monitor(
-    prepared: ResolvedTask,
-    started: std::result::Result<RunningChild, TaskRunStatus>,
-    cancellation: watch::Receiver<bool>,
-    start: tokio::time::Instant,
+    run: impl Future<Output = Result<TaskRunOutcome>> + Send + 'static,
 ) -> impl Future<Output = Result<TaskRunOutcome>> + Send + 'static {
-    let monitor = MonitorGuard(Arc::new(Mutex::new(Some(Box::pin(monitor_child(
-        prepared,
-        started,
-        cancellation,
-        start,
-    ))))));
+    let monitor = MonitorGuard(Arc::new(Mutex::new(Some(Box::pin(run)))));
     let task_monitor = monitor.clone();
     let mut tasks = tokio::task::JoinSet::new();
     tasks.spawn(poll_fn(move |cx| task_monitor.poll(cx)));
@@ -864,6 +869,33 @@ mod tests {
                 &fingerprint,
             )
             .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn history_records_failed_runs_without_child_output() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let (store, keychain, config, approvals) = fixture(root.path(), data.path());
+        write_task(root.path(), "echo private-marker; exit 7", None);
+        approve(root.path(), &config, &approvals);
+        let app = App::new(&store, &keychain);
+        let (_cancel, receiver) = watch::channel(false);
+        let result = run_approved_task(&app, &approvals, root.path(), "verify", "dev", receiver)
+            .unwrap()
+            .await
+            .unwrap();
+        assert_eq!(result.status, TaskRunStatus::Failed);
+        let root_key = project_root_key(&root.path().canonicalize().unwrap());
+        let rows =
+            crate::agent_history::list(data.path(), &config.project_id, &root_key, None, None, 10)
+                .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].exit_code, Some(7));
+        assert_eq!(rows[0].status, "failed");
+        assert!(!serde_json::to_string(&rows)
+            .unwrap()
+            .contains("private-marker"));
     }
 
     #[cfg(unix)]
