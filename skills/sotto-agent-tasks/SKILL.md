@@ -50,7 +50,9 @@ path in the local terminal.
   runs `sotto lock` and then `sotto unlock` before approving.
   The final keychain check authorises the launch attempt. A later lock or expiry
   cannot cancel that attempt, even if the operating system is still starting the child.
-  A `once` approval is consumed by a launch attempt, even if the child fails.
+  A `once` approval is consumed just before launch. If Sotto stops unexpectedly,
+  the grant can be gone even if the child never started. Check the external
+  effects of the task before asking the user to approve a retry.
   If MCP reports `approval_unavailable` during a concurrent write, check the
   current approval before retrying.
 - **Locked or expired:** The user runs `sotto unlock` in a separate local terminal using
