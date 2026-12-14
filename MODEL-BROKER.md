@@ -41,9 +41,15 @@ vault entry or locked vault gives `unavailable`. Transport failures and unsuppor
 responses give `provider_error`. Lines over 64 KiB including the newline close the channel
 after the error. Input text is limited to 16 KiB and provider responses to 1 MiB.
 
-Only [OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/methods/create)
-at `https://api.openai.com/v1/responses` is supported. The broker disables storage and
-streaming in the request and accepts completed assistant text. The caller cannot supply
+The OpenAI grant uses [OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/methods/create)
+at `https://api.openai.com/v1/responses`. The broker disables storage and
+streaming in the request and accepts completed assistant text. For [Anthropic Messages](https://platform.claude.com/docs/en/api/messages/create),
+create a separate grant with `--provider anthropic --credential ANTHROPIC_API_KEY` and an
+approved Anthropic model name. The broker sends a single user message to
+`https://api.anthropic.com/v1/messages`. It accepts assistant text ending with
+`end_turn` or `max_tokens`, so the text may be truncated.
+
+The caller cannot supply
 headers, URLs, tools or additional request fields. Redirects and proxy settings are disabled.
 
 ## Inspect and stop

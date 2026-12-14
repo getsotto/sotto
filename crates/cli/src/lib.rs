@@ -21,6 +21,7 @@ pub mod agent_runner;
 pub mod agent_sessions;
 pub mod agent_tasks;
 pub mod broker;
+mod broker_anthropic;
 pub mod broker_grants;
 mod broker_openai;
 pub mod clipboard;
