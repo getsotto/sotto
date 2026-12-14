@@ -25,6 +25,7 @@ const FIXTURE: (&str, &[&str], &str) = (
 [ -z "$PARENT_CANARY" ] || exit 98
 printf 'child stdout: %s\n' "$SOTTO_TASK_JSON_FIXTURE"
 printf 'child stderr: %s\n' "$SOTTO_TASK_JSON_FIXTURE" >&2
+echo 'Tests: 2 passed, 2 total'
 read -r code < fixture-exit-code || exit 99
 printf '%s\n' "$code" > fixture-ran
 exit "$code"
@@ -38,6 +39,7 @@ const FIXTURE: (&str, &[&str], &str) = (
     "@echo off\r\n\
      if not \"%SOTTO_TASK_JSON_FIXTURE%\"==\"synthetic-task-json-value\" exit /b 99\r\n\
      if defined PARENT_CANARY exit /b 98\r\n\
+     echo Tests: 2 passed, 2 total\r\n\
      echo child stdout: %SOTTO_TASK_JSON_FIXTURE%\r\n\
      echo child stderr: %SOTTO_TASK_JSON_FIXTURE% 1>&2\r\n\
      set /p code=<fixture-exit-code\r\n\
@@ -145,62 +147,88 @@ secrets = ["SOTTO_TASK_JSON_FIXTURE"]
     )
     .unwrap();
 
-    let root = project.canonicalize().unwrap();
-    let manifest = TaskManifest::load_from(&root).unwrap();
-    let executable = manifest.tasks()[0].resolve_executable(&root).unwrap();
-    let fingerprint =
-        approval_fingerprint(&manifest.fingerprint_for(TASK).unwrap(), &executable).unwrap();
-    ApprovalStore::open(&data)
-        .unwrap()
-        .approve(
-            &config.project_id,
-            &project_root_key(&root),
-            TASK,
-            "dev",
-            &fingerprint,
-        )
-        .unwrap();
     let _session = FixtureSession::install(&memory);
-
-    let marker = project.join("fixture-ran");
-    let newline = if cfg!(windows) { "\r\n" } else { "\n" };
-    for (status, reason, child_code, cli_code) in
-        [("completed", None, 0, 0), ("failed", Some("failed"), 17, 1)]
-    {
-        fs::write(
-            project.join("fixture-exit-code"),
-            format!("{child_code}{newline}"),
-        )
-        .unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_sotto"))
-            .args(["task", "run", TASK, "--env", "dev", "--json"])
-            .current_dir(&project)
-            .env("SOTTO_DATA_DIR", &data)
-            .env("PARENT_CANARY", "must-not-inherit")
-            .env_remove("SOTTO_TASK_JSON_FIXTURE")
-            .output()
+    for enabled in [false, true] {
+        if enabled {
+            let path = project.join("sotto.tasks.toml");
+            let declaration = fs::read_to_string(&path).unwrap();
+            fs::write(
+                path,
+                declaration + "\n[task.result]\nformat = \"test-summary\"\n",
+            )
             .unwrap();
-        for stream in [&output.stdout, &output.stderr] {
-            let stream = String::from_utf8_lossy(stream);
-            for canary in [FIXTURE_VALUE, "child stdout:", "child stderr:"] {
-                assert!(!stream.contains(canary), "{status}: child output leaked");
-            }
         }
-        assert_eq!(output.status.code(), Some(cli_code), "{status}: {output:?}");
-        assert_eq!(
-            fs::read_to_string(&marker).unwrap().trim(),
-            child_code.to_string()
-        );
-        fs::remove_file(&marker).unwrap();
-        assert_eq!(
-            serde_json::from_slice::<Value>(&output.stdout).unwrap(),
-            json!({
-                "task": TASK,
-                "environment": "dev",
-                "status": status,
-                "reason": reason,
-                "exit_code": child_code,
-            }),
-        );
+        let root = project.canonicalize().unwrap();
+        let manifest = TaskManifest::load_from(&root).unwrap();
+        let executable = manifest.tasks()[0].resolve_executable(&root).unwrap();
+        let fingerprint =
+            approval_fingerprint(&manifest.fingerprint_for(TASK).unwrap(), &executable).unwrap();
+        ApprovalStore::open(&data)
+            .unwrap()
+            .approve(
+                &config.project_id,
+                &project_root_key(&root),
+                TASK,
+                "dev",
+                &fingerprint,
+            )
+            .unwrap();
+
+        let marker = project.join("fixture-ran");
+        let newline = if cfg!(windows) { "\r\n" } else { "\n" };
+        for (status, reason, child_code, cli_code) in
+            [("completed", None, 0, 0), ("failed", Some("failed"), 17, 1)]
+        {
+            fs::write(
+                project.join("fixture-exit-code"),
+                format!("{child_code}{newline}"),
+            )
+            .unwrap();
+            let output = Command::new(env!("CARGO_BIN_EXE_sotto"))
+                .args(["task", "run", TASK, "--env", "dev", "--json"])
+                .current_dir(&project)
+                .env("SOTTO_DATA_DIR", &data)
+                .env("PARENT_CANARY", "must-not-inherit")
+                .env_remove("SOTTO_TASK_JSON_FIXTURE")
+                .output()
+                .unwrap();
+            for stream in [&output.stdout, &output.stderr] {
+                let stream = String::from_utf8_lossy(stream);
+                for canary in [FIXTURE_VALUE, "child stdout:", "child stderr:"] {
+                    assert!(!stream.contains(canary), "{status}: child output leaked");
+                }
+            }
+            assert_eq!(output.status.code(), Some(cli_code), "{status}: {output:?}");
+            assert_eq!(
+                fs::read_to_string(&marker).unwrap().trim(),
+                child_code.to_string()
+            );
+            fs::remove_file(&marker).unwrap();
+            let mut payload = serde_json::from_slice::<Value>(&output.stdout).unwrap();
+            if enabled {
+                let mut report = payload
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("test_summary")
+                    .unwrap();
+                assert!(report
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("duration_ms")
+                    .unwrap()
+                    .is_u64());
+                assert_eq!(report, json!({"passed":2,"failed":0,"skipped":0}));
+            }
+            assert_eq!(
+                payload,
+                json!({
+                    "task": TASK,
+                    "environment": "dev",
+                    "status": status,
+                    "reason": reason,
+                    "exit_code": child_code,
+                }),
+            );
+        }
     }
 }

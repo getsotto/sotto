@@ -20,6 +20,7 @@ use zeroize::Zeroizing;
 
 use crate::agent_approvals::session_fingerprint;
 use crate::agent_approvals::{approval_fingerprint, project_root_key, ApprovalStore};
+use crate::agent_results::{SummaryParser, TestSummary};
 use crate::agent_tasks::{ApprovalMode, TaskDeclaration};
 use crate::agent_tasks::{
     TaskManifest, CREDENTIAL_ENVIRONMENT, DEFAULT_TASK_TIMEOUT_SECONDS, MAX_TASK_TIMEOUT_SECONDS,
@@ -30,13 +31,21 @@ use crate::error::{Error, Result};
 use crate::keychain::{Keychain, OsKeychain};
 
 /// A process outcome safe to return to an agent. It contains no stdout, stderr, secret values,
-/// executable error text, or other child-controlled content.
+/// executable error text or child-supplied strings. Counts are advisory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskRunOutcome {
     pub task_name: String,
     pub environment: String,
     pub status: TaskRunStatus,
     pub exit_code: Option<i32>,
+    pub test_summary: Option<TestReport>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct TestReport {
+    #[serde(flatten)]
+    pub counts: TestSummary,
+    pub duration_ms: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,7 +146,7 @@ pub fn preflight(
 
 impl TaskRunOutcome {
     pub fn summary(&self) -> String {
-        match self.status {
+        let mut message = match self.status {
             TaskRunStatus::Completed => format!(
                 "task {:?} completed successfully in environment {:?}",
                 self.task_name, self.environment
@@ -168,7 +177,15 @@ impl TaskRunOutcome {
                 "task {:?} could not be monitored in environment {:?}",
                 self.task_name, self.environment
             ),
+        };
+        if let Some(report) = &self.test_summary {
+            let counts = &report.counts;
+            message.push_str(&format!(
+                " ({} passed, {} failed, {} skipped in {} ms)",
+                counts.passed, counts.failed, counts.skipped, report.duration_ms
+            ));
         }
+        message
     }
 }
 
@@ -333,6 +350,7 @@ struct ResolvedTask {
     timeout: Duration,
     secret_names: Option<Vec<String>>,
     inherit_environment: bool,
+    test_summary: bool,
     once: Option<(String, String, i64)>,
     unlock_id: Option<[u8; 16]>,
 }
@@ -457,6 +475,7 @@ fn resolve_task(
             timeout: Duration::from_secs(requested_timeout),
             secret_names: task.secret_names().map(<[_]>::to_vec),
             inherit_environment: task.inherit_environment(),
+            test_summary: task.test_summary(),
             once,
             unlock_id,
         },
@@ -584,7 +603,7 @@ async fn monitor_child(
         Ok(child) => child,
         Err(status) => return Ok(outcome(&prepared, status, None)),
     };
-    let drains = drain_child_output(&mut child.process);
+    let mut drains = drain_child_output(&mut child.process, prepared.test_summary);
 
     let timeout = tokio::time::sleep_until(start + prepared.timeout);
     tokio::pin!(timeout);
@@ -613,8 +632,23 @@ async fn monitor_child(
         }
     };
 
-    // Termination and pipe closure can race with the drain workers. Their only job is to read
-    // and drop bytes, so aborting them cannot leak or expose output and keeps shutdown bounded.
+    let duration_ms = start.elapsed().as_millis() as u64;
+    // A descendant can inherit the pipe. Only accept a complete stream and never
+    // wait indefinitely for EOF after the direct child has exited.
+    let test_summary = if prepared.test_summary
+        && matches!(status, TaskRunStatus::Completed | TaskRunStatus::Failed)
+    {
+        tokio::time::timeout(Duration::from_millis(250), drains.report())
+            .await
+            .ok()
+            .flatten()
+            .map(|counts| TestReport {
+                counts,
+                duration_ms,
+            })
+    } else {
+        None
+    };
     drains.abort();
 
     let exit_code = if status == TaskRunStatus::Completed || status == TaskRunStatus::Failed {
@@ -627,7 +661,9 @@ async fn monitor_child(
     } else {
         None
     };
-    Ok(outcome(&prepared, status, exit_code))
+    let mut result = outcome(&prepared, status, exit_code);
+    result.test_summary = test_summary;
+    Ok(result)
 }
 
 /// Ensure dropping the execution future also tears down its child. Explicit timeout/cancellation
@@ -671,12 +707,28 @@ fn outcome(
         environment: prepared.environment.clone(),
         status,
         exit_code,
+        test_summary: None,
     }
 }
 
-struct OutputDrains(Vec<tokio::task::JoinHandle<io::Result<u64>>>);
+type Drain = tokio::task::JoinHandle<io::Result<Option<SummaryParser>>>;
+struct OutputDrains(Vec<Drain>);
 
 impl OutputDrains {
+    async fn report(&mut self) -> Option<TestSummary> {
+        let mut report = None;
+        for drain in &mut self.0 {
+            let parser = drain.await.ok()?.ok()??;
+            if let Some(counts) = parser.finish_stream().ok()? {
+                if report.is_some() {
+                    return None;
+                }
+                report = Some(counts);
+            }
+        }
+        report
+    }
+
     fn abort(&self) {
         for drain in &self.0 {
             drain.abort();
@@ -690,35 +742,32 @@ impl Drop for OutputDrains {
     }
 }
 
-fn drain_child_output(child: &mut Child) -> OutputDrains {
+fn drain_stream(
+    mut stream: impl tokio::io::AsyncRead + Unpin + Send + 'static,
+    summarise: bool,
+) -> Drain {
+    tokio::spawn(async move {
+        let mut parser = summarise.then(SummaryParser::default);
+        let mut buffer = [0u8; 8192];
+        loop {
+            let read = stream.read(&mut buffer).await?;
+            if read == 0 {
+                return Ok(parser);
+            }
+            if let Some(parser) = &mut parser {
+                parser.push(&buffer[..read]);
+            }
+        }
+    })
+}
+
+fn drain_child_output(child: &mut Child, summarise: bool) -> OutputDrains {
     let mut drains = Vec::with_capacity(2);
     if let Some(stdout) = child.stdout.take() {
-        drains.push(tokio::spawn(async move {
-            let mut stream = stdout;
-            let mut buffer = [0u8; 8192];
-            let mut count = 0u64;
-            loop {
-                let read = stream.read(&mut buffer).await?;
-                if read == 0 {
-                    return Ok(count);
-                }
-                count = count.saturating_add(read as u64);
-            }
-        }));
+        drains.push(drain_stream(stdout, summarise));
     }
     if let Some(stderr) = child.stderr.take() {
-        drains.push(tokio::spawn(async move {
-            let mut stream = stderr;
-            let mut buffer = [0u8; 8192];
-            let mut count = 0u64;
-            loop {
-                let read = stream.read(&mut buffer).await?;
-                if read == 0 {
-                    return Ok(count);
-                }
-                count = count.saturating_add(read as u64);
-            }
-        }));
+        drains.push(drain_stream(stderr, summarise));
     }
     OutputDrains(drains)
 }
@@ -767,6 +816,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn accepts_one_complete_report_on_either_pipe_and_rejects_conflicts() {
+        let jest = b"Tests: 2 passed, 2 total\n".as_slice();
+        for (other, expected) in [
+            (b"log\n".as_slice(), Some(2)),
+            (jest, None),
+            (b"Tests: bad", None),
+        ] {
+            let mut drains =
+                OutputDrains(vec![drain_stream(other, true), drain_stream(jest, true)]);
+            assert_eq!(drains.report().await.map(|c| c.passed), expected);
+        }
+    }
+
+    #[tokio::test]
     async fn dropping_output_drains_aborts_reader_tasks() {
         let dropped = Arc::new(AtomicBool::new(false));
         let (_writer, mut reader) = tokio::io::duplex(1);
@@ -774,13 +837,11 @@ mod tests {
         let drain = tokio::spawn(async move {
             let _marker = marker;
             let mut buffer = [0u8; 8];
-            let mut count = 0u64;
             loop {
                 let read = reader.read(&mut buffer).await?;
                 if read == 0 {
-                    return Ok(count);
+                    return Ok(None);
                 }
-                count += read as u64;
             }
         });
         let drains = OutputDrains(vec![drain]);
@@ -911,6 +972,35 @@ mod tests {
                 .unwrap()
                 .replacen("version = 1", "version = 2", 1);
         std::fs::write(path, format!("{text}\n[task.permissions]\n{permissions}\n")).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn summary_requires_opt_in_and_never_overrides_exit_status() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let (store, keychain, config, approvals) = fixture(root.path(), data.path());
+        let app = App::new(&store, &keychain);
+        for enabled in [false, true] {
+            let result = if enabled {
+                "\n[task.result]\nformat = \"test-summary\""
+            } else {
+                ""
+            };
+            write_scoped_task(root.path(), "echo private-marker; echo 'test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.02s'; exit 7", &format!("secrets = []{result}"));
+            approve(root.path(), &config, &approvals);
+            let (_cancel, rx) = watch::channel(false);
+            let run = run_approved_task(&app, &approvals, root.path(), "verify", "dev", rx)
+                .unwrap()
+                .await
+                .unwrap();
+            assert_eq!(run.status, TaskRunStatus::Failed);
+            assert!(!run.summary().contains("private-marker"));
+            assert_eq!(
+                run.test_summary.map(|report| report.counts.passed),
+                enabled.then_some(2)
+            );
+        }
     }
 
     #[cfg(unix)]
