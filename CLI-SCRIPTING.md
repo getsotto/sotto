@@ -151,9 +151,11 @@ page-level `reviewAllowed` flag. `show` returns `id`, `organisation`, `environme
 `state` and `link`. Reasons and decline notes are excluded from CLI output.
 Copy a non-null cursor into the same list command with `--cursor`, even when `items` is empty.
 
-Exit status 0 denotes success, including an empty page. Argument errors use 2, and a missing or
-inaccessible request uses 3. Transport failure, expired authorisation, permission denial or an
-unsupported deployment use 5. Rate limiting uses 7. Diagnostics and the consent link go to stderr.
+Exit status 0 denotes success, including an empty page. Invalid input such as a non-HTTPS
+issuer origin uses 1. Command syntax errors use 2, and a missing or inaccessible request uses 3.
+Transport failure, expired authorisation, permission denial or an unsupported deployment use 5.
+Rate limiting uses 7. Diagnostics go to stderr. If the browser does not open, open the local
+consent file listed on stderr while the CLI is waiting.
 If discovery is unavailable, open Sotto in your browser and launch Access from the organisation
 page where configured. If the API version is unavailable, the CLI prints the registered Access
 catalogue link.
