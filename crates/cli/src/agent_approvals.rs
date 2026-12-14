@@ -127,23 +127,53 @@ impl ApprovalStore {
         environment: &str,
         fingerprint: &str,
     ) -> Result<()> {
-        validate_scope(project_id, project_root, task_name, environment)?;
-        if !valid_fingerprint(fingerprint) {
-            return Err(Error::Input("invalid task approval fingerprint".into()));
-        }
-        self.connection.execute(
-            "INSERT INTO approvals (project_id, project_root, task_name, environment, fingerprint)
-             VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT (project_id, project_root, task_name, environment)
-             DO UPDATE SET fingerprint = excluded.fingerprint, created_at = unixepoch()",
-            params![
-                project_id,
-                project_root,
-                task_name,
-                environment,
-                fingerprint
-            ],
+        validate_approval(
+            project_id,
+            project_root,
+            task_name,
+            environment,
+            fingerprint,
         )?;
+        upsert_approval(
+            &self.connection,
+            project_id,
+            project_root,
+            task_name,
+            environment,
+            fingerprint,
+        )
+    }
+
+    /// Store a session-bound fingerprint while holding the write lock across validation.
+    pub fn approve_session(
+        &mut self,
+        project_id: &str,
+        project_root: &str,
+        task_name: &str,
+        environment: &str,
+        fingerprint: &str,
+        check: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        validate_approval(
+            project_id,
+            project_root,
+            task_name,
+            environment,
+            fingerprint,
+        )?;
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check()?;
+        upsert_approval(
+            &transaction,
+            project_id,
+            project_root,
+            task_name,
+            environment,
+            fingerprint,
+        )?;
+        transaction.commit()?;
         Ok(())
     }
 
@@ -243,6 +273,44 @@ impl ApprovalStore {
         )?;
         Ok(deleted != 0)
     }
+}
+
+fn upsert_approval(
+    connection: &Connection,
+    project_id: &str,
+    project_root: &str,
+    task_name: &str,
+    environment: &str,
+    fingerprint: &str,
+) -> Result<()> {
+    connection.execute(
+        "INSERT INTO approvals (project_id, project_root, task_name, environment, fingerprint)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (project_id, project_root, task_name, environment)
+         DO UPDATE SET fingerprint = excluded.fingerprint, created_at = unixepoch()",
+        params![
+            project_id,
+            project_root,
+            task_name,
+            environment,
+            fingerprint
+        ],
+    )?;
+    Ok(())
+}
+
+fn validate_approval(
+    project_id: &str,
+    project_root: &str,
+    task_name: &str,
+    environment: &str,
+    fingerprint: &str,
+) -> Result<()> {
+    validate_scope(project_id, project_root, task_name, environment)?;
+    if !valid_fingerprint(fingerprint) {
+        return Err(Error::Input("invalid task approval fingerprint".into()));
+    }
+    Ok(())
 }
 
 fn initialise_schema_with_retry(
@@ -497,6 +565,63 @@ mod tests {
         });
 
         assert_ne!(first_result, second_result);
+    }
+
+    #[test]
+    fn stale_session_writer_cannot_replace_a_newer_grant() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut stale = ApprovalStore::open(temp.path()).unwrap();
+        let mut current = ApprovalStore::open(temp.path()).unwrap();
+        let stale_fingerprint = "a".repeat(64);
+        let current_fingerprint = "b".repeat(64);
+        current
+            .approve_session(
+                "project-a",
+                "/repo/a",
+                "test",
+                "dev",
+                &current_fingerprint,
+                || Ok(()),
+            )
+            .unwrap();
+
+        let result = stale.approve_session(
+            "project-a",
+            "/repo/a",
+            "test",
+            "dev",
+            &stale_fingerprint,
+            || Err(Error::Input("unlock changed".into())),
+        );
+
+        assert!(matches!(result, Err(Error::Input(message)) if message == "unlock changed"));
+        assert!(current
+            .is_approved("project-a", "/repo/a", "test", "dev", &current_fingerprint)
+            .unwrap());
+    }
+
+    #[test]
+    fn session_validator_runs_with_the_write_transaction_held() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut approvals = ApprovalStore::open(temp.path()).unwrap();
+        let mut other = ApprovalStore::open(temp.path()).unwrap();
+        other.connection.busy_timeout(Duration::ZERO).unwrap();
+        let fingerprint = "a".repeat(64);
+
+        approvals
+            .approve_session("project-a", "/repo/a", "test", "dev", &fingerprint, || {
+                let error = other
+                    .connection
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .unwrap_err();
+                assert!(is_database_lock_error(&error), "{error}");
+                Ok(())
+            })
+            .unwrap();
+
+        assert!(other
+            .is_approved("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap());
     }
 
     #[test]
