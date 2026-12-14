@@ -1536,24 +1536,32 @@ fn approve_task(name: &str, environment: &str) -> Result<()> {
         &declaration_fingerprint,
         &resolved_executable,
     )?;
-    let fingerprint = if let Some(id) = id {
-        if session::unlock_id(&OsKeychain::new(KEYCHAIN_SERVICE))? != id {
-            return Err(Error::Input(
-                "unlock session changed during approval; review the task again".into(),
-            ));
-        }
-        session_fingerprint(&fingerprint, id)
+    let mut approvals = open_task_approval_store(&project_root)?;
+    if let Some(id) = id {
+        approvals.approve_session(
+            &config.project_id,
+            &project_root_key,
+            name,
+            environment,
+            &session_fingerprint(&fingerprint, id),
+            || {
+                if session::unlock_id(&OsKeychain::new(KEYCHAIN_SERVICE))? != id {
+                    return Err(Error::Input(
+                        "unlock session changed during approval; review the task again".into(),
+                    ));
+                }
+                Ok(())
+            },
+        )?;
     } else {
-        fingerprint
-    };
-    let approvals = open_task_approval_store(&project_root)?;
-    approvals.approve(
-        &config.project_id,
-        &project_root_key,
-        name,
-        environment,
-        &fingerprint,
-    )?;
+        approvals.approve(
+            &config.project_id,
+            &project_root_key,
+            name,
+            environment,
+            &fingerprint,
+        )?;
+    }
     eprintln!("approved task {name:?} for environment {environment:?}");
     Ok(())
 }
