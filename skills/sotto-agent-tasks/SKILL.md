@@ -5,8 +5,10 @@ description: Discover and request project-declared Sotto tasks through a local M
 
 # Discover, troubleshoot or run project-declared Sotto tasks
 
-If a request specifies an execution session, stop before calling any MCP tool.
-The unpinned server cannot enforce that ID and tool arguments cannot carry it.
+If a request specifies an execution session, confirm from the trusted host
+configuration that this server was started with the same `--session <id>`.
+The tool arguments cannot carry or override that ID. If the ID is different,
+missing or unverifiable, stop before calling any MCP tool.
 For an explicitly requested run, give the developer the local command template
 `sotto task run <task> --env <environment> --session <id>`. Leave placeholders
 intact and report the task, environment and ID separately. Never issue an
