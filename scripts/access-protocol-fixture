@@ -458,7 +458,7 @@ def check_workflow_subsecond_expiry(container, actor, introspect):
     raise RuntimeError("introspection missed the subsecond expiry window on all attempts")
 
 
-def check_workflow_delegation(client, container, *, check_rate_limit=True):
+def check_workflow_delegation(client, container, *, check_rate_limit=True, switch_action=None):
     cli, scope = "sotto-access-cli", "workflow:read"
     callback = f"http://127.0.0.1:{port()}/access/callback"
     authorize, consent, token, inspect, revoke = (
@@ -466,30 +466,34 @@ def check_workflow_delegation(client, container, *, check_rate_limit=True):
     )
     access_origin = "{0.scheme}://{0.netloc}".format(urllib.parse.urlsplit(client.callback))
     _, metadata = client.request(WORKFLOW_PREFIX + "/metadata", 200)
-    assert json.loads(metadata) == {
+    read_metadata = {
         "version": 1, "issuer": client.issuer, "audience": CLIENT, "client_id": cli, "scope": scope,
         "access_origin": access_origin,
         "authorization_endpoint": client.origin + authorize, "token_endpoint": client.origin + token,
         "introspection_endpoint": client.origin + inspect, "revocation_endpoint": client.origin + revoke,
     }
 
+    assert json.loads(metadata) == read_metadata
+
     def challenge(verifier):
         return b64url(hashlib.sha256(verifier.encode()).digest())
 
-    def authorisation(redirect_uri=callback):
+    def authorisation(redirect_uri=callback, *, requested_scope=scope):
         verifier, state = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         query = urllib.parse.urlencode({
-            "client_id": cli, "redirect_uri": redirect_uri, "response_type": "code", "scope": scope,
+            "client_id": cli, "redirect_uri": redirect_uri, "response_type": "code", "scope": requested_scope,
             "state": state, "code_challenge": challenge(verifier),
             "code_challenge_method": "S256",
         })
         return authorize + "?" + query, verifier, state
 
-    def consent_nonce(path, session):
+    def consent_nonce(path, session, *, action=False):
         headers, page = client.request(path, 200, headers=session)
         assert headers["Cache-Control"] == "no-store"
         assert headers.get_all("Referrer-Policy") == ["same-origin"]
         assert b'value="allow"' in page and b'value="cancel"' in page
+        assert (b"Allow workflow actions" in page) == action
+        assert (b"Allow workflow reads" in page) != action
         match = re.search(rb'name="nonce" value="([A-Za-z0-9_-]{43})"', page)
         assert match is not None, "consent form is missing its nonce"
         return match[1].decode()
@@ -502,7 +506,7 @@ def check_workflow_delegation(client, container, *, check_rate_limit=True):
             assert headers["Location"].partition("?")[0] == callback
             return redirect_query(headers)
 
-    def exchange(code, verifier, status=200, *, timeout=3):
+    def exchange(code, verifier, status=200, *, timeout=3, expected_scope=scope):
         headers, body = form_post(client, token, status, {
             "client_id": cli, "grant_type": "authorization_code", "redirect_uri": callback,
             "code": code, "code_verifier": verifier,
@@ -512,7 +516,7 @@ def check_workflow_delegation(client, container, *, check_rate_limit=True):
         if status == 400:
             assert result == {"error": "invalid_grant"}
             return
-        assert result["token_type"] == "Bearer" and result["scope"] == scope
+        assert result["token_type"] == "Bearer" and result["scope"] == expected_scope
         assert result["access_origin"] == access_origin
         assert type(result["expires_in"]) is int and 0 < result["expires_in"] <= 900
         return result["access_token"]
@@ -528,6 +532,54 @@ def check_workflow_delegation(client, container, *, check_rate_limit=True):
 
     def introspect(access_token):
         return client.signed_post(inspect, {"token": access_token}, 200)
+
+    action_scope = "workflow:act"
+    action_path, _, _ = authorisation(requested_scope=action_scope)
+    client.request(action_path, 400)
+    if switch_action:
+        switch_action(True)
+        _, action_metadata = client.request(WORKFLOW_PREFIX + "/metadata", 200)
+        assert json.loads(action_metadata) == {**read_metadata, "action_scope": action_scope}
+
+        # A request can carry only one exact scope.
+        for invalid_scope in ("workflow:read workflow:act", "workflow:act workflow:read",
+                              "workflow:act workflow:act", "workflow:act ", "workflow:write"):
+            invalid_path, _, _ = authorisation(requested_scope=invalid_scope)
+            client.request(invalid_path, 400)
+
+        action_path, verifier, state = authorisation(requested_scope=action_scope)
+        headers, _ = client.request(action_path, 303)
+        login = urllib.parse.urlsplit(headers["Location"])
+        headers, action_session, _ = client.browser_login(
+            login.path + "?" + login.query, "fixture-workflow-action")
+        resume = urllib.parse.urlsplit(headers["Location"])
+        assert urllib.parse.parse_qs(resume.query) == urllib.parse.parse_qs(
+            urllib.parse.urlsplit(action_path).query)
+        action_token = exchange(
+            approve(action_session, consent_nonce(resume.path + "?" + resume.query,
+                                                  action_session, action=True), state),
+            verifier, expected_scope=action_scope)
+        action_grant = introspect(action_token)
+        assert action_grant["active"] is True and action_grant["scope"] == action_scope
+
+        read_token = issue(action_session)
+        read_grant = introspect(read_token)
+        assert read_grant["active"] is True and read_grant["scope"] == scope
+
+        pending_path, pending_verifier, pending_state = authorisation(requested_scope=action_scope)
+        pending_code = approve(action_session, consent_nonce(pending_path, action_session, action=True),
+                               pending_state)
+        unused_nonce = consent_nonce(pending_path, action_session, action=True)
+        switch_action(False)
+        _, disabled_metadata = client.request(WORKFLOW_PREFIX + "/metadata", 200)
+        assert json.loads(disabled_metadata) == read_metadata
+        client.request(action_path, 400)
+        decide(action_session, unused_nonce, "allow", 401)
+        exchange(pending_code, pending_verifier, 400)
+        assert introspect(action_token) == {"active": False}
+        assert introspect(read_token) == read_grant
+        form_post(client, revoke, 200, {"token": action_token})
+        print("passed: separate action scope, consent, login resume, exchange and flag-off isolation")
 
     invalid_path, _, _ = authorisation("https://example.invalid/access/callback")
     client.request(invalid_path, 400)
@@ -1329,6 +1381,8 @@ def main():
     parser.add_argument("--issuer-key-overlap", action="store_true", help="publish a previous production issuer key")
     parser.add_argument("--connection-lifecycle", action="store_true", help="exercise owner-managed production connections")
     parser.add_argument("--workflow-delegation", action="store_true", help="exercise opt-in Access CLI delegation")
+    parser.add_argument("--workflow-action-delegation", action="store_true",
+                        help="also check the separately enabled Access action scope")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="exercise the fixture through Caddy and exit")
     mode.add_argument("--check-cloud-eligibility", action="store_true",
@@ -1343,6 +1397,8 @@ def main():
         parser.error("--check-cloud-eligibility requires --production-issuer")
     if args.workflow_delegation and not (args.production_issuer and (args.check or args.check_cloud_eligibility)):
         parser.error("--workflow-delegation requires --production-issuer and either --check or --check-cloud-eligibility")
+    if args.workflow_action_delegation and not (args.workflow_delegation and args.check):
+        parser.error("--workflow-action-delegation requires --workflow-delegation --check")
     if args.issuer_key_overlap and not args.production_issuer:
         parser.error("--issuer-key-overlap requires --production-issuer")
     if args.production_issuer and args.check_default:
@@ -1449,7 +1505,25 @@ def main():
         elif args.check:
             check(client, container, args.issuer_key_overlap)
             if args.workflow_delegation:
-                check_workflow_delegation(client, container, check_rate_limit=not args.connection_lifecycle)
+                def switch_action(enabled):
+                    nonlocal server
+                    server.terminate()
+                    server.wait(timeout=10)
+                    action_env = {**env, "SOTTO_ACCESS_WORKFLOW_ACTION_DELEGATION": str(int(enabled))}
+                    server = start(stack, [str(args.server.resolve())], action_env,
+                                   directory / f"workflow-action-{int(enabled)}.log")
+                    wait_for("Sotto after switching workflow action delegation", ready)
+
+                if args.workflow_action_delegation:
+                    refused = subprocess.run(
+                        [str(args.server.resolve())], capture_output=True, timeout=10,
+                        env={**env, "SOTTO_ACCESS_WORKFLOW_DELEGATION": "0",
+                             "SOTTO_ACCESS_WORKFLOW_ACTION_DELEGATION": "1"})
+                    assert refused.returncode != 0
+                    assert b"SOTTO_ACCESS_WORKFLOW_ACTION_DELEGATION requires" in refused.stderr
+                check_workflow_delegation(
+                    client, container, check_rate_limit=not args.connection_lifecycle,
+                    switch_action=switch_action if args.workflow_action_delegation else None)
             elif args.production_issuer:
                 check_workflow_disabled(client, issuer_configured=True)
             if args.connection_lifecycle:
