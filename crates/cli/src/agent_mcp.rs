@@ -216,7 +216,8 @@ impl SottoMcpServer {
             let session = state
                 .approvals
                 .active_session(&config.project_id, &key, id)
-                .map_err(|_| denied())?;
+                .map_err(crate::agent_runner::session_failure)
+                .map_err(|failure| (safe_error_message(&failure.error), failure.reason.as_str()))?;
             if session.environment != environment || !session.tasks.iter().any(|name| name == task)
             {
                 return Err(denied());
@@ -1127,7 +1128,14 @@ environments = ["dev", "prod"]
             .await;
         assert_eq!(wrong_environment["isError"], true, "{wrong_environment}");
 
-        let run_arguments = json!({"task":"allowed", "environment":"dev"});
+        let run_arguments = json!({"task":"allowed", "environment":"dev", "include_reason":true});
+        approvals
+            .connection
+            .execute_batch("BEGIN IMMEDIATE")
+            .unwrap();
+        let busy = client.call_tool(RUN_TASK, run_arguments.clone()).await;
+        approvals.connection.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(busy["structuredContent"]["reason"], "approval_unavailable");
         let completed = client.call_tool(RUN_TASK, run_arguments.clone()).await;
         assert_eq!(
             completed["structuredContent"]["status"], "completed",
@@ -1135,6 +1143,10 @@ environments = ["dev", "prod"]
         );
         let exhausted_run = client.call_tool(RUN_TASK, run_arguments.clone()).await;
         assert_eq!(exhausted_run["isError"], true, "{exhausted_run}");
+        assert_eq!(
+            exhausted_run["structuredContent"]["reason"],
+            "agent_session_denied"
+        );
         let exhausted_list = client.call_tool(LIST_TASKS, json!({})).await;
         assert_eq!(exhausted_list["isError"], true, "{exhausted_list}");
         client.close().await;
