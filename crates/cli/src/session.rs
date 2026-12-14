@@ -82,6 +82,8 @@ pub fn reinit(
     password: &[u8],
     ttl: Duration,
 ) -> Result<EmergencyKit> {
+    // Acquire the guard before changing either the identity or its keychain material.
+    let _guard = keychain.session_guard(true)?;
     let mut secret_key = random::bytes::<SECRET_KEY_BYTES>();
     let salt: [u8; kdf::SALT_LEN] = random::bytes();
     let master_key = derive(password, &secret_key, &salt)?;
@@ -116,7 +118,7 @@ pub fn reinit(
         let _ = keychain.delete(KC_SECRET_KEY);
         return Err(e);
     }
-    cache_session(keychain, &master_key, ttl)?;
+    write_session(keychain, &master_key, ttl)?;
 
     let kit = EmergencyKit {
         secret_key: format::encode_key("SK", 1, &secret_key),
@@ -152,6 +154,7 @@ pub fn restore(
         .map_err(|_| Error::Crypto)?;
 
     let enc_verifier = aead::seal(master_key.as_bytes(), VERIFIER_PLAINTEXT, VERIFIER_AAD);
+    let _guard = keychain.session_guard(true)?;
     keychain.set(KC_SECRET_KEY, secret_key)?;
     if let Err(e) = store.put_identity_with_keys(
         &Identity {
@@ -163,7 +166,7 @@ pub fn restore(
         let _ = keychain.delete(KC_SECRET_KEY);
         return Err(e);
     }
-    cache_session(keychain, &master_key, ttl)
+    write_session(keychain, &master_key, ttl)
 }
 
 /// Remove the local credentials after a restore whose resource import failed.
@@ -196,7 +199,7 @@ pub fn unlock(
     aead::open(master_key.as_bytes(), &identity.enc_verifier, VERIFIER_AAD)
         .map_err(|_| Error::Crypto)?;
     // Another unlock may have completed while this caller was prompting or deriving.
-    let _guard = keychain.session_guard()?;
+    let _guard = keychain.session_guard(true)?;
     if let Some(active) = read_session(keychain, false)? {
         if bool::from(active.key.as_bytes().ct_eq(master_key.as_bytes())) {
             return Ok(());
@@ -207,7 +210,8 @@ pub fn unlock(
 
 /// Clear the cached session (lock the store).
 pub fn lock(keychain: &dyn Keychain) -> Result<()> {
-    let _guard = keychain.session_guard()?;
+    // Revocation must still clear the keychain if the coordination file is unavailable.
+    let _guard = keychain.session_guard(true).ok();
     keychain.delete(KC_SESSION)
 }
 
@@ -252,7 +256,10 @@ fn read_session(keychain: &dyn Keychain, purge_invalid: bool) -> Result<Option<C
         buf.zeroize();
         if purge_invalid {
             // Recheck under the same lock as writers before deleting the shared slot.
-            let _guard = keychain.session_guard()?;
+            let Ok(_guard) = keychain.session_guard(false) else {
+                // A writer may be replacing the slot. Leave cleanup for a later read.
+                return Ok(None);
+            };
             if let Some(successor) = read_session(keychain, false)? {
                 return Ok(Some(successor));
             }
@@ -276,11 +283,6 @@ fn derive(password: &[u8], secret_key: &[u8], salt: &[u8; kdf::SALT_LEN]) -> Res
     let master_key = MasterKey(derived);
     derived.zeroize();
     Ok(master_key)
-}
-
-fn cache_session(keychain: &dyn Keychain, master_key: &MasterKey, ttl: Duration) -> Result<()> {
-    let _guard = keychain.session_guard()?;
-    write_session(keychain, master_key, ttl)
 }
 
 fn write_session(keychain: &dyn Keychain, master_key: &MasterKey, ttl: Duration) -> Result<()> {
@@ -461,6 +463,47 @@ mod tests {
         kc.set(KC_SESSION, &[0; SESSION_LEN]).unwrap();
         assert!(matches!(unlock_id(&kc), Err(Error::Locked)));
         assert!(kc.get(KC_SESSION).unwrap().is_some());
+    }
+
+    struct GuardUnavailable(MemoryKeychain);
+
+    impl Keychain for GuardUnavailable {
+        fn session_guard(&self, _wait: bool) -> Result<Option<std::fs::File>> {
+            Err(Error::Io("session directory unavailable".into()))
+        }
+        fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
+            self.0.get(key)
+        }
+        fn set(&self, key: &str, value: &[u8]) -> Result<()> {
+            self.0.set(key, value)
+        }
+        fn delete(&self, key: &str) -> Result<()> {
+            self.0.delete(key)
+        }
+    }
+
+    #[test]
+    fn unavailable_guard_leaves_identity_unchanged() {
+        let (store, kc) = setup();
+        let unavailable = GuardUnavailable(kc);
+        assert!(init(&store, &unavailable, b"pw", TTL).is_err());
+        assert!(store.get_identity().unwrap().is_none());
+        assert!(unavailable.get(KC_SECRET_KEY).unwrap().is_none());
+        init(&store, &unavailable.0, b"pw", TTL).unwrap();
+        let before = unavailable.get(KC_SECRET_KEY).unwrap();
+        let salt = store.get_identity().unwrap().unwrap().kdf_salt;
+        assert!(reinit(&store, &unavailable, b"new", TTL).is_err());
+        assert!(unavailable.get(KC_SECRET_KEY).unwrap() == before);
+        assert!(store.get_identity().unwrap().unwrap().kdf_salt == salt);
+    }
+
+    #[test]
+    fn unavailable_guard_does_not_prevent_locking() {
+        let (store, kc) = setup();
+        init(&store, &kc, b"pw", TTL).unwrap();
+        let unavailable = GuardUnavailable(kc);
+        lock(&unavailable).unwrap();
+        assert!(unavailable.get(KC_SESSION).unwrap().is_none());
     }
 
     #[test]
