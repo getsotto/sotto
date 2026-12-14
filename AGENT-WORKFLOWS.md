@@ -54,6 +54,16 @@ omitted, the task may run for up to 600 seconds.
 Unknown fields and invalid declarations fail validation. Keep commands and arguments visible in
 code review; do not put secrets in this file.
 
+Version 1 passes all secrets and inherits the parent environment. To limit access, change the file to `version = 2` and add a `[task.permissions]` table to each task. Use actual secret names, never values. These names are visible in the checkout. Use `secrets = []` for no secrets. Missing or unusable selections block execution. The vault must still be unlocked.
+
+```toml
+[task.permissions]
+secrets = ["TEST_DATABASE_URL"]
+inherit_environment = false
+```
+
+Version 2 clears inherited variables by default. Check that the program can run without your usual `PATH` and home directory settings. Set `inherit_environment = true` only if you trust the task with other parent variables, which may contain credentials. Sotto removes its own credential variables in both versions. Review and approve again after changing permissions.
+
 Validate the declaration before approving it:
 
 ```sh

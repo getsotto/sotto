@@ -262,7 +262,7 @@ impl<'a> App<'a> {
     }
 
     /// Open the vault for the configured project/environment, requiring an unlocked session.
-    fn vault(&self, config: &Config) -> Result<Vault<'a>> {
+    pub(crate) fn vault(&self, config: &Config) -> Result<Vault<'a>> {
         self.vault_for(config, &config.environment)
     }
 
