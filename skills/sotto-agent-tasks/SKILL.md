@@ -21,7 +21,7 @@ confirming approval or unlocking, or resolving a blocker does not authorise a ru
    run request.
 2. Use the user's intended task and an allowed environment. Ask if either is ambiguous.
    Call `run_task` with only `task` and `environment`.
-3. Report the task, environment and Sotto-generated result. Child output is discarded.
+3. Report the task, environment and Sotto-generated result. Raw child output is discarded.
    If a task reports failure, use the status or summary to explain what happened.
    Get the user's direction before retrying a task that may have had side effects.
 
@@ -92,3 +92,20 @@ failure summaries. A report must fit the supported grammar and count limits
 (1,024 bytes per report line and 1,000,000 tests). Unsupported, conflicting or
 incomplete reports can leave the field absent. Absence does not mean zero tests.
 Raw logs, names of failed tests and assertion messages are never returned.
+
+## Check previous outcomes
+
+When asked about a past run, use `sotto task history [name] --env dev --limit 20 --json`
+with the intended environment. Omit the name or environment to include all matches
+in this checkout. Records are newest first and include a Unix completion timestamp
+in milliseconds, duration, task, environment, status and exit code. The local data
+directory retains up to 1,000 outcomes across projects. Both CLI and MCP runs
+contribute. History excludes child output, arguments and secret values.
+
+On Windows, history uses the local user profile under `LOCALAPPDATA`, partitioned
+by the canonical store path. It relies on the profile’s access controls. Removing
+a custom store does not remove its profile history.
+
+History is best effort. A preflight check, a denied request, an interrupted runner
+or a failed history write can leave no record. Never infer that a missing run is
+safe to repeat.
