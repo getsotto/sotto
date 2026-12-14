@@ -444,6 +444,17 @@ or resolved executable can make an old approval unusable."#)]
         #[arg(long)]
         json: bool,
     },
+    /// Show recent local CLI and MCP outcomes for this checkout, newest first.
+    History {
+        /// Restrict results to one task name.
+        name: Option<String>,
+        /// Number of records to return (1 to 1000).
+        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=1000))]
+        limit: u32,
+        /// Output an array of metadata records.
+        #[arg(long)]
+        json: bool,
+    },
     /// Revoke approval for one task and environment.
     Revoke { name: String },
     /// Run one locally approved task with the selected Sotto environment.
@@ -719,6 +730,9 @@ fn run() -> Result<()> {
             }
             TaskCommand::Approvals { json } => {
                 return list_task_approvals(cli.env.as_deref(), *json)
+            }
+            TaskCommand::History { name, limit, json } => {
+                return task_history(name.as_deref(), cli.env.as_deref(), *limit as usize, *json);
             }
             TaskCommand::Revoke { name } => {
                 let environment = cli.env.as_deref().ok_or_else(|| {
@@ -996,6 +1010,7 @@ fn run() -> Result<()> {
             | TaskCommand::Validate
             | TaskCommand::Approve { .. }
             | TaskCommand::Approvals { .. }
+            | TaskCommand::History { .. }
             | TaskCommand::Revoke { .. }
             | TaskCommand::Check { .. }
             | TaskCommand::Run { json: true, .. } => {
@@ -1604,6 +1619,43 @@ fn list_task_approvals(environment: Option<&str>, json: bool) -> Result<()> {
     }
     for approval in rows {
         println!("{:?} --env {:?}", approval.task_name, approval.environment);
+    }
+    Ok(())
+}
+
+fn task_history(
+    name: Option<&str>,
+    environment: Option<&str>,
+    limit: usize,
+    json: bool,
+) -> Result<()> {
+    let (config, root) = Config::discover(&std::env::current_dir()?)?;
+    let root = root.canonicalize()?;
+    let data = sotto_cli::paths::data_dir()?;
+    ensure_approval_data_dir_outside_project(&data, &root)?;
+    let rows = sotto_cli::agent_history::list(
+        &data,
+        &config.project_id,
+        &sotto_cli::agent_approvals::project_root_key(&root),
+        name,
+        environment,
+        limit,
+    )?;
+    if json {
+        println!("{}", to_json(&rows)?);
+    } else {
+        for row in rows {
+            println!(
+                "{}  {:?}  {:?}  {:?}  {} ms  exit {}",
+                row.finished_at_ms,
+                row.task_name,
+                row.environment,
+                row.status,
+                row.duration_ms,
+                row.exit_code
+                    .map_or_else(|| "-".to_owned(), |code| code.to_string())
+            );
+        }
     }
     Ok(())
 }
