@@ -88,8 +88,8 @@ msgid "Approval is a local, interactive action. Sotto displays the project ident
 msgstr "La aprobación se realiza de forma local e interactiva. Antes de pedirte confirmación, Sotto muestra la identidad del proyecto, la ruta del ejecutable, cada argumento, el directorio de trabajo, el entorno y el tiempo máximo de ejecución. Revisa estos datos y lee la advertencia de seguridad antes de aceptar."
 
 #: src/AGENT-WORKFLOWS.md
-msgid "Unlock Sotto in a separate terminal, then run the named task:"
-msgstr "Desbloquea Sotto en otra terminal y ejecuta la tarea por su nombre."
+msgid "Run the named task in the same unlock session. If the session has ended, unlock again and renew any session approval before running."
+msgstr "Ejecuta la tarea en la misma sesión. Si ha terminado, desbloquea de nuevo y renueva las aprobaciones de sesión antes de ejecutar la tarea."
 
 #: src/AGENT-WORKFLOWS.md
 msgid "The selected environment must be listed by the task. The CLI prints a generated status and summary; it does not forward the child process output. A non-zero exit, timeout, cancellation, or launch failure is reported as a task failure."
