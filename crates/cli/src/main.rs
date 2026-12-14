@@ -1229,6 +1229,7 @@ fn run_approved_task_cli(app: &App, cwd: &Path, task_name: &str, environment: &s
         .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
     let approvals = open_task_approval_store(&project_root)?;
     let (runtime, receiver) = task_runtime()?;
+    let _guard = runtime.enter();
     let run = agent_runner::run_with_confirmation(
         app,
         &approvals,
@@ -1340,6 +1341,7 @@ fn run_task_json(name: &str, environment: Option<&str>) -> Result<()> {
         let keychain = OsKeychain::new(KEYCHAIN_SERVICE);
         let app = App::new(&store, &keychain);
         let (runtime, receiver) = task_runtime().map_err(|error| ("runtime_unavailable", error))?;
+        let _guard = runtime.enter();
         let run =
             agent_runner::run_approved_task_typed(&app, &approvals, &cwd, name, env, receiver)
                 .map_err(|failure| (failure.reason.as_str(), failure.error))?;
