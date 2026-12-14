@@ -151,7 +151,7 @@ class Client:
         self.directory = directory
         self.callback = callback
 
-    def request(self, path, status, method="GET", headers=None, body=None, *, timeout=3):
+    def request(self, path, status, method="GET", headers=None, body=None, *, timeout=3, include_status=False):
         conn = http.client.HTTPSConnection("localhost", self.port, context=self.context, timeout=timeout)
         try:
             conn.request(method, path, body=body, headers=headers or {})
@@ -160,6 +160,8 @@ class Client:
             expected = status if isinstance(status, tuple) else (status,)
             if response.status not in expected:
                 raise RuntimeError(f"{method} {path.partition('?')[0]} returned {response.status}, expected {status}")
+            if include_status:
+                return response.status, response.headers, content
             return response.headers, content
         finally:
             conn.close()
@@ -456,7 +458,7 @@ def check_workflow_subsecond_expiry(container, actor, introspect):
     raise RuntimeError("introspection missed the subsecond expiry window on all attempts")
 
 
-def check_workflow_delegation(client, container):
+def check_workflow_delegation(client, container, *, check_rate_limit=True):
     cli, scope = "sotto-access-cli", "workflow:read"
     callback = f"http://127.0.0.1:{port()}/access/callback"
     authorize, consent, token, inspect, revoke = (
@@ -647,6 +649,19 @@ def check_workflow_delegation(client, container):
     client.request("/auth/me", 200, headers=other_session)
     print("passed: workflow login resume, consent, exchange, signed introspection, revocation, logout and expiry")
 
+    if check_rate_limit:
+        access_token = issue(other_session)
+        assert introspect(access_token)["active"] is True
+        # Exhaust the shared edge budget last so the remaining fixture has no dependency on it.
+        for _ in range(121):
+            status, _, _ = client.request(PRODUCTION_PREFIX + "/authorize", (400, 429), include_status=True)
+            if status == 429:
+                break
+        else:
+            raise RuntimeError("shared Access authorisation rate limit was not reached")
+        form_post(client, revoke, 200, {"token": access_token})
+        assert introspect(access_token) == {"active": False}
+        print("passed: workflow revocation after exhausting the shared edge rate limit")
 
 
 def check_connections(client, container):
@@ -1431,7 +1446,7 @@ def main():
         elif args.check:
             check(client, container, args.issuer_key_overlap)
             if args.workflow_delegation:
-                check_workflow_delegation(client, container)
+                check_workflow_delegation(client, container, check_rate_limit=not args.connection_lifecycle)
             elif args.production_issuer:
                 check_workflow_disabled(client, issuer_configured=True)
             if args.connection_lifecycle:
