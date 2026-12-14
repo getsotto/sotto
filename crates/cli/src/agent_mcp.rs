@@ -170,21 +170,11 @@ impl SottoMcpServer {
         let error_result = |message, reason| {
             run_error(task, environment, message, include_reason.then_some(reason))
         };
-        let (cancel, receiver) = watch::channel(false);
-        let run = match self.prepare_run(task, environment, receiver) {
+        let run = match self.prepare_run(task, environment, cancelled) {
             Ok(run) => run,
             Err((message, reason)) => return error_result(message, reason),
         };
-        tokio::pin!(run);
-
-        let result = tokio::select! {
-            result = &mut run => result,
-            () = wait_cancelled(cancelled) => {
-                let _ = cancel.send(true);
-                run.await
-            }
-        };
-        match result {
+        match run.await {
             Ok(outcome) => outcome_result(outcome),
             Err(error) => error_result(safe_error_message(&error), "execution_error"),
         }
@@ -428,17 +418,6 @@ impl SottoMcpServer {
                 )
                 .await
             }
-        }
-    }
-}
-
-async fn wait_cancelled(mut cancelled: watch::Receiver<bool>) {
-    loop {
-        if *cancelled.borrow() {
-            return;
-        }
-        if cancelled.changed().await.is_err() {
-            return;
         }
     }
 }
