@@ -70,14 +70,16 @@ cancel a request already reserved. Close the pipes when the evaluation ends.
 
 Grant creation requires an existing local environment. The grant binds to its ID and
 sealed vault key. Replacing the environment or rewrapping its key requires a new grant.
-The host pins the database at launch. Stop the broker before replacing the database. Moving the checkout or redirecting the data
-directory blocks further requests while the paths differ. After a checkout move,
+The host pins the database at launch. Stop the broker before replacing the database.
+Moving the checkout or redirecting the data directory blocks further requests while the paths differ. After a checkout move,
 use `sotto broker revoke <id> --moved` in the same project with the original data directory.
 This allows revocation by ID across checkout paths. It grants no permission to run requests.
 
 ## Restoring a backup
 
-Stop all brokers before restoring local approval data. A backup may predate a revocation
-or recent reservations. Revoke restored grants before reconnecting evaluators, then
+Stop all brokers and revoke old grants before restoring the vault or local approval data.
+Restoring the original sealed key can make an unexpired grant match again, even if the
+approval database is unchanged. An approval backup may predate a revocation or recent
+reservations. Check and revoke restored grants before reconnecting evaluators, then
 issue fresh grants with the remaining allowance. The local counters cannot detect rollback
 of the approval database by the host.
