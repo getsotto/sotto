@@ -1463,12 +1463,17 @@ fn approve_task(name: &str, environment: &str) -> Result<()> {
         task.working_directory(&project_root)
     );
     println!("Sotto environment: {environment:?}");
+    match task.secret_names() {
+        Some(names) => println!("Selected secret names: {names:?}"),
+        None => println!("Selected secrets: all in this environment"),
+    }
+    println!("Inherit parent environment: {}", task.inherit_environment());
     let timeout = task
         .timeout_seconds()
         .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
     println!("Execution timeout: {timeout} seconds");
     println!(
-        "Trust warning: Sotto is not a sandbox. Current project code will receive this environment's plaintext secrets and may disclose them."
+        "Trust warning: Sotto is not a sandbox. Current project code can disclose any secrets and parent variables it receives."
     );
 
     let confirmed = match Confirm::new("Approve this task and environment?")
