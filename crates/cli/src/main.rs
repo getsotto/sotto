@@ -1785,7 +1785,7 @@ fn task_history(
         for row in rows {
             println!(
                 "{}  {:?}  {:?}  {:?}  {} ms  exit {}",
-                row.finished_at_ms,
+                sotto_cli::agent_history::format_finished_at(row.finished_at_ms),
                 row.task_name,
                 row.environment,
                 row.status,

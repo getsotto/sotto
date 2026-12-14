@@ -1204,6 +1204,22 @@ fn task_history_filters_before_limiting_without_opening_the_vault() {
     assert_eq!(rows[0]["task_name"], "test");
     assert_eq!(rows[0]["environment"], "dev");
     assert_eq!(rows[0]["duration_ms"], 23);
+    // JSON keeps the integer; the plain listing shows the same instant as UTC.
+    let finished_at_ms = rows[0]["finished_at_ms"].as_i64().unwrap();
+    let plain = task_cli(
+        &project,
+        &data,
+        &["history", "test", "--env", "dev", "--limit", "1"],
+    );
+    assert!(plain.status.success(), "{:?}", plain.stderr);
+    let plain = String::from_utf8(plain.stdout).unwrap();
+    assert!(
+        plain.starts_with(&format!(
+            "{}  \"test\"  \"dev\"  \"completed\"  23 ms  exit 0",
+            sotto_cli::agent_history::format_finished_at(finished_at_ms)
+        )),
+        "{plain}"
+    );
     assert!(!data.join("store.db").exists());
     for limit in ["0", "1001"] {
         assert!(!task_cli(&project, &data, &["history", "--limit", limit])

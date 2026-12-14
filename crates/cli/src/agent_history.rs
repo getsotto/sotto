@@ -85,6 +85,36 @@ pub(crate) fn record_at(
     Ok(())
 }
 
+/// Format a completion time in milliseconds since the Unix epoch as UTC, for example
+/// `2024-01-01T00:00:00.123Z`, for the plain-text history listing.
+pub fn format_finished_at(finished_at_ms: i64) -> String {
+    let secs = finished_at_ms.div_euclid(1000);
+    let millis = finished_at_ms.rem_euclid(1000);
+    let days = secs.div_euclid(86_400);
+    let secs_of_day = secs.rem_euclid(86_400);
+    let (hour, minute, second) = (
+        secs_of_day / 3600,
+        secs_of_day % 3600 / 60,
+        secs_of_day % 60,
+    );
+    // Civil date from a day count (Howard Hinnant's days_from_civil, inverted).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let day_of_era = z.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = if month_index < 10 {
+        month_index + 3
+    } else {
+        month_index - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis:03}Z")
+}
+
 pub fn list(
     data_dir: &Path,
     project_id: &str,
@@ -178,6 +208,20 @@ fn open(data_dir: &Path) -> Result<Connection> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn finished_at_is_shown_as_utc_with_milliseconds() {
+        assert_eq!(
+            super::format_finished_at(1_704_067_200_123),
+            "2024-01-01T00:00:00.123Z"
+        );
+        assert_eq!(super::format_finished_at(0), "1970-01-01T00:00:00.000Z");
+        // A leap day and the last millisecond of a day.
+        assert_eq!(
+            super::format_finished_at(951_868_799_999),
+            "2000-02-29T23:59:59.999Z"
+        );
+    }
+
     use super::*;
     use crate::agent_approvals::ApprovalStore;
     use crate::agent_runner::TaskRunStatus;
