@@ -546,6 +546,8 @@ docker compose -f docker-compose.prod.yml exec -T postgres \
   pg_restore -U sotto -d sotto --clean --if-exists < sotto-<stamp>.dump
 ```
 
+If the archive includes migration 0081, verify the restored workflow delegation table is empty before serving traffic. The managed backup excludes its rows. For an archive taken with other tools, clear the table while the recovery database is isolated. [Access workflow recovery](ACCESS-ISSUER.md#delegate-workflow-reads-to-the-access-cli)
+
 Before restarting the server or workers, replay the cumulative journal and verify the recovery
 point using the [organisation deletion runbook](ORGANISATION-DELETION-RUNBOOK.md#isolated-restore-rehearsal).
 If this deployment has ever issued internal coverage, also [reconcile all grant receipts](#restore-internal-coverage-before-reopening-traffic)

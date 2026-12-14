@@ -26,6 +26,8 @@ use crate::config::{DeploymentMode, OAuthConfig};
 use crate::error::{Error, Result};
 use crate::state::AppState;
 
+mod workflow;
+
 const PREFIX: &str = "/integrations/access/oidc";
 const LIFETIME: u64 = 120;
 const ASSERTION_TYPE: &str = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
@@ -48,13 +50,25 @@ pub struct AccessIssuer {
     registration: Vec<u8>,
     setup_callback: Option<Url>,
     pilot_orgs: Option<HashSet<String>>,
+    workflow_delegation: bool,
 }
 
 impl AccessIssuer {
     pub fn from_env(mode: DeploymentMode, oauth: Option<&OAuthConfig>) -> Result<Option<Self>> {
+        let workflow_delegation = match std::env::var("SOTTO_ACCESS_WORKFLOW_DELEGATION").as_deref()
+        {
+            Ok("1") => true,
+            Ok("0") | Err(std::env::VarError::NotPresent) => false,
+            _ => {
+                return Err(Error::Config(
+                    "SOTTO_ACCESS_WORKFLOW_DELEGATION must be 0 or 1".into(),
+                ))
+            }
+        };
         let previous_path = std::env::var_os(PREVIOUS_KEY).filter(|path| !path.is_empty());
         let setup_url = std::env::var_os(SETUP_CALLBACK).filter(|value| !value.is_empty());
-        if previous_path.is_none()
+        if !workflow_delegation
+            && previous_path.is_none()
             && setup_url.is_none()
             && [CLIENT_ID, CALLBACK, DEPLOYMENT_KEY, ISSUER_KEY]
                 .iter()
@@ -141,6 +155,7 @@ impl AccessIssuer {
             registration,
             setup_callback,
             pilot_orgs,
+            workflow_delegation,
         }))
     }
 
@@ -152,6 +167,7 @@ impl AccessIssuer {
         };
         Router::new()
             .merge(connections)
+            .merge(workflow::router(self.workflow_delegation))
             .nest(
                 PREFIX,
                 Router::new()
