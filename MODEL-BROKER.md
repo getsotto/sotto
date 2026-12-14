@@ -61,3 +61,9 @@ actual usage or a monetary cap.
 
 Run `sotto broker revoke <id>` to prevent further reservations. Revocation and expiry cannot
 cancel a request already reserved. Close the pipes when the evaluation ends.
+
+The host pins the vault database at launch. Restart the broker if the vault was absent
+at launch or its database was replaced. Moving the checkout or redirecting the data
+directory blocks further requests while the paths differ. After a checkout move,
+use `sotto broker revoke <id> --moved` in the same project with the original data directory.
+This allows revocation by ID across checkout paths. It grants no permission to run requests.
