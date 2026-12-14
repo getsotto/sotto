@@ -30,6 +30,16 @@ timeout_seconds = 600
 
 O arquivo usa o formato TOML e contém `version = 1` e uma ou mais entradas `[[task]]`. Cada tarefa tem um nome exclusivo em minúsculas, uma descrição, um executável fixo, uma lista ordenada de argumentos (`args`) e pelo menos um ambiente permitido (`environments`). O campo opcional `working_directory` aceita um caminho absoluto ou relativo à raiz do projeto Sotto. Por padrão, a tarefa usa a raiz do projeto como diretório de trabalho. O campo opcional `timeout_seconds` aceita valores de 1 a 3600. Se você o omitir, a tarefa poderá ser executada por até 600 segundos. A validação rejeita campos desconhecidos e declarações inválidas. Mantenha os comandos e argumentos visíveis para quem revisa o código. Nunca inclua segredos nesse arquivo.
 
+A versão 1 passa todos os segredos e herda o ambiente do processo pai. Para limitar o acesso, use `version = 2` e adicione uma tabela `[task.permissions]` a cada tarefa. Use os nomes reais dos segredos, nunca os valores. Os nomes ficam visíveis no repositório. Use `secrets = []` para não passar segredos. Segredos ausentes ou inutilizáveis impedem a execução. O cofre deve estar desbloqueado.
+
+```toml
+[task.permissions]
+secrets = ["TEST_DATABASE_URL"]
+inherit_environment = false
+```
+
+A versão 2 remove as variáveis herdadas por padrão. Confira se o programa funciona sem as configurações de `PATH` e da pasta pessoal. Use `inherit_environment = true` somente se a tarefa puder receber outras variáveis do processo pai, que podem conter credenciais. O Sotto remove as próprias variáveis de credenciais em ambas as versões. Revise e aprove novamente após mudar as permissões.
+
 Valide a declaração antes de aprovar a tarefa.
 
 ```sh
