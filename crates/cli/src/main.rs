@@ -1761,6 +1761,19 @@ fn list_task_approvals(environment: Option<&str>, json: bool) -> Result<()> {
     Ok(())
 }
 
+fn format_task_history_timestamp(finished_at_ms: i64) -> Result<String> {
+    let timestamp =
+        time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(finished_at_ms) * 1_000_000)
+            .map_err(|error| Error::Store(format!("formatting task completion time: {error}")))?;
+    let format = time::format_description::parse_borrowed::<3>(
+        "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z",
+    )
+    .map_err(|error| Error::Store(format!("formatting task completion time: {error}")))?;
+    timestamp
+        .format(&format)
+        .map_err(|error| Error::Store(format!("formatting task completion time: {error}")))
+}
+
 fn task_history(
     name: Option<&str>,
     environment: Option<&str>,
@@ -1785,7 +1798,7 @@ fn task_history(
         for row in rows {
             println!(
                 "{}  {:?}  {:?}  {:?}  {} ms  exit {}",
-                row.finished_at_ms,
+                format_task_history_timestamp(row.finished_at_ms)?,
                 row.task_name,
                 row.environment,
                 row.status,
