@@ -201,6 +201,11 @@ fn read_with_timeout<T: DeserializeOwned>(
             "Sotto Access is temporarily unavailable; try again or open {browser}"
         )));
     }
+    if status == StatusCode::BAD_REQUEST {
+        return Err(Error::Input(
+            "Access rejected the request or cursor; restart from the first page".into(),
+        ));
+    }
     let mut body = Vec::new();
     response
         .take(MAX_RESPONSE_BYTES + 1)
@@ -224,11 +229,6 @@ fn read_with_timeout<T: DeserializeOwned>(
         return Err(Error::Unavailable(format!(
             "workflow API v1 is unavailable; open {browser}"
         )));
-    }
-    if status == StatusCode::BAD_REQUEST {
-        return Err(Error::Input(
-            "Access rejected the request or cursor; restart from the first page".into(),
-        ));
     }
     if status != StatusCode::OK {
         return Err(Error::Unavailable(format!(
@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn reads_empty_pages_and_reports_expired_or_unsupported_authority() {
-        let http = client().unwrap();
+        let http = Client::builder().no_proxy().build().unwrap();
         let (origin, fixture) = fixture(
             "200 OK",
             r#"{"items":[],"nextCursor":null,"additive":true}"#,
@@ -475,6 +475,23 @@ mod tests {
             assert!(!error.to_string().contains("private text"));
             thread.join().unwrap();
         }
+    }
+
+    #[test]
+    fn rejects_bad_input_without_reading_a_stalled_body() {
+        let timeout = Duration::from_millis(400);
+        let (origin, server) =
+            response_fixture("400 Bad Request", &["body"], Duration::from_millis(650));
+        let http = Client::builder().no_proxy().build().unwrap();
+        let result = read_with_timeout::<serde_json::Value>(
+            &http,
+            origin.clone(),
+            "fixture",
+            &origin,
+            timeout,
+        );
+        server.join().unwrap();
+        assert!(matches!(result, Err(Error::Input(_))), "{result:?}");
     }
 
     #[test]
