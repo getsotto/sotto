@@ -15,6 +15,7 @@
 pub mod account;
 pub mod agent_approvals;
 pub mod agent_mcp;
+pub mod agent_results;
 pub mod agent_runner;
 pub mod agent_tasks;
 pub mod clipboard;
