@@ -272,17 +272,24 @@ pub fn run_with_confirmation(
     // A prepared future must not carry a previously checked grant past a lock or
     // cancellation. Start the child here and return only the monitoring work.
     let started = {
-        let cancelled = cancellation.borrow();
-        if *cancelled {
+        // Serialise the final check and spawn with local session changes. Never hold a
+        // watch borrow during keychain access, as that would block the cancellation sender.
+        let _guard = if let Some(id) = task.unlock_id {
+            let guard = app
+                .keychain
+                .session_guard()
+                .map_err(|error| TaskRunReason::ApprovalUnavailable.failure(error))?;
+            if current_unlock(app.keychain)? != id {
+                return Err(approval_required());
+            }
+            guard
+        } else {
+            None
+        };
+        let cancelled = *cancellation.borrow();
+        if cancelled {
             Err(TaskRunStatus::Cancelled)
         } else {
-            if let Some(id) = task.unlock_id {
-                // The final keychain read authorises this launch attempt. There is no
-                // atomic OS operation combining credential lookup and process creation.
-                if current_unlock(app.keychain)? != id {
-                    return Err(approval_required());
-                }
-            }
             if let Some((root, fingerprint, grant_id)) = &task.once {
                 // Preflight and failed secret preparation must leave a one-time grant intact.
                 // Claim it atomically at the launch attempt, even if spawn subsequently fails.
