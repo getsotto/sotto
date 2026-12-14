@@ -277,12 +277,13 @@ pub fn run_with_confirmation(
             Err(TaskRunStatus::Cancelled)
         } else {
             if let Some(id) = task.unlock_id {
-                // Preparation reads the keychain again. Do not launch across a lock or re-unlock.
+                // The final keychain read authorises this launch attempt. There is no
+                // atomic OS operation combining credential lookup and process creation.
                 if current_unlock(app.keychain)? != id {
                     return Err(approval_required());
                 }
             }
-            if let Some((root, fingerprint)) = &task.once {
+            if let Some((root, fingerprint, grant_id)) = &task.once {
                 // Preflight and failed secret preparation must leave a one-time grant intact.
                 // Claim it atomically at the launch attempt, even if spawn subsequently fails.
                 if !approvals
@@ -292,6 +293,7 @@ pub fn run_with_confirmation(
                         task_name,
                         environment,
                         fingerprint,
+                        *grant_id,
                     )
                     .map_err(|error| TaskRunReason::ApprovalUnavailable.failure(error))?
                 {
@@ -321,7 +323,7 @@ struct ResolvedTask {
     timeout: Duration,
     secret_names: Option<Vec<String>>,
     inherit_environment: bool,
-    once: Option<(String, String)>,
+    once: Option<(String, String, i64)>,
     unlock_id: Option<[u8; 16]>,
 }
 
@@ -410,8 +412,8 @@ fn resolve_task(
         } else {
             fingerprint
         };
-        if !approvals
-            .is_approved(
+        let grant_id = approvals
+            .matching_grant(
                 &config.project_id,
                 &root_key,
                 task_name,
@@ -419,11 +421,9 @@ fn resolve_task(
                 &fingerprint,
             )
             .map_err(|error| ApprovalUnavailable.failure(error))?
-        {
-            return Err(approval_required());
-        }
+            .ok_or_else(approval_required)?;
         if mode == ApprovalMode::Once {
-            once = Some((root_key, fingerprint));
+            once = Some((root_key, fingerprint, grant_id));
         }
     }
 
