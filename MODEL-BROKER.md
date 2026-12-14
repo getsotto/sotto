@@ -41,9 +41,15 @@ vault entry or locked vault gives `unavailable`. Transport failures and unsuppor
 responses give `provider_error`. Lines over 64 KiB including the newline close the channel
 after the error. Input text is limited to 16 KiB and provider responses to 1 MiB.
 
-Only [OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/methods/create)
-at `https://api.openai.com/v1/responses` is supported. The broker disables storage and
-streaming in the request and accepts completed assistant text. The caller cannot supply
+The OpenAI grant uses [OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/methods/create)
+at `https://api.openai.com/v1/responses`. The broker disables storage and
+streaming in the request and accepts completed assistant text. For [Anthropic Messages](https://platform.claude.com/docs/en/api/messages/create),
+create a separate grant with `--provider anthropic --credential ANTHROPIC_API_KEY` and an
+approved Anthropic model name. The broker sends a single user message to
+`https://api.anthropic.com/v1/messages`. It accepts assistant text ending with
+`end_turn` or `max_tokens`, so the text may be truncated.
+
+The caller cannot supply
 headers, URLs, tools or additional request fields. Redirects and proxy settings are disabled.
 
 ## Inspect and stop
@@ -64,14 +70,16 @@ cancel a request already reserved. Close the pipes when the evaluation ends.
 
 Grant creation requires an existing local environment. The grant binds to its ID and
 sealed vault key. Replacing the environment or rewrapping its key requires a new grant.
-The host pins the database at launch. Stop the broker before replacing the database. Moving the checkout or redirecting the data
-directory blocks further requests while the paths differ. After a checkout move,
+The host pins the database at launch. Stop the broker before replacing the database.
+Moving the checkout or redirecting the data directory blocks further requests while the paths differ. After a checkout move,
 use `sotto broker revoke <id> --moved` in the same project with the original data directory.
 This allows revocation by ID across checkout paths. It grants no permission to run requests.
 
 ## Restoring a backup
 
-Stop all brokers before restoring local approval data. A backup may predate a revocation
-or recent reservations. Revoke restored grants before reconnecting evaluators, then
+Stop all brokers and revoke old grants before restoring the vault or local approval data.
+Restoring the original sealed key can make an unexpired grant match again, even if the
+approval database is unchanged. An approval backup may predate a revocation or recent
+reservations. Check and revoke restored grants before reconnecting evaluators, then
 issue fresh grants with the remaining allowance. The local counters cannot detect rollback
 of the approval database by the host.
