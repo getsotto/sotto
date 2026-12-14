@@ -43,7 +43,12 @@ pub struct HttpClient {
 /// reqwest, and reqwest prefers native-tls whenever it is present, which would quietly bring back
 /// OpenSSL and its parse of the whole certificate bundle on every run.
 pub(crate) fn client_builder() -> reqwest::blocking::ClientBuilder {
-    let builder = Client::builder();
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        "sotto-api-version",
+        reqwest::header::HeaderValue::from_static("1"),
+    );
+    let builder = Client::builder().default_headers(headers);
     #[cfg(target_os = "linux")]
     let builder = builder.use_rustls_tls();
     builder
@@ -563,12 +568,19 @@ mod tests {
             let (mut stream, _) = listener.accept().expect("accept");
             // Drain the request head first, or closing early can reset the client mid-send.
             let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
+            let mut versions = Vec::new();
             loop {
                 let mut line = String::new();
                 if reader.read_line(&mut line).expect("read request") <= 2 {
                     break;
                 }
+                if let Some((name, value)) = line.split_once(':') {
+                    if name.eq_ignore_ascii_case("sotto-api-version") {
+                        versions.push(value.trim().to_owned());
+                    }
+                }
             }
+            assert_eq!(versions, ["1"]);
             stream.write_all(response.as_bytes()).expect("write");
         });
         format!("http://{addr}")
