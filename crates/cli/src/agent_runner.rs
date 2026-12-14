@@ -307,18 +307,11 @@ fn prepare_secrets(
     // Even an empty selection requires a valid unlocked project and environment.
     let vault = app.vault(config)?;
     if let Some(names) = selection {
-        return names
-            .iter()
-            .map(|name| {
-                if is_sotto_credential_environment_name(name) {
-                    return Err(Error::Input(
-                        "task permissions cannot request Sotto credentials".into(),
-                    ));
-                }
-                let bytes =
-                    Zeroizing::new(vault.get(name).map_err(|_| {
-                        Error::Input("a required task secret is unavailable".into())
-                    })?);
+        return vault
+            .selected_entries(names.iter().map(String::as_str))
+            .map_err(|_| Error::Input("a required task secret is unavailable".into()))?
+            .into_iter()
+            .map(|(name, bytes)| {
                 let value = std::str::from_utf8(&bytes)
                     .ok()
                     .filter(|value| !value.contains('\0'))
@@ -328,7 +321,7 @@ fn prepare_secrets(
                                 .into(),
                         )
                     })?;
-                Ok((name.clone(), Zeroizing::new(value.to_owned())))
+                Ok((name, Zeroizing::new(value.to_owned())))
             })
             .collect();
     }
