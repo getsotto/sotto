@@ -35,6 +35,7 @@ use sotto_cli::tui;
 use sotto_cli::vault::Vault;
 
 mod access_workflow;
+mod agent_session_cli;
 mod agent_setup;
 
 /// How long an unlocked session lasts before the master password is needed again.
@@ -207,6 +208,11 @@ changes."#)]
     Task {
         #[command(subcommand)]
         command: TaskCommand,
+    },
+    /// Manage local execution limits for approved tasks in this checkout.
+    Session {
+        #[command(subcommand)]
+        command: agent_session_cli::SessionCommand,
     },
     /// Set up and check local agent workflows.
     Agent {
@@ -465,6 +471,9 @@ or resolved executable can make an old approval unusable."#)]
     /// Run one locally approved task with the selected Sotto environment.
     Run {
         name: String,
+        /// Restrict this request to a named execution session ID.
+        #[arg(long)]
+        session: Option<String>,
         /// Output the task outcome and stable reason code as JSON.
         #[arg(long)]
         json: bool,
@@ -475,6 +484,9 @@ or resolved executable can make an old approval unusable."#)]
     )]
     Check {
         name: String,
+        /// Restrict this request to a named execution session ID.
+        #[arg(long)]
+        session: Option<String>,
         /// Output the approval check and stable reason code as JSON.
         #[arg(long)]
         json: bool,
@@ -681,6 +693,10 @@ fn run() -> Result<()> {
         return access_workflow::run(args);
     }
 
+    if let Some(Command::Session { command }) = &cli.command {
+        return agent_session_cli::run(command, cli.env.as_deref());
+    }
+
     if let Some(Command::Agent { command }) = &cli.command {
         return agent_setup::run(command);
     }
@@ -763,11 +779,19 @@ fn run() -> Result<()> {
                 })?;
                 return revoke_task_approval(name, environment);
             }
-            TaskCommand::Check { name, json } => {
-                return check_task_cli(name, cli.env.as_deref(), *json);
+            TaskCommand::Check {
+                name,
+                json,
+                session,
+            } => {
+                return check_task_cli(name, cli.env.as_deref(), *json, session.clone());
             }
-            TaskCommand::Run { name, json: true } => {
-                return run_task_json(name, cli.env.as_deref());
+            TaskCommand::Run {
+                name,
+                json: true,
+                session,
+            } => {
+                return run_task_json(name, cli.env.as_deref(), session.clone());
             }
             TaskCommand::Run { json: false, .. } => {
                 cli.env.as_deref().ok_or_else(|| {
@@ -1038,10 +1062,15 @@ fn run() -> Result<()> {
             | TaskCommand::Run { json: true, .. } => {
                 unreachable!("task commands are handled before store init")
             }
-            TaskCommand::Run { name, json: false } => run_approved_task_cli(
+            TaskCommand::Run {
+                name,
+                json: false,
+                session,
+            } => run_approved_task_cli(
                 &app,
                 &cwd,
                 &name,
+                session,
                 cli.env.as_deref().ok_or_else(|| {
                     Error::MissingArgument(
                         "missing required option --env <ENVIRONMENT> for task execution".into(),
@@ -1050,6 +1079,7 @@ fn run() -> Result<()> {
             ),
         },
         Command::Access(_) => unreachable!("Access reads run before store init"),
+        Command::Session { .. } => unreachable!("sessions run before store init"),
         Command::Agent { .. } => unreachable!("agent setup runs before store init"),
         Command::Mcp => Err(Error::Input(
             "MCP server must start before local command setup".into(),
@@ -1261,11 +1291,20 @@ fn print_data_dir(dir: &Path) -> Result<()> {
         .map_err(|error| Error::Io(error.to_string()))
 }
 
-fn run_approved_task_cli(app: &App, cwd: &Path, task_name: &str, environment: &str) -> Result<()> {
+fn run_approved_task_cli(
+    app: &App,
+    cwd: &Path,
+    task_name: &str,
+    session: Option<String>,
+    environment: &str,
+) -> Result<()> {
     let (_, discovered_root) = Config::discover(cwd)?;
     let project_root = std::fs::canonicalize(&discovered_root)
         .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
-    let approvals = open_task_approval_store(&project_root)?;
+    let mut approvals = open_task_approval_store(&project_root)?;
+    if let Some(id) = session {
+        approvals = approvals.with_agent_session(id);
+    }
     let (runtime, receiver) = task_runtime()?;
     let _guard = runtime.enter();
     let run = agent_runner::run_with_confirmation(
@@ -1303,6 +1342,7 @@ fn task_runtime() -> Result<(tokio::runtime::Runtime, tokio::sync::watch::Receiv
 }
 
 fn task_preflight_context(
+    session: Option<String>,
     environment: Option<&str>,
 ) -> std::result::Result<(&str, PathBuf, ApprovalStore), TaskRunFailure> {
     let environment = environment
@@ -1324,11 +1364,20 @@ fn task_preflight_context(
         reason: TaskRunReason::ApprovalUnavailable,
         error,
     })?;
+    let approvals = match session {
+        Some(id) => approvals.with_agent_session(id),
+        None => approvals,
+    };
     Ok((environment, cwd, approvals))
 }
 
-fn check_task_cli(name: &str, environment: Option<&str>, json: bool) -> Result<()> {
-    let checked = task_preflight_context(environment).and_then(|(env, cwd, approvals)| {
+fn check_task_cli(
+    name: &str,
+    environment: Option<&str>,
+    json: bool,
+    session: Option<String>,
+) -> Result<()> {
+    let checked = task_preflight_context(session, environment).and_then(|(env, cwd, approvals)| {
         agent_runner::preflight(&approvals, &cwd, name, env)?;
         Ok(env)
     });
@@ -1353,8 +1402,8 @@ fn check_task_cli(name: &str, environment: Option<&str>, json: bool) -> Result<(
     }
 }
 
-fn run_task_json(name: &str, environment: Option<&str>) -> Result<()> {
-    let (env, cwd, approvals) = match task_preflight_context(environment) {
+fn run_task_json(name: &str, environment: Option<&str>, session: Option<String>) -> Result<()> {
+    let (env, cwd, approvals) = match task_preflight_context(session, environment) {
         Ok(context) => context,
         Err(failure) => {
             print_task_result(
