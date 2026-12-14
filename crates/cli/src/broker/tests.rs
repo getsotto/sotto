@@ -267,3 +267,37 @@ fn lookup_uses_granted_environment_and_checks_lock_each_time() {
     session::lock(&keys).unwrap();
     assert!(new_read().is_none());
 }
+
+#[test]
+fn anthropic_routes_only_to_messages_and_uses_its_own_credentials() {
+    with_broker("anthropic", |broker| {
+        let reply = broker.handle(PROMPT, unlock, |request| {
+            assert_eq!(request.timeout(), Some(&Duration::from_secs(90)));
+            assert_eq!(request.method(), Method::POST);
+            assert_eq!(
+                request.url().as_str(),
+                "https://api.anthropic.com/v1/messages"
+            );
+            assert_eq!(request.headers()["x-api-key"], KEY);
+            assert!(request.headers()["x-api-key"].is_sensitive());
+            assert_eq!(request.headers()["anthropic-version"], "2023-06-01");
+            assert!(!request.headers().contains_key(AUTHORIZATION));
+            let body: Value =
+                serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+            assert_eq!(
+                body,
+                crate::broker_anthropic::body("test-model", "Fixture prompt", 64)
+            );
+            Some(json!({
+                "type":"message",
+                "role":"assistant",
+                "stop_reason":"end_turn",
+                "content":[{"type":"text","text":"ok"}]
+            }))
+        });
+        assert_eq!(reply, json!({"text":"ok"}));
+        let wrong = broker.handle(PROMPT, unlock, |_| Some(openai_response("wrong", "format")));
+        assert_eq!(wrong, json!({"error":"provider_error"}));
+        assert_eq!(stored_grant(broker).reserved_output_tokens, 128);
+    });
+}

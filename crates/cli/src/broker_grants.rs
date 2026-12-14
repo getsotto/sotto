@@ -163,7 +163,7 @@ impl ApprovalStore {
 }
 
 fn valid_policy(policy: &Policy) -> bool {
-    policy.provider == "openai"
+    matches!(policy.provider.as_str(), "openai" | "anthropic")
         && !policy.credential.trim().is_empty()
         && !policy.credential.chars().any(char::is_control)
         && !policy.environment.is_empty()
