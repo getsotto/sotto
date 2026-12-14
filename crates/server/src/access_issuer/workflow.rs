@@ -331,7 +331,8 @@ async fn exchange(
     Ok(oauth_response(
         StatusCode::OK,
         json!({
-            "access_token": token, "token_type": "Bearer", "scope": SCOPE, "expires_in": expires_in
+            "access_token": token, "token_type": "Bearer", "scope": SCOPE, "expires_in": expires_in,
+            "access_origin": issuer.callback.origin().ascii_serialization()
         }),
     ))
 }

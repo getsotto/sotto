@@ -464,10 +464,11 @@ def check_workflow_delegation(client, container, *, check_rate_limit=True):
     authorize, consent, token, inspect, revoke = (
         f"{WORKFLOW_PREFIX}/{route}" for route in ("authorize", "consent", "token", "introspect", "revoke")
     )
+    access_origin = "{0.scheme}://{0.netloc}".format(urllib.parse.urlsplit(client.callback))
     _, metadata = client.request(WORKFLOW_PREFIX + "/metadata", 200)
     assert json.loads(metadata) == {
         "version": 1, "issuer": client.issuer, "audience": CLIENT, "client_id": cli, "scope": scope,
-        "access_origin": "{0.scheme}://{0.netloc}".format(urllib.parse.urlsplit(client.callback)),
+        "access_origin": access_origin,
         "authorization_endpoint": client.origin + authorize, "token_endpoint": client.origin + token,
         "introspection_endpoint": client.origin + inspect, "revocation_endpoint": client.origin + revoke,
     }
@@ -512,6 +513,7 @@ def check_workflow_delegation(client, container, *, check_rate_limit=True):
             assert result == {"error": "invalid_grant"}
             return
         assert result["token_type"] == "Bearer" and result["scope"] == scope
+        assert result["access_origin"] == access_origin
         assert type(result["expires_in"]) is int and 0 < result["expires_in"] <= 900
         return result["access_token"]
 

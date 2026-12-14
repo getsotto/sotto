@@ -41,6 +41,7 @@ struct Metadata {
 #[derive(Deserialize)]
 struct TokenResponse {
     access_token: String,
+    access_origin: String,
     token_type: String,
     scope: String,
     expires_in: u64,
@@ -95,7 +96,7 @@ impl WorkflowIssuer {
             "workflow token exchange",
             REQUEST_TIMEOUT,
         )?;
-        validate_token(response)
+        validate_token(response, &self.access_origin)
     }
 }
 
@@ -200,8 +201,13 @@ fn valid_secret(secret: &str) -> bool {
             .is_ok_and(|length| length == 32)
 }
 
-fn validate_token(response: TokenResponse) -> Result<Zeroizing<String>> {
+fn validate_token(response: TokenResponse, access_origin: &Url) -> Result<Zeroizing<String>> {
     let token = Zeroizing::new(response.access_token);
+    if https_origin(&response.access_origin).as_ref() != Some(access_origin) {
+        return Err(Error::Server(
+            "workflow token response does not match the discovered Access origin".into(),
+        ));
+    }
     if response.token_type != "Bearer"
         || response.scope != SCOPE
         || !(1..=900).contains(&response.expires_in)
@@ -388,6 +394,14 @@ mod tests {
         (Url::parse(&format!("http://{address}")).unwrap(), server)
     }
 
+    fn issuer_fixture_client() -> Client {
+        Client::builder()
+            .no_proxy()
+            .redirect(Policy::none())
+            .build()
+            .unwrap()
+    }
+
     #[test]
     fn workflow_http_rejects_redirects_without_echoing_response_text() {
         let (url, server) = serve_response(
@@ -395,7 +409,7 @@ mod tests {
             &[b"private-text"],
             Duration::ZERO,
         );
-        let client = workflow_client().unwrap();
+        let client = issuer_fixture_client();
         let error = request_json::<Metadata>(
             client.get(url),
             "workflow issuer discovery",
@@ -416,7 +430,7 @@ mod tests {
             Duration::ZERO,
         );
         let error = request_json::<TokenResponse>(
-            workflow_client().unwrap().post(url),
+            issuer_fixture_client().post(url),
             "workflow token exchange",
             REQUEST_TIMEOUT,
         )
@@ -451,15 +465,50 @@ mod tests {
     }
 
     #[test]
+    fn token_exchange_requires_the_discovered_access_origin() {
+        let discovered = https_origin(ACCESS).unwrap();
+        let token = |origin: &str| {
+            serde_json::json!({
+                "access_token": CODE, "token_type": "Bearer", "scope": SCOPE,
+                "expires_in": 900, "access_origin": origin
+            })
+        };
+        let response = serde_json::from_value(token(ACCESS)).unwrap();
+        assert_eq!(
+            validate_token(response, &discovered).unwrap().as_str(),
+            CODE
+        );
+        for other in [
+            "https://new-access.example",
+            "https://access.example:8443",
+            "https://access.example/private",
+        ] {
+            let response = serde_json::from_value(token(other)).unwrap();
+            let error = validate_token(response, &discovered)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("does not match the discovered Access origin"));
+            assert!(!error.contains(other) && !error.contains(CODE));
+        }
+        let mut missing = token(ACCESS);
+        missing.as_object_mut().unwrap().remove("access_origin");
+        assert!(serde_json::from_value::<TokenResponse>(missing).is_err());
+    }
+
+    #[test]
     fn validates_bearer_response_without_echoing_received_values() {
+        let origin = https_origin(ACCESS).unwrap();
         let response = |token: &str, scope: &str, expires_in| TokenResponse {
             access_token: token.into(),
+            access_origin: ACCESS.into(),
             token_type: "Bearer".into(),
             scope: scope.into(),
             expires_in,
         };
         assert_eq!(
-            validate_token(response(CODE, SCOPE, 900)).unwrap().as_str(),
+            validate_token(response(CODE, SCOPE, 900), &origin)
+                .unwrap()
+                .as_str(),
             CODE
         );
         for invalid in [
@@ -468,7 +517,7 @@ mod tests {
             response(CODE, SCOPE, 0),
             response(CODE, SCOPE, 901),
         ] {
-            let error = validate_token(invalid).unwrap_err().to_string();
+            let error = validate_token(invalid, &origin).unwrap_err().to_string();
             assert!(!error.contains("private") && !error.contains(CODE));
         }
     }
