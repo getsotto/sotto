@@ -63,6 +63,29 @@ export function CloudContactSettings() {
   const requestKey = useRef<string | null>(null);
   // State alone cannot stop two clicks that land before React re-renders the disabled button.
   const retryInFlight = useRef(false);
+  const [now, setNow] = useState(() => Date.now());
+  const pendingDeadlineMs = status !== null && status !== "unsupported" && status !== "error"
+    && typeof status.pendingExpiresAtEpoch === "number" && Number.isFinite(status.pendingExpiresAtEpoch)
+    ? status.pendingExpiresAtEpoch * 1000
+    : null;
+  const pendingExpired = pendingDeadlineMs !== null && pendingDeadlineMs <= now;
+
+  // Re-render at the pending deadline so an open page stops calling an expired request pending.
+  useEffect(() => {
+    if (pendingDeadlineMs === null) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      const remaining = pendingDeadlineMs - Date.now();
+      if (remaining <= 0) {
+        setNow(Date.now());
+        return;
+      }
+      // setTimeout overflows above 2^31 - 1 ms, so long deadlines are checked again on each wake.
+      timer = setTimeout(check, Math.min(remaining, 2_147_483_647));
+    };
+    check();
+    return () => clearTimeout(timer);
+  }, [pendingDeadlineMs]);
 
   async function refresh() {
     setError(null);
@@ -177,7 +200,7 @@ export function CloudContactSettings() {
         {status.latestDelivery != null && <p className="muted" role="status">
           {deliveryMessage(status.latestDelivery.state)}
         </p>}
-        {status.pendingExpiresAtEpoch !== null && (
+        {status.pendingExpiresAtEpoch !== null && !pendingExpired && (
           <p className="muted">
             {pendingExpiry !== null ? (
               <>
@@ -207,7 +230,7 @@ export function CloudContactSettings() {
             disabled={busy}
           />{" "}
           <button type="submit" disabled={busy || email.trim() === ""}>
-            {status.pendingExpiresAtEpoch === null ? "Send verification link" : "Resend verification link"}
+            {status.pendingExpiresAtEpoch === null || pendingExpired ? "Send verification link" : "Resend verification link"}
           </button>
         </form> : <p className="muted">Email contact setup is not enabled on this instance.</p>}
         {status.email !== null && <button type="button" disabled={busy} onClick={() => void revoke()}>

@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createShare, fetchPayerTransfers, me, ServerUnreachableError } from "../api";
+import {
+  createShare,
+  fetchEnvironmentProject,
+  fetchPayerTransfers,
+  me,
+  ServerUnreachableError,
+} from "../api";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -69,6 +75,26 @@ describe("payer transfer listing", () => {
       "/billing/transfers?limit=50&before=transfer%3Anewer",
       expect.objectContaining({ credentials: "include" }),
     );
+  });
+});
+
+describe("environment project lookup", () => {
+  it("reports a temporary failure with the status so the vault can offer a retry", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(fetchEnvironmentProject("o1", "e1")).rejects.toThrow(
+      "Could not open the environment (503).",
+    );
+    expect(fetch).toHaveBeenCalledWith(
+      "/orgs/o1/environments/e1/project",
+      expect.objectContaining({ credentials: "include" }),
+    );
+  });
+
+  it("returns the project id from a successful lookup", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json("proj-1")));
+    await expect(fetchEnvironmentProject("o1", "e1")).resolves.toBe("proj-1");
   });
 });
 
