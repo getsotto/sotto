@@ -67,6 +67,11 @@ blocked task with shell execution, secret export, another environment or changed
 
 ## Interpret test results
 
+Upgrade all CLI and MCP readers of the shared manifest before enabling summaries.
+Restart long-running MCP servers with the updated binary. Older readers reject
+the whole manifest when they encounter the new table, including unrelated tasks.
+To roll back, remove the table and review the affected task’s approval again.
+
 For a version 2 test task, the developer can add this table after its permissions
 and approve the updated declaration.
 
