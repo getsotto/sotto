@@ -81,6 +81,7 @@ fn openai_dispatches_a_fixed_text_request_and_returns_only_text() {
                 unlock(grant)
             },
             |request| {
+                assert_eq!(request.timeout(), Some(&Duration::from_secs(90)));
                 assert_eq!(request.method(), Method::POST);
                 assert_eq!(
                     request.url().as_str(),
