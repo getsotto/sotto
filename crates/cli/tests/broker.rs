@@ -272,3 +272,15 @@ fn check_relocation(redirect: bool) {
         );
     }
 }
+
+#[test]
+fn accepts_named_vault_entries_without_exporting_environment_variables() {
+    let (_temp, project, data) = project_fixture();
+    let mut args = valid_grant_args();
+    let index = args.iter().position(|arg| *arg == "--credential").unwrap() + 1;
+    args[index] = "evaluation-key";
+    assert_eq!(
+        json_output(broker(&project, &data, &args))["credential"],
+        "evaluation-key"
+    );
+}
