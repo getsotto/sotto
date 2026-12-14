@@ -76,8 +76,8 @@ impl RpcError {
     }
 }
 
-/// MCP server state. SQLite and keychain access is held behind a short synchronous lock because
-/// the runner performs all authorization/decryption before returning its owned async future.
+/// MCP server state. Blocking workers hold the lock during SQLite and keychain access.
+/// The runner returns an owned future that no longer needs the lock.
 struct ServerState {
     project_root: PathBuf,
     store: Store,
@@ -148,6 +148,11 @@ impl SottoMcpServer {
             .state
             .lock()
             .map_err(|_| ("Sotto MCP state is unavailable".into(), "state_unavailable"))?;
+        // A contended claim must not stall timeouts or cancellation on the MCP runtime.
+        state
+            .approvals
+            .fail_fast()
+            .map_err(|error| (safe_error_message(&error), "approval_unavailable"))?;
         let app = App::new(&state.store, state.keychain.as_ref());
         run_approved_task_typed(
             &app,
@@ -170,21 +175,20 @@ impl SottoMcpServer {
         let error_result = |message, reason| {
             run_error(task, environment, message, include_reason.then_some(reason))
         };
-        let (cancel, receiver) = watch::channel(false);
-        let run = match self.prepare_run(task, environment, receiver) {
-            Ok(run) => run,
-            Err((message, reason)) => return error_result(message, reason),
-        };
-        tokio::pin!(run);
-
-        let result = tokio::select! {
-            result = &mut run => result,
-            () = wait_cancelled(cancelled) => {
-                let _ = cancel.send(true);
-                run.await
+        let server = self.clone();
+        let task_name = task.to_owned();
+        let environment_name = environment.to_owned();
+        let preparation = tokio::task::spawn_blocking(move || {
+            server.prepare_run(&task_name, &environment_name, cancelled)
+        });
+        let run = match preparation.await {
+            Ok(Ok(run)) => run,
+            Ok(Err((message, reason))) => return error_result(message, reason),
+            Err(_) => {
+                return error_result("Sotto MCP state is unavailable".into(), "state_unavailable");
             }
         };
-        match result {
+        match run.await {
             Ok(outcome) => outcome_result(outcome),
             Err(error) => error_result(safe_error_message(&error), "execution_error"),
         }
@@ -201,12 +205,14 @@ impl SottoMcpServer {
                 if !arguments.is_empty() {
                     return Err(RpcError::invalid_params("list_tasks accepts no arguments"));
                 }
-                match self.list_tasks() {
-                    Ok(tasks) => Ok(ToolResult {
+                let server = self.clone();
+                match tokio::task::spawn_blocking(move || server.list_tasks()).await {
+                    Ok(Ok(tasks)) => Ok(ToolResult {
                         structured: tasks,
                         is_error: false,
                     }),
-                    Err(error) => Ok(tool_error(safe_error_message(&error))),
+                    Ok(Err(error)) => Ok(tool_error(safe_error_message(&error))),
+                    Err(_) => Ok(tool_error("Sotto MCP state is unavailable".into())),
                 }
             }
             RUN_TASK => {
@@ -428,17 +434,6 @@ impl SottoMcpServer {
                 )
                 .await
             }
-        }
-    }
-}
-
-async fn wait_cancelled(mut cancelled: watch::Receiver<bool>) {
-    loop {
-        if *cancelled.borrow() {
-            return;
-        }
-        if cancelled.changed().await.is_err() {
-            return;
         }
     }
 }
@@ -792,6 +787,48 @@ mod tests {
                 .unwrap(),
         )
         .is_err());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn state_contention_does_not_stall_the_runtime() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let server = SottoMcpServer::new(
+            root.path().to_path_buf(),
+            Store::open_in_memory().unwrap(),
+            MemoryKeychain::default(),
+            ApprovalStore::open(data.path()).unwrap(),
+        );
+
+        for (name, arguments) in [
+            (RUN_TASK, json!({"task": "test", "environment": "dev"})),
+            (LIST_TASKS, json!({})),
+        ] {
+            let state = Arc::clone(&server.state);
+            let (locked, ready) = tokio::sync::oneshot::channel();
+            let (release, released) = std::sync::mpsc::channel();
+            let holder = std::thread::spawn(move || {
+                let _guard = state.lock().unwrap();
+                locked.send(()).unwrap();
+                released.recv_timeout(Duration::from_secs(2)).is_ok()
+            });
+            ready.await.unwrap();
+
+            let (_cancel, cancelled) = watch::channel(false);
+            let call = server.call_tool(name, arguments.as_object().unwrap(), cancelled);
+            tokio::pin!(call);
+            let timer_ran = tokio::select! {
+                biased;
+                _ = &mut call => false,
+                _ = tokio::time::sleep(Duration::from_millis(10)) => {
+                    let _ = release.send(());
+                    true
+                }
+            };
+            let released_in_time = holder.join().unwrap();
+            assert!(timer_ran && released_in_time, "{name} stalled the runtime");
+            let _ = call.await;
+        }
     }
 
     #[cfg(unix)]
