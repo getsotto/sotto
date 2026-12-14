@@ -239,3 +239,52 @@ fn stdio_mcp_lists_only_strict_task_tools_and_never_spawns_without_approval() {
     assert!(!stdout.contains("parent-password-canary"));
     assert!(!stdout.contains("parent-key-canary"));
 }
+
+#[test]
+fn mcp_list_tasks_accepts_v2_and_omits_permissions() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    write_project(&project);
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        "version = 2\n\n[[task]]\nname = \"test\"\ndescription = \"Run tests\"\nexecutable = \"cargo\"\nenvironments = [\"dev\"]\n\n[task.permissions]\nsecrets = [\"SYNTHETIC_KEY\"]\ninherit_environment = false\n",
+    )
+    .unwrap();
+
+    let input = [
+        request(
+            1,
+            "initialize",
+            json!({
+                "protocolVersion":"2025-11-25",
+                "capabilities":{},
+                "clientInfo":{"name":"sotto-mcp-test","version":"1"}
+            }),
+        ),
+        json!({"jsonrpc":"2.0","method":"notifications/initialized"}).to_string(),
+        request(2, "tools/call", json!({"name":"list_tasks","arguments":{}})),
+        String::new(),
+    ]
+    .join("\n");
+    let output = run_stdio_mcp(&project, &data, &input);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let response: Value = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|response| response["id"] == 2)
+        .unwrap();
+    let tasks = &response["result"]["structuredContent"]["tasks"];
+    assert_eq!(
+        tasks,
+        &json!([{"name":"test","description":"Run tests","environments":["dev"]}])
+    );
+    assert!(!tasks.to_string().contains("permissions"));
+    assert!(!tasks.to_string().contains("SYNTHETIC_KEY"));
+    assert!(!tasks.to_string().contains("inherit_environment"));
+}
