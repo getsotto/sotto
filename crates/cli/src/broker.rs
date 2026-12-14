@@ -43,6 +43,7 @@ struct Broker<'a> {
 
 pub fn serve(
     approvals: &ApprovalStore,
+    data_dir: &std::path::Path,
     config: &Config,
     root: &str,
     id: &str,
@@ -63,13 +64,17 @@ pub fn serve(
         root,
         id,
     };
+    // Keep the database handle while re-reading the selected entry for each request.
+    let store = Store::open_read_only(&paths::store_file(data_dir)).ok();
     frames(io::stdin().lock(), io::stdout().lock(), |line| {
+        if same_context(config, root, data_dir) != Some(true) {
+            return json!({"error":"denied"});
+        }
         broker.handle(
             line,
             |grant| {
-                let store = Store::open_read_only(&paths::store_path().ok()?).ok()?;
                 lookup(
-                    &store,
+                    store.as_ref()?,
                     keychain,
                     config,
                     &grant.environment,
@@ -86,6 +91,15 @@ pub fn serve(
         )
     })?;
     Ok(())
+}
+
+fn same_context(config: &Config, root: &str, data_dir: &std::path::Path) -> Option<bool> {
+    let (current, path) = Config::discover(&std::env::current_dir().ok()?).ok()?;
+    Some(
+        current.project_id == config.project_id
+            && crate::agent_approvals::project_root_key(&path.canonicalize().ok()?) == root
+            && paths::data_dir().ok()?.canonicalize().ok()? == data_dir,
+    )
 }
 
 fn read_response(reader: impl Read) -> Option<Value> {

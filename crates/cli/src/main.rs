@@ -1802,6 +1802,10 @@ fn revoke_task_approval(name: &str, environment: &str) -> Result<()> {
 fn open_task_approval_store(
     project_root: &Path,
 ) -> Result<sotto_cli::agent_approvals::ApprovalStore> {
+    sotto_cli::agent_approvals::ApprovalStore::open(&approval_data_dir(project_root)?)
+}
+
+fn approval_data_dir(project_root: &Path) -> Result<std::path::PathBuf> {
     let data_dir = sotto_cli::paths::data_dir()?;
     ensure_approval_data_dir_outside_project(&data_dir, project_root)?;
     std::fs::create_dir_all(&data_dir)
@@ -1809,7 +1813,7 @@ fn open_task_approval_store(
     let data_dir = std::fs::canonicalize(&data_dir)
         .map_err(|error| Error::Io(format!("resolving approval data directory: {error}")))?;
     ensure_approval_data_dir_outside_project(&data_dir, project_root)?;
-    sotto_cli::agent_approvals::ApprovalStore::open(&data_dir)
+    Ok(data_dir)
 }
 
 fn ensure_approval_data_dir_outside_project(data_dir: &Path, project_root: &Path) -> Result<()> {

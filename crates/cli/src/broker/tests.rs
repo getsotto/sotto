@@ -171,7 +171,7 @@ fn revocation_during_unlock_prevents_dispatch() {
             |grant| {
                 broker
                     .approvals
-                    .broker_revoke(broker.project, broker.root, &grant.id)
+                    .broker_revoke(broker.project, Some(broker.root), &grant.id)
                     .unwrap();
                 unlock(grant)
             },

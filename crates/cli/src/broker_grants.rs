@@ -109,11 +109,12 @@ impl ApprovalStore {
         Ok(grants)
     }
 
-    pub fn broker_revoke(&self, project: &str, root: &str, id: &str) -> Result<()> {
+    /// Only explicit recovery after a checkout move omits the original root.
+    pub fn broker_revoke(&self, project: &str, root: Option<&str>, id: &str) -> Result<()> {
         initialise_schema(&self.connection)?;
         let changed = self.connection.execute(
             "UPDATE broker_grants SET revoked = 1
-             WHERE project_id = ?1 AND project_root = ?2 AND id = ?3",
+             WHERE project_id = ?1 AND (?2 IS NULL OR project_root = ?2) AND id = ?3",
             params![project, root, id],
         )?;
         if changed == 0 {
@@ -366,13 +367,14 @@ mod tests {
             grant.models
         );
         assert!(matches!(
-            store.broker_revoke("project", "other", id),
+            store.broker_revoke("project", Some("other"), id),
             Err(Error::Input(_))
         ));
         store
             .broker_check("project", "root", id, "model-v1", 1)
             .unwrap();
-        store.broker_revoke("project", "root", id).unwrap();
+        assert!(store.broker_revoke("other", None, id).is_err());
+        store.broker_revoke("project", Some("root"), id).unwrap();
         assert!(store.broker_list("project", "root").unwrap()[0].revoked);
         assert!(matches!(
             store.broker_claim("project", "root", id, "model-v1", 1),
