@@ -114,3 +114,37 @@ for ties within a millisecond.
 History is best effort. A preflight check, a denied request, an interrupted runner
 or a failed history write can leave no record. Never infer that a missing run is
 safe to repeat.
+
+## Limit launches in one checkout
+
+A developer can create a local execution session for a workload. For example,
+from the intended worktree with both tasks declared for `dev`, run
+
+```sh
+sotto session create --name checkout-refactor --env dev --ttl 30m --tasks integration-tests,lint --max-runs 25 --json
+sotto session ls --json
+sotto session inspect <id> --json
+sotto task check lint --env dev --session <id> --json
+sotto task run lint --env dev --session <id> --json
+sotto session revoke <id>
+```
+
+Only run a task when explicitly authorised. The ID selects extra restrictions.
+It grants no approval and does not unlock the vault. The manifest's `session`
+approval mode separately ties a grant to one vault unlock. If the caller
+supplies a session, keep it on every request. On `agent_session_denied`, stop
+and ask the developer to check the session. Never retry without the ID.
+
+Sessions belong to the local approval store, project ID and canonical checkout
+path. They pin the environment, task declarations and resolved executable
+paths. They do not pin file contents. A different worktree needs its own
+session and approvals. The default lifetime is 30 minutes (1s to 24h) and
+the default budget is 25 attempts (1 to 10,000), shared across all selected
+tasks and callers. Checks, failed preparation and cancellation before the
+claim leave the budget intact. The launch attempt consumes one slot even
+if spawning or execution fails. Revocation and expiry prevent new claims.
+They do not stop an authorised launch or shorten a task’s own timeout.
+
+This is a local limit on participating callers. An unrestricted shell can
+omit the option or use other commands. There is no network sandbox or
+delegation mechanism. Names and session metadata are local plaintext.
