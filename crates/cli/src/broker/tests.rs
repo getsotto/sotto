@@ -19,6 +19,7 @@ fn with_broker(provider: &str, test: impl FnOnce(&Broker<'_>)) {
                 provider: provider.into(),
                 credential: "FIXTURE_API_KEY".into(),
                 environment: "dev".into(),
+                vault_binding: "fixture".into(),
                 models: vec!["test-model".into()],
                 ttl_seconds: 60,
                 max_requests: 3,
@@ -240,11 +241,31 @@ fn lookup_uses_granted_environment_and_checks_lock_each_time() {
     app.set(&config, "TEST_KEY", b"fixture").unwrap();
     app.set(&config, "OTHER", b"unrelated").unwrap();
     config.environment = "different".into();
-    let read = || lookup(&store, &keys, &config, "dev", "TEST_KEY");
+    let binding = vault_binding(&store, &config.project_id, "dev").unwrap();
+    let read = || lookup(&store, &keys, &config, "dev", "TEST_KEY", &binding);
     assert_eq!(read().unwrap().as_slice(), b"fixture");
-    assert!(lookup(&store, &keys, &config, "dev", "MISSING").is_none());
+    assert!(lookup(&store, &keys, &config, "dev", "MISSING", &binding).is_none());
+    let mut dev = config.clone();
+    dev.environment = "dev".into();
+    app.set(&dev, "TEST_KEY", b"rotated").unwrap();
+    assert_eq!(read().unwrap().as_slice(), b"rotated");
+    store
+        .transaction(|tx| {
+            tx.execute(
+                "UPDATE environments SET name='archived' WHERE name='dev'",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    Vault::create_environment(&store, &pair, &dev.project_id, "dev").unwrap();
+    app.set(&dev, "TEST_KEY", b"replacement").unwrap();
+    assert!(read().is_none(), "grant followed the replacement vault");
+    let new_binding = vault_binding(&store, &config.project_id, "dev").unwrap();
+    let new_read = || lookup(&store, &keys, &config, "dev", "TEST_KEY", &new_binding);
+    assert_eq!(new_read().unwrap().as_slice(), b"replacement");
     session::lock(&keys).unwrap();
-    assert!(read().is_none());
+    assert!(new_read().is_none());
 }
 
 #[test]
