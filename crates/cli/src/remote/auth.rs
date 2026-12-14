@@ -8,7 +8,7 @@
 //! are unit-tested; the socket loop is thin.
 //! The session token lives in the OS keychain.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
@@ -95,7 +95,7 @@ pub fn parse_callback(target: &str, expected_state: &str) -> Result<String> {
         Some(_) => {
             return Err(Error::Server(
                 "callback state mismatch (possible CSRF)".into(),
-            ))
+            ));
         }
         None => return Err(Error::Server("callback missing state".into())),
     }
@@ -185,6 +185,45 @@ fn accept_with_deadlines(
     expected_state: &str,
     deadlines: Deadlines,
 ) -> Result<String> {
+    accept_parsed_callback(listener, deadlines, |target| {
+        match parse_callback(target, expected_state) {
+            Ok(code) => Ok(Some(code)),
+            Err(Error::LegacyServer) => Err(Error::LegacyServer),
+            Err(_) => Ok(None),
+        }
+    })
+}
+
+/// Open one browser consent and wait for an authenticated callback. A parser can ignore
+/// unrelated requests or terminate the flow with an error after checking its state.
+pub(super) fn browser_callback<T>(
+    listener: &TcpListener,
+    url: &reqwest::Url,
+    parse: impl Fn(&str) -> Result<Option<T>>,
+) -> Result<T> {
+    let path = write_redirect_file(url.as_str())
+        .map_err(|_| Error::Io("could not prepare the browser authorisation".into()))?;
+    let result = spawn_opener(&path)
+        .map_err(|_| Error::Io("could not open the browser for authorisation".into()))
+        .and_then(|()| {
+            accept_parsed_callback(
+                listener,
+                Deadlines {
+                    overall: CALLBACK_TIMEOUT,
+                    per_read: READ_TIMEOUT,
+                },
+                parse,
+            )
+        });
+    let _ = std::fs::remove_file(path);
+    result
+}
+
+fn accept_parsed_callback<T>(
+    listener: &TcpListener,
+    deadlines: Deadlines,
+    parse: impl Fn(&str) -> Result<Option<T>>,
+) -> Result<T> {
     let Deadlines { overall, per_read } = deadlines;
     debug_assert!(
         overall > per_read,
@@ -209,49 +248,50 @@ fn accept_with_deadlines(
             }
             Err(e) => return Err(Error::Io(e.to_string())),
         };
-        // Accepted sockets inherit nonblocking mode on some platforms (macOS/BSD), which
-        // would fail the read below instantly instead of waiting for the peer; force blocking
-        // mode back so the read deadline governs on every platform. A peer that then sends
-        // nothing is dropped at the deadline and the listener goes back to waiting.
+        // Accepted sockets can inherit nonblocking mode on macOS and BSD.
         if stream.set_nonblocking(false).is_err()
-            || stream.set_read_timeout(Some(per_read)).is_err()
+            || stream.set_write_timeout(Some(per_read)).is_err()
         {
             continue;
         }
-        match read_callback_target(&stream).and_then(|t| parse_callback(&t, expected_state)) {
-            Ok(code) => {
-                reply(&mut stream, true);
-                return Ok(code);
-            }
-            // A correct-state legacy session means an outdated server, not a probe: fail
-            // fast with the actionable error instead of hanging until the deadline. This hands
-            // a state-knowing local attacker a login-cancel primitive, but that is nuisance
-            // only (retrying mints fresh state), and dribbling junk already delays the loop
-            // without knowing anything.
-            Err(Error::LegacyServer) => {
-                reply(&mut stream, false);
-                return Err(Error::LegacyServer);
-            }
-            // Wrong state, malformed or oversized: 400, keep waiting.
-            Err(_) => reply(&mut stream, false),
+        let read_deadline = deadline.min(Instant::now() + per_read);
+        let verdict =
+            read_callback_target(&stream, read_deadline).map_or(Ok(None), |target| parse(&target));
+        reply(&mut stream, matches!(verdict, Ok(Some(_))));
+        match verdict {
+            Ok(Some(value)) => return Ok(value),
+            Ok(None) => {}
+            Err(error) => return Err(error),
         }
     }
 }
 
-/// Read one request line from a loopback peer, bounded by [`MAX_REQUEST_LINE`], and return the
-/// request target. Anything that is not a short `GET /… HTTP/…` line is an error.
-fn read_callback_target(stream: &TcpStream) -> Result<String> {
+/// Read a short request line within a single absolute deadline, even if a peer dribbles bytes.
+fn read_callback_target(stream: &TcpStream, deadline: Instant) -> Result<String> {
     let mut reader = BufReader::new(stream);
-    let mut request_line = String::new();
-    reader
-        .by_ref()
-        .take((MAX_REQUEST_LINE + 1) as u64)
-        .read_line(&mut request_line)
-        .map_err(|e| Error::Io(e.to_string()))?;
-    if request_line.len() > MAX_REQUEST_LINE {
-        return Err(Error::Server("callback request too large".into()));
+    let mut line = Vec::new();
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(Error::Server("callback request timed out".into()));
+        }
+        stream
+            .set_read_timeout(Some(remaining))
+            .map_err(|e| Error::Io(e.to_string()))?;
+        let chunk = reader.fill_buf().map_err(|e| Error::Io(e.to_string()))?;
+        let newline = chunk.iter().position(|byte| *byte == b'\n');
+        let len = newline.map_or(chunk.len(), |index| index + 1);
+        if len == 0 || line.len() + len > MAX_REQUEST_LINE {
+            return Err(Error::Server("invalid callback request line".into()));
+        }
+        line.extend_from_slice(&chunk[..len]);
+        if newline.is_some() {
+            let line = std::str::from_utf8(&line)
+                .map_err(|_| Error::Server("invalid callback request encoding".into()))?;
+            return request_target(line).map(str::to_string);
+        }
+        reader.consume(len);
     }
-    request_target(&request_line).map(str::to_string)
 }
 
 /// Parse a callback request line (`GET /?code=…&state=… HTTP/1.1`), returning the target.
@@ -294,7 +334,7 @@ fn reply(stream: &mut TcpStream, ok: bool) {
 /// fallback URL still lets the user log in by hand.
 fn open_browser(url: &str) -> Option<std::path::PathBuf> {
     let path = write_redirect_file(url).ok()?;
-    spawn_opener(&path);
+    let _ = spawn_opener(&path);
     Some(path)
 }
 
@@ -324,7 +364,7 @@ fn write_redirect_file(url: &str) -> std::io::Result<std::path::PathBuf> {
 }
 
 /// Best-effort opener spawn; failure is fine (the URL is printed too).
-fn spawn_opener(path: &std::path::Path) {
+fn spawn_opener(path: &std::path::Path) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
     let mut command = {
         let mut c = std::process::Command::new("open");
@@ -343,10 +383,11 @@ fn spawn_opener(path: &std::path::Path) {
         c.arg(path);
         c
     };
-    let _ = command
+    command
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .spawn();
+        .spawn()
+        .map(|_| ())
 }
 
 fn random_state() -> String {

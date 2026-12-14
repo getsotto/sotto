@@ -34,6 +34,7 @@ use sotto_cli::store::Store;
 use sotto_cli::tui;
 use sotto_cli::vault::Vault;
 
+mod access_workflow;
 mod agent_setup;
 
 /// How long an unlocked session lasts before the master password is needed again.
@@ -72,6 +73,8 @@ enum Command {
         #[arg(long)]
         org: Option<String>,
     },
+    /// Read Sotto Access workflow records.
+    Access(access_workflow::AccessArgs),
     /// Manage organisations (teams).
     Org {
         #[command(subcommand)]
@@ -674,6 +677,10 @@ fn run() -> Result<()> {
         return print_data_dir(&sotto_cli::paths::data_dir()?);
     }
 
+    if let Some(Command::Access(args)) = &cli.command {
+        return access_workflow::run(args);
+    }
+
     if let Some(Command::Agent { command }) = &cli.command {
         return agent_setup::run(command);
     }
@@ -1042,6 +1049,7 @@ fn run() -> Result<()> {
                 })?,
             ),
         },
+        Command::Access(_) => unreachable!("Access reads run before store init"),
         Command::Agent { .. } => unreachable!("agent setup runs before store init"),
         Command::Mcp => Err(Error::Input(
             "MCP server must start before local command setup".into(),
