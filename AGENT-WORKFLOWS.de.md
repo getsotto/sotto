@@ -4,6 +4,8 @@
 
 Try the [disposable reference project](examples/agent-onboarding/README.md) with synthetic data in a separate OS user or disposable VM before connecting a project with real credentials. Sotto shares OS keychain credentials across data directories within the same credential store. The reusable [Sotto agent skill](skills/sotto-agent-tasks/SKILL.md) guides task discovery and execution.
 
+Informationen zur Textauswertung in einer isolierten Sandbox findest du unter [Lokaler Modellbroker](MODEL-BROKER.md).
+
 ## Sicherheitsgrenzen
 
 Mit der Freigabe einer Aufgabe erlaubst du dem aktuellen Projektcode, mit den Secrets einer bestimmten Sotto-Umgebung im Klartext zu arbeiten. Die Aufgabe kann diese Secrets lesen, versenden, ausgeben, umwandeln oder auf andere Weise offenlegen. Sotto führt Aufgaben ohne Sandbox aus. Gib eine Aufgabe nur frei, wenn du der Arbeitskopie des Projekts, ihrem Code und ihren Abhängigkeiten vertraust.

@@ -81,6 +81,7 @@ fn openai_dispatches_a_fixed_text_request_and_returns_only_text() {
                 unlock(grant)
             },
             |request| {
+                assert_eq!(request.timeout(), Some(&Duration::from_secs(90)));
                 assert_eq!(request.method(), Method::POST);
                 assert_eq!(
                     request.url().as_str(),
@@ -170,7 +171,7 @@ fn revocation_during_unlock_prevents_dispatch() {
             |grant| {
                 broker
                     .approvals
-                    .broker_revoke(broker.project, broker.root, &grant.id)
+                    .broker_revoke(broker.project, Some(broker.root), &grant.id)
                     .unwrap();
                 unlock(grant)
             },
@@ -250,15 +251,28 @@ fn lookup_uses_granted_environment_and_checks_lock_each_time() {
 fn anthropic_routes_only_to_messages_and_uses_its_own_credentials() {
     with_broker("anthropic", |broker| {
         let reply = broker.handle(PROMPT, unlock, |request| {
-            assert_eq!(request.method(),Method::POST);
-            assert_eq!(request.url().as_str(),"https://api.anthropic.com/v1/messages");
-            assert_eq!(request.headers()["x-api-key"],KEY);
+            assert_eq!(request.timeout(), Some(&Duration::from_secs(90)));
+            assert_eq!(request.method(), Method::POST);
+            assert_eq!(
+                request.url().as_str(),
+                "https://api.anthropic.com/v1/messages"
+            );
+            assert_eq!(request.headers()["x-api-key"], KEY);
             assert!(request.headers()["x-api-key"].is_sensitive());
-            assert_eq!(request.headers()["anthropic-version"],"2023-06-01");
+            assert_eq!(request.headers()["anthropic-version"], "2023-06-01");
             assert!(!request.headers().contains_key(AUTHORIZATION));
-            let body:Value=serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
-            assert_eq!(body,crate::broker_anthropic::body("test-model","Fixture prompt",64));
-            Some(json!({"type":"message","role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"ok"}]}))
+            let body: Value =
+                serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+            assert_eq!(
+                body,
+                crate::broker_anthropic::body("test-model", "Fixture prompt", 64)
+            );
+            Some(json!({
+                "type":"message",
+                "role":"assistant",
+                "stop_reason":"end_turn",
+                "content":[{"type":"text","text":"ok"}]
+            }))
         });
         assert_eq!(reply, json!({"text":"ok"}));
         let wrong = broker.handle(PROMPT, unlock, |_| Some(openai_response("wrong", "format")));
