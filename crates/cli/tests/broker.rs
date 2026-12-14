@@ -192,3 +192,72 @@ fn grants_reject_invalid_limits_without_persisting() {
         json!([])
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn live_broker_rejects_redirected_data_directory() {
+    check_relocation(true);
+}
+
+#[cfg(unix)]
+#[test]
+fn live_broker_rejects_moved_checkout_and_operator_can_revoke() {
+    check_relocation(false);
+}
+
+#[cfg(unix)]
+fn check_relocation(redirect: bool) {
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::fs::symlink;
+    let (temp, project, data) = project_fixture();
+    let grant = create_grant(&project, &data);
+    let id = grant["id"].as_str().unwrap();
+    let link = temp.path().join("active");
+    symlink(&data, &link).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .args(["broker", "serve", "--grant", id])
+        .env("SOTTO_DATA_DIR", &link)
+        .env("CI", "true")
+        .current_dir(&project)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut replies = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut input = child.stdin.take().unwrap();
+    let mut request = || {
+        writeln!(
+            input,
+            "{}",
+            json!({"model":"gpt-4.1-mini","input":"test","max_output_tokens":32})
+        )
+        .unwrap();
+        serde_json::from_str::<Value>(&replies.next().unwrap().unwrap()).unwrap()
+    };
+    assert_eq!(request()["error"], "unavailable");
+    let moved = temp.path().join("moved");
+    if redirect {
+        fs::create_dir(&moved).unwrap();
+        fs::remove_file(&link).unwrap();
+        symlink(&moved, &link).unwrap();
+    } else {
+        fs::rename(&project, &moved).unwrap();
+    }
+    let reply = request();
+    drop(input);
+    assert!(child.wait().unwrap().success());
+    assert_eq!(reply["error"], "denied");
+    if !redirect {
+        assert!(!broker(&moved, &data, &["broker", "revoke", id])
+            .status
+            .success());
+        assert!(broker(&moved, &data, &["broker", "revoke", id, "--moved"])
+            .status
+            .success());
+        fs::rename(&moved, &project).unwrap();
+        assert_eq!(
+            json_output(broker(&project, &data, &["broker", "ls"]))[0]["revoked"],
+            true
+        );
+    }
+}
