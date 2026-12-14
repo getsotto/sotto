@@ -18,14 +18,40 @@ fn write_project_config(project: &Path) {
     .unwrap();
 }
 
-fn task_cli(project: &Path, data: &Path, args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_sotto"))
+fn task_command(project: &Path, data: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_sotto"));
+    command
         .arg("task")
-        .args(args)
         .current_dir(project)
-        .env("SOTTO_DATA_DIR", data)
-        .output()
-        .unwrap()
+        .env("SOTTO_DATA_DIR", data);
+    command
+}
+
+fn task_cli(project: &Path, data: &Path, args: &[&str]) -> std::process::Output {
+    task_command(project, data).args(args).output().unwrap()
+}
+
+fn write_v2_approval_task(project: &Path, mode: &str) {
+    write_project_config(project);
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        format!(
+            r#"version = 2
+
+[[task]]
+name = "test"
+description = "Review the fixture task"
+executable = "cargo"
+args = ["--version"]
+environments = ["dev"]
+
+[task.permissions]
+secrets = []
+approval = "{mode}"
+"#
+        ),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -181,6 +207,39 @@ environments = ["dev"]
             if command == "check" {
                 assert!(!data.join("store.db").exists());
             }
+        }
+    }
+}
+
+#[test]
+fn always_ask_run_and_check_json_return_approval_required_without_prompting() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    write_v2_approval_task(&project, "always-ask");
+
+    for subcommand in ["check", "run"] {
+        let output = task_cli(
+            &project,
+            &data,
+            &[subcommand, "test", "--env", "dev", "--json"],
+        );
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("confirmation on each run"), "{stderr}");
+        assert!(!stderr.contains("Run this task now?"), "{stderr}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+            json!({
+                "task": "test",
+                "environment": "dev",
+                "status": "blocked",
+                "reason": "approval_required",
+                "exit_code": null,
+            }),
+        );
+        if subcommand == "check" {
+            assert!(!data.join("store.db").exists());
         }
     }
 }
@@ -773,6 +832,104 @@ mod interactive_approval_tests {
         )
         .unwrap();
         (temp, project, data)
+    }
+
+    fn task_on_pty(project: &Path, data: &Path, subcommand: &str, input: &[u8]) -> PtyRun {
+        run_on_pty(
+            task_command(project, data)
+                .args([subcommand, "test", "--env", "dev"])
+                .env_remove("CI")
+                .env("TERM", "xterm-256color"),
+            input,
+        )
+    }
+
+    #[test]
+    fn interactive_task_approve_refuses_always_ask() {
+        let temp = tempdir().unwrap();
+        let project = temp.path().join("project");
+        let data = temp.path().join("sotto-data");
+        write_v2_approval_task(&project, "always-ask");
+
+        let refused = task_on_pty(&project, &data, "approve", b"y\n");
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert_eq!(refused.status.code(), Some(1), "{stderr}");
+        assert!(
+            stderr.contains("confirmation during `sotto task run`"),
+            "{stderr}"
+        );
+        assert!(refused.stdout.is_empty(), "{:?}", refused.stdout);
+        assert!(!data.exists());
+    }
+
+    #[test]
+    fn interactive_always_ask_run_reviews_the_task_and_stores_no_grant_when_declined() {
+        let temp = tempdir().unwrap();
+        let project = temp.path().join("project");
+        let data = temp.path().join("sotto-data");
+        write_v2_approval_task(&project, "always-ask");
+
+        let declined = task_on_pty(&project, &data, "run", b"n\n");
+        let stderr = String::from_utf8_lossy(&declined.stderr);
+        assert_eq!(declined.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains("Run this task now?"), "{stderr}");
+        assert!(stderr.contains("task execution cancelled"), "{stderr}");
+        let stdout = String::from_utf8_lossy(&declined.stdout);
+        for expected in [
+            "Review this task",
+            "Approval mode: always-ask",
+            "Selected secret names: []",
+        ] {
+            assert!(stdout.contains(expected), "{stdout}");
+        }
+
+        let listed = task_cli(&project, &data, &["approvals", "--json"]);
+        assert!(listed.status.success(), "{listed:?}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&listed.stdout).unwrap(),
+            json!([])
+        );
+    }
+
+    #[test]
+    fn task_check_does_not_consume_a_one_time_approval() {
+        let temp = tempdir().unwrap();
+        let project = temp.path().join("project");
+        let data = temp.path().join("sotto-data");
+        write_v2_approval_task(&project, "once");
+
+        let approved = task_on_pty(&project, &data, "approve", b"y\n");
+        let stderr = String::from_utf8_lossy(&approved.stderr);
+        assert!(approved.status.success(), "{stderr}");
+        assert!(stderr.contains("approved task"), "{stderr}");
+        let stdout = String::from_utf8_lossy(&approved.stdout);
+        assert!(stdout.contains("Approval mode: once"), "{stdout}");
+
+        for _ in 0..2 {
+            let checked = task_cli(
+                &project,
+                &data,
+                &["check", "test", "--env", "dev", "--json"],
+            );
+            assert!(checked.status.success(), "{checked:?}");
+            assert_eq!(
+                serde_json::from_slice::<Value>(&checked.stdout).unwrap(),
+                json!({
+                    "task": "test",
+                    "environment": "dev",
+                    "status": "ready",
+                    "reason": null,
+                    "exit_code": null,
+                }),
+            );
+        }
+        let listed = task_cli(&project, &data, &["approvals", "--json"]);
+        assert!(listed.status.success(), "{listed:?}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&listed.stdout).unwrap(),
+            json!([{"task": "test", "environment": "dev"}]),
+        );
+        assert!(!data.join("store.db").exists());
     }
 
     #[test]
