@@ -95,7 +95,8 @@ pub struct Approval {
 
 pub struct ApprovalStore {
     data_dir: PathBuf,
-    connection: Connection,
+    pub(crate) connection: Connection,
+    agent_session: Option<String>,
 }
 
 impl ApprovalStore {
@@ -119,8 +120,19 @@ impl ApprovalStore {
 
         Ok(Self {
             data_dir: data_dir.to_path_buf(),
+            agent_session: None,
             connection,
         })
+    }
+
+    /// Pin this caller to an additional execution limit. An ID never grants approval.
+    pub fn with_agent_session(mut self, id: String) -> Self {
+        self.agent_session = Some(id);
+        self
+    }
+
+    pub fn agent_session_id(&self) -> Option<&str> {
+        self.agent_session.as_deref()
     }
 
     pub fn data_dir(&self) -> &Path {

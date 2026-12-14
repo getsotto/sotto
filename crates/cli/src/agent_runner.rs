@@ -81,6 +81,7 @@ pub enum TaskRunReason {
     EnvironmentNotAllowed,
     ExecutableUnavailable,
     ApprovalUnavailable,
+    AgentSessionDenied,
     RuntimeUnavailable,
     ApprovalRequired,
     InvalidTimeout,
@@ -99,6 +100,7 @@ impl TaskRunReason {
             Self::EnvironmentNotAllowed => "environment_not_allowed",
             Self::ExecutableUnavailable => "executable_unavailable",
             Self::RuntimeUnavailable => "runtime_unavailable",
+            Self::AgentSessionDenied => "agent_session_denied",
             Self::ApprovalUnavailable => "approval_unavailable",
             Self::ApprovalRequired => "approval_required",
             Self::InvalidTimeout => "invalid_timeout",
@@ -310,27 +312,51 @@ pub fn run_with_confirmation(
         if cancelled {
             Err(TaskRunStatus::Cancelled)
         } else {
-            if let Some((root, fingerprint, grant_id)) = &task.once {
-                // Preflight and failed secret preparation must leave a one-time grant intact.
-                // Claim it atomically at the launch attempt, even if spawn subsequently fails.
-                if !approvals
-                    .consume(
+            // Charge the session and any one-time grant together at the launch
+            // attempt. A later spawn failure must not make either reusable.
+            let consume = || {
+                let Some((fingerprint, grant_id)) = &task.once else {
+                    return Ok(true);
+                };
+                approvals.consume(
+                    &config.project_id,
+                    &task.root_key,
+                    task_name,
+                    environment,
+                    fingerprint,
+                    *grant_id,
+                )
+            };
+            let authorised = if let Some(id) = approvals.agent_session_id() {
+                approvals
+                    .claim_session(
                         &config.project_id,
-                        root,
-                        task_name,
+                        &task.root_key,
+                        id,
                         environment,
-                        fingerprint,
-                        *grant_id,
+                        task_name,
+                        &task.declaration,
+                        || {
+                            if *cancellation.borrow() {
+                                return Ok(false);
+                            }
+                            consume()
+                        },
                     )
-                    .map_err(|error| TaskRunReason::ApprovalUnavailable.failure(error))?
-                {
-                    return Err(approval_required());
-                }
+                    .map_err(|error| TaskRunReason::AgentSessionDenied.failure(error))?
+            } else {
+                consume().map_err(|error| TaskRunReason::ApprovalUnavailable.failure(error))?
+            };
+            if authorised {
+                command
+                    .spawn()
+                    .map(|process| RunningChild { process })
+                    .map_err(|_| TaskRunStatus::CouldNotStart)
+            } else if *cancellation.borrow() {
+                Err(TaskRunStatus::Cancelled)
+            } else {
+                return Err(approval_required());
             }
-            command
-                .spawn()
-                .map(|process| RunningChild { process })
-                .map_err(|_| TaskRunStatus::CouldNotStart)
         }
     };
     let data_dir = approvals.data_dir().to_owned();
@@ -398,7 +424,8 @@ struct ResolvedTask {
     secret_names: Option<Vec<String>>,
     inherit_environment: bool,
     test_summary: bool,
-    once: Option<(String, String, i64)>,
+    declaration: String,
+    once: Option<(String, i64)>,
     unlock_id: Option<[u8; 16]>,
 }
 
@@ -464,6 +491,18 @@ fn resolve_task(
     let fingerprint = approval_fingerprint(&declaration_fingerprint, &executable)
         .map_err(|error| ApprovalUnavailable.failure(error))?;
     let root_key = project_root_key(&project_root);
+    if let Some(id) = approvals.agent_session_id() {
+        approvals
+            .check_session(
+                &config.project_id,
+                &root_key,
+                id,
+                environment,
+                task_name,
+                &fingerprint,
+            )
+            .map_err(|error| AgentSessionDenied.failure(error))?;
+    }
     let mode = task.approval_mode();
     let mut once = None;
     let mut unlock_id = None;
@@ -480,12 +519,12 @@ fn resolve_task(
             return Err(ApprovalRequired.failure(Error::Input("task execution cancelled".into())));
         }
     } else {
-        let fingerprint = if mode == ApprovalMode::Session {
+        let approval_key = if mode == ApprovalMode::Session {
             let id = current_unlock(keychain)?;
             unlock_id = Some(id);
             session_fingerprint(&fingerprint, id)
         } else {
-            fingerprint
+            fingerprint.clone()
         };
         let grant_id = approvals
             .matching_grant(
@@ -493,12 +532,12 @@ fn resolve_task(
                 &root_key,
                 task_name,
                 environment,
-                &fingerprint,
+                &approval_key,
             )
             .map_err(|error| ApprovalUnavailable.failure(error))?
             .ok_or_else(approval_required)?;
         if mode == ApprovalMode::Once {
-            once = Some((root_key.clone(), fingerprint, grant_id));
+            once = Some((approval_key, grant_id));
         }
     }
 
@@ -515,6 +554,7 @@ fn resolve_task(
         config,
         ResolvedTask {
             root_key,
+            declaration: fingerprint,
             task_name: task.name().to_owned(),
             environment: environment.to_owned(),
             executable,
@@ -1173,6 +1213,74 @@ mod tests {
             .unwrap();
         assert_eq!(outcome.status, TaskRunStatus::Cancelled);
         preflight(&approvals, root.path(), "verify", "dev").unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn execution_budget_is_additional_to_approval_and_debited_only_at_launch() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let (store, keychain, config, approvals) = fixture(root.path(), data.path());
+        let app = App::new(&store, &keychain);
+        let (_cancel, rx) = watch::channel(false);
+        write_scoped_task(
+            root.path(),
+            "exit 7",
+            r#"secrets = ["NEEDED"]
+approval = "once""#,
+        );
+        let path = root.path().canonicalize().unwrap();
+        let key = project_root_key(&path);
+        let manifest = TaskManifest::load_from(&path).unwrap();
+        let exe = manifest.tasks()[0].resolve_executable(&path).unwrap();
+        let hash =
+            approval_fingerprint(&manifest.fingerprint_for("verify").unwrap(), &exe).unwrap();
+        let spec = crate::agent_sessions::NewSession {
+            name: "test".into(),
+            tasks: [("verify".into(), hash)].into(),
+            environment: "dev".into(),
+            ttl_seconds: 300,
+            max_runs: 1,
+        };
+        let session = approvals
+            .create_session(&config.project_id, &key, spec)
+            .unwrap();
+        let approvals = approvals.with_agent_session(session.id.clone());
+        let runs = || {
+            approvals
+                .inspect_session(&config.project_id, &key, &session.id)
+                .unwrap()
+                .runs
+        };
+        let run = || run_approved_task_typed(&app, &approvals, &path, "verify", "dev", rx.clone());
+        assert_eq!(run().err().unwrap().reason, TaskRunReason::ApprovalRequired);
+        approve(&path, &config, &approvals);
+        preflight(&approvals, &path, "verify", "dev").unwrap();
+        assert_eq!(
+            run().err().unwrap().reason,
+            TaskRunReason::SecretPreparationFailed
+        );
+        app.set(&config, "NEEDED", b"fixture").unwrap();
+        let (_stop, stopped) = watch::channel(true);
+        assert_eq!(
+            run_approved_task(&app, &approvals, &path, "verify", "dev", stopped)
+                .unwrap()
+                .await
+                .unwrap()
+                .status,
+            TaskRunStatus::Cancelled
+        );
+        assert_eq!(runs(), 0);
+        assert_eq!(run().unwrap().await.unwrap().status, TaskRunStatus::Failed);
+        assert_eq!(runs(), 1);
+        let unscoped = ApprovalStore::open(data.path()).unwrap();
+        assert!(preflight(&unscoped, &path, "verify", "dev").is_err());
+        approve(&path, &config, &approvals);
+        assert_eq!(
+            run().err().unwrap().reason,
+            TaskRunReason::AgentSessionDenied
+        );
+        preflight(&unscoped, &path, "verify", "dev").unwrap();
     }
 
     #[cfg(unix)]
