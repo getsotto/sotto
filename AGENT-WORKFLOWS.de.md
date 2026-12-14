@@ -57,6 +57,10 @@ Das JSON-Array ist nach Aufgabennamen sortiert. Jeder Eintrag enthält `name`, `
 
 ## Aufgaben über die CLI freigeben und ausführen
 
+Lege in Version 2 `approval` unter `[task.permissions]` fest. Der Standard `persistent` behält das Verhalten von Version 1 bei. Bei `once` bleibt die Freigabe nach Prüfungen und bei fehlgeschlagener Vorbereitung der Secrets erhalten. Ein Lauf verbraucht sie vor dem Start, auch wenn der Kindprozess nicht startet. Entsperre bei `session` den Tresor vor der Freigabe. Sperren, Ablauf oder erneutes Entsperren machen die Freigabe ungültig. Abgelaufene Einträge können sichtbar bleiben.
+
+Mit `always-ask` führst du die Aufgabe in einem interaktiven Terminal mit `sotto task run` ohne `--json` aus. Prüfe den Befehl jedes Mal. Dieser Modus speichert keine Freigabe und blockiert MCP und nicht interaktive Aufrufe. Das folgende Beispiel gilt für die übrigen Modi.
+
 Du erteilst die Freigabe lokal in einem interaktiven Terminal. Sotto zeigt die Projektidentität, den ermittelten Pfad zur ausführbaren Datei, alle Argumente, das Arbeitsverzeichnis, die Umgebung und die maximale Laufzeit an. Prüfe diese Angaben und lies den Sicherheitshinweis, bevor du die Freigabe bestätigst.
 
 ```sh

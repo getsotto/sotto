@@ -57,6 +57,10 @@ Le tableau JSON est trié par nom de tâche. Chaque élément contient `name`, `
 
 ## Approuver et exécuter une tâche en ligne de commande
 
+Dans la version 2, définissez `approval` dans `[task.permissions]`. La valeur par défaut `persistent` conserve le comportement de la version 1. Avec `once`, les vérifications et les échecs de préparation des secrets préservent l’approbation. Une seule exécution la consomme avant le lancement, même si le processus ne démarre pas. Avec `session`, déverrouillez le coffre avant d’approuver. Un verrouillage, une expiration ou un nouveau déverrouillage annule l’approbation. Les entrées expirées peuvent rester visibles.
+
+Avec `always-ask`, exécutez la tâche dans un terminal interactif avec `sotto task run` sans `--json`. Vérifiez la commande à chaque fois. Ce mode ne conserve aucune approbation et bloque MCP et les exécutions non interactives. L’exemple suivant concerne les autres modes.
+
 L’approbation se fait localement, dans un terminal interactif. Sotto affiche l’identité du projet, le chemin de l’exécutable, chaque argument, le répertoire de travail, l’environnement et la durée maximale d’exécution, puis vous demande confirmation. Vérifiez ces informations et lisez l’avertissement de sécurité avant d’accepter.
 
 ```sh

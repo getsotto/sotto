@@ -71,7 +71,7 @@ Se o programa iniciar com sucesso, 42 é o código de saída dele. Não existe u
 
 Use `sotto task ls --json` para descobrir as declarações. O comando retorna um array ordenado pelo nome da tarefa. Cada item contém `name`, `description` e `environments`. A descoberta funciona sem abrir o cofre nem o armazenamento de aprovações.
 
-Execute `sotto task check <task> --env <environment> --json` para verificar a declaração, o executável e a aprovação local atual antes de tentar executar. O comando não abre o cofre nem verifica se ele está desbloqueado. Um resultado `ready` indica que as verificações de aprovação passaram. A execução verifica tudo novamente e ainda pode falhar se o cofre estiver bloqueado ou se o projeto mudar.
+Execute `sotto task check <task> --env <environment> --json` para verificar a declaração, o executável e a aprovação local atual antes de tentar executar. O comando não abre o cofre nem consome aprovações. Apenas `session` exige a leitura do identificador da sessão atual. Um resultado `ready` indica que as verificações de aprovação passaram. A execução verifica tudo novamente e ainda pode falhar se o cofre estiver bloqueado ou se o projeto mudar.
 
 Execute `sotto task run <task> --env <environment> --json` para obter o resultado da execução. Ambos os comandos emitem um objeto com `task`, `environment`, `status`, `reason` e `exit_code`. Verifique também o status do processo. Podem ocorrer erros no analisador de argumentos antes que um resultado JSON esteja disponível. Quando disponível, o código de saída do processo filho aparece em `exit_code`. A saída do processo filho é descartada.
 
