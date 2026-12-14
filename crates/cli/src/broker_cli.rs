@@ -63,6 +63,9 @@ pub fn run(command: &BrokerCommand, env: Option<&str>) -> Result<()> {
         } => {
             let environment =
                 env.ok_or_else(|| Error::MissingArgument("broker grant requires --env".into()))?;
+            let vault =
+                sotto_cli::store::Store::open_read_only(&sotto_cli::paths::store_file(&data_dir))?;
+            let vault_binding = broker::vault_binding(&vault, project, environment)?;
             let grant = store.broker_create(
                 project,
                 &key,
@@ -71,6 +74,7 @@ pub fn run(command: &BrokerCommand, env: Option<&str>) -> Result<()> {
                     credential: credential.clone(),
                     models: models.clone(),
                     environment: environment.into(),
+                    vault_binding,
                     ttl_seconds: *ttl,
                     max_requests: *max_requests,
                     max_output_tokens: *max_output_tokens,

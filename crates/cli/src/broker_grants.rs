@@ -16,6 +16,7 @@ pub struct Policy {
     /// Name of the credential in the vault.
     pub credential: String,
     pub environment: String,
+    pub vault_binding: String,
     pub models: Vec<String>,
     pub ttl_seconds: u64,
     pub max_requests: u32,
@@ -30,6 +31,8 @@ pub struct Grant {
     pub credential: String,
     pub environment: String,
     pub models: Vec<String>,
+    #[serde(skip)]
+    pub(crate) vault_binding: String,
     pub expires_at_ms: i64,
     pub revoked: bool,
     pub max_requests: u32,
@@ -41,7 +44,7 @@ pub struct Grant {
 
 const GRANT_COLUMNS: &str =
     "id, provider, credential, environment, expires_at_ms, revoked, max_requests, requests,
-     max_output_tokens, total_output_tokens, reserved_output_tokens";
+     max_output_tokens, total_output_tokens, reserved_output_tokens, vault_binding";
 
 impl ApprovalStore {
     pub fn broker_create(&self, project: &str, root: &str, policy: Policy) -> Result<Grant> {
@@ -57,6 +60,7 @@ impl ApprovalStore {
             provider: policy.provider,
             credential: policy.credential,
             environment: policy.environment,
+            vault_binding: policy.vault_binding,
             models: policy.models,
             expires_at_ms: now_ms()? + policy.ttl_seconds as i64 * 1_000,
             revoked: false,
@@ -69,8 +73,8 @@ impl ApprovalStore {
         transaction.execute(
             "INSERT INTO broker_grants
              (id, project_id, project_root, provider, credential, environment, expires_at_ms,
-              max_requests, max_output_tokens, total_output_tokens)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+              max_requests, max_output_tokens, total_output_tokens, vault_binding)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 grant.id,
                 project,
@@ -81,7 +85,8 @@ impl ApprovalStore {
                 grant.expires_at_ms,
                 grant.max_requests,
                 grant.max_output_tokens,
-                grant.total_output_tokens
+                grant.total_output_tokens,
+                grant.vault_binding
             ],
         )?;
         for (position, model) in grant.models.iter().enumerate() {
@@ -185,6 +190,7 @@ fn initialise_schema(connection: &Connection) -> Result<()> {
             provider TEXT NOT NULL,
             credential TEXT NOT NULL,
             environment TEXT NOT NULL,
+            vault_binding TEXT NOT NULL,
             expires_at_ms INTEGER NOT NULL,
             revoked INTEGER NOT NULL DEFAULT 0,
             max_requests INTEGER NOT NULL,
@@ -217,6 +223,7 @@ fn read_grant(row: &Row<'_>) -> rusqlite::Result<Grant> {
         max_output_tokens: row.get(8)?,
         total_output_tokens: row.get(9)?,
         reserved_output_tokens: row.get(10)?,
+        vault_binding: row.get(11)?,
     })
 }
 
@@ -287,6 +294,7 @@ mod tests {
             provider: "openai".into(),
             credential: "OPENAI_API_KEY".into(),
             environment: "dev".into(),
+            vault_binding: "fixture".into(),
             models: vec!["model-v2".into(), "model-v1".into()],
             ttl_seconds: 60,
             max_requests: 3,
