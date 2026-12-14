@@ -90,6 +90,7 @@ fn cursor(value: &str) -> std::result::Result<String, String> {
 #[serde(rename_all = "camelCase")]
 struct Page<T> {
     items: Vec<T>,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     next_cursor: Option<String>,
 }
 
@@ -116,6 +117,7 @@ struct Review {
     label: String,
     requester: String,
     submitted_at: String,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     approved_at: Option<String>,
 }
 
@@ -516,6 +518,27 @@ mod tests {
             matches!(result, Err(Error::Network(ref message)) if message.contains("could not read")),
             "{result:?}"
         );
+    }
+
+    #[test]
+    fn list_responses_require_nullable_v1_fields() {
+        assert!(serde_json::from_str::<Page<Environment>>(r#"{"items":[]}"#).is_err());
+        assert!(
+            serde_json::from_str::<Page<Environment>>(r#"{"items":[],"nextCursor":null}"#)
+                .unwrap()
+                .next_cursor
+                .is_none()
+        );
+        let mut item = serde_json::json!({
+            "id": Uuid::nil(), "label": "Development", "requester": "user",
+            "submittedAt": "2026-12-14T20:00:00Z"
+        });
+        assert!(serde_json::from_value::<Review>(item.clone()).is_err());
+        item["approvedAt"] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<Review>(item)
+            .unwrap()
+            .approved_at
+            .is_none());
     }
 
     #[test]
