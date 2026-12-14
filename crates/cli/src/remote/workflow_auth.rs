@@ -2,8 +2,8 @@
 
 use std::{io::Read, net::TcpListener, time::Duration};
 
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use reqwest::{Url, blocking::Client, redirect::Policy};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use reqwest::{blocking::Client, redirect::Policy, Url};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use sotto_core::random;

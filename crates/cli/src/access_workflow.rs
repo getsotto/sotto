@@ -425,11 +425,9 @@ mod tests {
                 socket.read_exact(&mut byte).unwrap();
                 request.push(byte[0]);
             }
-            assert!(
-                String::from_utf8_lossy(&request)
-                    .to_ascii_lowercase()
-                    .contains("authorization: bearer fixture")
-            );
+            assert!(String::from_utf8_lossy(&request)
+                .to_ascii_lowercase()
+                .contains("authorization: bearer fixture"));
             write!(socket, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n").unwrap();
             for chunk in chunks {
                 std::thread::sleep(delay);

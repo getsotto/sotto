@@ -550,11 +550,9 @@ mod tests {
                     }
                 },
                 |path| {
-                    assert!(
-                        std::fs::read_to_string(path)
-                            .unwrap()
-                            .contains(url.as_str())
-                    );
+                    assert!(std::fs::read_to_string(path)
+                        .unwrap()
+                        .contains(url.as_str()));
                     announced = Some(path.to_owned());
                     let mut browser = TcpStream::connect(address).unwrap();
                     browser
