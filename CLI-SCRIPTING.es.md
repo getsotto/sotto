@@ -71,7 +71,7 @@ Si el programa se inicia correctamente, 42 es su código de salida. Sotto no def
 
 Usa `sotto task ls --json` para descubrir las declaraciones. Devuelve una matriz ordenada por nombre de tarea. Cada elemento contiene `name`, `description` y `environments`. La búsqueda funciona sin abrir la bóveda ni el almacén de aprobaciones.
 
-Ejecuta `sotto task check <task> --env <environment> --json` para comprobar la declaración, el ejecutable y la aprobación local actual antes de intentar la ejecución. No abre la bóveda ni comprueba si está desbloqueada. Un resultado `ready` indica que se superaron las comprobaciones de aprobación. La ejecución las vuelve a comprobar y aun así puede fallar si la bóveda está bloqueada o el proyecto ha cambiado.
+Ejecuta `sotto task check <task> --env <environment> --json` para comprobar la declaración, el ejecutable y la aprobación local actual antes de intentar la ejecución. No abre la bóveda ni consume aprobaciones. Solo `session` requiere leer el identificador de sesión actual. Un resultado `ready` indica que se superaron las comprobaciones de aprobación. La ejecución las vuelve a comprobar y aun así puede fallar si la bóveda está bloqueada o el proyecto ha cambiado.
 
 Ejecuta `sotto task run <task> --env <environment> --json` para obtener el resultado de la ejecución. Ambos comandos emiten un objeto con `task`, `environment`, `status`, `reason` y `exit_code`. Comprueba también el estado del proceso. Pueden producirse errores al analizar los argumentos antes de que haya un resultado JSON disponible. Cuando está disponible, el código de salida del proceso hijo aparece en `exit_code`. La salida del proceso hijo se descarta.
 

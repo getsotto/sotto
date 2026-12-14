@@ -81,6 +81,10 @@ The JSON array is sorted by task name. Each item contains `name`, `description` 
 
 ## Approve and run from the CLI
 
+In version 2, set `approval` in `[task.permissions]`. The default `persistent` keeps the version 1 behaviour. With `once`, checks and failed secret preparation leave the approval intact. A single run claims it before launch, even if the child fails to start. With `session`, unlock before approving. Locking, expiry or another unlock invalidates that approval. Stored records can remain visible after expiry.
+
+With `always-ask`, run the task in an interactive terminal using `sotto task run` without `--json`. Review the command each time. This mode stores no approval and blocks MCP and non-interactive runs. The following approval example applies to the other modes.
+
 Approval is a local, interactive action. Sotto displays the project identity, resolved executable,
 each argument, working directory, environment and timeout, then asks for confirmation. Read that
 display and the trust warning before accepting:
