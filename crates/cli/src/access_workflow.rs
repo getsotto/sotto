@@ -289,7 +289,10 @@ fn list_url(
 }
 
 pub(super) fn run(args: &AccessArgs) -> Result<()> {
-    let server = config::server_url(args.server.as_deref(), &sotto_cli::paths::config_path()?)?;
+    let server = match config::server_url_override(args.server.as_deref()) {
+        Some(server) => server,
+        None => config::server_url(None, &sotto_cli::paths::config_path()?)?,
+    };
     let issuer = WorkflowIssuer::discover(&server)?;
     let origin = issuer.access_origin();
     let browser = endpoint(origin, &format!("/orgs/{}/environments", args.org));
