@@ -220,7 +220,11 @@ changes."#)]
     #[command(
         after_help = "The server uses stdin/stdout for MCP messages. Configure your MCP host to launch `sotto mcp` from the project directory. Run `sotto unlock` separately before calling run_task."
     )]
-    Mcp,
+    Mcp {
+        /// Pin every tool request to this local execution session.
+        #[arg(long)]
+        session: Option<String>,
+    },
     /// Show identity, session, and project status.
     Status {
         /// Output as a JSON object.
@@ -863,8 +867,8 @@ fn run() -> Result<()> {
         std::process::exit(2);
     }
 
-    if matches!(&cli.command, Some(Command::Mcp)) {
-        return run_mcp_server();
+    if let Some(Command::Mcp { session }) = &cli.command {
+        return run_mcp_server(session.as_deref());
     }
 
     if let Some(Command::Check(args)) = &cli.command {
@@ -1073,7 +1077,7 @@ fn run() -> Result<()> {
         },
         Command::Session { .. } => unreachable!("sessions run before store init"),
         Command::Agent { .. } => unreachable!("agent setup runs before store init"),
-        Command::Mcp => Err(Error::Input(
+        Command::Mcp { .. } => Err(Error::Input(
             "MCP server must start before local command setup".into(),
         )),
         Command::Status { json } => status(&app, &cwd, json, &theme),
@@ -1474,15 +1478,20 @@ fn print_task_result(
     Ok(())
 }
 
-fn run_mcp_server() -> Result<()> {
+fn run_mcp_server(session: Option<&str>) -> Result<()> {
     let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
-    let (_, discovered_root) = Config::discover(&cwd)?;
+    let (config, discovered_root) = Config::discover(&cwd)?;
     let project_root = std::fs::canonicalize(&discovered_root)
         .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
     // Fail startup before creating local Sotto state if the project's task declaration is
     // missing or invalid. The server reloads it for listing and the runner revalidates on launch.
     sotto_cli::agent_tasks::TaskManifest::load_from(&project_root)?;
-    let approvals = open_task_approval_store(&project_root)?;
+    let mut approvals = open_task_approval_store(&project_root)?;
+    if let Some(id) = session {
+        let root_key = sotto_cli::agent_approvals::project_root_key(&project_root);
+        approvals.active_session(&config.project_id, &root_key, id)?;
+        approvals = approvals.with_agent_session(id.to_owned());
+    }
 
     let store_path = sotto_cli::paths::store_path()?;
     if let Some(parent) = store_path.parent() {
