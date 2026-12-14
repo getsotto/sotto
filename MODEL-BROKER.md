@@ -68,3 +68,10 @@ The host pins the database at launch. Stop the broker before replacing the datab
 directory blocks further requests while the paths differ. After a checkout move,
 use `sotto broker revoke <id> --moved` in the same project with the original data directory.
 This allows revocation by ID across checkout paths. It grants no permission to run requests.
+
+## Restoring a backup
+
+Stop all brokers before restoring local approval data. A backup may predate a revocation
+or recent reservations. Revoke restored grants before reconnecting evaluators, then
+issue fresh grants with the remaining allowance. The local counters cannot detect rollback
+of the approval database by the host.
