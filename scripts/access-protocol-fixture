@@ -385,8 +385,8 @@ def check_delegation_expires_while_locked(container, phase, selector, request):
         db = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=ready, text=True)
         try:
             db.stdin.write(r"""
-                SET statement_timeout = '8 seconds';
-                SET idle_in_transaction_session_timeout = '8 seconds';
+                SET statement_timeout = '8s';
+                SET idle_in_transaction_session_timeout = '8s';
                 UPDATE access_workflow_delegations SET expires_at = clock_timestamp() + interval '5 seconds'
                 WHERE phase = :'phase' AND (client_state = :'selector' OR challenge = :'selector')
                 RETURNING encode(secret_hash, 'hex') AS row_hash \gset
