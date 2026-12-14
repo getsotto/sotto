@@ -169,29 +169,44 @@ impl Broker<'_> {
                 p.max_output_tokens,
             )
             .map_err(|_| "denied")?;
-        if grant.provider != "openai" {
-            return Err("denied");
-        }
+        let anthropic = match grant.provider.as_str() {
+            "openai" => false,
+            "anthropic" => true,
+            _ => return Err("denied"),
+        };
         let key = unlock(&grant).ok_or("unavailable")?;
         if key.is_empty() || !key.iter().all(u8::is_ascii_graphic) {
             return Err("unavailable");
         }
         let secret = std::str::from_utf8(&key).map_err(|_| "unavailable")?;
-        let bearer = Zeroizing::new(format!("Bearer {secret}"));
-        let mut header = HeaderValue::from_str(&bearer).map_err(|_| "unavailable")?;
-        header.set_sensitive(true);
-        let request = self
-            .client
-            .post("https://api.openai.com/v1/responses")
-            .header(AUTHORIZATION, header)
-            .json(&crate::broker_openai::body(
-                &p.model,
-                &p.input,
-                p.max_output_tokens,
-            ))
-            .timeout(Duration::from_secs(90))
-            .build()
-            .map_err(|_| "unavailable")?;
+        let request = if anthropic {
+            let mut header = HeaderValue::from_str(secret).map_err(|_| "unavailable")?;
+            header.set_sensitive(true);
+            self.client
+                .post("https://api.anthropic.com/v1/messages")
+                .header("x-api-key", header)
+                .header("anthropic-version", "2023-06-01")
+                .json(&crate::broker_anthropic::body(
+                    &p.model,
+                    &p.input,
+                    p.max_output_tokens,
+                ))
+        } else {
+            let bearer = Zeroizing::new(format!("Bearer {secret}"));
+            let mut header = HeaderValue::from_str(&bearer).map_err(|_| "unavailable")?;
+            header.set_sensitive(true);
+            self.client
+                .post("https://api.openai.com/v1/responses")
+                .header(AUTHORIZATION, header)
+                .json(&crate::broker_openai::body(
+                    &p.model,
+                    &p.input,
+                    p.max_output_tokens,
+                ))
+        }
+        .timeout(Duration::from_secs(90))
+        .build()
+        .map_err(|_| "unavailable")?;
         // Reserve after preparation. A failed transport might still have incurred a charge.
         self.approvals
             .broker_claim(
@@ -203,9 +218,13 @@ impl Broker<'_> {
             )
             .map_err(|_| "denied")?;
         let response = send(request).ok_or("provider_error")?;
-        crate::broker_openai::text(&response)
-            .filter(|text| !text.contains(secret))
-            .ok_or("provider_error")
+        if anthropic {
+            crate::broker_anthropic::text(&response)
+        } else {
+            crate::broker_openai::text(&response)
+        }
+        .filter(|text| !text.contains(secret))
+        .ok_or("provider_error")
     }
 }
 
