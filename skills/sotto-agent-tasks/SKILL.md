@@ -5,6 +5,13 @@ description: Discover and request project-declared Sotto tasks through a local M
 
 # Discover, troubleshoot or run project-declared Sotto tasks
 
+If a request specifies an execution session, stop before calling any MCP tool.
+The unpinned server cannot enforce that ID and tool arguments cannot carry it.
+For an explicitly requested run, give the developer the local command template
+`sotto task run <task> --env <environment> --session <id>`. Leave placeholders
+intact and report the task, environment and ID separately. Never issue an
+unscoped call or run the command yourself as a workaround.
+
 Confirm the MCP server is connected to the user's intended local project. For discovery,
 call Sotto's `list_tasks` with no arguments. The returned list describes declarations
 and allowed environments. It gives no approval or unlock status.
@@ -54,7 +61,9 @@ path in the local terminal.
   the grant can be gone even if the child never started. Check the external
   effects of the task before asking the user to approve a retry.
   If MCP reports `approval_unavailable` during a concurrent write, check the
-  current approval before retrying.
+  current approval before retrying. Session claims share the local approval
+  database, so even another checkout can briefly cause contention. A failed
+  claim leaves the one-time approval and budget intact.
 - **Locked or expired:** The user runs `sotto unlock` in a separate local terminal using
   the same Sotto data directory as the server. If this blocked a requested run,
   resume it after the user confirms the vault is unlocked.
@@ -144,6 +153,8 @@ tasks and callers. Checks, failed preparation and cancellation before the
 claim leave the budget intact. The launch attempt consumes one slot even
 if spawning or execution fails. Revocation and expiry prevent new claims.
 They do not stop an authorised launch or shorten a task’s own timeout.
+Expiry uses the host clock. Moving it backwards can make an expired ID usable
+again. Explicitly revoke the ID for a permanent stop.
 
 This is a local limit on participating callers. An unrestricted shell can
 omit the option or use other commands. There is no network sandbox or
