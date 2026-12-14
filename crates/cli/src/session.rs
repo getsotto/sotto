@@ -212,7 +212,7 @@ pub fn account_keypair(store: &Store, master: &MasterKey) -> Result<wrap::Keypai
 /// Return the cached master key if the session is still valid, else `None` (locked or expired).
 /// A malformed or expired entry is purged.
 pub fn current_master_key(keychain: &dyn Keychain) -> Result<Option<MasterKey>> {
-    Ok(read_session(keychain)?.map(|session| session.key))
+    Ok(read_session(keychain, true)?.map(|session| session.key))
 }
 
 struct CachedSession {
@@ -222,7 +222,8 @@ struct CachedSession {
 
 /// A legacy session can open a vault but needs a fresh unlock for session approvals.
 pub fn unlock_id(keychain: &dyn Keychain) -> Result<[u8; 16]> {
-    read_session(keychain)?
+    // A check must never delete a newer unlock written after the read.
+    read_session(keychain, false)?
         .ok_or(Error::Locked)?
         .id
         .ok_or_else(|| {
@@ -232,20 +233,24 @@ pub fn unlock_id(keychain: &dyn Keychain) -> Result<[u8; 16]> {
         })
 }
 
-fn read_session(keychain: &dyn Keychain) -> Result<Option<CachedSession>> {
+fn read_session(keychain: &dyn Keychain, purge_invalid: bool) -> Result<Option<CachedSession>> {
     let Some(mut buf) = keychain.get(KC_SESSION)? else {
         return Ok(None);
     };
     if !matches!(buf.len(), LEGACY_SESSION_LEN | SESSION_LEN) {
         buf.zeroize();
-        keychain.delete(KC_SESSION)?;
+        if purge_invalid {
+            keychain.delete(KC_SESSION)?;
+        }
         return Ok(None);
     }
 
     let expiry = i64::from_le_bytes(buf[32..LEGACY_SESSION_LEN].try_into().expect("8 bytes"));
     if now_ms() >= expiry {
         buf.zeroize();
-        keychain.delete(KC_SESSION)?;
+        if purge_invalid {
+            keychain.delete(KC_SESSION)?;
+        }
         return Ok(None);
     }
 
@@ -436,6 +441,14 @@ mod tests {
             unlock(&store, &kc, b"pw", TTL),
             Err(Error::NoIdentity)
         ));
+    }
+
+    #[test]
+    fn checking_an_expired_approval_never_deletes_the_shared_slot() {
+        let kc = MemoryKeychain::default();
+        kc.set(KC_SESSION, &[0; SESSION_LEN]).unwrap();
+        assert!(matches!(unlock_id(&kc), Err(Error::Locked)));
+        assert!(kc.get(KC_SESSION).unwrap().is_some());
     }
 
     #[test]
