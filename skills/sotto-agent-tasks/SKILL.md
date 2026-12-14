@@ -106,6 +106,11 @@ On Windows, history uses the local user profile under `LOCALAPPDATA`, partitione
 by the canonical store path. It relies on the profile’s access controls. Removing
 a custom store does not remove its profile history.
 
+Before clearing or reusing a store, stop its CLI and MCP processes. A pending
+write can finish after the caller receives its result and recreate history.
+Records are ordered by the supervisor’s completion time, then by insertion order
+for ties within a millisecond.
+
 History is best effort. A preflight check, a denied request, an interrupted runner
 or a failed history write can leave no record. Never infer that a missing run is
 safe to repeat.
