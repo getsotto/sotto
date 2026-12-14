@@ -324,15 +324,39 @@ pub fn run_with_confirmation(
         let duration_ms = start.elapsed().as_millis() as u64;
         let entry = outcome.clone();
         // A history write must never change the result of a command that has already run.
-        let saved = tokio::task::spawn_blocking(move || {
+        save_history(move || {
             crate::agent_history::record(&data_dir, &config.project_id, &root, &entry, duration_ms)
         })
         .await;
-        if !matches!(saved, Ok(Ok(()))) {
-            eprintln!("warning: task history could not be saved");
-        }
         Ok(outcome)
     }))
+}
+
+async fn save_history(write: impl FnOnce() -> Result<()> + Send + 'static) {
+    // Tokio waits for blocking workers on runtime shutdown. Use a bounded number
+    // of independent writers so a stalled filesystem cannot hold up the CLI or MCP.
+    static WRITERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(500);
+    let Ok(Ok(permit)) = tokio::time::timeout_at(deadline, WRITERS.acquire()).await else {
+        return;
+    };
+    let (done, finished) = tokio::sync::oneshot::channel();
+    let worker = std::thread::Builder::new()
+        .name("task-history".into())
+        .spawn(move || {
+            let _permit = permit;
+            if write().is_err() {
+                warn_history(io::stderr());
+            }
+            let _ = done.send(());
+        });
+    if worker.is_ok() {
+        let _ = tokio::time::timeout_at(deadline, finished).await;
+    }
+}
+
+fn warn_history(mut stream: impl io::Write) {
+    let _ = writeln!(stream, "warning: task history could not be saved");
 }
 
 struct ResolvedTask {
@@ -769,6 +793,26 @@ mod tests {
         fn drop(&mut self) {
             self.0.store(true, Ordering::SeqCst);
         }
+    }
+
+    #[test]
+    fn history_warning_survives_closed_stderr() {
+        warn_history(io::Cursor::new(&mut [0u8; 0][..]));
+    }
+
+    #[tokio::test]
+    async fn history_write_cannot_hold_the_result_indefinitely() {
+        let (send, receive) = std::sync::mpsc::channel::<()>();
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            save_history(move || {
+                let _ = receive.recv_timeout(Duration::from_secs(4));
+                Ok(())
+            }),
+        )
+        .await;
+        drop(send);
+        assert!(result.is_ok());
     }
 
     #[tokio::test]
