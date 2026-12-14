@@ -401,6 +401,7 @@ def check_workflow_delegation(client, container):
     def consent_nonce(path, session):
         headers, page = client.request(path, 200, headers=session)
         assert headers["Cache-Control"] == "no-store"
+        assert headers.get_all("Referrer-Policy") == ["same-origin"]
         assert b'value="allow"' in page and b'value="cancel"' in page
         match = re.search(rb'name="nonce" value="([A-Za-z0-9_-]{43})"', page)
         assert match is not None, "consent form is missing its nonce"
@@ -410,6 +411,7 @@ def check_workflow_delegation(client, container):
         headers, _ = form_post(client, consent, status, {"nonce": nonce, "decision": decision},
                                {**session, "Origin": origin})
         if status == 303:
+            assert headers.get_all("Referrer-Policy") == ["no-referrer"]
             assert headers["Location"].partition("?")[0] == callback
             return redirect_query(headers)
 
@@ -443,6 +445,7 @@ def check_workflow_delegation(client, container):
     client.request(invalid_path, 400)
     path, verifier, state = authorisation()
     headers, _ = client.request(path, 303)
+    assert headers.get_all("Referrer-Policy") == ["no-referrer"]
     login = urllib.parse.urlsplit(headers["Location"])
     assert f"{login.scheme}://{login.netloc}" == client.origin and login.path == "/auth/github/login"
     headers, session, actor = client.browser_login(login.path + "?" + login.query, "fixture-workflow")

@@ -1,7 +1,7 @@
 //! Human delegation for the first-party Access CLI.
 
 use axum::extract::{OriginalUri, Query, Request, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Form, Json, Router};
@@ -152,7 +152,7 @@ async fn authorize(
         .execute(&app.pool)
         .await?;
     // Only the newly minted base64url nonce is rendered into the form.
-    Ok(browser_response(Html(format!(
+    let mut response = browser_response(Html(format!(
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <title>Authorise Sotto Access CLI</title></head><body><main>\
@@ -160,7 +160,13 @@ async fn authorize(
          <form method=\"post\" action=\"{PREFIX}/consent\"><input type=\"hidden\" name=\"nonce\" value=\"{consent}\">\
          <button name=\"decision\" value=\"allow\">Allow workflow reads</button>\
          <button name=\"decision\" value=\"cancel\">Cancel</button></form></main></body></html>"
-    ))))
+    )));
+    // A native form POST needs the browser to send its same-origin Origin header.
+    response.headers_mut().insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("same-origin"),
+    );
+    Ok(response)
 }
 
 #[derive(Deserialize)]
