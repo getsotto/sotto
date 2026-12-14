@@ -280,7 +280,7 @@ changes."#)]
     },
     /// Remove a secret.
     #[command(
-        after_help = "Selection and confirmation:\n  Omitting NAME opens a picker when stdin, stdout, and stderr are terminals, TERM is not dumb, and CI is not active. Scripts must supply NAME. In an interactive terminal, removal asks for confirmation, with No as the default. --yes (-y) skips only that confirmation: it does not skip the picker for an omitted NAME or an unlock prompt. When prompting is not available, a named removal goes ahead without asking, with or without --yes.\n\nScope:\n  The secret is removed from the selected environment in the local store; sotto push synchronises the removal. This does not revoke the credential at its provider or securely erase earlier versions.\n\nExamples:\n  sotto rm DEMO_OBSOLETE_KEY\n  sotto rm DEMO_OBSOLETE_KEY --env staging --yes\n  sotto push --env staging"
+        after_help = "Selection and confirmation:\n  Omitting NAME opens a picker when stdin, stdout, and stderr are terminals, TERM is not dumb, and CI is not active. Scripts must supply NAME. In an interactive terminal, removal asks for confirmation, with No as the default. --yes (-y) skips only that confirmation: it does not skip the picker for an omitted NAME or an unlock prompt. When prompting is not available, a named removal goes ahead without asking, with or without --yes.\n\nScope:\n  The secret is removed from the selected environment in the local store; sotto push sends the removal, unless another device saved a newer version of the secret first: push then keeps that version and the secret stays. This does not revoke the credential at its provider or securely erase earlier versions.\n\nExamples:\n  sotto rm DEMO_OBSOLETE_KEY\n  sotto rm DEMO_OBSOLETE_KEY --env staging --yes\n  sotto push --env staging"
     )]
     Rm {
         name: Option<String>,
@@ -4272,7 +4272,8 @@ mod tests {
             "with No as the default",
             "--yes (-y) skips only that confirmation",
             "a named removal goes ahead without asking, with or without --yes",
-            "sotto push synchronises the removal",
+            "sotto push sends the removal",
+            "push then keeps that version and the secret stays",
             "does not revoke the credential at its provider",
             "sotto rm DEMO_OBSOLETE_KEY",
             "sotto rm DEMO_OBSOLETE_KEY --env staging --yes",
