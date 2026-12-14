@@ -11,7 +11,7 @@ use crate::error::{Error, Result};
 pub trait Keychain {
     /// Serialise changes to a shared OS session slot across local CLI processes.
     /// In-memory test keychains have no cross-process state.
-    fn session_guard(&self) -> Result<Option<std::fs::File>> {
+    fn session_guard(&self, _wait: bool) -> Result<Option<std::fs::File>> {
         Ok(None)
     }
 
@@ -49,11 +49,11 @@ impl Default for OsKeychain {
 }
 
 impl Keychain for OsKeychain {
-    fn session_guard(&self) -> Result<Option<std::fs::File>> {
+    fn session_guard(&self, wait: bool) -> Result<Option<std::fs::File>> {
         // The keychain service is shared even when SOTTO_DATA_DIR selects another store.
         let dir = crate::paths::platform_data_dir()
             .ok_or_else(|| Error::Io("could not determine the session lock directory".into()))?;
-        Ok(Some(lock_session_slot(&dir)?))
+        Ok(Some(lock_session_slot(&dir, wait)?))
     }
 
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
@@ -78,7 +78,7 @@ impl Keychain for OsKeychain {
     }
 }
 
-fn lock_session_slot(dir: &std::path::Path) -> Result<std::fs::File> {
+fn lock_session_slot(dir: &std::path::Path, wait: bool) -> Result<std::fs::File> {
     std::fs::create_dir_all(dir)?;
     let file = std::fs::File::options()
         .read(true)
@@ -86,14 +86,38 @@ fn lock_session_slot(dir: &std::path::Path) -> Result<std::fs::File> {
         .create(true)
         .truncate(false)
         .open(dir.join("session.lock"))?;
-    file.lock()?;
+    if wait {
+        file.lock()?;
+    } else {
+        file.try_lock().map_err(|error| match error {
+            std::fs::TryLockError::WouldBlock => {
+                Error::Io("session is changing, retry the operation".into())
+            }
+            std::fs::TryLockError::Error(error) => error.into(),
+        })?;
+    }
     Ok(file)
+}
+
+#[test]
+fn session_slot_contention_returns_without_waiting_for_release() {
+    let dir = tempfile::tempdir().unwrap();
+    let guard = lock_session_slot(dir.path(), true).unwrap();
+    let path = dir.path().to_owned();
+    let (send, receive) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let _ = send.send(lock_session_slot(&path, false).is_err());
+    });
+    let result = receive.recv_timeout(std::time::Duration::from_secs(2));
+    drop(guard);
+    worker.join().unwrap();
+    assert_eq!(result, Ok(true));
 }
 
 #[test]
 fn session_slot_is_exclusive_until_the_guard_drops() {
     let dir = tempfile::tempdir().unwrap();
-    let guard = lock_session_slot(dir.path()).unwrap();
+    let guard = lock_session_slot(dir.path(), true).unwrap();
     let other = std::fs::File::open(dir.path().join("session.lock")).unwrap();
     assert!(matches!(
         other.try_lock(),
