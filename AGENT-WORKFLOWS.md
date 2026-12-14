@@ -85,6 +85,8 @@ In version 2, set `approval` in `[task.permissions]`. The default `persistent` k
 
 With `always-ask`, run the task in an interactive terminal using `sotto task run` without `--json`. Review the command each time. This mode stores no approval and blocks MCP and non-interactive runs. The following approval example applies to the other modes.
 
+If an MCP request scoped by `sotto mcp --session <id>` needs interactive approval, use the same ID when handing off. Run `sotto task run <task> --env <environment> --session <id>` in an interactive terminal without `--json`. Never omit the ID. If the result is `approval_unavailable`, check the task approval and session before retrying with that same ID.
+
 Approval is a local, interactive action. Sotto displays the project identity, resolved executable,
 each argument, working directory, environment and timeout, then asks for confirmation. Read that
 display and the trust warning before accepting:
