@@ -78,7 +78,8 @@ def within_window(days: list[dict], today: dt.date, span: int = SPAN_DAYS) -> li
     was made from.
     """
     horizon = (today - dt.timedelta(days=span - 1)).isoformat()
-    return [d for d in days if d["date"] >= horizon]
+    end = today.isoformat()
+    return [d for d in days if horizon <= d["date"] <= end]
 
 
 def day_slots(days: list[dict], today: dt.date, span: int = SPAN_DAYS) -> list[dict]:
@@ -173,11 +174,13 @@ def parse_incidents(issues: list[dict], today: dt.date, span: int = SPAN_DAYS) -
             "url": issue.get("url") or issue.get("html_url", ""),
             "stage": "resolved" if closed else (stage or "investigating"),
             "opened": opened_at(issue)[:10],
+            "resolved": ended if closed else "",
             # Sorted on the full timestamp, not the date. Two incidents on one bad day are
             # exactly when the order matters and exactly when a date-only sort gives up.
             "sort_key": opened_at(issue),
             "updates": [
-                {"at": opened_at(c)[:16].replace("T", " "), "body": c.get("body", "").strip()}
+                {"at": opened_at(c)[:16].replace("T", " "), "at_iso": opened_at(c),
+                 "body": c.get("body", "").strip()}
                 for c in updates
             ],
         })
@@ -796,17 +799,18 @@ def render_component(row: dict) -> str:
 
 def render_incident(incident: dict) -> str:
     updates = "".join(
-        f'          <div class="update"><time>{e(u["at"])}</time><p class="update-body">{e(u["body"])}</p></div>\n'
+        f'          <div class="update"><time datetime="{e(u["at_iso"])}">{e(u["at"])} UTC</time><p class="update-body">{e(u["body"])}</p></div>\n'
         for u in incident["updates"]
     )
     timeline = f'        <div class="timeline">\n{updates}        </div>\n' if updates else ""
+    resolved = f' · Resolved {e(incident["resolved"])}' if incident.get("resolved") else ""
     return f"""      <article class="incident">
         <div class="incident-header">
           <div class="incident-title-row">
             <h3><a href="{e(incident["url"])}">{e(incident["title"])}</a></h3>
             <span class="stage-badge stage-{e(incident["stage"])}">{e(incident["stage"])}</span>
           </div>
-          <p class="meta">Opened {e(incident["opened"])}</p>
+          <p class="meta">Opened {e(incident["opened"])}{resolved}</p>
         </div>
 {timeline}      </article>
 """
