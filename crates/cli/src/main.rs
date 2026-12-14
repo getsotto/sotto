@@ -34,6 +34,7 @@ use sotto_cli::store::Store;
 use sotto_cli::tui;
 use sotto_cli::vault::Vault;
 
+mod access_workflow;
 mod agent_session_cli;
 mod agent_setup;
 mod broker_cli;
@@ -74,6 +75,8 @@ enum Command {
         #[arg(long)]
         org: Option<String>,
     },
+    /// Read Sotto Access workflow records.
+    Access(access_workflow::AccessArgs),
     /// Manage organisations (teams).
     Org {
         #[command(subcommand)]
@@ -709,6 +712,10 @@ fn run() -> Result<()> {
         return broker_cli::run(command, cli.env.as_deref());
     }
 
+    if let Some(Command::Access(args)) = &cli.command {
+        return access_workflow::run(args);
+    }
+
     if let Some(Command::Session { command }) = &cli.command {
         return agent_session_cli::run(command, cli.env.as_deref());
     }
@@ -1095,6 +1102,7 @@ fn run() -> Result<()> {
             ),
         },
         Command::Broker { .. } => unreachable!("broker runs before store init"),
+        Command::Access(_) => unreachable!("Access reads run before store init"),
         Command::Session { .. } => unreachable!("sessions run before store init"),
         Command::Agent { .. } => unreachable!("agent setup runs before store init"),
         Command::Mcp { .. } => Err(Error::Input(

@@ -75,6 +75,11 @@ fn resolve(
         .or_else(|| configured.and_then(normalize))
 }
 
+/// Resolve the command-line or environment server without opening local configuration.
+pub fn server_url_override(override_url: Option<&str>) -> Option<String> {
+    resolve(override_url, std::env::var(SERVER_ENV).ok(), None)
+}
+
 /// Resolve the server URL: override → `SOTTO_SERVER` → saved config → the hosted instance.
 pub fn server_url(override_url: Option<&str>, config_path: &Path) -> Result<String> {
     Ok(explicit_server_url(override_url, config_path)?
