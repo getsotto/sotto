@@ -70,12 +70,61 @@ environments = ["staging", "dev"]
 }
 
 #[test]
+fn task_ls_json_lists_v2_tasks_without_permissions() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    write_project_config(&project);
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        r#"version = 2
+
+[[task]]
+name = "test"
+description = "Run the suite"
+executable = "cargo"
+environments = ["dev"]
+
+[task.permissions]
+secrets = ["SYNTHETIC_KEY"]
+inherit_environment = false
+
+[[task]]
+name = "build"
+description = "Build the project"
+executable = "cargo"
+environments = ["dev"]
+
+[task.permissions]
+secrets = ["SYNTHETIC_KEY"]
+inherit_environment = false
+"#,
+    )
+    .unwrap();
+
+    let output = task_cli(&project, &data, &["ls", "--json"]);
+    assert!(output.status.success(), "{:?}", output.stderr);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&stdout).unwrap(),
+        json!([
+            {"name": "build", "description": "Build the project", "environments": ["dev"]},
+            {"name": "test", "description": "Run the suite", "environments": ["dev"]},
+        ])
+    );
+    assert!(!stdout.contains("permissions"));
+    assert!(!stdout.contains("SYNTHETIC_KEY"));
+    assert!(!stdout.contains("inherit_environment"));
+    assert!(!data.exists());
+}
+
+#[test]
 fn task_ls_json_keeps_manifest_errors_on_stderr() {
     let temp = tempdir().unwrap();
     let project = temp.path().join("project");
     let data = temp.path().join("sotto-data");
     write_project_config(&project);
-    for contents in [None, Some("version = 2"), Some("version = 1\ntask = []")] {
+    for contents in [None, Some("version = 3"), Some("version = 1\ntask = []")] {
         if let Some(contents) = contents {
             fs::write(project.join("sotto.tasks.toml"), contents).unwrap();
         }
@@ -238,6 +287,45 @@ environments = ["dev"]
 }
 
 #[test]
+fn v2_project_task_file_with_permissions_can_be_validated_without_opening_the_store() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    write_project_config(&project);
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        r#"version = 2
+
+[[task]]
+name = "test"
+description = "Run the test suite"
+executable = "cargo"
+args = ["test"]
+environments = ["dev"]
+
+[task.permissions]
+secrets = ["SYNTHETIC_KEY"]
+inherit_environment = false
+"#,
+    )
+    .unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .args(["task", "validate"])
+        .current_dir(&project)
+        .env("SOTTO_DATA_DIR", &data)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "valid: 1 task\n");
+    assert!(!data.exists());
+}
+
+#[test]
 fn invalid_task_file_reports_its_path_without_opening_the_store() {
     let temp = tempdir().unwrap();
     let project = temp.path().join("project");
@@ -251,7 +339,7 @@ fn invalid_task_file_reports_its_path_without_opening_the_store() {
     let manifest = project.join("sotto.tasks.toml");
     fs::write(
         &manifest,
-        "version = 2\n\n[[task]]\nname = \"test\"\ndescription = \"Run tests\"\nexecutable = \"cargo\"\nenvironments = [\"dev\"]\n",
+        "version = 3\n\n[[task]]\nname = \"test\"\ndescription = \"Run tests\"\nexecutable = \"cargo\"\nenvironments = [\"dev\"]\n",
     )
     .unwrap();
 
@@ -266,7 +354,7 @@ fn invalid_task_file_reports_its_path_without_opening_the_store() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains(&manifest.display().to_string()), "{stderr}");
     assert!(
-        stderr.contains("unsupported task file version 2"),
+        stderr.contains("unsupported task file version 3"),
         "{stderr}"
     );
     assert!(
