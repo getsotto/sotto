@@ -201,20 +201,38 @@ pub(super) fn browser_callback<T>(
     url: &reqwest::Url,
     parse: impl Fn(&str) -> Result<Option<T>>,
 ) -> Result<T> {
+    browser_callback_with(
+        listener,
+        url,
+        Deadlines {
+            overall: CALLBACK_TIMEOUT,
+            per_read: READ_TIMEOUT,
+        },
+        parse,
+        spawn_opener,
+        |path| {
+            eprintln!(
+                "If the browser does not open, open this file manually.\n  {}",
+                path.display()
+            );
+        },
+    )
+}
+
+fn browser_callback_with<T>(
+    listener: &TcpListener,
+    url: &reqwest::Url,
+    deadlines: Deadlines,
+    parse: impl Fn(&str) -> Result<Option<T>>,
+    open: impl FnOnce(&std::path::Path) -> std::io::Result<()>,
+    announce: impl FnOnce(&std::path::Path),
+) -> Result<T> {
     let path = write_redirect_file(url.as_str())
         .map_err(|_| Error::Io("could not prepare the browser authorisation".into()))?;
-    let result = spawn_opener(&path)
-        .map_err(|_| Error::Io("could not open the browser for authorisation".into()))
-        .and_then(|()| {
-            accept_parsed_callback(
-                listener,
-                Deadlines {
-                    overall: CALLBACK_TIMEOUT,
-                    per_read: READ_TIMEOUT,
-                },
-                parse,
-            )
-        });
+    // The launcher can report a successful spawn even when no browser opens the file.
+    let _ = open(&path);
+    announce(&path);
+    let result = accept_parsed_callback(listener, deadlines, parse);
     let _ = std::fs::remove_file(path);
     result
 }
@@ -504,6 +522,54 @@ mod tests {
         let mut resp = String::new();
         std::io::Read::read_to_string(&mut stream, &mut resp).expect("read reply");
         resp
+    }
+
+    #[test]
+    fn manual_browser_fallback_works_when_the_opener_does_not_open_a_browser() {
+        for starts in [false, true] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let url =
+                reqwest::Url::parse("https://sotto.test/authorize?state=fixture-state").unwrap();
+            let mut attempted = None;
+            let mut announced = None;
+            let code = browser_callback_with(
+                &listener,
+                &url,
+                Deadlines {
+                    overall: Duration::from_secs(2),
+                    per_read: Duration::from_millis(200),
+                },
+                |target| Ok((target == "/access/callback?code=fixture").then_some("fixture")),
+                |path| {
+                    attempted = Some(path.to_owned());
+                    if starts {
+                        Ok(())
+                    } else {
+                        Err(std::io::ErrorKind::NotFound.into())
+                    }
+                },
+                |path| {
+                    assert!(
+                        std::fs::read_to_string(path)
+                            .unwrap()
+                            .contains(url.as_str())
+                    );
+                    announced = Some(path.to_owned());
+                    let mut browser = TcpStream::connect(address).unwrap();
+                    browser
+                        .write_all(b"GET /access/callback?code=fixture HTTP/1.1\r\n\r\n")
+                        .unwrap();
+                },
+            );
+            assert_eq!(
+                announced.as_ref(),
+                attempted.as_ref(),
+                "manual path after opener attempt"
+            );
+            assert_eq!(code.unwrap(), "fixture");
+            assert!(!announced.unwrap().exists());
+        }
     }
 
     #[test]
