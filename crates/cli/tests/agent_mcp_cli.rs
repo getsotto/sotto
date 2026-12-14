@@ -1,9 +1,13 @@
+use std::collections::BTreeSet;
 use std::fs;
-use std::io::Write;
+use std::io;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tempfile::tempdir;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::time::timeout;
 
 fn write_project(root: &std::path::Path) {
     fs::create_dir_all(root).unwrap();
@@ -33,12 +37,16 @@ fn initialise_requests() -> [String; 2] {
     ]
 }
 
-fn run_stdio_mcp(
+async fn run_stdio_mcp(
     project: &std::path::Path,
     data_dir: &std::path::Path,
     input: &str,
 ) -> std::process::Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_sotto"))
+    let mut pending: BTreeSet<_> = input
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).unwrap()["id"].as_u64())
+        .collect();
+    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_sotto"))
         .arg("mcp")
         .current_dir(project)
         .env("SOTTO_DATA_DIR", data_dir)
@@ -49,15 +57,58 @@ fn run_stdio_mcp(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
+        .kill_on_drop(true)
         .spawn()
         .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
-    child.wait_with_output().unwrap()
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout_reader = BufReader::new(child.stdout.take().unwrap());
+    let mut stderr_reader = child.stderr.take().unwrap();
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+
+    let result = timeout(Duration::from_secs(15), async {
+        let exchange = async {
+            stdin.write_all(input.as_bytes()).await?;
+            let mut line = Vec::new();
+            // EOF cancels in-flight calls, so keep stdin open until each request has a reply.
+            while !pending.is_empty() {
+                line.clear();
+                if stdout_reader.read_until(b'\n', &mut line).await? == 0 {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "MCP stdout closed",
+                    ));
+                }
+                stdout.extend_from_slice(&line);
+                let response: Value = serde_json::from_slice(&line).map_err(io::Error::other)?;
+                if let Some(id) = response["id"].as_u64() {
+                    pending.remove(&id);
+                }
+            }
+            drop(stdin);
+            stdout_reader.read_to_end(&mut stdout).await?;
+            child.wait().await
+        };
+        tokio::try_join!(exchange, stderr_reader.read_to_end(&mut stderr))
+    })
+    .await;
+
+    match result {
+        Ok(Ok((status, _))) => std::process::Output {
+            status,
+            stdout,
+            stderr,
+        },
+        error => {
+            let _ = child.start_kill();
+            let _ = timeout(Duration::from_secs(2), child.wait()).await;
+            panic!(
+                "MCP exchange failed: {error:?}; pending reply IDs: {pending:?}\nstdout: {}\nstderr: {}",
+                String::from_utf8_lossy(&stdout),
+                String::from_utf8_lossy(&stderr),
+            );
+        }
+    }
 }
 
 #[test]
@@ -109,8 +160,8 @@ fn mcp_requires_a_valid_task_file_before_initialising_sotto_state() {
 }
 
 #[cfg(unix)]
-#[test]
-fn stdio_mcp_lists_only_strict_task_tools_and_never_spawns_without_approval() {
+#[tokio::test]
+async fn stdio_mcp_lists_only_strict_task_tools_and_never_spawns_without_approval() {
     let temp = tempdir().unwrap();
     let project = temp.path().join("project");
     let data = temp.path().join("sotto-data");
@@ -155,7 +206,7 @@ fn stdio_mcp_lists_only_strict_task_tools_and_never_spawns_without_approval() {
         ),
     ];
     input.push(String::new());
-    let output = run_stdio_mcp(&project, &data, &input.join("\n"));
+    let output = run_stdio_mcp(&project, &data, &input.join("\n")).await;
     assert!(
         output.status.success(),
         "stderr: {}",
@@ -248,8 +299,8 @@ fn stdio_mcp_lists_only_strict_task_tools_and_never_spawns_without_approval() {
     assert!(!stdout.contains("parent-key-canary"));
 }
 
-#[test]
-fn mcp_list_tasks_accepts_v2_and_omits_permissions() {
+#[tokio::test]
+async fn mcp_list_tasks_accepts_v2_and_omits_permissions() {
     let temp = tempdir().unwrap();
     let project = temp.path().join("project");
     let data = temp.path().join("sotto-data");
@@ -268,7 +319,7 @@ fn mcp_list_tasks_accepts_v2_and_omits_permissions() {
         String::new(),
     ]
     .join("\n");
-    let output = run_stdio_mcp(&project, &data, &input);
+    let output = run_stdio_mcp(&project, &data, &input).await;
     assert!(
         output.status.success(),
         "stderr: {}",
@@ -290,8 +341,8 @@ fn mcp_list_tasks_accepts_v2_and_omits_permissions() {
     assert!(!tasks.to_string().contains("inherit_environment"));
 }
 
-#[test]
-fn mcp_always_ask_run_task_returns_approval_required_without_prompting() {
+#[tokio::test]
+async fn mcp_always_ask_run_task_returns_approval_required_without_prompting() {
     let temp = tempdir().unwrap();
     let project = temp.path().join("project");
     let data = temp.path().join("sotto-data");
@@ -329,7 +380,7 @@ approval = "always-ask"
         String::new(),
     ]
     .join("\n");
-    let output = run_stdio_mcp(&project, &data, &input);
+    let output = run_stdio_mcp(&project, &data, &input).await;
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
     assert!(!stderr.contains("Review this task"), "{stderr}");
