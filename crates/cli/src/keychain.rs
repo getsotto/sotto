@@ -9,6 +9,12 @@ use crate::error::{Error, Result};
 
 /// A byte-oriented secret store keyed by a short name.
 pub trait Keychain {
+    /// Serialise changes to a shared OS session slot across local CLI processes.
+    /// In-memory test keychains have no cross-process state.
+    fn session_guard(&self) -> Result<Option<std::fs::File>> {
+        Ok(None)
+    }
+
     /// Fetch a stored value, or `None` if absent.
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>>;
     /// Store (or replace) a value.
@@ -43,6 +49,13 @@ impl Default for OsKeychain {
 }
 
 impl Keychain for OsKeychain {
+    fn session_guard(&self) -> Result<Option<std::fs::File>> {
+        // The keychain service is shared even when SOTTO_DATA_DIR selects another store.
+        let dir = crate::paths::platform_data_dir()
+            .ok_or_else(|| Error::Io("could not determine the session lock directory".into()))?;
+        Ok(Some(lock_session_slot(&dir)?))
+    }
+
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
         match self.entry(key)?.get_secret() {
             Ok(value) => Ok(Some(value)),
@@ -63,6 +76,31 @@ impl Keychain for OsKeychain {
             Err(e) => Err(Error::Keychain(e.to_string())),
         }
     }
+}
+
+fn lock_session_slot(dir: &std::path::Path) -> Result<std::fs::File> {
+    std::fs::create_dir_all(dir)?;
+    let file = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join("session.lock"))?;
+    file.lock()?;
+    Ok(file)
+}
+
+#[test]
+fn session_slot_is_exclusive_until_the_guard_drops() {
+    let dir = tempfile::tempdir().unwrap();
+    let guard = lock_session_slot(dir.path()).unwrap();
+    let other = std::fs::File::open(dir.path().join("session.lock")).unwrap();
+    assert!(matches!(
+        other.try_lock(),
+        Err(std::fs::TryLockError::WouldBlock)
+    ));
+    drop(guard);
+    other.try_lock().unwrap();
 }
 
 /// An in-memory keychain for tests. Not for production use - it offers no at-rest protection.
