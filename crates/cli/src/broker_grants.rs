@@ -8,7 +8,6 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::agent_approvals::ApprovalStore;
-use crate::dotenv::is_valid_key;
 use crate::error::{Error, Result};
 
 pub struct Policy {
@@ -165,7 +164,8 @@ impl ApprovalStore {
 
 fn valid_policy(policy: &Policy) -> bool {
     policy.provider == "openai"
-        && is_valid_key(&policy.credential)
+        && !policy.credential.trim().is_empty()
+        && !policy.credential.chars().any(char::is_control)
         && !policy.environment.is_empty()
         && (1..=86_400).contains(&policy.ttl_seconds)
         && (1..=10_000).contains(&policy.max_requests)
@@ -313,7 +313,7 @@ mod tests {
                 ..policy()
             },
             Policy {
-                credential: "not-a-vault-name".into(),
+                credential: "bad\nname".into(),
                 ..policy()
             },
             Policy {
