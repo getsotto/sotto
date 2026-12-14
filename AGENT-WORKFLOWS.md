@@ -90,13 +90,13 @@ each argument, working directory, environment and timeout, then asks for confirm
 display and the trust warning before accepting:
 
 ```sh
+sotto unlock
 sotto task approve test --env dev
 ```
 
-Unlock Sotto in a separate terminal, then run the named task:
+Run the named task in the same unlock session. If the session has ended, unlock again and renew any session approval before running.
 
 ```sh
-sotto unlock
 sotto task run test --env dev
 ```
 
