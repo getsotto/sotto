@@ -211,8 +211,15 @@ impl SottoMcpServer {
                     "agent_session_denied",
                 )
             };
-            let (config, root) = Config::discover(&state.project_root).map_err(|_| denied())?;
-            let key = project_root_key(&root.canonicalize().map_err(|_| denied())?);
+            let unavailable = || {
+                (
+                    String::from("Sotto project unavailable"),
+                    "project_unavailable",
+                )
+            };
+            let (config, root) =
+                Config::discover(&state.project_root).map_err(|_| unavailable())?;
+            let key = project_root_key(&root.canonicalize().map_err(|_| unavailable())?);
             let session = state
                 .approvals
                 .active_session(&config.project_id, &key, id)
@@ -1129,6 +1136,16 @@ environments = ["dev", "prod"]
         assert_eq!(wrong_environment["isError"], true, "{wrong_environment}");
 
         let run_arguments = json!({"task":"allowed", "environment":"dev", "include_reason":true});
+        let config_path = project_dir.path().join("sotto.toml");
+        let saved = std::fs::read(&config_path).unwrap();
+        std::fs::write(&config_path, "broken-project-marker = [").unwrap();
+        let unavailable = client.call_tool(RUN_TASK, run_arguments.clone()).await;
+        std::fs::write(&config_path, saved).unwrap();
+        assert_eq!(
+            unavailable["structuredContent"]["reason"],
+            "project_unavailable"
+        );
+        assert!(!unavailable.to_string().contains("broken-project-marker"));
         approvals
             .connection
             .execute_batch("BEGIN IMMEDIATE")
