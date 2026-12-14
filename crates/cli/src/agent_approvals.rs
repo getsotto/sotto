@@ -94,12 +94,13 @@ pub struct Approval {
 }
 
 pub struct ApprovalStore {
+    data_dir: PathBuf,
     connection: Connection,
 }
 
 impl ApprovalStore {
     pub fn open(data_dir: &Path) -> Result<Self> {
-        let directory = private_directory(data_dir)?;
+        let directory = private_directory(data_dir, DIRECTORY)?;
         let path = directory.join(DATABASE);
         ensure_database_file(&path)?;
         verify_private_file(&path)?;
@@ -116,7 +117,14 @@ impl ApprovalStore {
             }
         }
 
-        Ok(Self { connection })
+        Ok(Self {
+            data_dir: data_dir.to_path_buf(),
+            connection,
+        })
+    }
+
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
     }
 
     /// Disable SQLite lock retries on this connection.
@@ -433,10 +441,10 @@ fn valid_fingerprint(fingerprint: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-fn private_directory(data_dir: &Path) -> Result<PathBuf> {
+pub(crate) fn private_directory(data_dir: &Path, name: &str) -> Result<PathBuf> {
     fs::create_dir_all(data_dir)
         .map_err(|error| Error::Io(format!("creating {}: {error}", data_dir.display())))?;
-    let directory = data_dir.join(DIRECTORY);
+    let directory = data_dir.join(name);
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
@@ -471,7 +479,7 @@ fn private_directory(data_dir: &Path) -> Result<PathBuf> {
         .map_err(|error| Error::Io(format!("reading {}: {error}", directory.display())))?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
         return Err(Error::Io(format!(
-            "{} must be a real directory for task approvals",
+            "{} must be a real directory",
             directory.display()
         )));
     }
@@ -489,7 +497,7 @@ fn private_directory(data_dir: &Path) -> Result<PathBuf> {
     Ok(directory)
 }
 
-fn ensure_database_file(path: &Path) -> Result<()> {
+pub(crate) fn ensure_database_file(path: &Path) -> Result<()> {
     let mut options = OpenOptions::new();
     options.read(true).write(true).create_new(true);
     #[cfg(unix)]
@@ -508,12 +516,12 @@ fn ensure_database_file(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn verify_private_file(path: &Path) -> Result<()> {
+pub(crate) fn verify_private_file(path: &Path) -> Result<()> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|error| Error::Io(format!("reading {}: {error}", path.display())))?;
     if metadata.file_type().is_symlink() || !metadata.is_file() {
         return Err(Error::Io(format!(
-            "{} must be a regular file for task approvals",
+            "{} must be a regular file",
             path.display()
         )));
     }
