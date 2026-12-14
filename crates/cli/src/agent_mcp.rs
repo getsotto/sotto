@@ -148,6 +148,11 @@ impl SottoMcpServer {
             .state
             .lock()
             .map_err(|_| ("Sotto MCP state is unavailable".into(), "state_unavailable"))?;
+        // A contended claim must not stall timeouts or cancellation on the MCP runtime.
+        state
+            .approvals
+            .fail_fast()
+            .map_err(|error| (safe_error_message(&error), "approval_unavailable"))?;
         let app = App::new(&state.store, state.keychain.as_ref());
         run_approved_task_typed(
             &app,

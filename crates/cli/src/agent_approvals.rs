@@ -119,6 +119,12 @@ impl ApprovalStore {
         Ok(Self { connection })
     }
 
+    /// Disable SQLite lock retries on this connection.
+    pub fn fail_fast(&self) -> Result<()> {
+        self.connection.busy_timeout(Duration::ZERO)?;
+        Ok(())
+    }
+
     pub fn approve(
         &self,
         project_id: &str,
@@ -185,23 +191,52 @@ impl ApprovalStore {
         environment: &str,
         fingerprint: &str,
     ) -> Result<bool> {
-        validate_scope(project_id, project_root, task_name, environment)?;
-        if !valid_fingerprint(fingerprint) {
-            return Err(Error::Input("invalid task approval fingerprint".into()));
-        }
-        let stored: Option<String> = self
-            .connection
-            .query_row(
-                "SELECT fingerprint FROM approvals
-                 WHERE project_id = ?1 AND project_root = ?2 AND task_name = ?3 AND environment = ?4",
-                params![project_id, project_root, task_name, environment],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(stored.as_deref() == Some(fingerprint))
+        Ok(self
+            .matching_grant(
+                project_id,
+                project_root,
+                task_name,
+                environment,
+                fingerprint,
+            )?
+            .is_some())
     }
 
-    /// Remove an exact approval once, returning whether it was present.
+    /// Each issuance gets a fresh rowid, including reapproval of an unchanged task.
+    pub fn matching_grant(
+        &self,
+        project_id: &str,
+        project_root: &str,
+        task_name: &str,
+        environment: &str,
+        fingerprint: &str,
+    ) -> Result<Option<i64>> {
+        validate_approval(
+            project_id,
+            project_root,
+            task_name,
+            environment,
+            fingerprint,
+        )?;
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT rowid FROM approvals
+                 WHERE project_id = ?1 AND project_root = ?2 AND task_name = ?3 AND environment = ?4
+                   AND fingerprint = ?5",
+                params![
+                    project_id,
+                    project_root,
+                    task_name,
+                    environment,
+                    fingerprint
+                ],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Remove only the grant previously observed for this scope and fingerprint.
     pub fn consume(
         &self,
         project_id: &str,
@@ -209,21 +244,26 @@ impl ApprovalStore {
         task_name: &str,
         environment: &str,
         fingerprint: &str,
+        grant_id: i64,
     ) -> Result<bool> {
-        validate_scope(project_id, project_root, task_name, environment)?;
-        if !valid_fingerprint(fingerprint) {
-            return Err(Error::Input("invalid task approval fingerprint".into()));
-        }
+        validate_approval(
+            project_id,
+            project_root,
+            task_name,
+            environment,
+            fingerprint,
+        )?;
         let deleted = self.connection.execute(
             "DELETE FROM approvals
              WHERE project_id = ?1 AND project_root = ?2 AND task_name = ?3 AND environment = ?4
-               AND fingerprint = ?5",
+               AND fingerprint = ?5 AND rowid = ?6",
             params![
                 project_id,
                 project_root,
                 task_name,
                 environment,
-                fingerprint
+                fingerprint,
+                grant_id
             ],
         )?;
         Ok(deleted != 0)
@@ -284,10 +324,11 @@ fn upsert_approval(
     fingerprint: &str,
 ) -> Result<()> {
     connection.execute(
-        "INSERT INTO approvals (project_id, project_root, task_name, environment, fingerprint)
-         VALUES (?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO approvals (rowid, project_id, project_root, task_name, environment, fingerprint)
+         VALUES (random(), ?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (project_id, project_root, task_name, environment)
-         DO UPDATE SET fingerprint = excluded.fingerprint, created_at = unixepoch()",
+         DO UPDATE SET rowid = excluded.rowid, fingerprint = excluded.fingerprint,
+                       created_at = unixepoch()",
         params![
             project_id,
             project_root,
@@ -507,6 +548,10 @@ mod tests {
         assert!(approvals
             .is_approved("project-a", "/repo/a", "test", "dev", &fingerprint)
             .unwrap());
+        let grant_id = approvals
+            .matching_grant("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap()
+            .unwrap();
         for key in [
             ("project-b", "/repo/a", "test", "dev", fingerprint.as_str()),
             ("project-a", "/repo/b", "test", "dev", fingerprint.as_str()),
@@ -530,14 +575,64 @@ mod tests {
                 .is_approved(key.0, key.1, key.2, key.3, key.4)
                 .unwrap());
             assert!(!approvals
-                .consume(key.0, key.1, key.2, key.3, key.4)
+                .consume(key.0, key.1, key.2, key.3, key.4, grant_id)
                 .unwrap());
         }
         assert!(approvals
-            .consume("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .consume(
+                "project-a",
+                "/repo/a",
+                "test",
+                "dev",
+                &fingerprint,
+                grant_id
+            )
             .unwrap());
         assert!(!approvals
-            .consume("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .consume(
+                "project-a",
+                "/repo/a",
+                "test",
+                "dev",
+                &fingerprint,
+                grant_id
+            )
+            .unwrap());
+    }
+
+    #[test]
+    fn stale_claim_cannot_consume_an_identical_reapproval() {
+        let temp = tempfile::tempdir().unwrap();
+        let writer = ApprovalStore::open(temp.path()).unwrap();
+        let claimant = ApprovalStore::open(temp.path()).unwrap();
+        let fingerprint = "a".repeat(64);
+        writer
+            .approve("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap();
+        let grant_id = claimant
+            .matching_grant("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap()
+            .unwrap();
+
+        assert!(writer
+            .revoke("project-a", "/repo/a", "test", "dev")
+            .unwrap());
+        writer
+            .approve("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap();
+
+        assert!(!claimant
+            .consume(
+                "project-a",
+                "/repo/a",
+                "test",
+                "dev",
+                &fingerprint,
+                grant_id
+            )
+            .unwrap());
+        assert!(writer
+            .is_approved("project-a", "/repo/a", "test", "dev", &fingerprint)
             .unwrap());
     }
 
@@ -551,11 +646,23 @@ mod tests {
             .approve("project-a", "/repo/a", "test", "dev", &fingerprint)
             .unwrap();
 
+        let grant_id = first
+            .matching_grant("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap()
+            .unwrap();
+
         let barrier = std::sync::Barrier::new(2);
         let consume = |store: ApprovalStore| {
             barrier.wait();
             store
-                .consume("project-a", "/repo/a", "test", "dev", &fingerprint)
+                .consume(
+                    "project-a",
+                    "/repo/a",
+                    "test",
+                    "dev",
+                    &fingerprint,
+                    grant_id,
+                )
                 .unwrap()
         };
         let (first_result, second_result) = std::thread::scope(|scope| {
@@ -565,6 +672,53 @@ mod tests {
         });
 
         assert_ne!(first_result, second_result);
+    }
+
+    #[test]
+    fn fail_fast_consume_returns_busy_and_preserves_the_grant() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut writer = ApprovalStore::open(temp.path()).unwrap();
+        let claimant = ApprovalStore::open(temp.path()).unwrap();
+        let fingerprint = "a".repeat(64);
+        writer
+            .approve("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap();
+        let grant_id = claimant
+            .matching_grant("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap()
+            .unwrap();
+        claimant.fail_fast().unwrap();
+        let timeout: i64 = claimant
+            .connection
+            .pragma_query_value(None, "busy_timeout", |row| row.get(0))
+            .unwrap();
+        assert_eq!(timeout, 0);
+
+        let transaction = writer
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+        let result = claimant.consume(
+            "project-a",
+            "/repo/a",
+            "test",
+            "dev",
+            &fingerprint,
+            grant_id,
+        );
+        assert!(result.is_err());
+        transaction.rollback().unwrap();
+
+        assert!(claimant
+            .consume(
+                "project-a",
+                "/repo/a",
+                "test",
+                "dev",
+                &fingerprint,
+                grant_id
+            )
+            .unwrap());
     }
 
     #[test]
@@ -637,10 +791,10 @@ mod tests {
             .is_approved("project-a", "/repo/a", "test", "", &fingerprint)
             .is_err());
         assert!(approvals
-            .consume("project-a", "/repo/a", "test", "", &fingerprint)
+            .consume("project-a", "/repo/a", "test", "", &fingerprint, 0)
             .is_err());
         assert!(approvals
-            .consume("project-a", "/repo/a", "test", "dev", "invalid")
+            .consume("project-a", "/repo/a", "test", "dev", "invalid", 0)
             .is_err());
         assert!(approvals
             .revoke("project-a", "/repo/a", "test", "")
