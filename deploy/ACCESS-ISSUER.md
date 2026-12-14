@@ -157,4 +157,13 @@ All routes below are under `/integrations/access/workflow/v1` on the configured 
 
 Consent expires after five minutes, the code after two minutes and the token after at most fifteen minutes. Sign-out of the consenting browser session invalidates its outstanding codes and tokens. A new session requires a new consent. Turning the feature off prevents both new authorisations and successful introspection. Tokens use their original expiry if the feature is re-enabled.
 
+For Compose, change the flag in `access-issuer.env` and recreate the server. From `deploy/`, run the following with the actual override filename. Caddy then resolves the recreated server.
+
+```sh
+docker compose -f docker-compose.prod.yml -f docker-compose.access-issuer.yml up -d --force-recreate server
+docker compose -f docker-compose.prod.yml -f docker-compose.access-issuer.yml restart caddy
+```
+
+Set the flag to `0` to pause delegation on the current build. Migration 0081 is applied at boot even when the flag is off. A binary that predates 0081 cannot start against the upgraded database. To recover without losing writes, roll forward with a build that recognises migration 0081 and keeps the feature paused. If the prior binary is required, stop writes, preserve the current database, and restore the verified pre-upgrade backup into a separate database. Reconcile writes made after that backup before switching traffic. [Restore verification](README.md#restore-verification)
+
 Access should introspect on each workflow API request and fail closed if the issuer is unavailable. It checks the audience, version and read scope, then applies current membership, Cloud eligibility and request relationship rules. A token carries identity, never an organisation role or permission to act on a request. Organisation credentials and the existing browser OIDC flow retain their separate contracts.
