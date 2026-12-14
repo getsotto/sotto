@@ -69,6 +69,7 @@ pub enum TaskRunReason {
     EnvironmentNotAllowed,
     ExecutableUnavailable,
     ApprovalUnavailable,
+    RuntimeUnavailable,
     ApprovalRequired,
     InvalidTimeout,
     Locked,
@@ -85,6 +86,7 @@ impl TaskRunReason {
             Self::TaskNotFound => "task_not_found",
             Self::EnvironmentNotAllowed => "environment_not_allowed",
             Self::ExecutableUnavailable => "executable_unavailable",
+            Self::RuntimeUnavailable => "runtime_unavailable",
             Self::ApprovalUnavailable => "approval_unavailable",
             Self::ApprovalRequired => "approval_required",
             Self::InvalidTimeout => "invalid_timeout",
@@ -167,7 +169,7 @@ impl TaskRunOutcome {
     }
 }
 
-/// Run one task after revalidating its declaration, executable and exact local approval.
+/// Start a task inside a Tokio runtime after revalidating its declaration and approval.
 ///
 /// The caller owns unlock UX and must pass a cancellation receiver. A locked or expired session
 /// fails when opening the vault without prompting. This wrapper preserves the existing CLI error type.
@@ -190,7 +192,7 @@ pub fn run_approved_task(
     .map_err(|failure| failure.error)
 }
 
-/// Prepare an approved run, preserving the stage at which preparation failed.
+/// Start an approved run inside a Tokio runtime, preserving the stage at which preparation failed.
 pub fn run_approved_task_typed(
     app: &App<'_>,
     approvals: &ApprovalStore,
@@ -244,29 +246,70 @@ pub fn run_with_confirmation(
         };
         reason.failure(error)
     })?;
-    if let Some(id) = task.unlock_id {
-        // Preparation reads the keychain again. Do not launch across a lock or re-unlock.
-        if current_unlock(app.keychain)? != id {
-            return Err(approval_required());
-        }
+    tokio::runtime::Handle::try_current().map_err(|_| {
+        TaskRunReason::RuntimeUnavailable
+            .failure(Error::Io("task launch requires a Tokio runtime".into()))
+    })?;
+    let mut command = Command::new(&task.executable);
+    command
+        .args(&task.args)
+        .current_dir(&task.working_directory)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    if !task.inherit_environment {
+        command.env_clear();
     }
-    if let Some((root, fingerprint)) = &task.once {
-        // Preflight and failed secret preparation must leave a one-time grant intact.
-        // Claim it atomically before handing a launchable future to either caller.
-        if !approvals
-            .consume(
-                &config.project_id,
-                root,
-                task_name,
-                environment,
-                fingerprint,
-            )
-            .map_err(|error| TaskRunReason::ApprovalUnavailable.failure(error))?
-        {
-            return Err(approval_required());
-        }
+    for credential in CREDENTIAL_ENVIRONMENT {
+        command.env_remove(credential);
     }
-    Ok(execute(task, secrets, cancellation))
+    for (name, value) in &secrets {
+        command.env(name, OsString::from(value.as_str()));
+    }
+    configure_process_group(&mut command);
+
+    // A prepared future must not carry a previously checked grant past a lock or
+    // cancellation. Start the child here and return only the monitoring work.
+    let started = {
+        let cancelled = cancellation.borrow();
+        if *cancelled {
+            Err(TaskRunStatus::Cancelled)
+        } else {
+            if let Some(id) = task.unlock_id {
+                // Preparation reads the keychain again. Do not launch across a lock or re-unlock.
+                if current_unlock(app.keychain)? != id {
+                    return Err(approval_required());
+                }
+            }
+            if let Some((root, fingerprint)) = &task.once {
+                // Preflight and failed secret preparation must leave a one-time grant intact.
+                // Claim it atomically at the launch attempt, even if spawn subsequently fails.
+                if !approvals
+                    .consume(
+                        &config.project_id,
+                        root,
+                        task_name,
+                        environment,
+                        fingerprint,
+                    )
+                    .map_err(|error| TaskRunReason::ApprovalUnavailable.failure(error))?
+                {
+                    return Err(approval_required());
+                }
+            }
+            command
+                .spawn()
+                .map(|process| RunningChild { process })
+                .map_err(|_| TaskRunStatus::CouldNotStart)
+        }
+    };
+    Ok(monitor(
+        task,
+        started,
+        cancellation,
+        tokio::time::Instant::now(),
+    ))
 }
 
 struct ResolvedTask {
@@ -473,43 +516,19 @@ fn is_sotto_credential_environment_name(name: &str) -> bool {
         .any(|credential| name.eq_ignore_ascii_case(credential))
 }
 
-async fn execute(
+async fn monitor(
     prepared: ResolvedTask,
-    secrets: Vec<(String, Zeroizing<String>)>,
+    started: std::result::Result<RunningChild, TaskRunStatus>,
     mut cancellation: watch::Receiver<bool>,
+    start: tokio::time::Instant,
 ) -> Result<TaskRunOutcome> {
-    if *cancellation.borrow() {
-        return Ok(outcome(&prepared, TaskRunStatus::Cancelled, None));
-    }
-    let mut command = Command::new(&prepared.executable);
-    command
-        .args(&prepared.args)
-        .current_dir(&prepared.working_directory)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    if !prepared.inherit_environment {
-        command.env_clear();
-    }
-    for credential in CREDENTIAL_ENVIRONMENT {
-        command.env_remove(credential);
-    }
-    for (name, value) in &secrets {
-        command.env(name, OsString::from(value.as_str()));
-    }
-    configure_process_group(&mut command);
-
-    let child = match command.spawn() {
+    let mut child = match started {
         Ok(child) => child,
-        Err(_) => {
-            return Ok(outcome(&prepared, TaskRunStatus::CouldNotStart, None));
-        }
+        Err(status) => return Ok(outcome(&prepared, status, None)),
     };
-    let mut child = RunningChild { process: child };
     let drains = drain_child_output(&mut child.process);
 
-    let timeout = tokio::time::sleep(prepared.timeout);
+    let timeout = tokio::time::sleep_until(start + prepared.timeout);
     tokio::pin!(timeout);
     let status = loop {
         tokio::select! {
@@ -905,6 +924,24 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn pending_cancellation_preserves_a_one_time_approval() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let (store, keychain, config, approvals) = fixture(root.path(), data.path());
+        let app = App::new(&store, &keychain);
+        let (_cancel, rx) = watch::channel(true);
+        write_scoped_task(root.path(), "exit 0", "secrets = []\napproval = \"once\"");
+        approve(root.path(), &config, &approvals);
+        let outcome = run_approved_task(&app, &approvals, root.path(), "verify", "dev", rx)
+            .unwrap()
+            .await
+            .unwrap();
+        assert_eq!(outcome.status, TaskRunStatus::Cancelled);
+        preflight(&approvals, root.path(), "verify", "dev").unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn once_is_claimed_after_preparation_and_before_launch() {
         let root = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
@@ -941,7 +978,7 @@ mod tests {
         let (_cancel, rx) = watch::channel(false);
         write_scoped_task(
             root.path(),
-            "exit 0",
+            "printf started > launched",
             "secrets = []\napproval = \"session\"",
         );
         let project = root.path().canonicalize().unwrap();
@@ -962,10 +999,19 @@ mod tests {
         let run =
             || run_approved_task_typed(&app, &approvals, root.path(), "verify", "dev", rx.clone());
         for _ in 0..2 {
-            assert_eq!(
-                run().unwrap().await.unwrap().status,
-                TaskRunStatus::Completed
-            );
+            let monitor = run().unwrap();
+            // The child must be launched before control returns to a caller that
+            // could delay polling the monitor until after the session ends.
+            let marker = root.path().join("launched");
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while !marker.exists() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("child launch must not depend on polling the monitor");
+            assert_eq!(monitor.await.unwrap().status, TaskRunStatus::Completed);
+            std::fs::remove_file(marker).unwrap();
         }
         session::lock(&keychain).unwrap();
         assert_eq!(run().err().unwrap().reason, TaskRunReason::Locked);
@@ -1203,7 +1249,9 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let (store, keychain, config, approvals) = fixture(root.path(), data.path());
         let executable = root.path().join("task-bin");
-        std::fs::write(&executable, "#!/bin/sh\nexit 0\n").unwrap();
+        // The executable resolves successfully, but the kernel cannot start its interpreter.
+        let missing = root.path().join("missing-interpreter");
+        std::fs::write(&executable, format!("#!{}\n", missing.display())).unwrap();
         let mut permissions = std::fs::metadata(&executable).unwrap().permissions();
         permissions.set_mode(0o755);
         std::fs::set_permissions(&executable, permissions).unwrap();
@@ -1230,7 +1278,6 @@ mod tests {
         let (_cancel, receiver) = watch::channel(false);
         let run =
             run_approved_task(&app, &approvals, root.path(), "verify", "dev", receiver).unwrap();
-        std::fs::remove_file(executable).unwrap();
 
         let outcome = run.await.unwrap();
         assert_eq!(outcome.status, TaskRunStatus::CouldNotStart);
