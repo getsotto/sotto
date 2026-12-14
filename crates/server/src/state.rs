@@ -42,6 +42,8 @@ pub struct AppState {
     pub cloud_operations_metrics_token: Option<String>,
     /// Separate write credential for provider-backed Cloud coverage repair.
     pub cloud_coverage_repair_token: Option<String>,
+    /// Dedicated credential for operator-issued internal coverage grants. Absent unmounts them.
+    pub internal_coverage_operator_token: Option<String>,
     pub provider_refresh_ingest_enabled: bool,
     pub provider_refresh_worker_enabled: bool,
     pub provider_refresh_reconciliation_enabled: bool,
