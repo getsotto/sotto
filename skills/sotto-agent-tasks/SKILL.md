@@ -5,6 +5,13 @@ description: Discover and request project-declared Sotto tasks through a local M
 
 # Discover, troubleshoot or run project-declared Sotto tasks
 
+If a request specifies an execution session, stop before calling any MCP tool.
+The unpinned server cannot enforce that ID and tool arguments cannot carry it.
+For an explicitly requested run, give the developer the local command template
+`sotto task run <task> --env <environment> --session <id>`. Leave placeholders
+intact and report the task, environment and ID separately. Never issue an
+unscoped call or run the command yourself as a workaround.
+
 Confirm the MCP server is connected to the user's intended local project. For discovery,
 call Sotto's `list_tasks` with no arguments. The returned list describes declarations
 and allowed environments. It gives no approval or unlock status.
@@ -54,7 +61,9 @@ path in the local terminal.
   the grant can be gone even if the child never started. Check the external
   effects of the task before asking the user to approve a retry.
   If MCP reports `approval_unavailable` during a concurrent write, check the
-  current approval before retrying.
+  current approval before retrying. Session claims share the local approval
+  database, so even another checkout can briefly cause contention. A failed
+  claim leaves the one-time approval and budget intact.
 - **Locked or expired:** The user runs `sotto unlock` in a separate local terminal using
   the same Sotto data directory as the server. If this blocked a requested run,
   resume it after the user confirms the vault is unlocked.
@@ -114,3 +123,39 @@ for ties within a millisecond.
 History is best effort. A preflight check, a denied request, an interrupted runner
 or a failed history write can leave no record. Never infer that a missing run is
 safe to repeat.
+
+## Limit launches in one checkout
+
+A developer can create a local execution session for a workload. For example,
+from the intended worktree with both tasks declared for `dev`, run
+
+```sh
+sotto session create --name checkout-refactor --env dev --ttl 30m --tasks integration-tests,lint --max-runs 25 --json
+sotto session ls --json
+sotto session inspect <id> --json
+sotto task check lint --env dev --session <id> --json
+sotto task run lint --env dev --session <id> --json
+sotto session revoke <id>
+```
+
+Only run a task when explicitly authorised. The ID selects extra restrictions.
+It grants no approval and does not unlock the vault. The manifest's `session`
+approval mode separately ties a grant to one vault unlock. If the caller
+supplies a session, keep it on every request. On `agent_session_denied`, stop
+and ask the developer to check the session. Never retry without the ID.
+
+Sessions belong to the local approval store, project ID and canonical checkout
+path. They pin the environment, task declarations and resolved executable
+paths. They do not pin file contents. A different worktree needs its own
+session and approvals. The default lifetime is 30 minutes (1s to 24h) and
+the default budget is 25 attempts (1 to 10,000), shared across all selected
+tasks and callers. Checks, failed preparation and cancellation before the
+claim leave the budget intact. The launch attempt consumes one slot even
+if spawning or execution fails. Revocation and expiry prevent new claims.
+They do not stop an authorised launch or shorten a task’s own timeout.
+Expiry uses the host clock. Moving it backwards can make an expired ID usable
+again. Explicitly revoke the ID for a permanent stop.
+
+This is a local limit on participating callers. An unrestricted shell can
+omit the option or use other commands. There is no network sandbox or
+delegation mechanism. Names and session metadata are local plaintext.
