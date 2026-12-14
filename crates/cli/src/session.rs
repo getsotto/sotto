@@ -224,7 +224,7 @@ pub fn unlock(
 /// Clear the cached session (lock the store).
 pub fn lock(keychain: &dyn Keychain) -> Result<()> {
     // Revocation must still clear the keychain if the coordination file is unavailable.
-    let _guard = keychain.session_guard(true).ok();
+    let _guard = keychain.session_guard(false).ok();
     keychain.delete(KC_SESSION)
 }
 
@@ -505,6 +505,28 @@ mod tests {
         rollback_restore(&store, &kc, &salt).unwrap();
         assert!(store.get_identity().unwrap().is_some());
         assert_eq!(unlock_id(&kc).unwrap(), replacement);
+    }
+
+    #[test]
+    fn revocation_does_not_wait_for_a_busy_guard() {
+        struct Busy;
+        impl Keychain for Busy {
+            fn session_guard(&self, wait: bool) -> Result<Option<std::fs::File>> {
+                assert!(!wait, "revocation would block");
+                Err(Error::Io("busy".into()))
+            }
+            fn get(&self, _: &str) -> Result<Option<Vec<u8>>> {
+                unreachable!()
+            }
+            fn set(&self, _: &str, _: &[u8]) -> Result<()> {
+                unreachable!()
+            }
+            fn delete(&self, key: &str) -> Result<()> {
+                assert_eq!(key, KC_SESSION);
+                Ok(())
+            }
+        }
+        lock(&Busy).unwrap();
     }
 
     #[test]
