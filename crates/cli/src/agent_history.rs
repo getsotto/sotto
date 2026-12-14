@@ -187,6 +187,7 @@ mod tests {
             task_name: task.into(),
             environment: environment.into(),
             status: TaskRunStatus::Completed,
+            test_summary: None,
             exit_code: Some(0),
         }
     }
