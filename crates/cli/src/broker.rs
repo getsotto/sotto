@@ -174,6 +174,7 @@ impl Broker<'_> {
                 &p.input,
                 p.max_output_tokens,
             ))
+            .timeout(Duration::from_secs(90))
             .build()
             .map_err(|_| "unavailable")?;
         // Reserve after preparation. A failed transport might still have incurred a charge.
