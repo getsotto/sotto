@@ -61,6 +61,8 @@ Lege in Version 2 `approval` unter `[task.permissions]` fest. Der Standard `pers
 
 Mit `always-ask` führst du die Aufgabe in einem interaktiven Terminal mit `sotto task run` ohne `--json` aus. Prüfe den Befehl jedes Mal. Dieser Modus speichert keine Freigabe und blockiert MCP und nicht interaktive Aufrufe. Das folgende Beispiel gilt für die übrigen Modi.
 
+Wenn für eine mit `sotto mcp --session <id>` eingeschränkte MCP-Anfrage eine interaktive Freigabe nötig ist, verwende bei der Übergabe dieselbe ID. Führe `sotto task run <task> --env <environment> --session <id>` in einem interaktiven Terminal ohne `--json` aus. Lass die ID niemals weg. Lautet das Ergebnis `approval_unavailable`, prüfe vor einem erneuten Versuch mit derselben ID die Aufgabenfreigabe und die Sitzung.
+
 Du erteilst die Freigabe lokal in einem interaktiven Terminal. Sotto zeigt die Projektidentität, den ermittelten Pfad zur ausführbaren Datei, alle Argumente, das Arbeitsverzeichnis, die Umgebung und die maximale Laufzeit an. Prüfe diese Angaben und lies den Sicherheitshinweis, bevor du die Freigabe bestätigst.
 
 ```sh

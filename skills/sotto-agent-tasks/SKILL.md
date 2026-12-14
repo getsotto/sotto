@@ -43,8 +43,11 @@ path in the local terminal.
 - **Connection or declaration:** Ask the user to check the host's Sotto executable and
   project working directory. The local checks are `sotto task validate` and `sotto task ls`.
 - **Confirmation required on each run:** An `always-ask` task can only run in the
-  user’s interactive terminal with `sotto task run <task> --env <environment>`
-  without `--json`. Show the command with the placeholders intact. `sotto task approve`
+  user’s interactive terminal without `--json`. For a pinned server, give the
+  developer `sotto task run <task> --env <environment> --session <id>` with
+  the same verified ID. Only for an unscoped request on an unpinned server,
+  use `sotto task run <task> --env <environment>`. Show the command with
+  placeholders intact and report values separately. `sotto task approve`
   refuses this mode. Stop after explaining the local step. Never retry through MCP
   or a shell.
 - **Approval missing or stale:** The user reviews the current task code, dependencies and
@@ -63,8 +66,8 @@ path in the local terminal.
   the grant can be gone even if the child never started. Check the external
   effects of the task before asking the user to approve a retry.
   If MCP reports `approval_unavailable` during a concurrent write, check the
-  current approval before retrying. Session claims share the local approval
-  database, so even another checkout can briefly cause contention. A failed
+  current approval and any pinned session before retrying with the same ID.
+  Session claims share the local approval database, so even another checkout can briefly cause contention. A failed
   claim leaves the one-time approval and budget intact.
 - **Locked or expired:** The user runs `sotto unlock` in a separate local terminal using
   the same Sotto data directory as the server. If this blocked a requested run,
