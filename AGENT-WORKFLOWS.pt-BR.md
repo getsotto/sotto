@@ -4,6 +4,8 @@ O Sotto disponibiliza as tarefas declaradas pelo projeto a um agente de programa
 
 Try the [disposable reference project](examples/agent-onboarding/README.md) with synthetic data in a separate OS user or disposable VM before connecting a project with real credentials. Sotto shares OS keychain credentials across data directories within the same credential store. The reusable [Sotto agent skill](skills/sotto-agent-tasks/SKILL.md) guides task discovery and execution.
 
+Para avaliar texto em um ambiente isolado, consulte o [intermediário local de modelos](MODEL-BROKER.md).
+
 ## Limites de segurança
 
 Ao aprovar uma tarefa, você autoriza o código atual do projeto a ser executado com os segredos em texto claro de um ambiente específico do Sotto. A tarefa pode ler, enviar, exibir, transformar ou divulgar esses segredos de outras formas. O Sotto não executa a tarefa em um ambiente isolado. Só aprove a tarefa se você confiar na cópia de trabalho do projeto, no código e nas dependências.

@@ -37,6 +37,7 @@ use sotto_cli::vault::Vault;
 mod access_workflow;
 mod agent_session_cli;
 mod agent_setup;
+mod broker_cli;
 
 /// How long an unlocked session lasts before the master password is needed again.
 const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60);
@@ -208,6 +209,11 @@ changes."#)]
     Task {
         #[command(subcommand)]
         command: TaskCommand,
+    },
+    /// Grant and serve bounded model requests over a private stdio channel.
+    Broker {
+        #[command(subcommand)]
+        command: broker_cli::BrokerCommand,
     },
     /// Manage local execution limits for approved tasks in this checkout.
     Session {
@@ -702,6 +708,10 @@ fn run() -> Result<()> {
         return print_data_dir(&sotto_cli::paths::data_dir()?);
     }
 
+    if let Some(Command::Broker { command }) = &cli.command {
+        return broker_cli::run(command, cli.env.as_deref());
+    }
+
     if let Some(Command::Access(args)) = &cli.command {
         return access_workflow::run(args);
     }
@@ -1091,6 +1101,7 @@ fn run() -> Result<()> {
                 })?,
             ),
         },
+        Command::Broker { .. } => unreachable!("broker runs before store init"),
         Command::Access(_) => unreachable!("Access reads run before store init"),
         Command::Session { .. } => unreachable!("sessions run before store init"),
         Command::Agent { .. } => unreachable!("agent setup runs before store init"),
@@ -1805,6 +1816,10 @@ fn revoke_task_approval(name: &str, environment: &str) -> Result<()> {
 fn open_task_approval_store(
     project_root: &Path,
 ) -> Result<sotto_cli::agent_approvals::ApprovalStore> {
+    sotto_cli::agent_approvals::ApprovalStore::open(&approval_data_dir(project_root)?)
+}
+
+fn approval_data_dir(project_root: &Path) -> Result<std::path::PathBuf> {
     let data_dir = sotto_cli::paths::data_dir()?;
     ensure_approval_data_dir_outside_project(&data_dir, project_root)?;
     std::fs::create_dir_all(&data_dir)
@@ -1812,7 +1827,7 @@ fn open_task_approval_store(
     let data_dir = std::fs::canonicalize(&data_dir)
         .map_err(|error| Error::Io(format!("resolving approval data directory: {error}")))?;
     ensure_approval_data_dir_outside_project(&data_dir, project_root)?;
-    sotto_cli::agent_approvals::ApprovalStore::open(&data_dir)
+    Ok(data_dir)
 }
 
 fn ensure_approval_data_dir_outside_project(data_dir: &Path, project_root: &Path) -> Result<()> {
