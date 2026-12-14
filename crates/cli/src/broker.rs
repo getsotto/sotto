@@ -79,6 +79,7 @@ pub fn serve(
                     config,
                     &grant.environment,
                     &grant.credential,
+                    &grant.vault_binding,
                 )
             },
             |request| {
@@ -227,21 +228,43 @@ impl Broker<'_> {
     }
 }
 
+/// Bind to the environment and its sealed vault key. Entry rotation leaves both intact.
+pub fn vault_binding(store: &Store, project: &str, environment: &str) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let env = store
+        .get_environment(project, environment)?
+        .ok_or_else(|| Error::Input("broker environment is unavailable".into()))?;
+    let mut digest = Sha256::new();
+    digest.update(env.id.as_bytes());
+    digest.update([0]);
+    digest.update(&env.enc_vault_key);
+    Ok(format!("{:x}", digest.finalize()))
+}
+
 fn lookup(
     store: &Store,
     keychain: &dyn Keychain,
     config: &Config,
     environment: &str,
     credential: &str,
+    binding: &str,
 ) -> Option<Zeroizing<Vec<u8>>> {
-    let mut selected = config.clone();
-    selected.environment = environment.to_owned();
-    let vault = App::new(store, keychain).vault(&selected).ok()?;
-    vault
-        .selected_entries(std::iter::once(credential))
-        .ok()?
-        .pop()
-        .map(|(_, value)| value)
+    // Verify the binding and read the entry from one SQLite snapshot.
+    store
+        .transaction(|_| {
+            if vault_binding(store, &config.project_id, environment)? != binding {
+                return Ok(None);
+            }
+            let mut selected = config.clone();
+            selected.environment = environment.to_owned();
+            let vault = App::new(store, keychain).vault(&selected)?;
+            Ok(vault
+                .selected_entries(std::iter::once(credential))?
+                .pop()
+                .map(|(_, value)| value))
+        })
+        .ok()
+        .flatten()
 }
 
 #[cfg(test)]

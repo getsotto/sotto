@@ -14,6 +14,14 @@ fn project_fixture() -> (TempDir, PathBuf, PathBuf) {
     let data = temp.path().join("sotto-data");
     fs::create_dir_all(&project).unwrap();
     write_project_config(&project);
+    fs::create_dir_all(&data).unwrap();
+    let store = sotto_cli::store::Store::open(&data.join("store.db")).unwrap();
+    store
+        .create_project_with_id(PROJECT_ID, "broker fixture")
+        .unwrap();
+    store
+        .create_environment("fixture-env", PROJECT_ID, "dev", b"fixture")
+        .unwrap();
     (temp, project, data)
 }
 
@@ -78,7 +86,10 @@ fn json_output(output: Output) -> Value {
 }
 
 fn create_grant(project: &Path, data: &Path) -> Value {
-    json_output(broker(project, data, &valid_grant_args()))
+    let result = json_output(broker(project, data, &valid_grant_args()));
+    // Keep subprocess tests independent of the host keychain.
+    fs::rename(data.join("store.db"), data.join("offline.db")).unwrap();
+    result
 }
 
 fn valid_grant_args() -> Vec<&'static str> {
