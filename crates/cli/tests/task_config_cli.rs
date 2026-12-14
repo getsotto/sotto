@@ -1092,6 +1092,7 @@ fn task_history_filters_before_limiting_without_opening_the_vault() {
             task_name: name.into(),
             environment: env.into(),
             status: TaskRunStatus::Completed,
+            test_summary: None,
             exit_code: Some(0),
         };
         sotto_cli::agent_history::record(&data, PROJECT_ID, &root, &outcome, 23).unwrap();

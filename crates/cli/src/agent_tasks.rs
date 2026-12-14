@@ -76,6 +76,8 @@ pub struct TaskDeclaration {
     timeout_seconds: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     permissions: Option<TaskPermissions>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    result: Option<TaskResult>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -87,6 +89,18 @@ struct TaskPermissions {
     // Omit the default to preserve fingerprints for existing v2 declarations.
     #[serde(default, skip_serializing_if = "ApprovalMode::is_persistent")]
     approval: ApprovalMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TaskResult {
+    format: TaskResultFormat,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum TaskResultFormat {
+    TestSummary,
 }
 
 #[derive(Deserialize)]
@@ -111,6 +125,7 @@ struct RawTaskDeclaration {
     #[serde(default)]
     timeout_seconds: Option<u64>,
     permissions: Option<TaskPermissions>,
+    result: Option<TaskResult>,
 }
 
 impl From<RawTaskManifest> for TaskManifest {
@@ -133,6 +148,7 @@ impl From<RawTaskDeclaration> for TaskDeclaration {
             working_directory: raw.working_directory,
             timeout_seconds: raw.timeout_seconds,
             permissions: raw.permissions,
+            result: raw.result,
         }
     }
 }
@@ -201,6 +217,13 @@ impl TaskManifest {
         let mut task_names = HashSet::with_capacity(self.tasks.len());
         for (index, task) in self.tasks.iter().enumerate() {
             validate_task(task, index)?;
+            if self.version == LEGACY_TASKS_VERSION && task.result.is_some() {
+                return Err(task_error(
+                    index,
+                    "result",
+                    "is only supported in version 2",
+                ));
+            }
             match (self.version, &task.permissions) {
                 (LEGACY_TASKS_VERSION, Some(_)) => {
                     return Err(task_error(
@@ -283,6 +306,14 @@ impl TaskDeclaration {
             .as_ref()
             .map(|permissions| permissions.approval)
             .unwrap_or_default()
+    }
+
+    /// Whether the task declares a test summary result.
+    pub fn test_summary(&self) -> bool {
+        matches!(
+            self.result.as_ref().map(|result| &result.format),
+            Some(TaskResultFormat::TestSummary)
+        )
     }
 
     /// Resolve a declared executable path against the project root, or mark a bare name for
@@ -650,6 +681,44 @@ environments = ["dev"]
             manifest.fingerprint_for("test").unwrap(),
             "6e83ab485a3e37665bd67eb95b78eae39a470c8d9af3c16006853197b12cbfd9"
         );
+    }
+
+    #[test]
+    fn test_summary_is_optional_in_v2_and_rejected_in_v1() {
+        let path = Path::new("tasks.toml");
+        let result = "\n[task.result]\nformat = \"test-summary\"";
+        let v1 = TaskManifest::parse(path, VALID).unwrap();
+        assert!(!v1.tasks()[0].test_summary());
+        let error = TaskManifest::parse(path, &format!("{VALID}{result}")).unwrap_err();
+        assert!(error.to_string().contains("is only supported in version 2"));
+
+        let v2 = v2_manifest(r#"secrets = ["API_KEY"]"#);
+        let plain = TaskManifest::parse(path, &v2).unwrap();
+        let summary = TaskManifest::parse(path, &format!("{v2}{result}")).unwrap();
+        assert!(!plain.tasks()[0].test_summary());
+        assert!(summary.tasks()[0].test_summary());
+        assert_eq!(
+            plain.fingerprint_for("test").unwrap(),
+            "e28f6c2727c72825fdfeeabf0e098ccde6b96b96571b1276a64e5b347e83a24f"
+        );
+        assert_ne!(
+            plain.fingerprint_for("test").unwrap(),
+            summary.fingerprint_for("test").unwrap()
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_result_keys_and_formats_and_requires_a_format() {
+        let path = Path::new("tasks.toml");
+        let v2 = v2_manifest("secrets = []");
+        for result in [
+            "",
+            r#"format = "json""#,
+            "format = true",
+            "format = \"test-summary\"\nextra = true",
+        ] {
+            assert!(TaskManifest::parse(path, &format!("{v2}\n[task.result]\n{result}")).is_err());
+        }
     }
 
     #[test]
