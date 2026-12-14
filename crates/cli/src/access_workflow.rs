@@ -325,15 +325,16 @@ pub(super) fn run(args: &AccessArgs) -> Result<()> {
     let origin = issuer.access_origin();
     let browser = endpoint(origin, &format!("/orgs/{}/environments", args.org));
     let http = client()?;
-    if matches!(args.command, AccessCommand::Action(_)) {
-        issuer.require_actions()?;
+    if let AccessCommand::Action(action) = &args.command {
+        let preview = issuer.authorize_action_preview()?;
+        return actions::run(
+            action, &http, origin, &args.org, &browser, preview, args.json,
+        );
     }
     let token = issuer.authorize()?;
     let scope = format!("/api/workflow/v1/orgs/{}", args.org);
     match &args.command {
-        AccessCommand::Action(action) => actions::run(
-            action, &http, &issuer, &args.org, &browser, token, args.json,
-        ),
+        AccessCommand::Action(_) => unreachable!("actions use subject-bound read previews"),
         AccessCommand::Environments { cursor } => {
             let url = list_url(origin, &scope, "environments", None, cursor.as_deref());
             let page: Page<Environment> = read(&http, url, &token, &browser)?;

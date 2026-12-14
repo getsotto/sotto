@@ -506,7 +506,7 @@ def check_workflow_delegation(client, container, *, check_rate_limit=True, switc
             assert headers["Location"].partition("?")[0] == callback
             return redirect_query(headers)
 
-    def exchange(code, verifier, status=200, *, timeout=3, expected_scope=scope):
+    def exchange(code, verifier, status=200, *, timeout=3, expected_scope=scope, expected_subject=None):
         headers, body = form_post(client, token, status, {
             "client_id": cli, "grant_type": "authorization_code", "redirect_uri": callback,
             "code": code, "code_verifier": verifier,
@@ -518,6 +518,7 @@ def check_workflow_delegation(client, container, *, check_rate_limit=True, switc
             return
         assert result["token_type"] == "Bearer" and result["scope"] == expected_scope
         assert result["access_origin"] == access_origin
+        assert expected_subject and result["sub"] == expected_subject
         assert type(result["expires_in"]) is int and 0 < result["expires_in"] <= 900
         return result["access_token"]
 
@@ -526,9 +527,10 @@ def check_workflow_delegation(client, container, *, check_rate_limit=True, switc
         assert set(result) == {"code", "state"} and result["state"] == [state]
         return result["code"][0]
 
-    def issue(session):
+    def issue(session, subject):
         path, verifier, state = authorisation()
-        return exchange(approve(session, consent_nonce(path, session), state), verifier)
+        return exchange(approve(session, consent_nonce(path, session), state), verifier,
+                        expected_subject=subject)
 
     def introspect(access_token):
         return client.signed_post(inspect, {"token": access_token}, 200)
@@ -550,7 +552,7 @@ def check_workflow_delegation(client, container, *, check_rate_limit=True, switc
         action_path, verifier, state = authorisation(requested_scope=action_scope)
         headers, _ = client.request(action_path, 303)
         login = urllib.parse.urlsplit(headers["Location"])
-        headers, action_session, _ = client.browser_login(
+        headers, action_session, action_actor = client.browser_login(
             login.path + "?" + login.query, "fixture-workflow-action")
         resume = urllib.parse.urlsplit(headers["Location"])
         assert urllib.parse.parse_qs(resume.query) == urllib.parse.parse_qs(
@@ -558,13 +560,17 @@ def check_workflow_delegation(client, container, *, check_rate_limit=True, switc
         action_token = exchange(
             approve(action_session, consent_nonce(resume.path + "?" + resume.query,
                                                   action_session, action=True), state),
-            verifier, expected_scope=action_scope)
+            verifier, expected_scope=action_scope, expected_subject=action_actor)
         action_grant = introspect(action_token)
         assert action_grant["active"] is True and action_grant["scope"] == action_scope
 
-        read_token = issue(action_session)
+        assert action_grant["sub"] == action_actor
+
+        preview_session, preview_actor = client.login("fixture-workflow-action-preview")
+        read_token = issue(preview_session, preview_actor)
         read_grant = introspect(read_token)
         assert read_grant["active"] is True and read_grant["scope"] == scope
+        assert read_grant["sub"] == preview_actor and read_grant["sub"] != action_grant["sub"]
 
         pending_path, pending_verifier, pending_state = authorisation(requested_scope=action_scope)
         pending_code = approve(action_session, consent_nonce(pending_path, action_session, action=True),
@@ -579,7 +585,7 @@ def check_workflow_delegation(client, container, *, check_rate_limit=True, switc
         assert introspect(action_token) == {"active": False}
         assert introspect(read_token) == read_grant
         form_post(client, revoke, 200, {"token": action_token})
-        print("passed: separate action scope, consent, login resume, exchange and flag-off isolation")
+        print("passed: separate action scope, consenting subjects across accounts and flag-off isolation")
 
     invalid_path, _, _ = authorisation("https://example.invalid/access/callback")
     client.request(invalid_path, 400)
@@ -600,7 +606,7 @@ def check_workflow_delegation(client, container, *, check_rate_limit=True, switc
     code = approve(session, nonce, state)
     decide(session, nonce, "allow", 401)
     exchange(code, secrets.token_urlsafe(32), 400)
-    access_token = exchange(code, verifier)
+    access_token = exchange(code, verifier, expected_subject=actor)
     exchange(code, verifier, 400)
 
     path, _, state = authorisation()
@@ -623,7 +629,7 @@ def check_workflow_delegation(client, container, *, check_rate_limit=True, switc
     form_post(client, revoke, 200, payload)
     assert introspect(access_token) == {"active": False}
 
-    access_token = issue(session)
+    access_token = issue(session, actor)
     assert introspect(access_token)["active"] is True
     change_registration = """
         UPDATE access_workflow_delegations d
@@ -638,7 +644,7 @@ def check_workflow_delegation(client, container, *, check_rate_limit=True, switc
     fixture_sql(container, change_registration, actor=actor)
     assert introspect(access_token) == {"active": False}, "revocation did not survive a registration change"
 
-    access_token = issue(session)
+    access_token = issue(session, actor)
     assert introspect(access_token)["active"] is True
     client.request("/auth/logout", 204, "POST", {**session, "Origin": client.origin})
     client.request("/auth/me", 401, headers=session)
@@ -689,9 +695,9 @@ def check_workflow_delegation(client, container, *, check_rate_limit=True, switc
             break
     else:
         raise RuntimeError("exchange missed the live subsecond session window on all attempts")
-    form_post(client, revoke, 200, {"token": exchange(code, verifier)})
+    form_post(client, revoke, 200, {"token": exchange(code, verifier, expected_subject=actor)})
 
-    access_token = issue(other_session)
+    access_token = issue(other_session, actor)
     assert introspect(access_token)["active"] is True
     check_workflow_subsecond_expiry(container, actor, lambda: introspect(access_token))
     expired = fixture_sql(container, """
@@ -705,7 +711,7 @@ def check_workflow_delegation(client, container, *, check_rate_limit=True, switc
     print("passed: workflow login resume, consent, exchange, signed introspection, revocation, logout and expiry")
 
     if check_rate_limit:
-        access_token = issue(other_session)
+        access_token = issue(other_session, actor)
         assert introspect(access_token)["active"] is True
         # Exhaust the shared edge budget last so the remaining fixture has no dependency on it.
         for _ in range(121):
