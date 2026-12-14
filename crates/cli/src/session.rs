@@ -225,7 +225,11 @@ pub fn unlock_id(keychain: &dyn Keychain) -> Result<[u8; 16]> {
     read_session(keychain)?
         .ok_or(Error::Locked)?
         .id
-        .ok_or_else(|| Error::Input("run `sotto unlock` again to enable session approvals".into()))
+        .ok_or_else(|| {
+            Error::Input(
+                "run `sotto lock` followed by `sotto unlock` to enable session approvals".into(),
+            )
+        })
 }
 
 fn read_session(keychain: &dyn Keychain) -> Result<Option<CachedSession>> {
@@ -337,7 +341,14 @@ mod tests {
         let cached = kc.get(KC_SESSION).unwrap().unwrap();
         kc.set(KC_SESSION, &cached[..LEGACY_SESSION_LEN]).unwrap();
         assert!(current_master_key(&kc).unwrap().is_some());
-        assert!(unlock_id(&kc).is_err());
+        let recovery = unlock_id(&kc).unwrap_err().to_string();
+        assert!(
+            recovery.contains("`sotto lock` followed by `sotto unlock`"),
+            "{recovery}"
+        );
+        lock(&kc).unwrap();
+        unlock(&store, &kc, b"pw", TTL).unwrap();
+        assert!(unlock_id(&kc).is_ok());
     }
 
     #[test]
