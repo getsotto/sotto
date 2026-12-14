@@ -1,0 +1,214 @@
+//! Text-only model requests on a private pair of pipes owned by a trusted launcher.
+
+use crate::{
+    agent_approvals::ApprovalStore,
+    broker_grants::Grant,
+    commands::App,
+    config::Config,
+    error::{Error, Result},
+    keychain::Keychain,
+    paths,
+    store::Store,
+};
+use reqwest::{
+    blocking::{Client, Request},
+    header::{HeaderValue, AUTHORIZATION},
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{
+    io::{self, BufRead, Read, Write},
+    time::Duration,
+};
+use zeroize::Zeroizing;
+
+const FRAME: u64 = 65536;
+const RESPONSE: u64 = 1048576;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Prompt {
+    model: String,
+    input: String,
+    max_output_tokens: u32,
+}
+
+struct Broker<'a> {
+    client: Client,
+    approvals: &'a ApprovalStore,
+    project: &'a str,
+    root: &'a str,
+    id: &'a str,
+}
+
+pub fn serve(
+    approvals: &ApprovalStore,
+    config: &Config,
+    root: &str,
+    id: &str,
+    keychain: &dyn Keychain,
+) -> Result<()> {
+    let client = Client::builder()
+        .https_only(true)
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .timeout(Duration::from_secs(90))
+        .build()
+        .map_err(|_| Error::Input("cannot initialise broker transport".into()))?;
+    let broker = Broker {
+        client,
+        approvals,
+        project: &config.project_id,
+        root,
+        id,
+    };
+    frames(io::stdin().lock(), io::stdout().lock(), |line| {
+        broker.handle(
+            line,
+            |grant| {
+                let store = Store::open_read_only(&paths::store_path().ok()?).ok()?;
+                lookup(
+                    &store,
+                    keychain,
+                    config,
+                    &grant.environment,
+                    &grant.credential,
+                )
+            },
+            |request| {
+                let response = broker.client.execute(request).ok()?;
+                if !response.status().is_success() {
+                    return None;
+                }
+                read_response(response)
+            },
+        )
+    })?;
+    Ok(())
+}
+
+fn read_response(reader: impl Read) -> Option<Value> {
+    let mut bytes = Vec::new();
+    reader.take(RESPONSE + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > RESPONSE {
+        return None;
+    }
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn frames(
+    mut input: impl BufRead,
+    mut output: impl Write,
+    mut handle: impl FnMut(&[u8]) -> Value,
+) -> io::Result<()> {
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        let size = input
+            .by_ref()
+            .take(FRAME + 1)
+            .read_until(b'\n', &mut line)? as u64;
+        if size == 0 {
+            return Ok(());
+        }
+        if size > FRAME {
+            writeln!(output, "{}", json!({"error":"invalid_request"}))?;
+            return output.flush();
+        }
+        writeln!(output, "{}", handle(&line))?;
+        output.flush()?;
+    }
+}
+
+impl Broker<'_> {
+    fn handle(
+        &self,
+        line: &[u8],
+        unlock: impl FnOnce(&Grant) -> Option<Zeroizing<Vec<u8>>>,
+        send: impl FnOnce(Request) -> Option<Value>,
+    ) -> Value {
+        match self.dispatch(line, unlock, send) {
+            Ok(text) => json!({"text":text}),
+            Err(code) => json!({"error":code}),
+        }
+    }
+
+    fn dispatch(
+        &self,
+        line: &[u8],
+        unlock: impl FnOnce(&Grant) -> Option<Zeroizing<Vec<u8>>>,
+        send: impl FnOnce(Request) -> Option<Value>,
+    ) -> std::result::Result<String, &'static str> {
+        let p: Prompt = serde_json::from_slice(line).map_err(|_| "invalid_request")?;
+        if p.input.is_empty() || p.input.len() > 16384 {
+            return Err("invalid_request");
+        }
+        let grant = self
+            .approvals
+            .broker_check(
+                self.project,
+                self.root,
+                self.id,
+                &p.model,
+                p.max_output_tokens,
+            )
+            .map_err(|_| "denied")?;
+        if grant.provider != "openai" {
+            return Err("denied");
+        }
+        let key = unlock(&grant).ok_or("unavailable")?;
+        if key.is_empty() || !key.iter().all(u8::is_ascii_graphic) {
+            return Err("unavailable");
+        }
+        let secret = std::str::from_utf8(&key).map_err(|_| "unavailable")?;
+        let bearer = Zeroizing::new(format!("Bearer {secret}"));
+        let mut header = HeaderValue::from_str(&bearer).map_err(|_| "unavailable")?;
+        header.set_sensitive(true);
+        let request = self
+            .client
+            .post("https://api.openai.com/v1/responses")
+            .header(AUTHORIZATION, header)
+            .json(&crate::broker_openai::body(
+                &p.model,
+                &p.input,
+                p.max_output_tokens,
+            ))
+            .build()
+            .map_err(|_| "unavailable")?;
+        // Reserve after preparation. A failed transport might still have incurred a charge.
+        self.approvals
+            .broker_claim(
+                self.project,
+                self.root,
+                self.id,
+                &p.model,
+                p.max_output_tokens,
+            )
+            .map_err(|_| "denied")?;
+        let response = send(request).ok_or("provider_error")?;
+        crate::broker_openai::text(&response)
+            .filter(|text| !text.contains(secret))
+            .ok_or("provider_error")
+    }
+}
+
+fn lookup(
+    store: &Store,
+    keychain: &dyn Keychain,
+    config: &Config,
+    environment: &str,
+    credential: &str,
+) -> Option<Zeroizing<Vec<u8>>> {
+    let mut selected = config.clone();
+    selected.environment = environment.to_owned();
+    let vault = App::new(store, keychain).vault(&selected).ok()?;
+    vault
+        .selected_entries(std::iter::once(credential))
+        .ok()?
+        .pop()
+        .map(|(_, value)| value)
+}
+
+#[cfg(test)]
+mod tests;

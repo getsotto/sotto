@@ -1,0 +1,194 @@
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+use serde_json::{json, Value};
+use tempfile::{tempdir, TempDir};
+
+const PROJECT_ID: &str = "11111111-1111-1111-1111-111111111111";
+
+fn project_fixture() -> (TempDir, PathBuf, PathBuf) {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    fs::create_dir_all(&project).unwrap();
+    write_project_config(&project);
+    (temp, project, data)
+}
+
+fn write_project_config(project: &Path) {
+    fs::write(
+        project.join("sotto.toml"),
+        format!(
+            "project_id = \"{PROJECT_ID}\"\nproject = \"broker fixture\"\nenvironment = \"dev\"\n"
+        ),
+    )
+    .unwrap();
+}
+
+fn broker(project: &Path, data: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .arg("--env")
+        .arg("dev")
+        .args(args)
+        .current_dir(project)
+        .env("SOTTO_DATA_DIR", data)
+        .env("CI", "true")
+        .env_remove("SOTTO_TOKEN")
+        .env_remove("SOTTO_PASSWORD")
+        .env_remove("SOTTO_SECRET_KEY")
+        .output()
+        .unwrap()
+}
+
+fn broker_with_input(project: &Path, data: &Path, args: &[&str], input: &str) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .arg("--env")
+        .arg("dev")
+        .args(args)
+        .current_dir(project)
+        .env("SOTTO_DATA_DIR", data)
+        .env("CI", "true")
+        .env_remove("SOTTO_TOKEN")
+        .env_remove("SOTTO_PASSWORD")
+        .env_remove("SOTTO_SECRET_KEY")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn json_output(output: Output) -> Value {
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn create_grant(project: &Path, data: &Path) -> Value {
+    json_output(broker(project, data, &valid_grant_args()))
+}
+
+fn valid_grant_args() -> Vec<&'static str> {
+    vec![
+        "broker",
+        "grant",
+        "--provider",
+        "openai",
+        "--credential",
+        "OPENAI_API_KEY",
+        "--models",
+        "gpt-4.1-mini",
+        "--ttl",
+        "30m",
+        "--max-requests",
+        "2",
+        "--max-output-tokens",
+        "64",
+        "--total-output-tokens",
+        "100",
+    ]
+}
+
+fn serve(project: &Path, data: &Path, id: &str, model: &str) -> Value {
+    let input = format!(
+        "{}\n",
+        json!({
+            "model": model,
+            "input": "synthetic broker request",
+            "max_output_tokens": 8,
+        })
+    );
+    let output = broker_with_input(project, data, &["broker", "serve", "--grant", id], &input);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn grants_are_project_scoped_persist_revocation_and_serve_without_unlocking() {
+    let (temp, project, data) = project_fixture();
+    let created = create_grant(&project, &data);
+    let id = created["id"].as_str().expect("grant id");
+    assert!(!id.is_empty());
+
+    let listed = json_output(broker(&project, &data, &["broker", "ls"]));
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["id"], id);
+    assert_eq!(listed[0]["provider"], "openai");
+    assert_eq!(listed[0]["credential"], "OPENAI_API_KEY");
+    assert_eq!(listed[0]["models"], json!(["gpt-4.1-mini"]));
+    assert_eq!(listed[0]["requests"], 0);
+    assert_eq!(listed[0]["revoked"], false);
+
+    let other = temp.path().join("other-project");
+    fs::create_dir_all(&other).unwrap();
+    write_project_config(&other);
+    assert_eq!(
+        json_output(broker(&other, &data, &["broker", "ls"])),
+        json!([])
+    );
+
+    assert_eq!(serve(&project, &data, id, "gpt-4.1")["error"], "denied");
+    assert_eq!(
+        serve(&project, &data, id, "gpt-4.1-mini")["error"],
+        "unavailable"
+    );
+
+    let revoked = broker(&project, &data, &["broker", "revoke", id]);
+    assert!(
+        revoked.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&revoked.stderr)
+    );
+    assert_eq!(
+        json_output(broker(&project, &data, &["broker", "ls"]))[0]["revoked"],
+        true
+    );
+    assert_eq!(
+        serve(&project, &data, id, "gpt-4.1-mini")["error"],
+        "denied"
+    );
+
+    assert!(
+        !data.join("store.db").exists(),
+        "grant management and locked serving must not initialise a vault"
+    );
+}
+
+#[test]
+fn grants_reject_invalid_limits_without_persisting() {
+    let (_temp, project, data) = project_fixture();
+    for (field, invalid) in [
+        ("--ttl", "0s"),
+        ("--max-requests", "0"),
+        ("--max-output-tokens", "0"),
+        ("--total-output-tokens", "0"),
+    ] {
+        let mut args = valid_grant_args();
+        let field_index = args.iter().position(|argument| *argument == field).unwrap();
+        args[field_index + 1] = invalid;
+        let output = broker(&project, &data, &args);
+        assert!(!output.status.success(), "accepted invalid {field}");
+        assert!(output.stdout.is_empty());
+    }
+    assert_eq!(
+        json_output(broker(&project, &data, &["broker", "ls"])),
+        json!([])
+    );
+}

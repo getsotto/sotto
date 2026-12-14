@@ -36,6 +36,7 @@ use sotto_cli::vault::Vault;
 
 mod agent_session_cli;
 mod agent_setup;
+mod broker_cli;
 
 /// How long an unlocked session lasts before the master password is needed again.
 const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60);
@@ -205,6 +206,11 @@ changes."#)]
     Task {
         #[command(subcommand)]
         command: TaskCommand,
+    },
+    /// Grant and serve bounded model requests over a private stdio channel.
+    Broker {
+        #[command(subcommand)]
+        command: broker_cli::BrokerCommand,
     },
     /// Manage local execution limits for approved tasks in this checkout.
     Session {
@@ -690,6 +696,10 @@ fn run() -> Result<()> {
         return print_data_dir(&sotto_cli::paths::data_dir()?);
     }
 
+    if let Some(Command::Broker { command }) = &cli.command {
+        return broker_cli::run(command, cli.env.as_deref());
+    }
+
     if let Some(Command::Session { command }) = &cli.command {
         return agent_session_cli::run(command, cli.env.as_deref());
     }
@@ -1075,6 +1085,7 @@ fn run() -> Result<()> {
                 })?,
             ),
         },
+        Command::Broker { .. } => unreachable!("broker runs before store init"),
         Command::Session { .. } => unreachable!("sessions run before store init"),
         Command::Agent { .. } => unreachable!("agent setup runs before store init"),
         Command::Mcp { .. } => Err(Error::Input(
