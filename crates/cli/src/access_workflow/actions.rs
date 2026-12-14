@@ -9,9 +9,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sotto_cli::error::{Error, Result};
 use sotto_cli::prompts;
-use sotto_cli::remote::workflow_auth::WorkflowIssuer;
+use sotto_cli::remote::workflow_auth::WorkflowActionPreview;
 use uuid::Uuid;
-use zeroize::Zeroizing;
 
 use super::{
     client_builder, cursor, endpoint, identifier, list_url, read, terminal, Environment, History,
@@ -245,21 +244,19 @@ fn after_confirmation<T>(
 pub(super) fn run(
     action: &Action,
     http: &Client,
-    issuer: &WorkflowIssuer,
+    origin: &Url,
     org: &str,
     browser: &Url,
-    read_token: Zeroizing<String>,
+    preview: WorkflowActionPreview<'_>,
     structured: bool,
 ) -> Result<()> {
-    let origin = issuer.access_origin();
     let snapshot = action.inspect(&ReadContext {
         http,
         origin,
         browser,
         org,
-        token: &read_token,
+        token: preview.token(),
     })?;
-    drop(read_token);
     snapshot.show(org, action);
     let text = if let Some(label) = action.optional_text() {
         let Some(value) = optional_text(label)? else {
@@ -280,7 +277,7 @@ pub(super) fn run(
             .retry(reqwest::retry::never())
             .build()
             .map_err(|_| Error::Network("could not create the Access action client".into()))?;
-        let token = issuer.authorize_action()?;
+        let token = preview.authorize_action()?;
         let (url, body) = if let Some((id, state)) = &snapshot.request {
             (
                 endpoint(origin, &format!("/api/workflow/v1/requests/{id}/actions")),

@@ -331,9 +331,9 @@ async fn exchange(
     // Take the clock reading after the row lock. Leave the code unchanged if either
     // deadline passed or the session cannot provide a full advertised second of authority.
     let token = secret();
-    let expiry = sqlx::query_scalar::<_, i64>(
+    let grant = sqlx::query_as::<_, (String, i64)>(
         "WITH eligible AS (
-            SELECT d.secret_hash, date_trunc('second', LEAST(
+            SELECT d.secret_hash, s.user_id, date_trunc('second', LEAST(
                 s.expires_at, statement_timestamp() + $2::integer * interval '1 second'
             )) AS deadline
             FROM access_workflow_delegations d JOIN sessions s ON s.token_hash = d.session_hash
@@ -343,14 +343,14 @@ async fn exchange(
               callback = NULL, challenge = NULL, expires_at = e.deadline
          FROM eligible e WHERE d.secret_hash = e.secret_hash
            AND e.deadline >= statement_timestamp() + interval '1 second'
-         RETURNING floor(extract(epoch FROM d.expires_at - statement_timestamp()))::bigint",
+         RETURNING e.user_id, floor(extract(epoch FROM d.expires_at - statement_timestamp()))::bigint",
     )
     .bind(hash_token(&token))
     .bind(TOKEN_SECONDS)
     .bind(code_hash)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some(expires_in) = expiry else {
+    let Some((subject, expires_in)) = grant else {
         return Ok(invalid_grant());
     };
     tx.commit().await?;
@@ -358,7 +358,7 @@ async fn exchange(
         StatusCode::OK,
         json!({
             "access_token": token, "token_type": "Bearer", "scope": scope, "expires_in": expires_in,
-            "access_origin": issuer.callback.origin().ascii_serialization()
+            "access_origin": issuer.callback.origin().ascii_serialization(), "sub": subject
         }),
     ))
 }
