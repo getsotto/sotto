@@ -340,3 +340,68 @@ async fn mcp_list_tasks_accepts_v2_and_omits_permissions() {
     assert!(!tasks.to_string().contains("SYNTHETIC_KEY"));
     assert!(!tasks.to_string().contains("inherit_environment"));
 }
+
+#[tokio::test]
+async fn mcp_always_ask_run_task_returns_approval_required_without_prompting() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    write_project(&project);
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        r#"version = 2
+
+[[task]]
+name = "test"
+description = "Review the fixture task"
+executable = "cargo"
+args = ["--version"]
+environments = ["dev"]
+
+[task.permissions]
+secrets = []
+approval = "always-ask"
+"#,
+    )
+    .unwrap();
+
+    let [initialise, initialised] = initialise_requests();
+    let input = [
+        initialise,
+        initialised,
+        request(
+            2,
+            "tools/call",
+            json!({
+                "name": "run_task",
+                "arguments": {"task": "test", "environment": "dev", "include_reason": true},
+            }),
+        ),
+        String::new(),
+    ]
+    .join("\n");
+    let output = run_stdio_mcp(&project, &data, &input).await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(!stderr.contains("Review this task"), "{stderr}");
+    assert!(!stderr.contains("Run this task now?"), "{stderr}");
+    let responses: Vec<Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let response = responses
+        .iter()
+        .find(|response| response["id"] == 2)
+        .unwrap();
+    let result = &response["result"];
+    assert_eq!(result["isError"], true, "{response}");
+    let payload = &result["structuredContent"];
+    assert_eq!(payload["task"], "test");
+    assert_eq!(payload["environment"], "dev");
+    assert_eq!(payload["status"], "error");
+    assert_eq!(payload["reason"], "approval_required");
+    assert_eq!(payload.get("exit_code"), Some(&Value::Null));
+    let summary = payload["summary"].as_str().unwrap();
+    assert!(summary.contains("confirmation on each run"), "{summary}");
+}

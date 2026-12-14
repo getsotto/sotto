@@ -76,12 +76,20 @@ msgid "Approve and run from the CLI"
 msgstr "Approuver et exécuter une tâche en ligne de commande"
 
 #: src/AGENT-WORKFLOWS.md
+msgid "In version 2, set `approval` in `[task.permissions]`. The default `persistent` keeps the version 1 behaviour. With `once`, checks and failed secret preparation leave the approval intact. A single run claims it before launch, even if the child fails to start. With `session`, unlock before approving. Locking the vault or letting the session expire ends the session and invalidates its approvals. Running `sotto unlock` again during a valid session leaves its expiry and approvals unchanged. If you have a legacy session, run `sotto lock` and then `sotto unlock` before approving. Stored records can remain visible after expiry."
+msgstr "Dans la version 2, définissez `approval` dans `[task.permissions]`. La valeur par défaut `persistent` conserve le comportement de la version 1. Avec `once`, les vérifications et les échecs de préparation des secrets préservent l’approbation. Une seule exécution la consomme avant le lancement, même si le processus ne démarre pas. Avec `session`, déverrouillez le coffre avant d’approuver. Le verrouillage du coffre ou l’expiration de la session met fin à celle-ci et invalide ses approbations. Relancer `sotto unlock` pendant une session valide ne modifie ni son échéance ni ses approbations. Si votre session utilise l’ancien format, exécutez `sotto lock` puis `sotto unlock` avant d’approuver. Les entrées expirées peuvent rester visibles."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "With `always-ask`, run the task in an interactive terminal using `sotto task run` without `--json`. Review the command each time. This mode stores no approval and blocks MCP and non-interactive runs. The following approval example applies to the other modes."
+msgstr "Avec `always-ask`, exécutez la tâche dans un terminal interactif avec `sotto task run` sans `--json`. Vérifiez la commande à chaque fois. Ce mode ne conserve aucune approbation et bloque MCP et les exécutions non interactives. L’exemple suivant concerne les autres modes."
+
+#: src/AGENT-WORKFLOWS.md
 msgid "Approval is a local, interactive action. Sotto displays the project identity, resolved executable, each argument, working directory, environment and timeout, then asks for confirmation. Read that display and the trust warning before accepting:"
 msgstr "L’approbation se fait localement, dans un terminal interactif. Sotto affiche l’identité du projet, le chemin de l’exécutable, chaque argument, le répertoire de travail, l’environnement et la durée maximale d’exécution, puis vous demande confirmation. Vérifiez ces informations et lisez l’avertissement de sécurité avant d’accepter."
 
 #: src/AGENT-WORKFLOWS.md
-msgid "Unlock Sotto in a separate terminal, then run the named task:"
-msgstr "Déverrouillez Sotto dans un autre terminal, puis exécutez la tâche en indiquant son nom."
+msgid "Run the named task in the same unlock session. If the session has ended, unlock again and renew any session approval before running."
+msgstr "Exécutez la tâche dans la même session. Si elle a pris fin, déverrouillez à nouveau le coffre et renouvelez toute approbation de session avant de lancer la tâche."
 
 #: src/AGENT-WORKFLOWS.md
 msgid "The selected environment must be listed by the task. The CLI prints a generated status and summary; it does not forward the child process output. A non-zero exit, timeout, cancellation, or launch failure is reported as a task failure."
@@ -168,8 +176,8 @@ msgid "`list_tasks` returns declared task names, descriptions and allowed enviro
 msgstr "`list_tasks` renvoie les noms des tâches déclarées, leur description et leurs environnements autorisés. Cet outil ne révèle ni l’état des approbations, ni les noms ou les valeurs des secrets."
 
 #: src/AGENT-WORKFLOWS.md
-msgid "`run_task` accepts a declared `task` and an allowed `environment`. It accepts no command, arguments or secret values. A successful response contains `task`, `environment`, `status`, `exit_code` and a Sotto-generated `summary`; child output is discarded. If the tool schema lists the optional boolean `include_reason`, pass `true` to receive a stable `reason` code with `status: \"error\"`. For example, `approval_required` and `environment_not_allowed` distinguish a missing approval from a disallowed environment. Omitting the option preserves the default result fields."
-msgstr "`run_task` accepte une tâche déclarée (`task`) et un environnement autorisé (`environment`). Il n’accepte ni commande, ni arguments, ni valeurs secrètes. En cas de succès, la réponse contient les champs `task`, `environment`, `status`, `exit_code` et un résumé produit par Sotto dans le champ `summary`. La sortie du processus enfant est ignorée. Si le schéma propose le booléen facultatif `include_reason`, passez `true` pour recevoir un code stable dans `reason` en cas de `status: \"error\"`. Vous pouvez ainsi distinguer une approbation manquante (`approval_required`) d’un environnement interdit (`environment_not_allowed`). Sans cette option, les champs de réponse restent inchangés."
+msgid "`run_task` accepts a declared `task` and an allowed `environment`. It accepts no command, arguments or secret values. A successful response contains `task`, `environment`, `status`, `exit_code` and a Sotto-generated `summary`; child output is discarded. If the tool schema lists the optional boolean `include_reason`, pass `true` to receive a stable `reason` code with `status: \"error\"`. For example, `approval_required` means the task needs local approval or interactive confirmation. `environment_not_allowed` means the task declaration disallows that environment. Omitting the option preserves the default result fields."
+msgstr "`run_task` accepte une tâche déclarée (`task`) et un environnement autorisé (`environment`). Il n’accepte ni commande, ni arguments, ni valeurs secrètes. En cas de succès, la réponse contient les champs `task`, `environment`, `status`, `exit_code` et un résumé produit par Sotto dans le champ `summary`. La sortie du processus enfant est ignorée. Si le schéma propose le booléen facultatif `include_reason`, passez `true` pour recevoir un code stable dans `reason` en cas de `status: \"error\"`. Par exemple, `approval_required` indique que la tâche nécessite une approbation locale ou une confirmation interactive. `environment_not_allowed` indique que la déclaration de la tâche n’autorise pas cet environnement. Sans cette option, les champs de réponse restent inchangés."
 
 #: src/AGENT-WORKFLOWS.md
 msgid "The server uses stdin and stdout for MCP protocol messages. Do not wrap it in a launcher that writes ordinary output to stdout. Press Ctrl+C or stop the host to shut it down; active tasks are cancelled and Sotto waits for them to stop before exiting."
@@ -196,8 +204,8 @@ msgid "**Environment not allowed:** add the environment to that task's `environm
 msgstr "**Environnement non autorisé.** Ajoutez l’environnement à la liste `environments` de la tâche, vérifiez la modification et approuvez à nouveau la tâche pour cet environnement."
 
 #: src/AGENT-WORKFLOWS.md
-msgid "**No current approval:** inspect the displayed command and run `sotto task approve <name> --env <environment>` in an interactive terminal. Changes to the declaration or resolved executable require another approval."
-msgstr "**Aucune approbation en cours de validité.** Vérifiez la commande affichée et exécutez `sotto task approve <name> --env <environment>` dans un terminal interactif. Si la déclaration ou le chemin de l’exécutable change, une nouvelle approbation est nécessaire."
+msgid "**No current approval:** for `always-ask`, use `sotto task run` without `--json` in an interactive terminal. For other modes, inspect the displayed command and run `sotto task approve <name> --env <environment>` in an interactive terminal. Changes to the declaration or resolved executable require another approval."
+msgstr "**Aucune approbation en cours de validité.** En mode `always-ask`, utilisez `sotto task run` sans `--json` dans un terminal interactif. Pour les autres modes, vérifiez la commande affichée et exécutez `sotto task approve <name> --env <environment>` dans un terminal interactif. Si la déclaration ou le chemin de l’exécutable change, une nouvelle approbation est nécessaire."
 
 #: src/AGENT-WORKFLOWS.md
 msgid "**Vault locked or session expired:** run `sotto unlock` in a separate terminal and retry. MCP cannot prompt for the password on its protocol stream."

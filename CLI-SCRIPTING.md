@@ -104,8 +104,7 @@ task name. Each item contains `name`, `description` and `environments`. Discover
 works without opening the vault or approval store.
 
 Run `sotto task check <task> --env <environment> --json` to check the declaration,
-executable and current local approval before attempting execution. It does not open
-the vault or inspect unlock state. A `ready` result means the approval checks passed.
+executable and current local approval before attempting execution. It never opens the vault or consumes an approval. Only `session` approvals require reading the current unlock identifier. A `ready` result means the approval checks passed.
 Execution rechecks them and can still fail if the vault is locked or the project
 changes.
 
@@ -115,9 +114,12 @@ Both commands emit an object with `task`, `environment`, `status`, `reason` and
 before a JSON result is available. The child exit code, when available, appears in
 `exit_code`. Child output is discarded.
 
-Use `reason` for automated decisions. For example, `approval_required` needs local
-approval, `environment_not_allowed` means the task declaration disallows that
-environment, and `locked` means the developer needs to unlock the vault separately.
+Use `reason` for automated decisions. For `approval_required`, check the task's
+approval mode. An `always-ask` task requires `sotto task run <task> --env <environment>`
+in a local interactive terminal without `--json`. `sotto task approve` refuses
+`always-ask` tasks. Other modes require a current local approval.
+`environment_not_allowed` means the task declaration disallows that environment,
+and `locked` means the developer needs to unlock the vault separately.
 
 Through MCP, pass the optional boolean `include_reason: true` to `run_task` to
 receive a `reason` field on a result whose status is `error`. Existing callers
