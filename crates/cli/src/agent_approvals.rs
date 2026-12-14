@@ -99,7 +99,30 @@ pub struct ApprovalStore {
     agent_session: Option<String>,
 }
 
+pub(crate) struct BusyTimeoutGuard<'a> {
+    connection: &'a Connection,
+    previous: Duration,
+}
+
+impl Drop for BusyTimeoutGuard<'_> {
+    fn drop(&mut self) {
+        let _ = self.connection.busy_timeout(self.previous);
+    }
+}
+
 impl ApprovalStore {
+    /// Preserve the caller's lock policy, including MCP's zero timeout, on every exit.
+    pub(crate) fn temporary_fail_fast(&self) -> Result<BusyTimeoutGuard<'_>> {
+        let millis: u32 = self
+            .connection
+            .query_row("PRAGMA busy_timeout", [], |row| row.get(0))?;
+        self.fail_fast()?;
+        Ok(BusyTimeoutGuard {
+            connection: &self.connection,
+            previous: Duration::from_millis(millis.into()),
+        })
+    }
+
     pub fn open(data_dir: &Path) -> Result<Self> {
         let directory = private_directory(data_dir, DIRECTORY)?;
         let path = directory.join(DATABASE);
