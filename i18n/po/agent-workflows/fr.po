@@ -52,6 +52,14 @@ msgid "The file is TOML with `version = 1` and one or more `[[task]]` entries. E
 msgstr "Le fichier utilise le format TOML et contient `version = 1` ainsi qu’une ou plusieurs entrées `[[task]]`. Chaque tâche possède un nom unique en minuscules, une description, un exécutable fixe, une liste ordonnée d’arguments (`args`) et au moins un environnement autorisé (`environments`). Le champ facultatif `working_directory` accepte un chemin absolu ou relatif à la racine du projet Sotto. Par défaut, la tâche s’exécute à la racine du projet. Le champ facultatif `timeout_seconds` accepte une valeur comprise entre 1 et 3600. Si vous l’omettez, la tâche peut durer jusqu’à 600 secondes. La validation rejette les champs inconnus et les déclarations incorrectes. Veillez à ce que les commandes et les arguments soient visibles lors de la revue de code. Ne placez aucun secret dans ce fichier."
 
 #: src/AGENT-WORKFLOWS.md
+msgid "Version 1 passes all secrets and inherits the parent environment. To limit access, change the file to `version = 2` and add a `[task.permissions]` table to each task. Use actual secret names, never values. These names are visible in the checkout. Use `secrets = []` for no secrets. Missing or unusable selections block execution. The vault must still be unlocked."
+msgstr "La version 1 transmet tous les secrets et hérite de l’environnement du processus parent. Pour limiter l’accès, utilisez `version = 2` et ajoutez une table `[task.permissions]` à chaque tâche. Indiquez les noms réels des secrets, jamais leurs valeurs. Ces noms sont visibles dans le dépôt. Utilisez `secrets = []` pour ne transmettre aucun secret. Les secrets manquants ou inutilisables bloquent l’exécution. Le coffre doit rester déverrouillé."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Version 2 clears inherited variables by default. Check that the program can run without your usual `PATH` and home directory settings. Set `inherit_environment = true` only if you trust the task with other parent variables, which may contain credentials. Sotto removes its own credential variables in both versions. Review and approve again after changing permissions."
+msgstr "La version 2 efface par défaut les variables héritées. Vérifiez le fonctionnement sans vos paramètres habituels de `PATH` et de répertoire personnel. Utilisez `inherit_environment = true` uniquement si la tâche peut recevoir les autres variables du parent, qui peuvent contenir des identifiants. Sotto retire ses propres variables d’authentification dans les deux versions. Vérifiez et approuvez à nouveau après toute modification des autorisations."
+
+#: src/AGENT-WORKFLOWS.md
 msgid "Validate the declaration before approving it:"
 msgstr "Validez la déclaration avant de l’approuver."
 

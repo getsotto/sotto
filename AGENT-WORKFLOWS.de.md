@@ -30,6 +30,16 @@ timeout_seconds = 600
 
 Die Datei verwendet TOML und enthält `version = 1` sowie mindestens einen Eintrag vom Typ `[[task]]`. Jede Aufgabe hat einen eindeutigen Namen in Kleinbuchstaben, eine Beschreibung, eine festgelegte ausführbare Datei, eine geordnete Liste von Argumenten (`args`) und mindestens eine zulässige Umgebung (`environments`). Im optionalen Feld `working_directory` kannst du einen absoluten Pfad oder einen Pfad relativ zum Projektstamm angeben. Ohne diese Angabe ist der Projektstamm das Arbeitsverzeichnis. Für das optionale Feld `timeout_seconds` sind Werte zwischen 1 und 3600 zulässig. Lässt du es weg, darf die Aufgabe bis zu 600 Sekunden laufen. Die Validierung weist unbekannte Felder und ungültige Deklarationen zurück. Gib Befehle und Argumente so an, dass sie bei der Codeprüfung sichtbar sind. Trage keine Secrets in die Datei ein.
 
+Version 1 übergibt alle Secrets und erbt die Umgebung des Elternprozesses. Setze `version = 2` und füge jeder Aufgabe eine Tabelle `[task.permissions]` hinzu, um den Zugriff zu begrenzen. Verwende nur die tatsächlichen Namen der Secrets, nie ihre Werte. Die Namen sind im Checkout sichtbar. Mit `secrets = []` erhält die Aufgabe keine Secrets. Fehlende oder unbrauchbare Einträge verhindern die Ausführung. Der Tresor muss entsperrt sein.
+
+```toml
+[task.permissions]
+secrets = ["TEST_DATABASE_URL"]
+inherit_environment = false
+```
+
+Version 2 entfernt standardmässig geerbte Variablen. Prüfe, ob das Programm ohne deine Einstellungen für `PATH` und das Benutzerverzeichnis läuft. Setze `inherit_environment = true` nur, wenn du der Aufgabe weitere Umgebungsvariablen anvertrauen kannst. Sie können Zugangsdaten enthalten. Sotto entfernt in beiden Versionen seine eigenen Zugangsdaten aus der Umgebung. Prüfe und genehmige jede Änderung der Berechtigungen erneut.
+
 Prüfe die Deklaration, bevor du die Aufgabe freigibst.
 
 ```sh
