@@ -75,6 +75,9 @@ pub fn list(
     environment: Option<&str>,
     limit: usize,
 ) -> Result<Vec<HistoryEntry>> {
+    if !data_dir.try_exists()? {
+        return Ok(Vec::new());
+    }
     let connection = open(data_dir)?;
     let mut statement = connection.prepare(
         "SELECT id, finished_at_ms, task_name, environment, status, exit_code, duration_ms
@@ -111,7 +114,26 @@ pub fn list(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+#[cfg(any(test, windows))]
+fn profile_history(profile: &Path, data: &Path) -> Result<std::path::PathBuf> {
+    use sha2::{Digest, Sha256};
+    // A custom store may be shared. Keep Windows history in the local user
+    // profile and partition it by the canonical store path.
+    let key = crate::agent_approvals::project_root_key(&data.canonicalize()?);
+    let partition = format!("{:x}", Sha256::digest(key.as_bytes()));
+    Ok(profile.join("sotto").join("history-stores").join(partition))
+}
+
 fn open(data_dir: &Path) -> Result<Connection> {
+    #[cfg(windows)]
+    let profile = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .ok_or_else(|| Error::Io("local user profile unavailable".into()))?;
+    #[cfg(windows)]
+    let partition = profile_history(&profile, data_dir)?;
+    #[cfg(windows)]
+    let data_dir = partition.as_path();
     let path = private_directory(data_dir, DIRECTORY)?.join(DATABASE);
     ensure_database_file(&path)?;
     verify_private_file(&path)?;
@@ -147,6 +169,16 @@ mod tests {
             status: TaskRunStatus::Completed,
             exit_code: Some(0),
         }
+    }
+
+    #[test]
+    fn profile_history_separates_store_overrides() {
+        let profile = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let path = profile_history(profile.path(), data.path()).unwrap();
+        assert!(path.starts_with(profile.path()));
+        assert_ne!(path, profile_history(profile.path(), other.path()).unwrap());
     }
 
     #[test]

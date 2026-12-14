@@ -74,6 +74,10 @@ in milliseconds, duration, task, environment, status and exit code. The local da
 directory retains up to 1,000 outcomes across projects. Both CLI and MCP runs
 contribute. History excludes child output, arguments and secret values.
 
+On Windows, history uses the local user profile under `LOCALAPPDATA`, partitioned
+by the canonical store path. It relies on the profile’s access controls. Removing
+a custom store does not remove its profile history.
+
 History is best effort. A preflight check, a denied request, an interrupted runner
 or a failed history write can leave no record. Never infer that a missing run is
 safe to repeat.
