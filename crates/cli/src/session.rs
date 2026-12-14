@@ -15,6 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sotto_core::vault as core_vault;
 use sotto_core::{aead, format, kdf, random, wrap};
+use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::error::{Error, Result};
@@ -29,10 +30,12 @@ const RECOVERY_KEY_BYTES: usize = 32;
 const RECOVERY_AAD: &[u8] = b"sotto/v1/recovery";
 /// Keychain entry holding the persistent secret key.
 const KC_SECRET_KEY: &str = "secret-key";
-/// Keychain entry holding the cached session (master key + expiry).
+/// Keychain entry holding the cached session (master key, expiry and unlock identifier).
 const KC_SESSION: &str = "session";
 /// Session layout: 32-byte master key followed by an 8-byte little-endian expiry (unix ms).
-const SESSION_LEN: usize = 32 + 8;
+const LEGACY_SESSION_LEN: usize = 32 + 8;
+// Bind session approvals to a fresh unlock, even for equal expiry timestamps.
+const SESSION_LEN: usize = LEGACY_SESSION_LEN + 16;
 /// Marker sealed under the master key at init and checked at unlock.
 const VERIFIER_PLAINTEXT: &[u8] = b"sotto-verifier-v1";
 const VERIFIER_AAD: &[u8] = b"sotto/v1/verifier";
@@ -79,6 +82,8 @@ pub fn reinit(
     password: &[u8],
     ttl: Duration,
 ) -> Result<EmergencyKit> {
+    // Acquire the guard before changing either the identity or its keychain material.
+    let _guard = keychain.session_guard(true)?;
     let mut secret_key = random::bytes::<SECRET_KEY_BYTES>();
     let salt: [u8; kdf::SALT_LEN] = random::bytes();
     let master_key = derive(password, &secret_key, &salt)?;
@@ -113,7 +118,7 @@ pub fn reinit(
         let _ = keychain.delete(KC_SECRET_KEY);
         return Err(e);
     }
-    cache_session(keychain, &master_key, ttl)?;
+    write_session(keychain, &master_key, ttl)?;
 
     let kit = EmergencyKit {
         secret_key: format::encode_key("SK", 1, &secret_key),
@@ -149,6 +154,7 @@ pub fn restore(
         .map_err(|_| Error::Crypto)?;
 
     let enc_verifier = aead::seal(master_key.as_bytes(), VERIFIER_PLAINTEXT, VERIFIER_AAD);
+    let _guard = keychain.session_guard(true)?;
     keychain.set(KC_SECRET_KEY, secret_key)?;
     if let Err(e) = store.put_identity_with_keys(
         &Identity {
@@ -160,11 +166,24 @@ pub fn restore(
         let _ = keychain.delete(KC_SECRET_KEY);
         return Err(e);
     }
-    cache_session(keychain, &master_key, ttl)
+    write_session(keychain, &master_key, ttl)
 }
 
 /// Remove the local credentials after a restore whose resource import failed.
-pub fn rollback_restore(store: &Store, keychain: &dyn Keychain) -> Result<()> {
+pub(crate) fn rollback_restore(
+    store: &Store,
+    keychain: &dyn Keychain,
+    restored_salt: &[u8],
+) -> Result<()> {
+    // Keep the ownership check and all cleanup together. A retried initialisation
+    // must not lose its session after the failed import releases the identity.
+    let _guard = keychain.session_guard(true)?;
+    if !store
+        .get_identity()?
+        .is_some_and(|identity| identity.kdf_salt == restored_salt)
+    {
+        return Ok(());
+    }
     let store_result = store.clear_identity();
     let _ = keychain.delete(KC_SECRET_KEY);
     let _ = keychain.delete(KC_SESSION);
@@ -192,11 +211,20 @@ pub fn unlock(
     // The verifier is the unlock check: a wrong password yields an authentication failure.
     aead::open(master_key.as_bytes(), &identity.enc_verifier, VERIFIER_AAD)
         .map_err(|_| Error::Crypto)?;
-    cache_session(keychain, &master_key, ttl)
+    // Another unlock may have completed while this caller was prompting or deriving.
+    let _guard = keychain.session_guard(true)?;
+    if let Some(active) = read_session(keychain, false)? {
+        if bool::from(active.key.as_bytes().ct_eq(master_key.as_bytes())) {
+            return Ok(());
+        }
+    }
+    write_session(keychain, &master_key, ttl)
 }
 
 /// Clear the cached session (lock the store).
 pub fn lock(keychain: &dyn Keychain) -> Result<()> {
+    // Revocation must still clear the keychain if the coordination file is unavailable.
+    let _guard = keychain.session_guard(false).ok();
     keychain.delete(KC_SESSION)
 }
 
@@ -210,26 +238,57 @@ pub fn account_keypair(store: &Store, master: &MasterKey) -> Result<wrap::Keypai
 /// Return the cached master key if the session is still valid, else `None` (locked or expired).
 /// A malformed or expired entry is purged.
 pub fn current_master_key(keychain: &dyn Keychain) -> Result<Option<MasterKey>> {
+    Ok(read_session(keychain, true)?.map(|session| session.key))
+}
+
+struct CachedSession {
+    key: MasterKey,
+    id: Option<[u8; 16]>,
+}
+
+/// A legacy session can open a vault but needs a fresh unlock for session approvals.
+pub fn unlock_id(keychain: &dyn Keychain) -> Result<[u8; 16]> {
+    // A check must never delete a newer unlock written after the read.
+    read_session(keychain, false)?
+        .ok_or(Error::Locked)?
+        .id
+        .ok_or_else(|| {
+            Error::Input(
+                "run `sotto lock` followed by `sotto unlock` to enable session approvals".into(),
+            )
+        })
+}
+
+fn read_session(keychain: &dyn Keychain, purge_invalid: bool) -> Result<Option<CachedSession>> {
     let Some(mut buf) = keychain.get(KC_SESSION)? else {
         return Ok(None);
     };
-    if buf.len() != SESSION_LEN {
+    let valid = matches!(buf.len(), LEGACY_SESSION_LEN | SESSION_LEN)
+        && now_ms() < i64::from_le_bytes(buf[32..LEGACY_SESSION_LEN].try_into().expect("8 bytes"));
+    if !valid {
         buf.zeroize();
-        keychain.delete(KC_SESSION)?;
-        return Ok(None);
-    }
-
-    let expiry = i64::from_le_bytes(buf[32..SESSION_LEN].try_into().expect("8 bytes"));
-    if now_ms() >= expiry {
-        buf.zeroize();
-        keychain.delete(KC_SESSION)?;
+        if purge_invalid {
+            // Recheck under the same lock as writers before deleting the shared slot.
+            let Ok(_guard) = keychain.session_guard(false) else {
+                // A writer may be replacing the slot. Leave cleanup for a later read.
+                return Ok(None);
+            };
+            if let Some(successor) = read_session(keychain, false)? {
+                return Ok(Some(successor));
+            }
+            keychain.delete(KC_SESSION)?;
+        }
         return Ok(None);
     }
 
     let mut key = [0u8; 32];
     key.copy_from_slice(&buf[..32]);
+    let id = buf[LEGACY_SESSION_LEN..].try_into().ok();
     buf.zeroize();
-    Ok(Some(MasterKey(key)))
+    Ok(Some(CachedSession {
+        key: MasterKey(key),
+        id,
+    }))
 }
 
 fn derive(password: &[u8], secret_key: &[u8], salt: &[u8; kdf::SALT_LEN]) -> Result<MasterKey> {
@@ -239,7 +298,7 @@ fn derive(password: &[u8], secret_key: &[u8], salt: &[u8; kdf::SALT_LEN]) -> Res
     Ok(master_key)
 }
 
-fn cache_session(keychain: &dyn Keychain, master_key: &MasterKey, ttl: Duration) -> Result<()> {
+fn write_session(keychain: &dyn Keychain, master_key: &MasterKey, ttl: Duration) -> Result<()> {
     // Clamp rather than `as i64`: a huge TTL would otherwise wrap to a negative offset and make
     // the session read as already-expired.
     let ttl_ms = i64::try_from(ttl.as_millis()).unwrap_or(i64::MAX);
@@ -247,6 +306,7 @@ fn cache_session(keychain: &dyn Keychain, master_key: &MasterKey, ttl: Duration)
     let mut buf = Vec::with_capacity(SESSION_LEN);
     buf.extend_from_slice(master_key.as_bytes());
     buf.extend_from_slice(&expiry.to_le_bytes());
+    buf.extend_from_slice(&random::bytes::<16>());
     let result = keychain.set(KC_SESSION, &buf);
     buf.zeroize();
     result
@@ -298,6 +358,29 @@ mod tests {
             .unwrap();
         let recovered = wrap::unwrap_key(&recovery_key, &keys.recovery_blob, RECOVERY_AAD).unwrap();
         assert_eq!(&recovered, master.as_bytes());
+    }
+
+    #[test]
+    fn approval_ids_change_per_unlock_and_legacy_sessions_still_open() {
+        let (store, kc) = setup();
+        init(&store, &kc, b"pw", TTL).unwrap();
+        let id = unlock_id(&kc).unwrap();
+        assert_eq!(id, unlock_id(&kc).unwrap());
+        lock(&kc).unwrap();
+        assert!(matches!(unlock_id(&kc), Err(Error::Locked)));
+        unlock(&store, &kc, b"pw", TTL).unwrap();
+        assert_ne!(unlock_id(&kc).unwrap(), id);
+        let cached = kc.get(KC_SESSION).unwrap().unwrap();
+        kc.set(KC_SESSION, &cached[..LEGACY_SESSION_LEN]).unwrap();
+        assert!(current_master_key(&kc).unwrap().is_some());
+        let recovery = unlock_id(&kc).unwrap_err().to_string();
+        assert!(
+            recovery.contains("`sotto lock` followed by `sotto unlock`"),
+            "{recovery}"
+        );
+        lock(&kc).unwrap();
+        unlock(&store, &kc, b"pw", TTL).unwrap();
+        assert!(unlock_id(&kc).is_ok());
     }
 
     #[test]
@@ -385,6 +468,122 @@ mod tests {
             unlock(&store, &kc, b"pw", TTL),
             Err(Error::NoIdentity)
         ));
+    }
+
+    #[test]
+    fn checking_an_expired_approval_never_deletes_the_shared_slot() {
+        let kc = MemoryKeychain::default();
+        kc.set(KC_SESSION, &[0; SESSION_LEN]).unwrap();
+        assert!(matches!(unlock_id(&kc), Err(Error::Locked)));
+        assert!(kc.get(KC_SESSION).unwrap().is_some());
+    }
+
+    struct GuardUnavailable(MemoryKeychain);
+
+    impl Keychain for GuardUnavailable {
+        fn session_guard(&self, _wait: bool) -> Result<Option<std::fs::File>> {
+            Err(Error::Io("session directory unavailable".into()))
+        }
+        fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
+            self.0.get(key)
+        }
+        fn set(&self, key: &str, value: &[u8]) -> Result<()> {
+            self.0.set(key, value)
+        }
+        fn delete(&self, key: &str) -> Result<()> {
+            self.0.delete(key)
+        }
+    }
+
+    #[test]
+    fn failed_restore_cleanup_preserves_a_replacement_identity() {
+        let (store, kc) = setup();
+        init(&store, &kc, b"pw", TTL).unwrap();
+        let salt = store.get_identity().unwrap().unwrap().kdf_salt;
+        reinit(&store, &kc, b"new", TTL).unwrap();
+        let replacement = unlock_id(&kc).unwrap();
+        rollback_restore(&store, &kc, &salt).unwrap();
+        assert!(store.get_identity().unwrap().is_some());
+        assert_eq!(unlock_id(&kc).unwrap(), replacement);
+    }
+
+    #[test]
+    fn revocation_does_not_wait_for_a_busy_guard() {
+        struct Busy;
+        impl Keychain for Busy {
+            fn session_guard(&self, wait: bool) -> Result<Option<std::fs::File>> {
+                assert!(!wait, "revocation would block");
+                Err(Error::Io("busy".into()))
+            }
+            fn get(&self, _: &str) -> Result<Option<Vec<u8>>> {
+                unreachable!()
+            }
+            fn set(&self, _: &str, _: &[u8]) -> Result<()> {
+                unreachable!()
+            }
+            fn delete(&self, key: &str) -> Result<()> {
+                assert_eq!(key, KC_SESSION);
+                Ok(())
+            }
+        }
+        lock(&Busy).unwrap();
+    }
+
+    #[test]
+    fn unavailable_guard_leaves_identity_unchanged() {
+        let (store, kc) = setup();
+        let unavailable = GuardUnavailable(kc);
+        assert!(init(&store, &unavailable, b"pw", TTL).is_err());
+        assert!(store.get_identity().unwrap().is_none());
+        assert!(unavailable.get(KC_SECRET_KEY).unwrap().is_none());
+        init(&store, &unavailable.0, b"pw", TTL).unwrap();
+        let before = unavailable.get(KC_SECRET_KEY).unwrap();
+        let salt = store.get_identity().unwrap().unwrap().kdf_salt;
+        assert!(reinit(&store, &unavailable, b"new", TTL).is_err());
+        assert!(unavailable.get(KC_SECRET_KEY).unwrap() == before);
+        assert!(store.get_identity().unwrap().unwrap().kdf_salt == salt);
+    }
+
+    #[test]
+    fn unavailable_guard_does_not_prevent_locking() {
+        let (store, kc) = setup();
+        init(&store, &kc, b"pw", TTL).unwrap();
+        let unavailable = GuardUnavailable(kc);
+        lock(&unavailable).unwrap();
+        assert!(unavailable.get(KC_SESSION).unwrap().is_none());
+    }
+
+    #[test]
+    fn late_unlock_keeps_the_session_established_during_the_prompt() {
+        let (store, kc) = setup();
+        init(&store, &kc, b"pw", TTL).unwrap();
+        let original = kc.get(KC_SESSION).unwrap();
+        unlock(&store, &kc, b"pw", Duration::ZERO).unwrap();
+        assert!(kc.get(KC_SESSION).unwrap() == original);
+    }
+
+    #[test]
+    fn expired_reader_cannot_delete_a_successor() {
+        struct Replaced(MemoryKeychain);
+        impl Keychain for Replaced {
+            fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
+                let value = self.0.get(key)?;
+                let mut fresh = [1; SESSION_LEN];
+                fresh[32..LEGACY_SESSION_LEN].copy_from_slice(&i64::MAX.to_le_bytes());
+                self.0.set(key, &fresh)?;
+                Ok(value)
+            }
+            fn set(&self, _: &str, _: &[u8]) -> Result<()> {
+                unreachable!()
+            }
+            fn delete(&self, key: &str) -> Result<()> {
+                self.0.delete(key)
+            }
+        }
+        let kc = Replaced(MemoryKeychain::default());
+        kc.0.set(KC_SESSION, &[0; SESSION_LEN]).unwrap();
+        let _ = current_master_key(&kc).unwrap();
+        assert!(kc.0.get(KC_SESSION).unwrap().is_some());
     }
 
     #[test]
