@@ -2,8 +2,8 @@
 
 use std::{io::Read, net::TcpListener, time::Duration};
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use reqwest::{blocking::Client, redirect::Policy, Url};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use reqwest::{Url, blocking::Client, redirect::Policy};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use sotto_core::random;
@@ -17,6 +17,7 @@ const ISSUER_PATH: &str = "/integrations/access/oidc";
 const CLIENT_ID: &str = "sotto-access-cli";
 const SCOPE: &str = "workflow:read";
 const CALLBACK_PATH: &str = "/access/callback";
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024;
 
 pub struct WorkflowIssuer {
@@ -53,6 +54,7 @@ impl WorkflowIssuer {
         let metadata = request_json(
             http.get(endpoint(&origin, &format!("{PREFIX}/metadata"))),
             "workflow issuer discovery",
+            REQUEST_TIMEOUT,
         )?;
         let (access_origin, authorisation_endpoint, token_endpoint) =
             validate_metadata(&origin, metadata)?;
@@ -91,6 +93,7 @@ impl WorkflowIssuer {
                 ("code_verifier", verifier.as_str()),
             ]),
             "workflow token exchange",
+            REQUEST_TIMEOUT,
         )?;
         validate_token(response)
     }
@@ -99,7 +102,6 @@ impl WorkflowIssuer {
 fn workflow_client() -> Result<Client> {
     super::http::client_builder()
         .redirect(Policy::none())
-        .timeout(Duration::from_secs(30))
         .connect_timeout(Duration::from_secs(10))
         .build()
         .map_err(|_| Error::Network("could not initialise the workflow client".into()))
@@ -213,11 +215,16 @@ fn validate_token(response: TokenResponse) -> Result<Zeroizing<String>> {
 fn request_json<T: serde::de::DeserializeOwned>(
     request: reqwest::blocking::RequestBuilder,
     action: &str,
+    timeout: Duration,
 ) -> Result<T> {
     let response = request
+        .timeout(timeout)
         .send()
         .map_err(|_| Error::Network(format!("{action} failed")))?;
     let status = response.status();
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(Error::RateLimited(format!("try {action} again later")));
+    }
     if status != reqwest::StatusCode::OK {
         return Err(Error::Server(format!(
             "{action} failed (HTTP {})",
@@ -349,8 +356,11 @@ mod tests {
         }
     }
 
-    #[test]
-    fn workflow_http_rejects_redirects_without_echoing_response_text() {
+    fn serve_response(
+        headers: &'static str,
+        chunks: &'static [&'static [u8]],
+        delay: Duration,
+    ) -> (Url, std::thread::JoinHandle<()>) {
         use std::io::{BufRead, BufReader, Write};
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -367,22 +377,77 @@ mod tests {
                     break;
                 }
             }
-            write!(
-                socket,
-                "HTTP/1.1 302 Found\r\nLocation: /elsewhere\r\nContent-Length: 12\r\nConnection: close\r\n\r\nprivate-text"
-            ).unwrap();
+            socket.write_all(headers.as_bytes()).unwrap();
+            for chunk in chunks {
+                std::thread::sleep(delay);
+                if socket.write_all(chunk).is_err() {
+                    break;
+                }
+            }
         });
+        (Url::parse(&format!("http://{address}")).unwrap(), server)
+    }
 
+    #[test]
+    fn workflow_http_rejects_redirects_without_echoing_response_text() {
+        let (url, server) = serve_response(
+            "HTTP/1.1 302 Found\r\nLocation: /elsewhere\r\nContent-Length: 12\r\nConnection: close\r\n\r\n",
+            &[b"private-text"],
+            Duration::ZERO,
+        );
         let client = workflow_client().unwrap();
         let error = request_json::<Metadata>(
-            client.get(format!("http://{address}/metadata")),
+            client.get(url),
             "workflow issuer discovery",
+            REQUEST_TIMEOUT,
         )
         .err()
         .expect("redirect rejected");
         server.join().unwrap();
         assert!(matches!(error, Error::Server(ref detail) if detail.ends_with("(HTTP 302)")));
         assert!(!error.to_string().contains("private-text"));
+    }
+
+    #[test]
+    fn issuer_rate_limit_uses_exit_status_seven_without_echoing_response_text() {
+        let (url, server) = serve_response(
+            "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 12\r\nConnection: close\r\n\r\n",
+            &[b"private-text"],
+            Duration::ZERO,
+        );
+        let error = request_json::<TokenResponse>(
+            workflow_client().unwrap().post(url),
+            "workflow token exchange",
+            REQUEST_TIMEOUT,
+        )
+        .err()
+        .expect("rate limit rejected");
+        server.join().unwrap();
+        assert_eq!(error.exit_code(), 7);
+        assert!(matches!(error, Error::RateLimited(_)));
+        assert!(!error.to_string().contains("private-text"));
+    }
+
+    #[test]
+    fn issuer_deadline_covers_a_trickling_response_body() {
+        let timeout = Duration::from_millis(400);
+        let (url, server) = serve_response(
+            "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\n",
+            &[b"n", b"u", b"l", b"l"],
+            Duration::from_millis(160),
+        );
+        let http = Client::builder()
+            .no_proxy()
+            .timeout(timeout)
+            .build()
+            .unwrap();
+        let result =
+            request_json::<serde_json::Value>(http.get(url), "workflow issuer discovery", timeout);
+        server.join().unwrap();
+        assert!(
+            matches!(result, Err(Error::Network(ref message)) if message.contains("response could not be read")),
+            "{result:?}"
+        );
     }
 
     #[test]

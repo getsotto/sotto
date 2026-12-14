@@ -11,6 +11,7 @@ use sotto_cli::error::{Error, Result};
 use sotto_cli::remote::{config, workflow_auth::WorkflowIssuer};
 use uuid::Uuid;
 
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(25);
 const MAX_RESPONSE_BYTES: u64 = 256 * 1024;
 const MAX_CURSOR_LENGTH: usize = 1024;
 
@@ -152,7 +153,6 @@ fn client() -> Result<Client> {
     builder
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(25))
         .build()
         .map_err(|_| Error::Network("could not create the Access client".into()))
 }
@@ -164,10 +164,21 @@ fn endpoint(origin: &Url, path: &str) -> Url {
 }
 
 fn read<T: DeserializeOwned>(http: &Client, url: Url, token: &str, browser: &Url) -> Result<T> {
+    read_with_timeout(http, url, token, browser, REQUEST_TIMEOUT)
+}
+
+fn read_with_timeout<T: DeserializeOwned>(
+    http: &Client,
+    url: Url,
+    token: &str,
+    browser: &Url,
+    timeout: Duration,
+) -> Result<T> {
     let response = http
         .get(url)
         .bearer_auth(token)
         .header("Accept", "application/json")
+        .timeout(timeout)
         .send()
         .map_err(|_| Error::Network("could not reach Sotto Access".into()))?;
     let status = response.status();
@@ -390,10 +401,19 @@ mod tests {
     use std::net::TcpListener;
 
     fn fixture(status: &str, body: &str) -> (Url, std::thread::JoinHandle<()>) {
+        response_fixture(status, &[body], Duration::ZERO)
+    }
+
+    fn response_fixture(
+        status: &str,
+        chunks: &[&str],
+        delay: Duration,
+    ) -> (Url, std::thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let origin = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
         let status = status.to_owned();
-        let body = body.to_owned();
+        let chunks: Vec<_> = chunks.iter().map(|chunk| chunk.to_string()).collect();
+        let length: usize = chunks.iter().map(String::len).sum();
         let thread = std::thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
             socket
@@ -405,10 +425,18 @@ mod tests {
                 socket.read_exact(&mut byte).unwrap();
                 request.push(byte[0]);
             }
-            assert!(String::from_utf8_lossy(&request)
-                .to_ascii_lowercase()
-                .contains("authorization: bearer fixture"));
-            write!(socket, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            assert!(
+                String::from_utf8_lossy(&request)
+                    .to_ascii_lowercase()
+                    .contains("authorization: bearer fixture")
+            );
+            write!(socket, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n").unwrap();
+            for chunk in chunks {
+                std::thread::sleep(delay);
+                if socket.write_all(chunk.as_bytes()).is_err() {
+                    break;
+                }
+            }
         });
         (origin, thread)
     }
@@ -449,6 +477,30 @@ mod tests {
             assert!(!error.to_string().contains("private text"));
             thread.join().unwrap();
         }
+    }
+
+    #[test]
+    fn access_deadline_covers_a_trickling_response_body() {
+        let timeout = Duration::from_millis(400);
+        let (origin, server) =
+            response_fixture("200 OK", &["n", "u", "l", "l"], Duration::from_millis(160));
+        let http = Client::builder()
+            .no_proxy()
+            .timeout(timeout)
+            .build()
+            .unwrap();
+        let result = read_with_timeout::<serde_json::Value>(
+            &http,
+            origin.clone(),
+            "fixture",
+            &origin,
+            timeout,
+        );
+        server.join().unwrap();
+        assert!(
+            matches!(result, Err(Error::Network(ref message)) if message.contains("could not read")),
+            "{result:?}"
+        );
     }
 
     #[test]
