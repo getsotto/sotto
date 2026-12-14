@@ -17,8 +17,9 @@ use clap::{Args, CommandFactory, Parser, Subcommand};
 use inquire::Confirm;
 use zeroize::{Zeroize, Zeroizing};
 
-use sotto_cli::agent_approvals::ApprovalStore;
+use sotto_cli::agent_approvals::{session_fingerprint, ApprovalStore};
 use sotto_cli::agent_runner::{self, TaskRunFailure, TaskRunReason, TaskRunStatus};
+use sotto_cli::agent_tasks::{ApprovalMode, TaskDeclaration};
 use sotto_cli::clipboard;
 use sotto_cli::commands::App;
 use sotto_cli::config::{self, Config};
@@ -454,7 +455,7 @@ or resolved executable can make an old approval unusable."#)]
     },
     /// Check the task declaration, executable and local approval without opening the vault.
     #[command(
-        after_help = "Requires an explicit --env. A ready result describes the local task approval; running still needs an unlocked session."
+        after_help = "Requires an explicit --env. Checking a session approval reads the unlock identifier. A check never consumes a one-time approval. Running requires an unlocked session."
     )]
     Check {
         name: String,
@@ -705,8 +706,7 @@ fn run() -> Result<()> {
         }
     }
 
-    // Task approvals are a separate local capability. These commands use only the project
-    // declaration and approval store; they never open the secret store or keychain.
+    // Session approvals also need the current unlock identifier from the keychain.
     if let Some(Command::Task { command }) = &cli.command {
         match command {
             TaskCommand::Approve { name } => {
@@ -1229,8 +1229,16 @@ fn run_approved_task_cli(app: &App, cwd: &Path, task_name: &str, environment: &s
         .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
     let approvals = open_task_approval_store(&project_root)?;
     let (runtime, receiver) = task_runtime()?;
-    let run =
-        agent_runner::run_approved_task(app, &approvals, cwd, task_name, environment, receiver)?;
+    let run = agent_runner::run_with_confirmation(
+        app,
+        &approvals,
+        cwd,
+        task_name,
+        environment,
+        receiver,
+        Some(confirm_task),
+    )
+    .map_err(|failure| failure.error)?;
     let outcome = runtime.block_on(run)?;
     match outcome.status {
         TaskRunStatus::Completed => {
@@ -1415,6 +1423,66 @@ fn run_mcp_server() -> Result<()> {
     runtime.block_on(sotto_cli::agent_mcp::serve_stdio(server))
 }
 
+fn confirm_task(
+    config: &Config,
+    project_root: &Path,
+    task: &TaskDeclaration,
+    resolved_executable: &Path,
+) -> Result<bool> {
+    if !prompts::can_prompt() {
+        return Err(Error::MissingArgument(
+            "task confirmation requires an interactive terminal".into(),
+        ));
+    }
+    println!("Review this task before approving it:");
+    let environment = &config.environment;
+    println!("Approval mode: {}", task.approval_mode().as_str());
+
+    println!("Project identity: {:?}", config.project_id);
+    println!("Project root: {:?}", project_root);
+    println!("Task: {:?}", task.name());
+    println!("Description: {}", task.description());
+    println!("Resolved executable: {resolved_executable:?}");
+    if task.args().is_empty() {
+        println!("Arguments: (none)");
+    } else {
+        for (index, argument) in task.args().iter().enumerate() {
+            println!("Argument {index}: {argument:?}");
+        }
+    }
+    println!(
+        "Working directory: {:?}",
+        task.working_directory(project_root)
+    );
+    println!("Sotto environment: {environment:?}");
+    match task.secret_names() {
+        Some(names) => println!("Selected secret names: {names:?}"),
+        None => println!("Selected secrets: all in this environment"),
+    }
+    println!("Inherit parent environment: {}", task.inherit_environment());
+    let timeout = task
+        .timeout_seconds()
+        .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
+    println!("Execution timeout: {timeout} seconds");
+    println!(
+        "Trust warning: Sotto is not a sandbox. Current project code can disclose any secrets and parent variables it receives."
+    );
+
+    let question = if task.approval_mode() == ApprovalMode::AlwaysAsk {
+        "Run this task now?"
+    } else {
+        "Approve this task and environment?"
+    };
+    let confirmed = match Confirm::new(question).with_default(false).prompt() {
+        Ok(confirmed) => confirmed,
+        Err(
+            inquire::InquireError::OperationCanceled | inquire::InquireError::OperationInterrupted,
+        ) => false,
+        Err(error) => return Err(Error::Input(format!("approval prompt failed: {error}"))),
+    };
+    Ok(confirmed)
+}
+
 fn approve_task(name: &str, environment: &str) -> Result<()> {
     if !prompts::can_prompt() {
         return Err(Error::MissingArgument(
@@ -1423,7 +1491,7 @@ fn approve_task(name: &str, environment: &str) -> Result<()> {
     }
 
     let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
-    let (config, project_root) = Config::discover(&cwd)?;
+    let (mut config, project_root) = Config::discover(&cwd)?;
     let project_root = std::fs::canonicalize(&project_root)
         .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
     let project_root_key = sotto_cli::agent_approvals::project_root_key(&project_root);
@@ -1443,49 +1511,21 @@ fn approve_task(name: &str, environment: &str) -> Result<()> {
         )));
     }
 
-    println!("Review this task before approving it:");
+    config.environment = environment.to_owned();
+    let mode = task.approval_mode();
+    if mode == ApprovalMode::AlwaysAsk {
+        return Err(Error::Input(
+            "always-ask tasks require confirmation during `sotto task run` in a local terminal"
+                .into(),
+        ));
+    }
     let resolved_executable = task.resolve_executable(&project_root)?;
-
-    println!("Project identity: {:?}", config.project_id);
-    println!("Project root: {:?}", project_root);
-    println!("Task: {:?}", task.name());
-    println!("Description: {}", task.description());
-    println!("Resolved executable: {resolved_executable:?}");
-    if task.args().is_empty() {
-        println!("Arguments: (none)");
+    let id = if mode == ApprovalMode::Session {
+        Some(session::unlock_id(&OsKeychain::new(KEYCHAIN_SERVICE))?)
     } else {
-        for (index, argument) in task.args().iter().enumerate() {
-            println!("Argument {index}: {argument:?}");
-        }
-    }
-    println!(
-        "Working directory: {:?}",
-        task.working_directory(&project_root)
-    );
-    println!("Sotto environment: {environment:?}");
-    match task.secret_names() {
-        Some(names) => println!("Selected secret names: {names:?}"),
-        None => println!("Selected secrets: all in this environment"),
-    }
-    println!("Inherit parent environment: {}", task.inherit_environment());
-    let timeout = task
-        .timeout_seconds()
-        .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
-    println!("Execution timeout: {timeout} seconds");
-    println!(
-        "Trust warning: Sotto is not a sandbox. Current project code can disclose any secrets and parent variables it receives."
-    );
-
-    let confirmed = match Confirm::new("Approve this task and environment?")
-        .with_default(false)
-        .prompt()
-    {
-        Ok(confirmed) => confirmed,
-        Err(
-            inquire::InquireError::OperationCanceled | inquire::InquireError::OperationInterrupted,
-        ) => false,
-        Err(error) => return Err(Error::Input(format!("approval prompt failed: {error}"))),
+        None
     };
+    let confirmed = confirm_task(&config, &project_root, task, &resolved_executable)?;
     if !confirmed {
         eprintln!("approval cancelled");
         return Ok(());
@@ -1496,6 +1536,16 @@ fn approve_task(name: &str, environment: &str) -> Result<()> {
         &declaration_fingerprint,
         &resolved_executable,
     )?;
+    let fingerprint = if let Some(id) = id {
+        if session::unlock_id(&OsKeychain::new(KEYCHAIN_SERVICE))? != id {
+            return Err(Error::Input(
+                "unlock session changed during approval; review the task again".into(),
+            ));
+        }
+        session_fingerprint(&fingerprint, id)
+    } else {
+        fingerprint
+    };
     let approvals = open_task_approval_store(&project_root)?;
     approvals.approve(
         &config.project_id,

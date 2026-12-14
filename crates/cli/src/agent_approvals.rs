@@ -52,6 +52,15 @@ pub fn approval_fingerprint(declaration_fingerprint: &str, executable: &Path) ->
     Ok(format!("{:x}", digest.finalize()))
 }
 
+/// Bind a task approval to one unlock without storing key material in the approval database.
+pub fn session_fingerprint(fingerprint: &str, id: [u8; 16]) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"sotto-task-session-v1\0");
+    digest.update(fingerprint.as_bytes());
+    digest.update(id);
+    format!("{:x}", digest.finalize())
+}
+
 fn filesystem_path_key(path: &Path) -> String {
     #[cfg(unix)]
     let bytes = {
@@ -160,6 +169,34 @@ impl ApprovalStore {
             )
             .optional()?;
         Ok(stored.as_deref() == Some(fingerprint))
+    }
+
+    /// Remove an exact approval once, returning whether it was present.
+    pub fn consume(
+        &self,
+        project_id: &str,
+        project_root: &str,
+        task_name: &str,
+        environment: &str,
+        fingerprint: &str,
+    ) -> Result<bool> {
+        validate_scope(project_id, project_root, task_name, environment)?;
+        if !valid_fingerprint(fingerprint) {
+            return Err(Error::Input("invalid task approval fingerprint".into()));
+        }
+        let deleted = self.connection.execute(
+            "DELETE FROM approvals
+             WHERE project_id = ?1 AND project_root = ?2 AND task_name = ?3 AND environment = ?4
+               AND fingerprint = ?5",
+            params![
+                project_id,
+                project_root,
+                task_name,
+                environment,
+                fingerprint
+            ],
+        )?;
+        Ok(deleted != 0)
     }
 
     pub fn list(&self, project_id: &str, project_root: &str) -> Result<Vec<Approval>> {
@@ -424,7 +461,42 @@ mod tests {
             assert!(!approvals
                 .is_approved(key.0, key.1, key.2, key.3, key.4)
                 .unwrap());
+            assert!(!approvals
+                .consume(key.0, key.1, key.2, key.3, key.4)
+                .unwrap());
         }
+        assert!(approvals
+            .consume("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap());
+        assert!(!approvals
+            .consume("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap());
+    }
+
+    #[test]
+    fn concurrent_connections_consume_an_approval_only_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let fingerprint = "a".repeat(64);
+        let first = ApprovalStore::open(temp.path()).unwrap();
+        let second = ApprovalStore::open(temp.path()).unwrap();
+        first
+            .approve("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap();
+
+        let barrier = std::sync::Barrier::new(2);
+        let consume = |store: ApprovalStore| {
+            barrier.wait();
+            store
+                .consume("project-a", "/repo/a", "test", "dev", &fingerprint)
+                .unwrap()
+        };
+        let (first_result, second_result) = std::thread::scope(|scope| {
+            let worker = scope.spawn(|| consume(first));
+            let second_result = consume(second);
+            (worker.join().unwrap(), second_result)
+        });
+
+        assert_ne!(first_result, second_result);
     }
 
     #[test]
@@ -438,6 +510,12 @@ mod tests {
             .is_err());
         assert!(approvals
             .is_approved("project-a", "/repo/a", "test", "", &fingerprint)
+            .is_err());
+        assert!(approvals
+            .consume("project-a", "/repo/a", "test", "", &fingerprint)
+            .is_err());
+        assert!(approvals
+            .consume("project-a", "/repo/a", "test", "dev", "invalid")
             .is_err());
         assert!(approvals
             .revoke("project-a", "/repo/a", "test", "")

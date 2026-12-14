@@ -15,13 +15,16 @@ use tokio::process::{Child, Command};
 use tokio::sync::watch;
 use zeroize::Zeroizing;
 
+use crate::agent_approvals::session_fingerprint;
 use crate::agent_approvals::{approval_fingerprint, project_root_key, ApprovalStore};
+use crate::agent_tasks::{ApprovalMode, TaskDeclaration};
 use crate::agent_tasks::{
     TaskManifest, CREDENTIAL_ENVIRONMENT, DEFAULT_TASK_TIMEOUT_SECONDS, MAX_TASK_TIMEOUT_SECONDS,
 };
 use crate::commands::App;
 use crate::config::Config;
 use crate::error::{Error, Result};
+use crate::keychain::{Keychain, OsKeychain};
 
 /// A process outcome safe to return to an agent. It contains no stdout, stderr, secret values,
 /// executable error text, or other child-controlled content.
@@ -107,7 +110,8 @@ pub struct TaskRunFailure {
     pub error: Error,
 }
 
-/// Check project metadata and exact local approval without accessing the vault or session.
+/// Check metadata and approval without opening the vault or consuming a one-time grant.
+/// Only session approvals need to read the current unlock identifier.
 /// Execution independently reloads that metadata and validates the unlocked session.
 pub fn preflight(
     approvals: &ApprovalStore,
@@ -115,7 +119,15 @@ pub fn preflight(
     task_name: &str,
     environment: &str,
 ) -> std::result::Result<(), TaskRunFailure> {
-    resolve_task(approvals, start_path, task_name, environment).map(|_| ())
+    resolve_task(
+        approvals,
+        start_path,
+        task_name,
+        environment,
+        &OsKeychain::default(),
+        None,
+    )
+    .map(|_| ())
 }
 
 impl TaskRunOutcome {
@@ -190,7 +202,40 @@ pub fn run_approved_task_typed(
     impl Future<Output = Result<TaskRunOutcome>> + Send + 'static,
     TaskRunFailure,
 > {
-    let (config, task) = resolve_task(approvals, start_path, task_name, environment)?;
+    run_with_confirmation(
+        app,
+        approvals,
+        start_path,
+        task_name,
+        environment,
+        cancellation,
+        None,
+    )
+}
+
+/// Local terminal confirmation receives the same resolved declaration used for execution.
+pub type ConfirmTask = fn(&Config, &Path, &TaskDeclaration, &Path) -> Result<bool>;
+
+pub fn run_with_confirmation(
+    app: &App<'_>,
+    approvals: &ApprovalStore,
+    start_path: &Path,
+    task_name: &str,
+    environment: &str,
+    cancellation: watch::Receiver<bool>,
+    confirm: Option<ConfirmTask>,
+) -> std::result::Result<
+    impl Future<Output = Result<TaskRunOutcome>> + Send + 'static,
+    TaskRunFailure,
+> {
+    let (config, task) = resolve_task(
+        approvals,
+        start_path,
+        task_name,
+        environment,
+        app.keychain,
+        confirm,
+    )?;
     let secrets = prepare_secrets(app, &config, task.secret_names.as_deref()).map_err(|error| {
         let reason = match &error {
             Error::Locked => TaskRunReason::Locked,
@@ -199,6 +244,28 @@ pub fn run_approved_task_typed(
         };
         reason.failure(error)
     })?;
+    if let Some(id) = task.unlock_id {
+        // Preparation reads the keychain again. Do not launch across a lock or re-unlock.
+        if current_unlock(app.keychain)? != id {
+            return Err(approval_required());
+        }
+    }
+    if let Some((root, fingerprint)) = &task.once {
+        // Preflight and failed secret preparation must leave a one-time grant intact.
+        // Claim it atomically before handing a launchable future to either caller.
+        if !approvals
+            .consume(
+                &config.project_id,
+                root,
+                task_name,
+                environment,
+                fingerprint,
+            )
+            .map_err(|error| TaskRunReason::ApprovalUnavailable.failure(error))?
+        {
+            return Err(approval_required());
+        }
+    }
     Ok(execute(task, secrets, cancellation))
 }
 
@@ -211,6 +278,21 @@ struct ResolvedTask {
     timeout: Duration,
     secret_names: Option<Vec<String>>,
     inherit_environment: bool,
+    once: Option<(String, String)>,
+    unlock_id: Option<[u8; 16]>,
+}
+
+fn current_unlock(keychain: &dyn Keychain) -> std::result::Result<[u8; 16], TaskRunFailure> {
+    crate::session::unlock_id(keychain).map_err(|error| match error {
+        Error::Locked => TaskRunReason::Locked.failure(error),
+        _ => TaskRunReason::ApprovalUnavailable.failure(error),
+    })
+}
+
+fn approval_required() -> TaskRunFailure {
+    TaskRunReason::ApprovalRequired.failure(Error::Input(
+        "execution denied: no current local approval; review the declaration and resolved executable, then run `sotto task approve <task> --env <environment>`".into(),
+    ))
 }
 
 fn resolve_task(
@@ -218,6 +300,8 @@ fn resolve_task(
     start_path: &Path,
     task_name: &str,
     environment: &str,
+    keychain: &dyn Keychain,
+    confirm: Option<ConfirmTask>,
 ) -> std::result::Result<(Config, ResolvedTask), TaskRunFailure> {
     use TaskRunReason::*;
 
@@ -259,20 +343,45 @@ fn resolve_task(
         .map_err(|error| ManifestUnavailable.failure(error))?;
     let fingerprint = approval_fingerprint(&declaration_fingerprint, &executable)
         .map_err(|error| ApprovalUnavailable.failure(error))?;
-    let project_root_key = project_root_key(&project_root);
-    if !approvals
-        .is_approved(
-            &config.project_id,
-            &project_root_key,
-            task_name,
-            environment,
-            &fingerprint,
-        )
-        .map_err(|error| ApprovalUnavailable.failure(error))?
-    {
-        return Err(ApprovalRequired.failure(Error::Input(format!(
-            "execution denied: task {task_name:?} for environment {environment:?} has no current local approval; review the current task declaration and resolved executable, then run `sotto task approve {task_name} --env {environment}`"
-        ))));
+    let root_key = project_root_key(&project_root);
+    let mode = task.approval_mode();
+    let mut once = None;
+    let mut unlock_id = None;
+    if mode == ApprovalMode::AlwaysAsk {
+        let prompt = confirm.ok_or_else(|| {
+            ApprovalRequired.failure(Error::Input(
+                "this task requires confirmation on each run in a local interactive terminal"
+                    .into(),
+            ))
+        })?;
+        if !prompt(&config, &project_root, task, &executable)
+            .map_err(|error| ApprovalRequired.failure(error))?
+        {
+            return Err(ApprovalRequired.failure(Error::Input("task execution cancelled".into())));
+        }
+    } else {
+        let fingerprint = if mode == ApprovalMode::Session {
+            let id = current_unlock(keychain)?;
+            unlock_id = Some(id);
+            session_fingerprint(&fingerprint, id)
+        } else {
+            fingerprint
+        };
+        if !approvals
+            .is_approved(
+                &config.project_id,
+                &root_key,
+                task_name,
+                environment,
+                &fingerprint,
+            )
+            .map_err(|error| ApprovalUnavailable.failure(error))?
+        {
+            return Err(approval_required());
+        }
+        if mode == ApprovalMode::Once {
+            once = Some((root_key, fingerprint));
+        }
     }
 
     let requested_timeout = task
@@ -295,6 +404,8 @@ fn resolve_task(
             timeout: Duration::from_secs(requested_timeout),
             secret_names: task.secret_names().map(<[_]>::to_vec),
             inherit_environment: task.inherit_environment(),
+            once,
+            unlock_id,
         },
     ))
 }
@@ -801,6 +912,125 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn once_is_claimed_after_preparation_and_before_launch() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let (store, keychain, config, approvals) = fixture(root.path(), data.path());
+        let app = App::new(&store, &keychain);
+        let (_cancel, rx) = watch::channel(false);
+        write_scoped_task(
+            root.path(),
+            "exit 7",
+            "secrets = [\"REQUIRED\"]\napproval = \"once\"",
+        );
+        approve(root.path(), &config, &approvals);
+        let run =
+            || run_approved_task_typed(&app, &approvals, root.path(), "verify", "dev", rx.clone());
+        assert_eq!(
+            run().err().unwrap().reason,
+            TaskRunReason::SecretPreparationFailed
+        );
+        preflight(&approvals, root.path(), "verify", "dev").unwrap();
+        app.set(&config, "REQUIRED", b"fixture").unwrap();
+        let first = run().unwrap();
+        assert_eq!(run().err().unwrap().reason, TaskRunReason::ApprovalRequired);
+        assert_eq!(first.await.unwrap().status, TaskRunStatus::Failed);
+        assert_eq!(run().err().unwrap().reason, TaskRunReason::ApprovalRequired);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn session_grants_end_on_lock_and_never_revive_on_unlock() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let (store, keychain, config, approvals) = fixture(root.path(), data.path());
+        let app = App::new(&store, &keychain);
+        let (_cancel, rx) = watch::channel(false);
+        write_scoped_task(
+            root.path(),
+            "exit 0",
+            "secrets = []\napproval = \"session\"",
+        );
+        let project = root.path().canonicalize().unwrap();
+        let manifest = TaskManifest::load_from(&project).unwrap();
+        let executable = manifest.tasks()[0].resolve_executable(&project).unwrap();
+        let fingerprint =
+            approval_fingerprint(&manifest.fingerprint_for("verify").unwrap(), &executable)
+                .unwrap();
+        approvals
+            .approve(
+                &config.project_id,
+                &project_root_key(&project),
+                "verify",
+                "dev",
+                &session_fingerprint(&fingerprint, session::unlock_id(&keychain).unwrap()),
+            )
+            .unwrap();
+        let run =
+            || run_approved_task_typed(&app, &approvals, root.path(), "verify", "dev", rx.clone());
+        for _ in 0..2 {
+            assert_eq!(
+                run().unwrap().await.unwrap().status,
+                TaskRunStatus::Completed
+            );
+        }
+        session::lock(&keychain).unwrap();
+        assert_eq!(run().err().unwrap().reason, TaskRunReason::Locked);
+        session::unlock(
+            &store,
+            &keychain,
+            b"test password",
+            Duration::from_secs(3600),
+        )
+        .unwrap();
+        assert_eq!(run().err().unwrap().reason, TaskRunReason::ApprovalRequired);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn always_ask_ignores_stored_grants_and_confirms_each_local_run() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let (store, keychain, config, approvals) = fixture(root.path(), data.path());
+        let app = App::new(&store, &keychain);
+        let (_cancel, rx) = watch::channel(false);
+        write_scoped_task(
+            root.path(),
+            "exit 0",
+            "secrets = []\napproval = \"always-ask\"",
+        );
+        approve(root.path(), &config, &approvals);
+        let run = |prompt| {
+            run_with_confirmation(
+                &app,
+                &approvals,
+                root.path(),
+                "verify",
+                "dev",
+                rx.clone(),
+                prompt,
+            )
+        };
+        assert_eq!(
+            run(None).err().unwrap().reason,
+            TaskRunReason::ApprovalRequired
+        );
+        let accepted = run(Some(|config, root, task, executable| {
+            assert_eq!(config.environment, "dev");
+            assert_eq!(task.name(), "verify");
+            assert_eq!(executable, task.resolve_executable(root).unwrap());
+            Ok(true)
+        }))
+        .unwrap();
+        assert_eq!(accepted.await.unwrap().status, TaskRunStatus::Completed);
+        assert_eq!(
+            run(Some(|_, _, _, _| Ok(false))).err().unwrap().reason,
+            TaskRunReason::ApprovalRequired
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn missing_approval_and_stale_declaration_do_not_spawn() {
         let root = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
@@ -831,7 +1061,7 @@ mod tests {
             };
         assert!(error
             .to_string()
-            .contains("sotto task approve verify --env dev"));
+            .contains("sotto task approve <task> --env <environment>"));
         assert!(!marker.exists());
 
         approve(root.path(), &config, &approvals);
