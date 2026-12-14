@@ -35,6 +35,7 @@ async fn metadata(Extension(issuer): Extension<Arc<AccessIssuer>>) -> Json<Value
         "version": 1,
         "issuer": issuer.issuer.as_str(),
         "audience": issuer.client_id,
+        "access_origin": issuer.callback.origin().ascii_serialization(),
         "client_id": CLI,
         "scope": SCOPE,
         "authorization_endpoint": format!("{origin}{PREFIX}/authorize"),

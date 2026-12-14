@@ -148,7 +148,7 @@ All routes below are under `/integrations/access/workflow/v1` on the configured 
 
 | Endpoint | Contract |
 | --- | --- |
-| `GET /metadata` | Returns version 1, the Sotto issuer, registered audience, client ID `sotto-access-cli`, sole scope `workflow:read` and the endpoint URLs. A disabled capability returns 404. |
+| `GET /metadata` | Returns version 1, the Sotto issuer, registered audience, client ID `sotto-access-cli`, sole scope `workflow:read`, the endpoint URLs and `access_origin`, the HTTPS origin of the Access deployment configured by the setup callback. A disabled capability returns 404. |
 | `GET /authorize` | Accepts `client_id`, `response_type=code`, `scope=workflow:read`, `redirect_uri`, `state`, `code_challenge` and `code_challenge_method=S256`. Use a fresh base64url-encoded 32-byte state and verifier. Redirects require `http://127.0.0.1:<port>/access/callback` with an explicit ephemeral port and no query or fragment. |
 | `POST /consent` | Browser form only. The signed-in person chooses Allow or Cancel. Its nonce is single use and bound to the browser session. Allow returns a single-use code and the original state. Cancel returns `error=access_denied` and the original state. |
 | `POST /token` | Form parameters are `client_id`, `grant_type=authorization_code`, `code`, the exact `redirect_uri` and `code_verifier`. Returns an opaque bearer token, `expires_in` and `scope`; invalid or reused codes return `invalid_grant`. |
