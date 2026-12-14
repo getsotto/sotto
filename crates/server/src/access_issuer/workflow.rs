@@ -208,19 +208,29 @@ async fn consent(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(Error::Unauthorized)?;
-    let Some((redirect, state, session, challenge)) =
-        sqlx::query_as::<_, (String, String, Vec<u8>, String)>(
-            "DELETE FROM access_workflow_delegations d USING sessions s
-         WHERE d.secret_hash = $1 AND d.session_hash = $2 AND d.registration = $3
-           AND d.phase = 'consent' AND d.expires_at > now()
-           AND s.token_hash = d.session_hash AND s.expires_at > now()
-         RETURNING d.callback, d.client_state, d.session_hash, d.challenge",
-        )
-        .bind(hash_token(&request.nonce))
-        .bind(&session_hash)
-        .bind(&issuer.registration)
-        .fetch_optional(&mut *tx)
-        .await?
+    let nonce_hash = hash_token(&request.nonce);
+    sqlx::query_scalar::<_, bool>(
+        "SELECT true FROM access_workflow_delegations
+         WHERE secret_hash = $1 AND session_hash = $2 AND registration = $3 AND phase = 'consent'
+         FOR UPDATE",
+    )
+    .bind(&nonce_hash)
+    .bind(&session_hash)
+    .bind(&issuer.registration)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(Error::Unauthorized)?;
+
+    // Both rows are locked. A request that waited past either deadline cannot mint a code.
+    let Some((redirect, state, challenge)) = sqlx::query_as::<_, (String, String, String)>(
+        "DELETE FROM access_workflow_delegations d USING sessions s
+         WHERE d.secret_hash = $1 AND s.token_hash = d.session_hash
+           AND d.expires_at > statement_timestamp() AND s.expires_at > statement_timestamp()
+         RETURNING d.callback, d.client_state, d.challenge",
+    )
+    .bind(nonce_hash)
+    .fetch_optional(&mut *tx)
+    .await?
     else {
         return Err(Error::Unauthorized);
     };
@@ -228,10 +238,10 @@ async fn consent(
         sqlx::query(
             "INSERT INTO access_workflow_delegations
              (secret_hash, session_hash, registration, phase, callback, challenge, expires_at)
-             VALUES ($1, $2, $3, 'code', $4, $5, now() + $6::integer * interval '1 second')",
+             VALUES ($1, $2, $3, 'code', $4, $5, statement_timestamp() + $6::integer * interval '1 second')",
         )
         .bind(hash_token(&code))
-        .bind(session)
+        .bind(session_hash)
         .bind(&issuer.registration)
         .bind(&redirect)
         .bind(challenge)
