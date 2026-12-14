@@ -5,8 +5,10 @@ description: Discover and request project-declared Sotto tasks through a local M
 
 # Discover, troubleshoot or run project-declared Sotto tasks
 
-If a request specifies an execution session, stop before calling any MCP tool.
-The unpinned server cannot enforce that ID and tool arguments cannot carry it.
+If a request specifies an execution session, confirm from the trusted host
+configuration that this server was started with the same `--session <id>`.
+The tool arguments cannot carry or override that ID. If the ID is different,
+missing or unverifiable, stop before calling any MCP tool.
 For an explicitly requested run, give the developer the local command template
 `sotto task run <task> --env <environment> --session <id>`. Leave placeholders
 intact and report the task, environment and ID separately. Never issue an
@@ -41,8 +43,11 @@ path in the local terminal.
 - **Connection or declaration:** Ask the user to check the host's Sotto executable and
   project working directory. The local checks are `sotto task validate` and `sotto task ls`.
 - **Confirmation required on each run:** An `always-ask` task can only run in the
-  user’s interactive terminal with `sotto task run <task> --env <environment>`
-  without `--json`. Show the command with the placeholders intact. `sotto task approve`
+  user’s interactive terminal without `--json`. For a pinned server, give the
+  developer `sotto task run <task> --env <environment> --session <id>` with
+  the same verified ID. Only for an unscoped request on an unpinned server,
+  use `sotto task run <task> --env <environment>`. Show the command with
+  placeholders intact and report values separately. `sotto task approve`
   refuses this mode. Stop after explaining the local step. Never retry through MCP
   or a shell.
 - **Approval missing or stale:** The user reviews the current task code, dependencies and
@@ -61,8 +66,8 @@ path in the local terminal.
   the grant can be gone even if the child never started. Check the external
   effects of the task before asking the user to approve a retry.
   If MCP reports `approval_unavailable` during a concurrent write, check the
-  current approval before retrying. Session claims share the local approval
-  database, so even another checkout can briefly cause contention. A failed
+  current approval and any pinned session before retrying with the same ID.
+  Session claims share the local approval database, so even another checkout can briefly cause contention. A failed
   claim leaves the one-time approval and budget intact.
 - **Locked or expired:** The user runs `sotto unlock` in a separate local terminal using
   the same Sotto data directory as the server. If this blocked a requested run,
@@ -159,3 +164,16 @@ again. Explicitly revoke the ID for a permanent stop.
 This is a local limit on participating callers. An unrestricted shell can
 omit the option or use other commands. There is no network sandbox or
 delegation mechanism. Names and session metadata are local plaintext.
+
+### Pin a local MCP server
+
+Start `sotto mcp --session <id>` from the checkout where the developer created
+the execution session. Pass the ID in the host's server arguments. Neither
+`list_tasks` nor `run_task` accepts a session override. The pinned server
+only lists unchanged tasks in the selected environment. Approval and vault
+unlock still apply when running them.
+
+The CLI and all servers using that ID share its launch budget. If the ID is
+expired, revoked, exhausted or belongs to a different checkout, stop and ask
+the developer to inspect it. Restart the server with an authorised replacement
+ID when needed. Never silently switch to an unrestricted server.

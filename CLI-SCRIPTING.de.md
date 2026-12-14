@@ -77,6 +77,8 @@ Führe `sotto task run <task> --env <environment> --json` aus, um das Ausführun
 
 Verwende `reason` für automatisierte Entscheidungen. Prüfe bei `approval_required` den Freigabemodus der Aufgabe. Eine Aufgabe mit `always-ask` muss in einem lokalen interaktiven Terminal mit `sotto task run <task> --env <environment>` ohne `--json` ausgeführt werden. `sotto task approve` lehnt Aufgaben mit `always-ask` ab. Die übrigen Modi erfordern eine gültige lokale Freigabe. `environment_not_allowed` bedeutet, dass die Aufgabendeklaration diese Umgebung nicht zulässt, und `locked` bedeutet, dass die Entwicklerin oder der Entwickler den Tresor separat entsperren muss.
 
+Verwende für eine mit `sotto mcp --session <id>` eingeschränkte Anfrage bei der Übergabe an ein interaktives Terminal dieselbe ID. Führe `sotto task run <task> --env <environment> --session <id>` in einem lokalen interaktiven Terminal ohne `--json` aus. Lass die ID niemals weg. Lautet das Ergebnis `approval_unavailable`, prüfe vor einem erneuten Versuch mit derselben ID die Aufgabenfreigabe und die Sitzung.
+
 Über MCP kannst du `run_task` den optionalen booleschen Wert `include_reason: true` übergeben, um bei einem Ergebnis mit dem Status `error` ein Feld `reason` zu erhalten. Bestehende Aufrufer können das Argument weglassen und erhalten weiterhin das bisherige Ergebnisformat. Ausführungsergebnisse wie `failed` und `timed_out` haben bereits eigene Statuswerte.
 
 ## Read Sotto Access workflow records

@@ -121,6 +121,8 @@ in a local interactive terminal without `--json`. `sotto task approve` refuses
 `environment_not_allowed` means the task declaration disallows that environment,
 and `locked` means the developer needs to unlock the vault separately.
 
+For a request scoped by `sotto mcp --session <id>`, use the same ID for an interactive handoff. Run `sotto task run <task> --env <environment> --session <id>` in a local interactive terminal without `--json`. Never omit the ID. If the result is `approval_unavailable`, check the task approval and session before retrying with the same ID.
+
 Through MCP, pass the optional boolean `include_reason: true` to `run_task` to
 receive a `reason` field on a result whose status is `error`. Existing callers
 can omit the argument and receive the existing result shape. Task execution

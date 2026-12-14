@@ -126,6 +126,14 @@ pub struct TaskRunFailure {
     pub error: Error,
 }
 
+/// A store failure says nothing about whether an execution session is valid.
+pub(crate) fn session_failure(error: Error) -> TaskRunFailure {
+    match error {
+        Error::Store(_) | Error::Io(_) => TaskRunReason::ApprovalUnavailable.failure(error),
+        _ => TaskRunReason::AgentSessionDenied.failure(error),
+    }
+}
+
 /// Check metadata and approval without opening the vault or consuming a one-time grant.
 /// Only session approvals need to read the current unlock identifier.
 /// Execution independently reloads that metadata and validates the unlocked session.
@@ -349,7 +357,7 @@ pub fn run_with_confirmation(
                             consume()
                         },
                     )
-                    .map_err(|error| TaskRunReason::AgentSessionDenied.failure(error))?
+                    .map_err(session_failure)?
             } else {
                 consume().map_err(|error| TaskRunReason::ApprovalUnavailable.failure(error))?
             };
@@ -507,7 +515,7 @@ fn resolve_task(
                 task_name,
                 &fingerprint,
             )
-            .map_err(|error| AgentSessionDenied.failure(error))?;
+            .map_err(session_failure)?;
     }
     let mode = task.approval_mode();
     let mut once = None;
@@ -1374,7 +1382,7 @@ approval = "session""#,
             run_approved_task_typed(&app, &approvals, &project, "verify", "dev", rx.clone())
                 .err()
                 .unwrap();
-        assert_eq!(failure.reason, TaskRunReason::AgentSessionDenied);
+        assert_eq!(failure.reason, TaskRunReason::ApprovalUnavailable);
         assert!(started.elapsed() < Duration::from_secs(2));
         assert_eq!(busy_timeout(), original);
         writer.connection.execute_batch("ROLLBACK").unwrap();
