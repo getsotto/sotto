@@ -24,6 +24,10 @@ msgid "Try the [disposable reference project](examples/agent-onboarding/README.m
 msgstr ""
 
 #: src/AGENT-WORKFLOWS.md
+msgid "For text evaluations in an isolated sandbox, see the [local model broker](MODEL-BROKER.md)."
+msgstr "Informationen zur Textauswertung in einer isolierten Sandbox findest du unter [Lokaler Modellbroker](MODEL-BROKER.md)."
+
+#: src/AGENT-WORKFLOWS.md
 msgid "Security boundary"
 msgstr "Sicherheitsgrenzen"
 

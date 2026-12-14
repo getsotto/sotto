@@ -31,7 +31,12 @@ pub enum BrokerCommand {
     /// Show grant limits and reservations for this checkout as JSON.
     Ls,
     /// Prevent further dispatches, including from running brokers.
-    Revoke { id: String },
+    Revoke {
+        id: String,
+        /// Revoke by project and grant ID after the original checkout has moved.
+        #[arg(long)]
+        moved: bool,
+    },
     /// Serve one grant on the trusted host. Expose only the pipes to the sandbox.
     Serve {
         #[arg(long)]
@@ -44,7 +49,8 @@ pub fn run(command: &BrokerCommand, env: Option<&str>) -> Result<()> {
     let root = root.canonicalize()?;
     let key = project_root_key(&root);
     let project = &config.project_id;
-    let store = super::open_task_approval_store(&root)?;
+    let data_dir = super::approval_data_dir(&root)?;
+    let store = sotto_cli::agent_approvals::ApprovalStore::open(&data_dir)?;
     match command {
         BrokerCommand::Grant {
             provider,
@@ -74,9 +80,12 @@ pub fn run(command: &BrokerCommand, env: Option<&str>) -> Result<()> {
             println!("{}", serde_json::json!(grant));
         }
         BrokerCommand::Ls => println!("{}", serde_json::json!(store.broker_list(project, &key)?)),
-        BrokerCommand::Revoke { id } => store.broker_revoke(project, &key, id)?,
+        BrokerCommand::Revoke { id, moved } => {
+            store.broker_revoke(project, (!moved).then_some(key.as_str()), id)?
+        }
         BrokerCommand::Serve { grant } => broker::serve(
             &store,
+            &data_dir,
             &config,
             &key,
             grant,
