@@ -516,7 +516,25 @@ fn is_sotto_credential_environment_name(name: &str) -> bool {
         .any(|credential| name.eq_ignore_ascii_case(credential))
 }
 
-async fn monitor(
+fn monitor(
+    prepared: ResolvedTask,
+    started: std::result::Result<RunningChild, TaskRunStatus>,
+    cancellation: watch::Receiver<bool>,
+    start: tokio::time::Instant,
+) -> impl Future<Output = Result<TaskRunOutcome>> + Send + 'static {
+    // Start monitoring now, and keep the JoinSet in the returned future so dropping it
+    // aborts monitoring and drops the child guard.
+    let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn(monitor_child(prepared, started, cancellation, start));
+    async move {
+        match tasks.join_next().await {
+            Some(Ok(outcome)) => outcome,
+            _ => Err(Error::Io("task monitor stopped unexpectedly".into())),
+        }
+    }
+}
+
+async fn monitor_child(
     prepared: ResolvedTask,
     started: std::result::Result<RunningChild, TaskRunStatus>,
     mut cancellation: watch::Receiver<bool>,
@@ -1148,36 +1166,66 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn task_times_out_before_the_returned_future_is_polled() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let (store, keychain, config, approvals) = fixture(root.path(), data.path());
+        let marker = root.path().join("finished");
+        write_task(root.path(), &format!("sleep 2; touch {marker:?}"), Some(1));
+        approve(root.path(), &config, &approvals);
+        let app = App::new(&store, &keychain);
+        let (_cancel, receiver) = watch::channel(false);
+        let run =
+            run_approved_task(&app, &approvals, root.path(), "verify", "dev", receiver).unwrap();
+
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert!(!marker.exists(), "the child ran beyond its deadline");
+        assert_eq!(run.await.unwrap().status, TaskRunStatus::TimedOut);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn dropping_the_runner_future_terminates_the_process_group() {
         let root = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
         let (store, keychain, config, approvals) = fixture(root.path(), data.path());
         let marker = root.path().join("finished");
         let pid_file = root.path().join("pid");
-        let script = format!("echo $$ > {:?}; sleep 1; touch {:?}", pid_file, marker);
+        let script = format!("(sleep 2; touch {marker:?}) & echo $$ > {pid_file:?}; wait");
         write_task(root.path(), &script, Some(5));
         approve(root.path(), &config, &approvals);
         let app = App::new(&store, &keychain);
         let (_cancel, receiver) = watch::channel(false);
 
-        {
-            let run = run_approved_task(&app, &approvals, root.path(), "verify", "dev", receiver)
-                .unwrap();
-            tokio::pin!(run);
-            tokio::select! {
-                _ = &mut run => panic!("task completed before it could be cancelled"),
-                _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+        let run =
+            run_approved_task(&app, &approvals, root.path(), "verify", "dev", receiver).unwrap();
+        let child_pid = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Some(pid) = std::fs::read_to_string(&pid_file)
+                    .ok()
+                    .and_then(|pid| pid.trim().parse().ok())
+                {
+                    break nix::unistd::Pid::from_raw(pid);
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
             }
-        }
+        })
+        .await
+        .expect("child should report its PID");
+        drop(run);
 
-        let child_pid: i32 = std::fs::read_to_string(pid_file)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        assert!(nix::sys::signal::kill(nix::unistd::Pid::from_raw(child_pid), None).is_err());
-        tokio::time::sleep(Duration::from_millis(1200)).await;
-        assert!(!marker.exists());
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while nix::sys::signal::kill(child_pid, None) != Err(nix::errno::Errno::ESRCH) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("dropping the future should terminate and reap the child");
+        tokio::time::sleep(Duration::from_millis(2200)).await;
+        assert!(
+            !marker.exists(),
+            "a descendant survived the process group kill"
+        );
     }
 
     #[cfg(unix)]
