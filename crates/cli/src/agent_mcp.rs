@@ -498,7 +498,7 @@ fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": RUN_TASK,
-            "description": "Run a declared task with one allowed Sotto environment after local approval. The task receives that environment's plaintext secrets. Returns task, environment, status, exit_code, and a Sotto-generated summary. Child output is discarded.",
+            "description": "Run a declared task with one allowed Sotto environment after local approval. Task permissions control which plaintext secrets the task receives. Returns task, environment, status, exit_code, and a Sotto-generated summary. Child output is discarded.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

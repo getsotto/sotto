@@ -16,12 +16,12 @@ use tokio::sync::watch;
 use zeroize::Zeroizing;
 
 use crate::agent_approvals::{approval_fingerprint, project_root_key, ApprovalStore};
-use crate::agent_tasks::{TaskManifest, DEFAULT_TASK_TIMEOUT_SECONDS, MAX_TASK_TIMEOUT_SECONDS};
+use crate::agent_tasks::{
+    TaskManifest, CREDENTIAL_ENVIRONMENT, DEFAULT_TASK_TIMEOUT_SECONDS, MAX_TASK_TIMEOUT_SECONDS,
+};
 use crate::commands::App;
 use crate::config::Config;
 use crate::error::{Error, Result};
-
-const CREDENTIAL_ENVIRONMENT: [&str; 3] = ["SOTTO_TOKEN", "SOTTO_PASSWORD", "SOTTO_SECRET_KEY"];
 
 /// A process outcome safe to return to an agent. It contains no stdout, stderr, secret values,
 /// executable error text, or other child-controlled content.
@@ -158,7 +158,7 @@ impl TaskRunOutcome {
 /// Run one task after revalidating its declaration, executable and exact local approval.
 ///
 /// The caller owns unlock UX and must pass a cancellation receiver. A locked or expired session
-/// fails through `App::entries` without prompting. This wrapper preserves the existing CLI error type.
+/// fails when opening the vault without prompting. This wrapper preserves the existing CLI error type.
 pub fn run_approved_task(
     app: &App<'_>,
     approvals: &ApprovalStore,
@@ -191,7 +191,7 @@ pub fn run_approved_task_typed(
     TaskRunFailure,
 > {
     let (config, task) = resolve_task(approvals, start_path, task_name, environment)?;
-    let secrets = prepare_secrets(app, &config).map_err(|error| {
+    let secrets = prepare_secrets(app, &config, task.secret_names.as_deref()).map_err(|error| {
         let reason = match &error {
             Error::Locked => TaskRunReason::Locked,
             Error::NoIdentity => TaskRunReason::NoIdentity,
@@ -209,6 +209,8 @@ struct ResolvedTask {
     args: Vec<String>,
     working_directory: PathBuf,
     timeout: Duration,
+    secret_names: Option<Vec<String>>,
+    inherit_environment: bool,
 }
 
 fn resolve_task(
@@ -291,13 +293,40 @@ fn resolve_task(
             args: task.args().to_vec(),
             working_directory: task.working_directory(&project_root),
             timeout: Duration::from_secs(requested_timeout),
+            secret_names: task.secret_names().map(<[_]>::to_vec),
+            inherit_environment: task.inherit_environment(),
         },
     ))
 }
 
-fn prepare_secrets(app: &App<'_>, config: &Config) -> Result<Vec<(String, Zeroizing<String>)>> {
+fn prepare_secrets(
+    app: &App<'_>,
+    config: &Config,
+    selection: Option<&[String]>,
+) -> Result<Vec<(String, Zeroizing<String>)>> {
+    // Even an empty selection requires a valid unlocked project and environment.
+    let vault = app.vault(config)?;
+    if let Some(names) = selection {
+        return vault
+            .selected_entries(names.iter().map(String::as_str))
+            .map_err(|_| Error::Input("a required task secret is unavailable".into()))?
+            .into_iter()
+            .map(|(name, bytes)| {
+                let value = std::str::from_utf8(&bytes)
+                    .ok()
+                    .filter(|value| !value.contains('\0'))
+                    .ok_or_else(|| {
+                        Error::Input(
+                            "a required task secret is not usable as an environment variable"
+                                .into(),
+                        )
+                    })?;
+                Ok((name, Zeroizing::new(value.to_owned())))
+            })
+            .collect();
+    }
     let mut secrets = Vec::new();
-    for (name, bytes) in app.entries(config)? {
+    for (name, bytes) in vault.entries()? {
         validate_environment_key(&name)?;
         if is_sotto_credential_environment_name(&name) {
             return Err(Error::Input(format!(
@@ -349,6 +378,9 @@ async fn execute(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    if !prepared.inherit_environment {
+        command.env_clear();
+    }
     for credential in CREDENTIAL_ENVIRONMENT {
         command.env_remove(credential);
     }
@@ -680,6 +712,84 @@ mod tests {
                 canonical_root.display()
             )
         );
+    }
+
+    #[cfg(unix)]
+    fn write_scoped_task(root: &Path, script: &str, permissions: &str) {
+        write_task(root, script, None);
+        let path = root.join("sotto.tasks.toml");
+        let text =
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .replacen("version = 1", "version = 2", 1);
+        std::fs::write(path, format!("{text}\n[task.permissions]\n{permissions}\n")).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn scoped_tasks_receive_only_selected_values_and_require_fresh_approval() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let (store, keychain, config, approvals) = fixture(root.path(), data.path());
+        let app = App::new(&store, &keychain);
+        app.set(&config, "SELECTED", b"fixture").unwrap();
+        app.set(&config, "EXCLUDED", b"other").unwrap();
+        app.set(&config, "BINARY", &[0xff]).unwrap();
+        let script = r#"printf '%s|%s' "$SELECTED" "$EXCLUDED" > result"#;
+        let (_cancel, rx) = watch::channel(false);
+        for (permissions, expected) in [
+            (r#"secrets = ["SELECTED"]"#, "fixture|"),
+            ("secrets = []", "|"),
+            ("secrets = []\ninherit_environment = true", "|"),
+        ] {
+            write_scoped_task(root.path(), script, permissions);
+            assert_eq!(
+                preflight(&approvals, root.path(), "verify", "dev")
+                    .unwrap_err()
+                    .reason,
+                TaskRunReason::ApprovalRequired
+            );
+            approve(root.path(), &config, &approvals);
+            let result =
+                run_approved_task(&app, &approvals, root.path(), "verify", "dev", rx.clone())
+                    .unwrap()
+                    .await
+                    .unwrap();
+            assert_eq!(result.status, TaskRunStatus::Completed);
+            assert_eq!(
+                std::fs::read_to_string(root.path().join("result")).unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unavailable_selected_secrets_fail_before_spawn_without_disclosing_names() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let (store, keychain, config, approvals) = fixture(root.path(), data.path());
+        let app = App::new(&store, &keychain);
+        app.set(&config, "INVALID", &[0xff]).unwrap();
+        app.set(&config, "WITH_NUL", b"x\0y").unwrap();
+        let (_cancel, rx) = watch::channel(false);
+        for name in ["MISSING", "INVALID", "WITH_NUL"] {
+            write_scoped_task(root.path(), "exit 0", &format!("secrets = [{name:?}]"));
+            approve(root.path(), &config, &approvals);
+            let err =
+                run_approved_task_typed(&app, &approvals, root.path(), "verify", "dev", rx.clone())
+                    .err()
+                    .expect("bad selection must fail during preparation");
+            assert_eq!(err.reason, TaskRunReason::SecretPreparationFailed);
+            assert!(!err.to_string().contains(name));
+        }
+        write_scoped_task(root.path(), "exit 0", "secrets = []");
+        approve(root.path(), &config, &approvals);
+        session::lock(&keychain).unwrap();
+        let err = run_approved_task_typed(&app, &approvals, root.path(), "verify", "dev", rx)
+            .err()
+            .expect("an empty selection still requires unlock");
+        assert_eq!(err.reason, TaskRunReason::Locked);
     }
 
     #[cfg(unix)]
