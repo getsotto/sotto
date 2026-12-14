@@ -296,14 +296,13 @@ pub fn run_with_confirmation(
     let started = {
         // Serialise the final check and spawn with local session changes. Never hold a
         // watch borrow during keychain access, as that would block the cancellation sender.
+        // A scoped launch also needs a SQLite write. Do not wait for a busy
+        // database while holding the platform-wide unlock guard.
+        let _timeout = (task.unlock_id.is_some() && approvals.agent_session_id().is_some())
+            .then(|| approvals.temporary_fail_fast())
+            .transpose()
+            .map_err(|error| TaskRunReason::ApprovalUnavailable.failure(error))?;
         let _guard = if let Some(id) = task.unlock_id {
-            // A scoped launch also needs a SQLite write. Do not wait for a busy
-            // database while holding the platform-wide unlock guard.
-            if approvals.agent_session_id().is_some() {
-                approvals
-                    .fail_fast()
-                    .map_err(|error| TaskRunReason::ApprovalUnavailable.failure(error))?;
-            }
             let guard = app
                 .keychain
                 .session_guard(false)
@@ -1363,6 +1362,13 @@ approval = "session""#,
         let approvals = approvals.with_agent_session(session.id.clone());
         let writer = ApprovalStore::open(data.path()).unwrap();
         writer.connection.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let busy_timeout = || {
+            approvals
+                .connection
+                .query_row("PRAGMA busy_timeout", [], |row| row.get::<_, u32>(0))
+                .unwrap()
+        };
+        let original = busy_timeout();
         let started = std::time::Instant::now();
         let failure =
             run_approved_task_typed(&app, &approvals, &project, "verify", "dev", rx.clone())
@@ -1370,6 +1376,7 @@ approval = "session""#,
                 .unwrap();
         assert_eq!(failure.reason, TaskRunReason::AgentSessionDenied);
         assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(busy_timeout(), original);
         writer.connection.execute_batch("ROLLBACK").unwrap();
         assert_eq!(
             approvals
@@ -1383,6 +1390,7 @@ approval = "session""#,
             .await
             .unwrap();
         assert_eq!(result.status, TaskRunStatus::Completed);
+        assert_eq!(busy_timeout(), original);
     }
 
     #[cfg(unix)]
