@@ -352,11 +352,14 @@ async fn introspect(
 
 async fn revoke(
     State(app): State<AppState>,
-    Extension(issuer): Extension<Arc<AccessIssuer>>,
     Form(request): Form<PresentedToken>,
 ) -> Result<Response> {
-    sqlx::query("DELETE FROM access_workflow_delegations WHERE secret_hash = $1 AND registration = $2 AND phase = 'token'")
-        .bind(hash_token(&request.token)).bind(&issuer.registration)
-        .execute(&app.pool).await?;
+    // Possession can withdraw the exact grant even after the deployment registration changes.
+    sqlx::query(
+        "DELETE FROM access_workflow_delegations WHERE secret_hash = $1 AND phase = 'token'",
+    )
+    .bind(hash_token(&request.token))
+    .execute(&app.pool)
+    .await?;
     Ok(browser_response(StatusCode::OK))
 }

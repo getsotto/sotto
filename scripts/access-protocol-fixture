@@ -552,6 +552,21 @@ def check_workflow_delegation(client, container):
 
     access_token = issue(session)
     assert introspect(access_token)["active"] is True
+    change_registration = """
+        UPDATE access_workflow_delegations d
+        SET registration = set_byte(d.registration, 0, get_byte(d.registration, 0) # 1)
+        FROM sessions s WHERE s.token_hash = d.session_hash AND s.user_id = :'actor' AND d.phase = 'token'
+        RETURNING 1;
+    """
+    assert fixture_sql(container, change_registration, actor=actor) == "1"
+    assert introspect(access_token) == {"active": False}
+    form_post(client, revoke, 200, {"token": access_token})
+    # Restore the original registration if the row survived, exposing a scoped no-op.
+    fixture_sql(container, change_registration, actor=actor)
+    assert introspect(access_token) == {"active": False}, "revocation did not survive a registration change"
+
+    access_token = issue(session)
+    assert introspect(access_token)["active"] is True
     client.request("/auth/logout", 204, "POST", {**session, "Origin": client.origin})
     client.request("/auth/me", 401, headers=session)
     assert introspect(access_token) == {"active": False}
