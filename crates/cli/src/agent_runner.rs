@@ -297,6 +297,13 @@ pub fn run_with_confirmation(
         // Serialise the final check and spawn with local session changes. Never hold a
         // watch borrow during keychain access, as that would block the cancellation sender.
         let _guard = if let Some(id) = task.unlock_id {
+            // A scoped launch also needs a SQLite write. Do not wait for a busy
+            // database while holding the platform-wide unlock guard.
+            if approvals.agent_session_id().is_some() {
+                approvals
+                    .fail_fast()
+                    .map_err(|error| TaskRunReason::ApprovalUnavailable.failure(error))?;
+            }
             let guard = app
                 .keychain
                 .session_guard(false)
@@ -1309,6 +1316,73 @@ approval = "once""#,
         assert_eq!(run().err().unwrap().reason, TaskRunReason::ApprovalRequired);
         assert_eq!(first.await.unwrap().status, TaskRunStatus::Failed);
         assert_eq!(run().err().unwrap().reason, TaskRunReason::ApprovalRequired);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn scoped_unlock_does_not_wait_for_a_busy_writer_or_charge_the_budget() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let (store, keychain, config, approvals) = fixture(root.path(), data.path());
+        let app = App::new(&store, &keychain);
+        let (_cancel, rx) = watch::channel(false);
+        write_scoped_task(
+            root.path(),
+            "exit 0",
+            r#"secrets = []
+approval = "session""#,
+        );
+        let project = root.path().canonicalize().unwrap();
+        let key = project_root_key(&project);
+        let manifest = TaskManifest::load_from(&project).unwrap();
+        let executable = manifest.tasks()[0].resolve_executable(&project).unwrap();
+        let hash = approval_fingerprint(&manifest.fingerprint_for("verify").unwrap(), &executable)
+            .unwrap();
+        approvals
+            .approve(
+                &config.project_id,
+                &key,
+                "verify",
+                "dev",
+                &session_fingerprint(&hash, session::unlock_id(&keychain).unwrap()),
+            )
+            .unwrap();
+        let session = approvals
+            .create_session(
+                &config.project_id,
+                &key,
+                crate::agent_sessions::NewSession {
+                    name: "test".into(),
+                    tasks: [("verify".into(), hash)].into(),
+                    environment: "dev".into(),
+                    ttl_seconds: 300,
+                    max_runs: 1,
+                },
+            )
+            .unwrap();
+        let approvals = approvals.with_agent_session(session.id.clone());
+        let writer = ApprovalStore::open(data.path()).unwrap();
+        writer.connection.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let started = std::time::Instant::now();
+        let failure =
+            run_approved_task_typed(&app, &approvals, &project, "verify", "dev", rx.clone())
+                .err()
+                .unwrap();
+        assert_eq!(failure.reason, TaskRunReason::AgentSessionDenied);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        writer.connection.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(
+            approvals
+                .inspect_session(&config.project_id, &key, &session.id)
+                .unwrap()
+                .runs,
+            0
+        );
+        let result = run_approved_task(&app, &approvals, &project, "verify", "dev", rx)
+            .unwrap()
+            .await
+            .unwrap();
+        assert_eq!(result.status, TaskRunStatus::Completed);
     }
 
     #[cfg(unix)]
