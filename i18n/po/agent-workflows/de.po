@@ -84,6 +84,10 @@ msgid "With `always-ask`, run the task in an interactive terminal using `sotto t
 msgstr "Mit `always-ask` führst du die Aufgabe in einem interaktiven Terminal mit `sotto task run` ohne `--json` aus. Prüfe den Befehl jedes Mal. Dieser Modus speichert keine Freigabe und blockiert MCP und nicht interaktive Aufrufe. Das folgende Beispiel gilt für die übrigen Modi."
 
 #: src/AGENT-WORKFLOWS.md
+msgid "If an MCP request scoped by `sotto mcp --session <id>` needs interactive approval, use the same ID when handing off. Run `sotto task run <task> --env <environment> --session <id>` in an interactive terminal without `--json`. Never omit the ID. If the result is `approval_unavailable`, check the task approval and session before retrying with that same ID."
+msgstr "Wenn für eine mit `sotto mcp --session <id>` eingeschränkte MCP-Anfrage eine interaktive Freigabe nötig ist, verwende bei der Übergabe dieselbe ID. Führe `sotto task run <task> --env <environment> --session <id>` in einem interaktiven Terminal ohne `--json` aus. Lass die ID niemals weg. Lautet das Ergebnis `approval_unavailable`, prüfe vor einem erneuten Versuch mit derselben ID die Aufgabenfreigabe und die Sitzung."
+
+#: src/AGENT-WORKFLOWS.md
 msgid "Approval is a local, interactive action. Sotto displays the project identity, resolved executable, each argument, working directory, environment and timeout, then asks for confirmation. Read that display and the trust warning before accepting:"
 msgstr "Du erteilst die Freigabe lokal in einem interaktiven Terminal. Sotto zeigt die Projektidentität, den ermittelten Pfad zur ausführbaren Datei, alle Argumente, das Arbeitsverzeichnis, die Umgebung und die maximale Laufzeit an. Prüfe diese Angaben und lies den Sicherheitshinweis, bevor du die Freigabe bestätigst."
 

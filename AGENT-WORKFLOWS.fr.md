@@ -61,6 +61,8 @@ Dans la version 2, définissez `approval` dans `[task.permissions]`. La valeur p
 
 Avec `always-ask`, exécutez la tâche dans un terminal interactif avec `sotto task run` sans `--json`. Vérifiez la commande à chaque fois. Ce mode ne conserve aucune approbation et bloque MCP et les exécutions non interactives. L’exemple suivant concerne les autres modes.
 
+Si une requête MCP est limitée par `sotto mcp --session <id>` et nécessite une approbation interactive, utilisez le même ID pour le relais. Exécutez `sotto task run <task> --env <environment> --session <id>` dans un terminal interactif, sans `--json`. N’omettez jamais l’ID. Si le résultat est `approval_unavailable`, vérifiez l’approbation de la tâche et la session avant de réessayer avec ce même ID.
+
 L’approbation se fait localement, dans un terminal interactif. Sotto affiche l’identité du projet, le chemin de l’exécutable, chaque argument, le répertoire de travail, l’environnement et la durée maximale d’exécution, puis vous demande confirmation. Vérifiez ces informations et lisez l’avertissement de sécurité avant d’accepter.
 
 ```sh
