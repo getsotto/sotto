@@ -148,10 +148,10 @@ All routes below are under `/integrations/access/workflow/v1` on the configured 
 
 | Endpoint | Contract |
 | --- | --- |
-| `GET /metadata` | Returns version 1, the Sotto issuer, registered audience, client ID `sotto-access-cli`, sole scope `workflow:read` and the endpoint URLs. A disabled capability returns 404. |
+| `GET /metadata` | Returns version 1, the Sotto issuer, registered audience, client ID `sotto-access-cli`, sole scope `workflow:read`, the endpoint URLs and `access_origin`, the HTTPS origin of the Access login callback in `SOTTO_ACCESS_CALLBACK_URL`. A disabled capability returns 404. |
 | `GET /authorize` | Accepts `client_id`, `response_type=code`, `scope=workflow:read`, `redirect_uri`, `state`, `code_challenge` and `code_challenge_method=S256`. Use a fresh base64url-encoded 32-byte state and verifier. Redirects require `http://127.0.0.1:<port>/access/callback` with an explicit ephemeral port and no query or fragment. |
 | `POST /consent` | Browser form only. The signed-in person chooses Allow or Cancel. Its nonce is single use and bound to the browser session. Allow returns a single-use code and the original state. Cancel returns `error=access_denied` and the original state. |
-| `POST /token` | Form parameters are `client_id`, `grant_type=authorization_code`, `code`, the exact `redirect_uri` and `code_verifier`. Returns an opaque bearer token, `expires_in` and `scope`; invalid or reused codes return `invalid_grant`. |
+| `POST /token` | Form parameters are `client_id`, `grant_type=authorization_code`, `code`, the exact `redirect_uri` and `code_verifier`. Returns an opaque bearer token, `expires_in`, `scope` and the registered `access_origin`. Clients compare that origin with discovery before sending the bearer. Invalid or reused codes return `invalid_grant`. |
 | `POST /introspect` | The registered Access deployment sends a body-signed JSON request containing `token` using the existing deployment proof profile. Returns `active`, and for active tokens also `iss`, `sub`, `aud`, `client_id`, `scope`, `version` and expiry `exp` in Unix seconds. |
 | `POST /revoke` | Accepts a form containing the opaque `token`. CLI sign-out calls this endpoint and discards local credentials. The response is idempotent and revocation remains available while new delegations are disabled. |
 
