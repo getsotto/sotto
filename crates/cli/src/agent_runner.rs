@@ -280,7 +280,7 @@ pub fn run_with_confirmation(
         let _guard = if let Some(id) = task.unlock_id {
             let guard = app
                 .keychain
-                .session_guard()
+                .session_guard(false)
                 .map_err(|error| TaskRunReason::ApprovalUnavailable.failure(error))?;
             if current_unlock(app.keychain)? != id {
                 return Err(approval_required());
