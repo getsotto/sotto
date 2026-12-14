@@ -284,23 +284,49 @@ async fn exchange(
     {
         return Ok(invalid_grant());
     }
+    let mut tx = app.pool.begin().await?;
+    let code_hash = hash_token(&request.code);
+    let code = sqlx::query_scalar::<_, bool>(
+        "SELECT true FROM access_workflow_delegations
+         WHERE secret_hash = $1 AND registration = $2 AND phase = 'code' AND callback = $3 AND challenge = $4
+         FOR UPDATE",
+    )
+    .bind(&code_hash)
+    .bind(&issuer.registration)
+    .bind(&request.redirect_uri)
+    .bind(URL_SAFE_NO_PAD.encode(Sha256::digest(request.code_verifier.as_bytes())))
+    .fetch_optional(&mut *tx)
+    .await?;
+    if code.is_none() {
+        return Ok(invalid_grant());
+    }
+
+    // Take the clock reading after the row lock. Leave the code unchanged if either
+    // deadline passed or the session cannot provide a full advertised second of authority.
     let token = secret();
     let expiry = sqlx::query_scalar::<_, i64>(
-        "UPDATE access_workflow_delegations d SET phase = 'token', secret_hash = $1,
-              callback = NULL, challenge = NULL,
-              expires_at = date_trunc('second', LEAST(s.expires_at, now() + $2::integer * interval '1 second'))
-         FROM sessions s WHERE d.secret_hash = $3 AND d.registration = $4
-           AND d.phase = 'code' AND d.callback = $5 AND d.challenge = $6 AND d.expires_at > now()
-           AND s.token_hash = d.session_hash AND s.expires_at > now()
-         RETURNING floor(extract(epoch FROM d.expires_at - now()))::bigint",
+        "WITH eligible AS (
+            SELECT d.secret_hash, date_trunc('second', LEAST(
+                s.expires_at, statement_timestamp() + $2::integer * interval '1 second'
+            )) AS deadline
+            FROM access_workflow_delegations d JOIN sessions s ON s.token_hash = d.session_hash
+            WHERE d.secret_hash = $3 AND d.expires_at > statement_timestamp()
+         )
+         UPDATE access_workflow_delegations d SET phase = 'token', secret_hash = $1,
+              callback = NULL, challenge = NULL, expires_at = e.deadline
+         FROM eligible e WHERE d.secret_hash = e.secret_hash
+           AND e.deadline >= statement_timestamp() + interval '1 second'
+         RETURNING floor(extract(epoch FROM d.expires_at - statement_timestamp()))::bigint",
     )
-    .bind(hash_token(&token)).bind(TOKEN_SECONDS).bind(hash_token(&request.code))
-    .bind(&issuer.registration).bind(&request.redirect_uri)
-    .bind(URL_SAFE_NO_PAD.encode(Sha256::digest(request.code_verifier.as_bytes())))
-    .fetch_optional(&app.pool).await?;
+    .bind(hash_token(&token))
+    .bind(TOKEN_SECONDS)
+    .bind(code_hash)
+    .fetch_optional(&mut *tx)
+    .await?;
     let Some(expires_in) = expiry else {
         return Ok(invalid_grant());
     };
+    tx.commit().await?;
     Ok(oauth_response(
         StatusCode::OK,
         json!({
