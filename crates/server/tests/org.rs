@@ -55,6 +55,7 @@ fn app(pool: PgPool) -> Router {
         organisation_deletion_metrics_token: None,
         cloud_operations_metrics_token: None,
         cloud_coverage_repair_token: None,
+        internal_coverage_operator_token: None,
         provider_refresh_ingest_enabled: false,
         provider_refresh_worker_enabled: false,
         provider_refresh_reconciliation_enabled: false,
@@ -408,7 +409,7 @@ async fn last_owner_cannot_be_demoted_or_removed() {
         StatusCode::CONFLICT
     );
 
-    // With a second owner in place, the first can be demoted.
+    // With a second owner in place, the first can be demoted by an explicit role change.
     post(
         &pool,
         &owner,
@@ -416,6 +417,18 @@ async fn last_owner_cannot_be_demoted_or_removed() {
         member_body("org-lastowner-b", "owner"),
     )
     .await;
+    // A promotion issued from an older member list must leave the new owner in place.
+    assert_eq!(
+        post(
+            &pool,
+            &owner,
+            &format!("/orgs/{org}/members/org-lastowner-b"),
+            r#"{"role":"admin","expected_role":"member"}"#.into(),
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
     assert_eq!(
         post(&pool, &owner, &self_uri, role_body("admin")).await.0,
         StatusCode::OK

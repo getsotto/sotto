@@ -39,7 +39,10 @@ MUST_EXIST = (
 # A pre-retention backup cannot contain a tombstone journal: the table and its writer were
 # introduced together in migration 50. Requiring it on older backups makes the first restore
 # after an upgrade fail before the migration runner gets a chance to bring the schema forward.
-MUST_EXIST_BY_MIGRATION = {"cloud_retention_tombstone_journal": 50}
+MUST_EXIST_BY_MIGRATION = {
+    "cloud_retention_tombstone_journal": 50,
+    "access_purge_evidence": 79,
+}
 
 MIGRATIONS_TABLE = "_sqlx_migrations"
 

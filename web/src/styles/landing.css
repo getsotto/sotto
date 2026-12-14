@@ -124,6 +124,35 @@
   margin-bottom: var(--space-3);
 }
 
+/* ---- At a glance: scannable technical facts ------------------------------- */
+
+.landing dl.facts {
+  margin: 0;
+  border-top: var(--border-hairline);
+  max-width: var(--measure);
+}
+
+.landing dl.facts > div {
+  display: grid;
+  grid-template-columns: minmax(140px, 185px) 1fr;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: var(--border-hairline);
+}
+
+.landing dl.facts dt {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--ink);
+}
+
+.landing dl.facts dd {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
 /* ---- Pricing: two hairline boxes, no theatrics ---------------------------- */
 
 .landing .plans {
@@ -173,6 +202,11 @@
     grid-template-columns: 1fr;
   }
 
+  .landing dl.facts > div {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
+  }
+
   .landing h1 {
     font-size: var(--text-xl);
   }
@@ -202,6 +236,30 @@
   font-family: var(--font-mono);
   font-size: var(--text-sm);
   line-height: var(--leading-normal);
+}
+
+/* ---- FAQ: quiet hairline disclosure rows, matching guide pages ------------ */
+
+.landing details {
+  border-top: var(--border-hairline);
+  padding: var(--space-3) 0;
+  max-width: var(--measure);
+}
+
+.landing details:last-of-type {
+  border-bottom: var(--border-hairline);
+}
+
+.landing summary {
+  cursor: pointer;
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-base);
+}
+
+.landing details p {
+  margin: var(--space-2) 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-base);
 }
 
 /* ---- Footer ---------------------------------------------------------------- */
@@ -308,13 +366,15 @@
 .landing .term .c3 { animation-timing-function: steps(22, start); animation-delay: 4.2s; }
 .landing .term .l9 { animation-delay: 5.1s; }
 .landing .term .l10 { animation-delay: 5.7s; }
-.landing .term .c4 { animation-timing-function: steps(10, start); animation-duration: 0.45s; animation-delay: 5.7s; }
+.landing .term .c4 { animation-timing-function: steps(11, start); animation-delay: 5.7s; }
 .landing .term .l11 { animation-delay: 6.4s; }
+.landing .term .c5 { animation-timing-function: steps(10, start); animation-duration: 0.45s; animation-delay: 6.4s; }
 .landing .term .l12 { animation-delay: 7s; }
-.landing .term .c5 { animation-timing-function: steps(24, start); animation-delay: 7s; }
 .landing .term .l13 { animation-delay: 7.9s; }
+.landing .term .c6 { animation-timing-function: steps(24, start); animation-delay: 7.9s; }
 .landing .term .l14 { animation-delay: 8.2s; }
 .landing .term .l15 { animation-delay: 8.8s; }
+.landing .term .l16 { animation-delay: 9.4s; }
 
 /* The resting cursor, blinking at the ready. */
 .landing .term .cursor {

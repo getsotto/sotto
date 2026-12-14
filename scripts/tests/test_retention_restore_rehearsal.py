@@ -78,6 +78,10 @@ class RetentionRestoreRehearsal(unittest.TestCase):
                 operator="reviewer",
                 output=str(output),
             )
+            entries = [
+                rehearsal.replay.Entry("j1", "project", "p1", "personal", "u1", 1, None),
+                rehearsal.replay.AccessPurge("org1", "ab" * 32, "2026-10-06T00:00:00+00:00"),
+            ]
             with (
                 patch.dict(os.environ, {"SOTTO_RETENTION_REHEARSAL_DATABASE_URL": "postgres://localhost/retention_restore_ci"}),
                 patch.object(
@@ -89,7 +93,7 @@ class RetentionRestoreRehearsal(unittest.TestCase):
                         SimpleNamespace(stdout=""),
                     ],
                 ) as run_process,
-                patch.object(rehearsal.replay, "parse_journal", return_value=[object()]),
+                patch.object(rehearsal.replay, "parse_journal", return_value=entries),
                 patch.object(rehearsal.replay, "replay", side_effect=[(1, 1), (1, 0)]) as replay_twice,
                 patch.object(rehearsal.restore_check, "repository_migrations", return_value=["1"]),
                 patch.object(rehearsal, "validate_restored_database") as check_database,
@@ -98,9 +102,12 @@ class RetentionRestoreRehearsal(unittest.TestCase):
                 result = rehearsal.run(args)
 
             self.assertEqual(replay_twice.call_count, 2)
+            self.assertEqual(replay_twice.call_args.args[1], entries)
             self.assertEqual(check_database.call_count, 2)
             check_guards.assert_called_once()
             self.assertEqual(result["operator"], "reviewer")
+            self.assertEqual(result["evidence"]["journal_entry_count"], 1)
+            self.assertEqual(result["evidence"]["replay_entry_count"], 1)
             self.assertEqual(result["evidence"]["first_replay_deleted_count"], 1)
             self.assertTrue(result["evidence"]["incarnation_guard_verified"])
             rehearsal.write_private_json(output, result)

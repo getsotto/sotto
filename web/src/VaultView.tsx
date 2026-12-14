@@ -4,6 +4,7 @@ import {
   createGrant,
   createShare,
   fetchEnvironments,
+  fetchEnvironmentProject,
   fetchGrantHolders,
   fetchHistory,
   fetchMachineTokens,
@@ -20,6 +21,7 @@ import {
   type Project,
 } from "./api";
 import { bytesToUrlSafeB64 } from "./base64";
+import type { VaultDestination } from "./vaultDestination";
 import { Shell } from "./Shell";
 import { TeamPanel } from "./TeamPanel";
 import {
@@ -76,10 +78,12 @@ export function VaultView({
   master,
   encPrivateKeys,
   onLogout,
+  destination,
 }: {
   master: Uint8Array;
   encPrivateKeys: Uint8Array;
   onLogout: () => void;
+  destination?: Extract<VaultDestination, { kind: "environment" }>;
 }) {
   const [projects, setProjects] = useState<NamedProject[] | null>(null);
   const [projectsLoading, setProjectsLoading] = useState(true);
@@ -88,6 +92,7 @@ export function VaultView({
   const [envs, setEnvs] = useState<NamedEnv[] | null>(null);
   const [openEnv, setOpenEnv] = useState<OpenEnv | null>(null);
   const [loadingEnvId, setLoadingEnvId] = useState<string | null>(null);
+  const [loadingProjectId, setLoadingProjectId] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Revealed | null>(null);
   const [copyBusy, setCopyBusy] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
@@ -96,6 +101,7 @@ export function VaultView({
   const [linkCopyFeedback, setLinkCopyFeedback] = useState<string | null>(null);
   const linkCopyGeneration = useRef(0);
   const [secretQuery, setSecretQuery] = useState("");
+  const secretSearchInput = useRef<HTMLInputElement>(null);
   // Org members of the active project (loaded when an org env is opened), for the share picker.
   const [members, setMembers] = useState<Member[] | null>(null);
   const [shareTo, setShareTo] = useState("");
@@ -126,18 +132,24 @@ export function VaultView({
     setProjectsLoading(true);
     setProjectsError(null);
     try {
-      const rows = await fetchProjects();
-      setProjects(
-        rows
-          .map((project) => {
-            const key = (project.orgId !== null ? keys.get(project.orgId) : undefined) ?? master;
-            return {
-              project,
-              name: nameOr(project.id, () => decryptProjectName(key, project.id, project.encName)),
-            };
-          })
-          .sort((a, b) => a.name.localeCompare(b.name)),
-      );
+      const [rows, linkedProjectId] = await Promise.all([
+        fetchProjects(),
+        destination && fetchEnvironmentProject(destination.orgId, destination.envId),
+      ]);
+      const choices = rows.filter((project) => !destination ||
+        (project.id === linkedProjectId && project.orgId === destination.orgId))
+        .map((project) => {
+          const key = (project.orgId !== null ? keys.get(project.orgId) : undefined) ?? master;
+          return {
+            project,
+            name: nameOr(project.id, () => decryptProjectName(key, project.id, project.encName)),
+          };
+        }).sort((a, b) => a.name.localeCompare(b.name));
+      setProjects(choices);
+      if (destination) {
+        if (choices.length !== 1) throw new Error("Environment unavailable for this account.");
+        await selectProject(choices[0], keys.get(destination.orgId) ?? master);
+      }
     } catch (e) {
       setProjects([]);
       setProjectsError(message(e));
@@ -147,6 +159,7 @@ export function VaultView({
   }
 
   useEffect(() => {
+    let current = true;
     void (async () => {
       // Organisation discovery is optional for personal projects. Keep it isolated so
       // a failure does not prevent the independent project request.
@@ -164,22 +177,26 @@ export function VaultView({
           }
         }
       } catch (e) {
+        if (!current) return;
         setError(`organisations unavailable: ${message(e)}`);
       }
+      if (!current) return;
       setOrgKeys(keys);
       setOrgRoles(roles);
 
       await loadProjects(keys);
     })();
-  }, [master, encPrivateKeys]);
+    return () => { current = false; };
+  }, [master, encPrivateKeys, destination]);
 
-  async function selectProject(np: NamedProject) {
+  async function selectProject(np: NamedProject, key = nameKeyFor(np.project.orgId)) {
     const load = ++projectLoad.current;
     ++envLoad.current; // a project switch also invalidates any in-flight environment load
     setLoadingEnvId(null);
     setError(null);
     setNotice(null);
     setActiveProject(np);
+    setLoadingProjectId(np.project.id);
     setEnvs(null);
     setOpenEnv(null);
     setRevealed(null);
@@ -187,25 +204,31 @@ export function VaultView({
     setMembers(null);
     setShareTo(""); // drop a stale member pick so the next env's Share button starts disabled
     try {
-      const key = nameKeyFor(np.project.orgId);
       const rows = await fetchEnvironments(np.project.id);
       if (load !== projectLoad.current) {
         return;
       }
-      setEnvs(
-        rows
-          .map((env) => ({ env, name: nameOr(env.id, () => decryptEnvName(key, env.id, env.encName)) }))
-          .sort((a, b) => a.name.localeCompare(b.name)),
-      );
+      const choices = rows.filter((env) => !destination || env.id === destination.envId)
+        .map((env) => ({ env, name: nameOr(env.id, () => decryptEnvName(key, env.id, env.encName)) }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      setEnvs(choices);
+      if (destination) {
+        if (choices.length !== 1) throw new Error("Environment unavailable for this account.");
+        await selectEnv(choices[0], np.project.orgId);
+      }
     } catch (e) {
       if (load !== projectLoad.current) {
         return;
       }
       setError(message(e));
+    } finally {
+      if (load === projectLoad.current) {
+        setLoadingProjectId(null);
+      }
     }
   }
 
-  async function selectEnv(ne: NamedEnv) {
+  async function selectEnv(ne: NamedEnv, orgId = activeProject?.project.orgId) {
     const load = ++envLoad.current;
     setLoadingEnvId(ne.env.id);
     setError(null);
@@ -242,7 +265,6 @@ export function VaultView({
       setOpenEnv({ envId: ne.env.id, vaultKey, secrets });
       setLoadingEnvId(null);
       // Org project: load the member list so the env can be shared from here.
-      const orgId = activeProject?.project.orgId;
       if (orgId) {
         const rows = await fetchMembers(orgId);
         if (load !== envLoad.current) {
@@ -530,12 +552,26 @@ export function VaultView({
         Everything you can decrypt on this device. Names are metadata; values stay sealed until you
         reveal them.
       </p>
+      <p><a href="/cloud">Manage Cloud billing and recovery</a></p>
       {error !== null && <p role="alert">{error}</p>}
       <div role="status" aria-live="polite" aria-atomic="true">
         {notice !== null && <p className="notice">{notice}</p>}
       </div>
 
-      <section>
+      {destination ? (
+        <section>
+          <h2>Requested environment</h2>
+          {projectsError !== null && (
+            <p>
+              <span role="alert">{projectsError}</span>{" "}
+              <button onClick={() => void loadProjects(orgKeys)}>Retry</button>
+            </p>
+          )}
+          {projectsLoading && <p className="muted">Loading…</p>}
+          {activeProject && envs?.[0] && <p>{activeProject.name} / {envs[0].name}</p>}
+          <a href="/app">Back to vault</a>
+        </section>
+      ) : <section>
         <h2>Projects</h2>
         {projectsLoading ? (
           <p className="muted">Loading…</p>
@@ -559,6 +595,7 @@ export function VaultView({
                 <button
                   onClick={() => void selectProject(p)}
                   aria-current={activeProject?.project.id === p.project.id ? "true" : undefined}
+                  aria-busy={loadingProjectId === p.project.id ? "true" : undefined}
                 >
                   {p.name}
                   <span className="meta">{p.project.orgId !== null ? "org" : "personal"}</span>
@@ -568,9 +605,9 @@ export function VaultView({
             </ul>
           </>
         )}
-      </section>
+      </section>}
 
-      {envs !== null && (
+      {!destination && envs !== null && (
         <section>
           <h2>Environments</h2>
           {envs.length === 0 ? (
@@ -593,6 +630,13 @@ export function VaultView({
         </section>
       )}
 
+      {!destination && loadingProjectId !== null && (
+        <section aria-busy="true">
+          <h2>Environments</h2>
+          <p role="status" aria-live="polite" className="muted">Loading environments…</p>
+        </section>
+      )}
+
       {loadingEnvId !== null && (
         <p role="status" aria-live="polite" className="muted">
           Opening environment…
@@ -609,12 +653,24 @@ export function VaultView({
               <label>
                 Search secret names
                 <input
+                  ref={secretSearchInput}
                   type="search"
                   value={secretQuery}
                   onChange={(e) => setSecretQuery(e.target.value)}
                   autoComplete="off"
                 />
               </label>
+              {secretQuery !== "" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSecretQuery("");
+                    secretSearchInput.current?.focus();
+                  }}
+                >
+                  Clear search
+                </button>
+              )}
               <p
                 className="muted"
                 role="status"
@@ -647,7 +703,8 @@ export function VaultView({
               )}
             </>
           )}
-          {members !== null && members.length > 0 && (
+          {members !== null && members.length > 0 && (!destination ||
+            ["owner", "admin"].includes(orgRoles.get(destination.orgId) ?? "")) && (
             <form
               className="row"
               onSubmit={(e) => {
@@ -758,7 +815,7 @@ export function VaultView({
         </section>
       )}
 
-      <TeamPanel master={master} encPrivateKeys={encPrivateKeys} />
+      {!destination && <TeamPanel master={master} encPrivateKeys={encPrivateKeys} />}
     </Shell>
   );
 }

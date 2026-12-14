@@ -56,6 +56,9 @@ pub enum Error {
     #[error("conflict: {0}")]
     Conflict(String),
 
+    #[error("Access connection attempt: {0}")]
+    AccessAttempt(&'static str),
+
     /// A precondition failed (e.g. a stale `base_revision` on a sync write).
     #[error("precondition failed: {0}")]
     Precondition(String),
@@ -83,6 +86,10 @@ impl IntoResponse for Error {
             }
             Error::BadRequest(m) => (StatusCode::BAD_REQUEST, m.clone()),
             Error::NotFound(m) => (StatusCode::NOT_FOUND, m.clone()),
+            Error::AccessAttempt(_) => (
+                StatusCode::CONFLICT,
+                "Access connection attempt is unavailable; start a new attempt".into(),
+            ),
             Error::Conflict(m) => (StatusCode::CONFLICT, m.clone()),
             Error::Precondition(m) => (StatusCode::PRECONDITION_FAILED, m.clone()),
             Error::NotConfigured(m) => (StatusCode::SERVICE_UNAVAILABLE, m.clone()),
@@ -133,6 +140,7 @@ impl Error {
             Self::BadRequest(_) => "bad_request",
             Self::NotFound(_) => "not_found",
             Self::Conflict(_) => "conflict",
+            Self::AccessAttempt(code) => code,
             Self::Precondition(_) => "precondition_failed",
             Self::NotConfigured(_) => "unavailable",
             Self::RateLimited(_) => "rate_limited",

@@ -156,6 +156,14 @@ database, never the live database. Verify that:
 - the metrics endpoint remains `503` while no metrics token is configured on that server; once one
   is configured, a request without it gets `401` instead.
 
+For deployments with Sotto Access, use a recovery point that includes migration 79 and the latest
+acknowledged connection changes for surviving organisations. Replay the newest cumulative sidecar
+that covers the completed purges since the dump. The replay restores signed status evidence even
+if the dump predates a purged organisation's creation. If the dump contains an older live copy of
+a purged organisation, replay fails and rolls back. Keep services offline and choose a recovery
+point that includes that purge, such as a later verified dump or point-in-time recovery through
+the deletion. The journal restores Access evidence using the completed Sotto purge as its source.
+
 Record the rehearsal before enablement, using the template below.
 
 Keep the completed record **outside version control**. A finished rehearsal names your backup

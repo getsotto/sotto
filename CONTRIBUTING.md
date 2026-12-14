@@ -53,6 +53,34 @@ cargo build --workspace
 cargo test --workspace
 ```
 
+## Frontend development
+
+The web client uses Node.js 22 and wasm-pack 0.15.0, alongside the Rust and
+`wasm32-unknown-unknown` prerequisites above. Install wasm-pack using the
+[official installation instructions](https://wasm-bindgen.github.io/wasm-pack/installer/).
+Run `wasm-pack --version` to confirm it reports 0.15.0. If the installer selected
+a newer version, use the [v0.15.0 release](https://github.com/wasm-bindgen/wasm-pack/releases/tag/v0.15.0)
+to match CI. Then run the following from the repository root:
+
+```sh
+cd web
+npm ci
+npm run build:wasm
+npm run typecheck
+```
+
+`npm run build:wasm` generates the WebAssembly bindings required before
+typechecking. `npm run dev` generates those bindings and starts the Vite
+development server. `npm run build` generates bindings and creates a production
+bundle. `npm run smoke` generates Node bindings and checks that the crypto core
+loads.
+
+To run the development server against the local API, first follow the
+[server setup](README.md#running-the-server) in the README. Browser regression
+tests also need Postgres, Playwright and the e2e fixture described in
+[web/e2e/README.md](web/e2e/README.md); viewing the landing page does not
+exercise authenticated vault flows.
+
 ## Branches and pull requests
 
 - Keep branches focused on a single change or issue.
@@ -91,22 +119,62 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-## Translating the README
+## Translating the README and guides
 
-The root README ships in English plus translations. English (`README.md`) is
-authoritative and wins on any discrepancy; each translation says so in its header.
+Edit the root `README.md` for British English and `i18n/po/{es,fr,de,pt-BR}.po`
+for Spanish, French, German and Brazilian Portuguese. English is authoritative.
+For agent tasks, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/agent-workflows/`.
+For compatibility guides, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/compatibility/`.
+For installation, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/installing/`.
+For scripting, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/cli-scripting/`.
+For local history, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/local-history/`.
+For billing transfers, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/cloud-billing-transfer/`.
+Keep button labels and quoted messages as they appear on the Cloud page.
+For Cloud email contacts, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/cloud-email/`. Keep interface labels as they appear on the Cloud page.
+The refresh command generates the translated READMEs and guides for readers on
+GitHub. Keep the English file destinations in the guide catalogues. The generator links to the README sections in the same language.
 
-- Available now: Español (`README.es.md`), Français (`README.fr.md`), Deutsch
-  (`README.de.md`), Português (BR) (`README.pt-BR.md`).
-- Translate prose only. Keep fenced code blocks, commands, identifiers, URLs,
-  link destinations, inline code, heading levels, tables, and admonition markers
-  exactly as in the English file.
-- Keep the language nav bar at the top of every README file, and link a new
-  translation from all of them.
-- Run `scripts/check-readme-i18n` before opening a PR; CI runs it with its unit
-  tests. To add a language, register the file in `TRANSLATIONS` in that script.
-- Translations are best-effort: reviewers fluent in the language are welcome,
-  especially for the security wording.
+Install GNU Gettext (`gettext` on Ubuntu or Homebrew) and the same mdBook tools as CI:
+
+```sh
+cargo install --locked mdbook --version 0.5.4
+cargo install --locked mdbook-i18n-helpers --version 0.4.0
+```
+
+After editing English prose or a translation, run:
+
+```sh
+scripts/refresh-readme-i18n
+scripts/check-readme-i18n
+```
+
+The refresh command merges English passages into each catalogue and rebuilds the
+translated documents. Commit the changed catalogues and Markdown together. CI runs
+`scripts/refresh-readme-i18n --check` to detect stale files and reports the
+language and English passage for each outstanding translation.
+
+Use a PO editor to edit the `msgstr` translation. When a passage changes,
+Gettext may carry over the previous translation and mark it `fuzzy`. Review
+the new English, update the translation and clear that flag when ready.
+Untranslated and fuzzy passages appear in English, so English fixes can merge
+while translation review is pending. Fluent reviewers are especially welcome
+for security wording.
+
+Translate prose only. Preserve commands, fenced and inline code, URLs, links,
+heading levels, tables, warning markers and the first-line language navigation.
+Links to translated headings should use the heading in that language.
+
+To add a README language, register its filename in `TRANSLATIONS` in
+`scripts/check-readme-i18n` and add its link to the first line of `README.md`.
+Initialise the catalogue from the current English README. For example, for Italian run
+
+```sh
+scripts/refresh-readme-i18n --readme-pot |
+  msginit --no-translator --no-wrap --locale=it --input=- -o i18n/po/it.po
+```
+
+Set the project and translator details in the new catalogue, translate the
+entries and run the refresh and checks above to generate the published README.
 
 ## Tests
 

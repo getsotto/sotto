@@ -47,6 +47,8 @@ services:
       # Deployment identity is explicit and independent of Stripe configuration. Keep this as
       # self_hosted for customer-operated deployments; the operated Sotto service sets cloud.
       SOTTO_DEPLOYMENT_MODE: ${SOTTO_DEPLOYMENT_MODE:-self_hosted}
+      SOTTO_CLOUD_ACCESS_PILOT: ${SOTTO_CLOUD_ACCESS_PILOT:-0}
+      SOTTO_CLOUD_ACCESS_PILOT_ORGS: ${SOTTO_CLOUD_ACCESS_PILOT_ORGS:-}
       # Human hosted action enforcement is a deliberate rollout switch; keep it shadow-only by
       # default until the Cloud transition and export gates are approved.
       SOTTO_CLOUD_ACTION_ENFORCEMENT: ${SOTTO_CLOUD_ACTION_ENFORCEMENT:-0}
@@ -124,6 +126,8 @@ services:
       SOTTO_CLOUD_OPERATIONS_METRICS_TOKEN: ${SOTTO_CLOUD_OPERATIONS_METRICS_TOKEN:-}
       # Provider-backed coverage repair is a separate write capability; keep it unset until its runbook is ready.
       SOTTO_CLOUD_COVERAGE_REPAIR_TOKEN: ${SOTTO_CLOUD_COVERAGE_REPAIR_TOKEN:-}
+      # Internal coverage grants mark test accounts Paid without payment; keep unset unless needed.
+      SOTTO_INTERNAL_COVERAGE_OPERATOR_TOKEN: ${SOTTO_INTERNAL_COVERAGE_OPERATOR_TOKEN:-}
       # Keep operator observations behind a separate bearer token; leave blank until the runbook is ready.
       SOTTO_ORGANISATION_DELETION_OPERATOR_TOKEN: ${SOTTO_ORGANISATION_DELETION_OPERATOR_TOKEN:-}
     depends_on:

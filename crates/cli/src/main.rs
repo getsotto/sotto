@@ -4,16 +4,22 @@
 //! master password (hidden, or `SOTTO_PASSWORD`), enforces TTY-safe output, and renders results.
 //! All logic lives in the `sotto_cli` library.
 
+use std::collections::BTreeSet;
 use std::io::{self, IsTerminal, Read, Write};
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use clap::{CommandFactory, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
 use inquire::Confirm;
 use zeroize::{Zeroize, Zeroizing};
 
+use sotto_cli::agent_approvals::{session_fingerprint, ApprovalStore};
+use sotto_cli::agent_runner::{self, TaskRunFailure, TaskRunReason, TaskRunStatus};
+use sotto_cli::agent_tasks::{ApprovalMode, TaskDeclaration};
 use sotto_cli::clipboard;
 use sotto_cli::commands::App;
 use sotto_cli::config::{self, Config};
@@ -27,6 +33,8 @@ use sotto_cli::session;
 use sotto_cli::store::Store;
 use sotto_cli::tui;
 use sotto_cli::vault::Vault;
+
+mod agent_setup;
 
 /// How long an unlocked session lasts before the master password is needed again.
 const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60);
@@ -191,11 +199,16 @@ changes."#)]
     Lock,
     /// Manage project-declared tasks for local agent workflows.
     #[command(
-        after_help = "Examples:\n  sotto task validate\n  sotto task approve test --env dev\n  sotto task approvals\n  sotto task run test --env dev\n  sotto task revoke test --env dev\n\nTask approval requires a local interactive terminal. Running a task requires a current approval and an unlocked Sotto session. Approved project code receives plaintext secrets from the selected environment; Sotto is not a sandbox."
+        after_help = "Examples:\n  sotto task show build-docs\n  sotto task validate\n  sotto task approve test --env dev\n  sotto task approvals\n  sotto task run test --env dev\n  sotto task revoke test --env dev\n\nTask approval requires a local interactive terminal. Running a task requires a current approval and an unlocked Sotto session. Approved project code receives plaintext secrets from the selected environment; Sotto is not a sandbox."
     )]
     Task {
         #[command(subcommand)]
         command: TaskCommand,
+    },
+    /// Set up and check local agent workflows.
+    Agent {
+        #[command(subcommand)]
+        command: agent_setup::AgentCommand,
     },
     /// Start a local MCP server over stdio for project-declared agent tasks.
     #[command(
@@ -317,6 +330,11 @@ Values are imported literally: $OTHER and ${OTHER} are not expanded, and an inli
         #[arg(long)]
         cloud: bool,
     },
+    /// Check that all names in a dotenv template exist in the local environment.
+    #[command(
+        after_help = "Exits 0 when all required names exist, or nonzero when names are missing or an error occurs. Empty assignments declare required names. Extra vault entries are allowed."
+    )]
+    Check(CheckArgs),
     /// Manage the metadata of links created by `sotto share` (ciphertext and fragment keys are never listed).
     Shares {
         #[command(subcommand)]
@@ -337,6 +355,12 @@ Values are imported literally: $OTHER and ${OTHER} are not expanded, and an inli
         #[command(subcommand)]
         command: Option<ThemeCommand>,
     },
+    /// Print the data directory holding global config, themes and the local store.
+    #[command(
+        name = "data-dir",
+        long_about = "Print the data directory holding global config, themes and the local store.\n\nThe path is SOTTO_DATA_DIR when set, otherwise the operating system default. It is printed on its own line and works before a project is initialised; the directory is not created."
+    )]
+    DataDir,
 }
 
 #[derive(Subcommand)]
@@ -372,29 +396,86 @@ enum EnvCommand {
     },
     /// Copy secrets from one environment to another (promotion). Dry-run by default;
     /// adds and updates only - never deletes destination keys.
+    #[command(
+        after_help = "Examples:\n  sotto env copy dev staging\n  sotto env copy dev staging --confirm\n  sotto env copy dev staging --only FEATURE_ENDPOINT\n  sotto env copy dev staging --only FEATURE_ENDPOINT --confirm"
+    )]
     Copy {
         src: String,
         dst: String,
         /// Actually apply the copy (otherwise only the plan is printed).
         #[arg(long)]
         confirm: bool,
+        /// Copy only this named secret from the source environment.
+        #[arg(long, value_name = "NAME")]
+        only: Option<String>,
     },
+    /// Print blank dotenv assignments for the selected environment's secret names.
+    #[command(
+        after_help = "Examples:\n  sotto env template\n  sotto env template --env staging > .env.example\n\nPrints one blank NAME= line per live secret, in alphabetical order. Values are never read or decrypted, so binary and multiline secrets are safe."
+    )]
+    Template,
 }
 
 #[derive(Subcommand)]
 enum TaskCommand {
     /// List declared tasks from the current project's manifest.
-    Ls,
+    Ls {
+        /// Output task names, descriptions and environments as a JSON array.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show one declared task's executable, arguments, working directory and timeout.
+    Show { name: String },
     /// Validate `sotto.tasks.toml` without opening the local secret store.
     Validate,
     /// Approve one declared task for one environment after reviewing its full command.
     Approve { name: String },
     /// List local task approvals for this project.
-    Approvals,
+    #[command(after_help = r#"Examples:
+  sotto task approvals --json
+  sotto task approvals --json --env staging
+
+--json prints one JSON array of stored approval records with task and environment fields.
+Without --env, all stored environments for this project are listed, not just its default.
+An empty result prints []. Diagnostics stay on stderr.
+
+These records are not a guarantee that a task can currently run: a changed declaration
+or resolved executable can make an old approval unusable."#)]
+    Approvals {
+        /// Output stored approval records as a JSON array.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show recent local CLI and MCP outcomes for this checkout, newest first.
+    History {
+        /// Restrict results to one task name.
+        name: Option<String>,
+        /// Number of records to return (1 to 1000).
+        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=1000))]
+        limit: u32,
+        /// Output an array of metadata records.
+        #[arg(long)]
+        json: bool,
+    },
     /// Revoke approval for one task and environment.
     Revoke { name: String },
     /// Run one locally approved task with the selected Sotto environment.
-    Run { name: String },
+    Run {
+        name: String,
+        /// Output the task outcome and stable reason code as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check the task declaration, executable and local approval without opening the vault.
+    #[command(
+        after_help = "Requires an explicit --env. Checking a session approval reads the unlock identifier. A check never consumes a one-time approval. Running requires an unlocked session."
+    )]
+    Check {
+        name: String,
+        /// Output the approval check and stable reason code as JSON.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -474,6 +555,73 @@ enum OrgCommand {
     },
 }
 
+#[derive(Args)]
+struct CheckArgs {
+    /// Path to a dotenv template, such as .env.example.
+    file: PathBuf,
+    /// Print a JSON object with a sorted `missing` array.
+    #[arg(long)]
+    json: bool,
+}
+
+impl CheckArgs {
+    fn run(
+        &self,
+        cwd: &Path,
+        env_override: Option<&str>,
+        store_path: &Path,
+        keychain: &dyn Keychain,
+        mut output: impl Write,
+    ) -> Result<()> {
+        let file = cwd.join(&self.file);
+        let text = Zeroizing::new(
+            std::fs::read_to_string(&file)
+                .map_err(|e| Error::Io(format!("reading {}: {e}", file.display())))?,
+        );
+        // A parser diagnostic can include the contents of an invalid name.
+        let mut assignments = Zeroizing::new(dotenv::parse(&text).map_err(|_| {
+            Error::Input(format!("{} is a malformed dotenv template", file.display()))
+        })?);
+        drop(text);
+        let required: BTreeSet<_> = assignments
+            .iter_mut()
+            .map(|(name, value)| {
+                value.zeroize();
+                std::mem::take(name)
+            })
+            .collect();
+
+        let config = effective_config(cwd, env_override)?;
+        let store = Store::open_read_only(store_path)?;
+        ensure_unlocked(&store, keychain)?;
+        let stored = App::new(&store, keychain).list(&config)?;
+        // App::list returns sorted names.
+        let missing: Vec<_> = required
+            .into_iter()
+            .filter(|name| stored.binary_search(name).is_err())
+            .collect();
+
+        if self.json {
+            writeln!(
+                output,
+                "{}",
+                to_json(&serde_json::json!({ "missing": missing }))?
+            )?;
+        } else if missing.is_empty() {
+            writeln!(output, "All required names are present")?;
+        } else {
+            for name in &missing {
+                writeln!(output, "{name}")?;
+            }
+        }
+        if missing.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::Input("missing required names".into()))
+        }
+    }
+}
+
 fn main() {
     if let Err(e) = run() {
         eprintln!("error: {e}");
@@ -520,19 +668,55 @@ fn run() -> Result<()> {
         return Ok(());
     }
 
+    // The data directory lookup is pure path resolution: handle it before the store, keychain or
+    // theme config are touched, so it works in a fresh environment and never creates the directory.
+    if let Some(Command::DataDir) = &cli.command {
+        return print_data_dir(&sotto_cli::paths::data_dir()?);
+    }
+
+    if let Some(Command::Agent { command }) = &cli.command {
+        return agent_setup::run(command);
+    }
+
     // Task declaration listing and validation need only the project config and task file. Handle
     // them before opening local state or the keychain, so they cannot prompt or initialise secret data.
     if let Some(Command::Task { command }) = &cli.command {
         match command {
-            TaskCommand::Ls => {
+            TaskCommand::Ls { json } => {
                 let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
                 let (_, manifest) = sotto_cli::agent_tasks::TaskManifest::discover(&cwd)?;
                 let mut tasks = manifest.tasks().to_vec();
                 tasks.sort_by(|a, b| a.name().cmp(b.name()));
+                if *json {
+                    let records: Vec<_> = tasks
+                        .iter()
+                        .map(|task| {
+                            serde_json::json!({
+                                "name": task.name(),
+                                "description": task.description(),
+                                "environments": task.environments(),
+                            })
+                        })
+                        .collect();
+                    println!("{}", to_json(&records)?);
+                    return Ok(());
+                }
                 for task in &tasks {
                     println!("{}: {}", task.name(), task.description());
                     println!("  environments: {}", task.environments().join(", "));
                 }
+                return Ok(());
+            }
+            TaskCommand::Show { name } => {
+                let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
+                let (project_root, manifest) =
+                    sotto_cli::agent_tasks::TaskManifest::discover(&cwd)?;
+                let task = manifest
+                    .tasks()
+                    .iter()
+                    .find(|task| task.name() == name)
+                    .ok_or_else(|| Error::NotFound(format!("agent task `{name}`")))?;
+                print_task_declaration(task, &project_root);
                 return Ok(());
             }
             TaskCommand::Validate => {
@@ -547,8 +731,7 @@ fn run() -> Result<()> {
         }
     }
 
-    // Task approvals are a separate local capability. These commands use only the project
-    // declaration and approval store; they never open the secret store or keychain.
+    // Session approvals also need the current unlock identifier from the keychain.
     if let Some(Command::Task { command }) = &cli.command {
         match command {
             TaskCommand::Approve { name } => {
@@ -559,7 +742,12 @@ fn run() -> Result<()> {
                 })?;
                 return approve_task(name, environment);
             }
-            TaskCommand::Approvals => return list_task_approvals(cli.env.as_deref()),
+            TaskCommand::Approvals { json } => {
+                return list_task_approvals(cli.env.as_deref(), *json)
+            }
+            TaskCommand::History { name, limit, json } => {
+                return task_history(name.as_deref(), cli.env.as_deref(), *limit as usize, *json);
+            }
             TaskCommand::Revoke { name } => {
                 let environment = cli.env.as_deref().ok_or_else(|| {
                     Error::MissingArgument(
@@ -568,14 +756,20 @@ fn run() -> Result<()> {
                 })?;
                 return revoke_task_approval(name, environment);
             }
-            TaskCommand::Run { .. } => {
+            TaskCommand::Check { name, json } => {
+                return check_task_cli(name, cli.env.as_deref(), *json);
+            }
+            TaskCommand::Run { name, json: true } => {
+                return run_task_json(name, cli.env.as_deref());
+            }
+            TaskCommand::Run { json: false, .. } => {
                 cli.env.as_deref().ok_or_else(|| {
                     Error::MissingArgument(
                         "missing required option --env <ENVIRONMENT> for task execution".into(),
                     )
                 })?;
             }
-            TaskCommand::Ls | TaskCommand::Validate => {}
+            TaskCommand::Ls { .. } | TaskCommand::Show { .. } | TaskCommand::Validate => {}
         }
     }
 
@@ -647,6 +841,16 @@ fn run() -> Result<()> {
 
     if matches!(&cli.command, Some(Command::Mcp)) {
         return run_mcp_server();
+    }
+
+    if let Some(Command::Check(args)) = &cli.command {
+        return args.run(
+            &std::env::current_dir()?,
+            cli.env.as_deref(),
+            &sotto_cli::paths::store_path()?,
+            &OsKeychain::new(KEYCHAIN_SERVICE),
+            io::stdout(),
+        );
     }
 
     let store_path = sotto_cli::paths::store_path()?;
@@ -816,14 +1020,18 @@ fn run() -> Result<()> {
             Ok(())
         }
         Command::Task { command } => match command {
-            TaskCommand::Ls
+            TaskCommand::Ls { .. }
+            | TaskCommand::Show { .. }
             | TaskCommand::Validate
             | TaskCommand::Approve { .. }
-            | TaskCommand::Approvals
-            | TaskCommand::Revoke { .. } => {
+            | TaskCommand::Approvals { .. }
+            | TaskCommand::History { .. }
+            | TaskCommand::Revoke { .. }
+            | TaskCommand::Check { .. }
+            | TaskCommand::Run { json: true, .. } => {
                 unreachable!("task commands are handled before store init")
             }
-            TaskCommand::Run { name } => run_approved_task_cli(
+            TaskCommand::Run { name, json: false } => run_approved_task_cli(
                 &app,
                 &cwd,
                 &name,
@@ -834,6 +1042,7 @@ fn run() -> Result<()> {
                 })?,
             ),
         },
+        Command::Agent { .. } => unreachable!("agent setup runs before store init"),
         Command::Mcp => Err(Error::Input(
             "MCP server must start before local command setup".into(),
         )),
@@ -1004,15 +1213,44 @@ fn run() -> Result<()> {
                 ensure_unlocked(&store, &keychain)?;
                 env_diff(&app, &config, &left, &right, reveal)
             }
-            EnvCommand::Copy { src, dst, confirm } => {
+            EnvCommand::Copy {
+                src,
+                dst,
+                confirm,
+                only,
+            } => {
                 let config = effective_config(&cwd, cli.env.as_deref())?;
                 ensure_unlocked(&store, &keychain)?;
-                env_copy(&app, &config, &src, &dst, confirm)
+                env_copy(&app, &config, &src, &dst, confirm, only.as_deref())
+            }
+            EnvCommand::Template => {
+                let config = effective_config(&cwd, cli.env.as_deref())?;
+                ensure_unlocked(&store, &keychain)?;
+                let names = app.list(&config)?;
+                print!("{}", env_template(&names)?);
+                Ok(())
             }
         },
         Command::Completions { .. } => unreachable!("completions are handled before store init"),
         Command::Theme { .. } => unreachable!("theme commands are handled before store init"),
+        Command::DataDir => unreachable!("data-dir is handled before store init"),
+        Command::Check(_) => unreachable!("check opens the store read-only"),
     }
+}
+
+/// Prints `dir` on its own line. On Unix the raw bytes are written, so a path that is not valid
+/// UTF-8 is reproduced exactly instead of being lossily converted.
+fn print_data_dir(dir: &Path) -> Result<()> {
+    #[cfg(unix)]
+    let mut line = dir.as_os_str().as_bytes().to_vec();
+    #[cfg(not(unix))]
+    let mut line = dir.display().to_string().into_bytes();
+    line.push(b'\n');
+    let mut stdout = io::stdout().lock();
+    stdout
+        .write_all(&line)
+        .and_then(|()| stdout.flush())
+        .map_err(|error| Error::Io(error.to_string()))
 }
 
 fn run_approved_task_cli(app: &App, cwd: &Path, task_name: &str, environment: &str) -> Result<()> {
@@ -1020,33 +1258,171 @@ fn run_approved_task_cli(app: &App, cwd: &Path, task_name: &str, environment: &s
     let project_root = std::fs::canonicalize(&discovered_root)
         .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
     let approvals = open_task_approval_store(&project_root)?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| Error::Io(format!("starting task runtime: {error}")))?;
-    let (cancel, receiver) = tokio::sync::watch::channel(false);
-    let signal_sender = cancel.clone();
-    runtime.spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
-            let _ = signal_sender.send(true);
-        }
-    });
-    let run = sotto_cli::agent_runner::run_approved_task(
+    let (runtime, receiver) = task_runtime()?;
+    let _guard = runtime.enter();
+    let run = agent_runner::run_with_confirmation(
         app,
         &approvals,
         cwd,
         task_name,
         environment,
         receiver,
-    )?;
+        Some(confirm_task),
+    )
+    .map_err(|failure| failure.error)?;
     let outcome = runtime.block_on(run)?;
     match outcome.status {
-        sotto_cli::agent_runner::TaskRunStatus::Completed => {
+        TaskRunStatus::Completed => {
             eprintln!("{}", outcome.summary());
             Ok(())
         }
         _ => Err(Error::Input(outcome.summary())),
     }
+}
+
+fn task_runtime() -> Result<(tokio::runtime::Runtime, tokio::sync::watch::Receiver<bool>)> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| Error::Io(format!("starting task runtime: {error}")))?;
+    let (signal_sender, receiver) = tokio::sync::watch::channel(false);
+    runtime.spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            let _ = signal_sender.send(true);
+        }
+    });
+    Ok((runtime, receiver))
+}
+
+fn task_preflight_context(
+    environment: Option<&str>,
+) -> std::result::Result<(&str, PathBuf, ApprovalStore), TaskRunFailure> {
+    let environment = environment
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| TaskRunFailure {
+            reason: TaskRunReason::EnvironmentRequired,
+            error: Error::MissingArgument("task requires an explicit --env <ENVIRONMENT>".into()),
+        })?;
+    let project_error = |error| TaskRunFailure {
+        reason: TaskRunReason::ProjectUnavailable,
+        error,
+    };
+    let cwd = std::env::current_dir().map_err(|error| project_error(error.into()))?;
+    let (_, root) = Config::discover(&cwd).map_err(project_error)?;
+    let root = root
+        .canonicalize()
+        .map_err(|error| project_error(error.into()))?;
+    let approvals = open_task_approval_store(&root).map_err(|error| TaskRunFailure {
+        reason: TaskRunReason::ApprovalUnavailable,
+        error,
+    })?;
+    Ok((environment, cwd, approvals))
+}
+
+fn check_task_cli(name: &str, environment: Option<&str>, json: bool) -> Result<()> {
+    let checked = task_preflight_context(environment).and_then(|(env, cwd, approvals)| {
+        agent_runner::preflight(&approvals, &cwd, name, env)?;
+        Ok(env)
+    });
+    match checked {
+        Ok(env) if json => print_task_result(name, Some(env), "ready", None, None),
+        Ok(env) => {
+            println!("task {name:?} has a current approval for environment {env:?}");
+            Ok(())
+        }
+        Err(failure) => {
+            if json {
+                print_task_result(
+                    name,
+                    environment,
+                    "blocked",
+                    Some(failure.reason.as_str()),
+                    None,
+                )?;
+            }
+            Err(failure.error)
+        }
+    }
+}
+
+fn run_task_json(name: &str, environment: Option<&str>) -> Result<()> {
+    let (env, cwd, approvals) = match task_preflight_context(environment) {
+        Ok(context) => context,
+        Err(failure) => {
+            print_task_result(
+                name,
+                environment,
+                "blocked",
+                Some(failure.reason.as_str()),
+                None,
+            )?;
+            return Err(failure.error);
+        }
+    };
+    let open_store = || {
+        let path = sotto_cli::paths::store_path()?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        Store::open(&path)
+    };
+    let outcome = (|| {
+        let store = open_store().map_err(|error| ("secret_store_unavailable", error))?;
+        let keychain = OsKeychain::new(KEYCHAIN_SERVICE);
+        let app = App::new(&store, &keychain);
+        let (runtime, receiver) = task_runtime().map_err(|error| ("runtime_unavailable", error))?;
+        let _guard = runtime.enter();
+        let run =
+            agent_runner::run_approved_task_typed(&app, &approvals, &cwd, name, env, receiver)
+                .map_err(|failure| (failure.reason.as_str(), failure.error))?;
+        runtime
+            .block_on(run)
+            .map_err(|error| ("execution_failed", error))
+    })();
+
+    match outcome {
+        Ok(outcome) => {
+            let completed = outcome.status == TaskRunStatus::Completed;
+            let status = outcome.status.as_str();
+            print_task_result(
+                name,
+                environment,
+                status,
+                (!completed).then_some(status),
+                Some(&outcome),
+            )?;
+            if completed {
+                Ok(())
+            } else {
+                Err(Error::Input(outcome.summary()))
+            }
+        }
+        Err((reason, error)) => {
+            print_task_result(name, environment, "blocked", Some(reason), None)?;
+            Err(error)
+        }
+    }
+}
+
+fn print_task_result(
+    name: &str,
+    environment: Option<&str>,
+    status: &str,
+    reason: Option<&str>,
+    outcome: Option<&agent_runner::TaskRunOutcome>,
+) -> Result<()> {
+    let mut result = serde_json::json!({
+        "task": name,
+        "environment": environment,
+        "status": status,
+        "reason": reason,
+        "exit_code": outcome.and_then(|run| run.exit_code),
+    });
+    if let Some(report) = outcome.and_then(|run| run.test_summary.as_ref()) {
+        result["test_summary"] = serde_json::json!(report);
+    }
+    println!("{}", to_json(&result)?);
+    Ok(())
 }
 
 fn run_mcp_server() -> Result<()> {
@@ -1082,6 +1458,91 @@ fn run_mcp_server() -> Result<()> {
     runtime.block_on(sotto_cli::agent_mcp::serve_stdio(server))
 }
 
+fn print_task_declaration(task: &TaskDeclaration, project_root: &Path) {
+    println!("Task: {:?}", task.name());
+    println!("Description: {}", task.description());
+    println!("Executable: {:?}", task.executable());
+    if task.args().is_empty() {
+        println!("Arguments: (none)");
+    } else {
+        for (index, argument) in task.args().iter().enumerate() {
+            println!("Argument {index}: {argument:?}");
+        }
+    }
+    println!(
+        "Working directory: {:?}",
+        task.working_directory(project_root)
+    );
+    let timeout = task
+        .timeout_seconds()
+        .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
+    println!("Execution timeout: {timeout} seconds");
+    println!("Environments: {}", task.environments().join(", "));
+}
+
+fn confirm_task(
+    config: &Config,
+    project_root: &Path,
+    task: &TaskDeclaration,
+    resolved_executable: &Path,
+) -> Result<bool> {
+    if !prompts::can_prompt() {
+        return Err(Error::MissingArgument(
+            "task confirmation requires an interactive terminal".into(),
+        ));
+    }
+    println!("Review this task before approving it:");
+    let environment = &config.environment;
+    if task.test_summary() {
+        println!("Test summary: share recognised counts from stdout or stderr and elapsed time");
+    }
+    println!("Approval mode: {}", task.approval_mode().as_str());
+
+    println!("Project identity: {:?}", config.project_id);
+    println!("Project root: {:?}", project_root);
+    println!("Task: {:?}", task.name());
+    println!("Description: {}", task.description());
+    println!("Resolved executable: {resolved_executable:?}");
+    if task.args().is_empty() {
+        println!("Arguments: (none)");
+    } else {
+        for (index, argument) in task.args().iter().enumerate() {
+            println!("Argument {index}: {argument:?}");
+        }
+    }
+    println!(
+        "Working directory: {:?}",
+        task.working_directory(project_root)
+    );
+    println!("Sotto environment: {environment:?}");
+    match task.secret_names() {
+        Some(names) => println!("Selected secret names: {names:?}"),
+        None => println!("Selected secrets: all in this environment"),
+    }
+    println!("Inherit parent environment: {}", task.inherit_environment());
+    let timeout = task
+        .timeout_seconds()
+        .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
+    println!("Execution timeout: {timeout} seconds");
+    println!(
+        "Trust warning: Sotto is not a sandbox. Current project code can disclose any secrets and parent variables it receives."
+    );
+
+    let question = if task.approval_mode() == ApprovalMode::AlwaysAsk {
+        "Run this task now?"
+    } else {
+        "Approve this task and environment?"
+    };
+    let confirmed = match Confirm::new(question).with_default(false).prompt() {
+        Ok(confirmed) => confirmed,
+        Err(
+            inquire::InquireError::OperationCanceled | inquire::InquireError::OperationInterrupted,
+        ) => false,
+        Err(error) => return Err(Error::Input(format!("approval prompt failed: {error}"))),
+    };
+    Ok(confirmed)
+}
+
 fn approve_task(name: &str, environment: &str) -> Result<()> {
     if !prompts::can_prompt() {
         return Err(Error::MissingArgument(
@@ -1090,7 +1551,7 @@ fn approve_task(name: &str, environment: &str) -> Result<()> {
     }
 
     let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
-    let (config, project_root) = Config::discover(&cwd)?;
+    let (mut config, project_root) = Config::discover(&cwd)?;
     let project_root = std::fs::canonicalize(&project_root)
         .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
     let project_root_key = sotto_cli::agent_approvals::project_root_key(&project_root);
@@ -1110,44 +1571,21 @@ fn approve_task(name: &str, environment: &str) -> Result<()> {
         )));
     }
 
-    println!("Review this task before approving it:");
-    let resolved_executable = task.resolve_executable(&project_root)?;
-
-    println!("Project identity: {:?}", config.project_id);
-    println!("Project root: {:?}", project_root);
-    println!("Task: {:?}", task.name());
-    println!("Description: {}", task.description());
-    println!("Resolved executable: {resolved_executable:?}");
-    if task.args().is_empty() {
-        println!("Arguments: (none)");
-    } else {
-        for (index, argument) in task.args().iter().enumerate() {
-            println!("Argument {index}: {argument:?}");
-        }
+    config.environment = environment.to_owned();
+    let mode = task.approval_mode();
+    if mode == ApprovalMode::AlwaysAsk {
+        return Err(Error::Input(
+            "always-ask tasks require confirmation during `sotto task run` in a local terminal"
+                .into(),
+        ));
     }
-    println!(
-        "Working directory: {:?}",
-        task.working_directory(&project_root)
-    );
-    println!("Sotto environment: {environment:?}");
-    let timeout = task
-        .timeout_seconds()
-        .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
-    println!("Execution timeout: {timeout} seconds");
-    println!(
-        "Trust warning: Sotto is not a sandbox. Current project code will receive this environment's plaintext secrets and may disclose them."
-    );
-
-    let confirmed = match Confirm::new("Approve this task and environment?")
-        .with_default(false)
-        .prompt()
-    {
-        Ok(confirmed) => confirmed,
-        Err(
-            inquire::InquireError::OperationCanceled | inquire::InquireError::OperationInterrupted,
-        ) => false,
-        Err(error) => return Err(Error::Input(format!("approval prompt failed: {error}"))),
+    let resolved_executable = task.resolve_executable(&project_root)?;
+    let id = if mode == ApprovalMode::Session {
+        Some(session::unlock_id(&OsKeychain::new(KEYCHAIN_SERVICE))?)
+    } else {
+        None
     };
+    let confirmed = confirm_task(&config, &project_root, task, &resolved_executable)?;
     if !confirmed {
         eprintln!("approval cancelled");
         return Ok(());
@@ -1158,19 +1596,37 @@ fn approve_task(name: &str, environment: &str) -> Result<()> {
         &declaration_fingerprint,
         &resolved_executable,
     )?;
-    let approvals = open_task_approval_store(&project_root)?;
-    approvals.approve(
-        &config.project_id,
-        &project_root_key,
-        name,
-        environment,
-        &fingerprint,
-    )?;
+    let mut approvals = open_task_approval_store(&project_root)?;
+    if let Some(id) = id {
+        approvals.approve_session(
+            &config.project_id,
+            &project_root_key,
+            name,
+            environment,
+            &session_fingerprint(&fingerprint, id),
+            || {
+                if session::unlock_id(&OsKeychain::new(KEYCHAIN_SERVICE))? != id {
+                    return Err(Error::Input(
+                        "unlock session changed during approval; review the task again".into(),
+                    ));
+                }
+                Ok(())
+            },
+        )?;
+    } else {
+        approvals.approve(
+            &config.project_id,
+            &project_root_key,
+            name,
+            environment,
+            &fingerprint,
+        )?;
+    }
     eprintln!("approved task {name:?} for environment {environment:?}");
     Ok(())
 }
 
-fn list_task_approvals(environment: Option<&str>) -> Result<()> {
+fn list_task_approvals(environment: Option<&str>, json: bool) -> Result<()> {
     if environment.is_some_and(str::is_empty) {
         return Err(Error::Input(
             "task approval environment filter must not be empty".into(),
@@ -1187,12 +1643,62 @@ fn list_task_approvals(environment: Option<&str>) -> Result<()> {
         .into_iter()
         .filter(|approval| environment.is_none_or(|env| approval.environment == env))
         .collect::<Vec<_>>();
+    if json {
+        let records: Vec<_> = rows
+            .iter()
+            .map(|approval| {
+                serde_json::json!({
+                    "task": approval.task_name,
+                    "environment": approval.environment,
+                })
+            })
+            .collect();
+        println!("{}", to_json(&records)?);
+        return Ok(());
+    }
     if rows.is_empty() {
         println!("no task approvals for this project");
         return Ok(());
     }
     for approval in rows {
         println!("{:?} --env {:?}", approval.task_name, approval.environment);
+    }
+    Ok(())
+}
+
+fn task_history(
+    name: Option<&str>,
+    environment: Option<&str>,
+    limit: usize,
+    json: bool,
+) -> Result<()> {
+    let (config, root) = Config::discover(&std::env::current_dir()?)?;
+    let root = root.canonicalize()?;
+    let data = sotto_cli::paths::data_dir()?;
+    ensure_approval_data_dir_outside_project(&data, &root)?;
+    let rows = sotto_cli::agent_history::list(
+        &data,
+        &config.project_id,
+        &sotto_cli::agent_approvals::project_root_key(&root),
+        name,
+        environment,
+        limit,
+    )?;
+    if json {
+        println!("{}", to_json(&rows)?);
+    } else {
+        for row in rows {
+            println!(
+                "{}  {:?}  {:?}  {:?}  {} ms  exit {}",
+                row.finished_at_ms,
+                row.task_name,
+                row.environment,
+                row.status,
+                row.duration_ms,
+                row.exit_code
+                    .map_or_else(|| "-".to_owned(), |code| code.to_string())
+            );
+        }
     }
     Ok(())
 }
@@ -2252,8 +2758,15 @@ fn env_diff(app: &App, config: &Config, left: &str, right: &str, reveal: bool) -
 }
 
 /// Render (and with --confirm, apply) an environment copy plan.
-fn env_copy(app: &App, config: &Config, src: &str, dst: &str, confirm: bool) -> Result<()> {
-    let plan = app.env_copy(config, src, dst, confirm)?;
+fn env_copy(
+    app: &App,
+    config: &Config,
+    src: &str,
+    dst: &str,
+    confirm: bool,
+    only: Option<&str>,
+) -> Result<()> {
+    let plan = app.env_copy(config, src, dst, confirm, only)?;
     for name in &plan.create {
         println!("create {name}");
     }
@@ -2274,6 +2787,27 @@ fn env_copy(app: &App, config: &Config, src: &str, dst: &str, confirm: bool) -> 
         eprintln!("nothing written; re-run with --confirm to apply");
     }
     Ok(())
+}
+
+/// Render blank dotenv assignments for `names`, sorted, so a starter `.env.example` can be
+/// redirected to a file. Only names are used: no value is decrypted. A name that the dotenv
+/// syntax cannot represent fails the whole command before any assignment is written.
+fn env_template(names: &[String]) -> Result<String> {
+    let mut sorted: Vec<&str> = names.iter().map(String::as_str).collect();
+    sorted.sort_unstable();
+    for name in &sorted {
+        if name.trim() != *name || !dotenv::is_valid_key(name) {
+            return Err(Error::Input(format!(
+                "cannot write `{name}` as a dotenv name: it must start with a letter or `_`, contain only letters, digits and `_`, and have no surrounding whitespace"
+            )));
+        }
+    }
+    let mut rendered = String::new();
+    for name in sorted {
+        rendered.push_str(name);
+        rendered.push_str("=\n");
+    }
+    Ok(rendered)
 }
 
 fn env_use(
@@ -2695,15 +3229,18 @@ fn machine_export(token: &str, format: ExportFormat, reveal: bool) -> Result<()>
 
 #[cfg(test)]
 mod tests {
+    use super::env_template;
     use clap::{CommandFactory, Parser};
     use sotto_cli::commands::App;
     use sotto_cli::config::Config;
+    use sotto_cli::dotenv;
     use sotto_cli::keychain::MemoryKeychain;
     use sotto_cli::remote::api::{MachineTokenInfo, MemberInfo};
     use sotto_cli::remote::sync::HistoryVersion;
     use sotto_cli::session;
-    use sotto_cli::store::Store;
+    use sotto_cli::store::{SecretVersion, Store, SyncSecret};
     use sotto_cli::vault::Vault;
+    use std::collections::BTreeMap;
     use std::time::Duration;
 
     use super::{
@@ -2713,9 +3250,12 @@ mod tests {
     };
     use super::{exec_or_replace, run_with_entries, Error};
 
-    #[test]
-    fn dotenv_import_parse_error_includes_path_and_writes_nothing() {
-        let store = Store::open_in_memory().expect("in-memory store");
+    /// An unlocked in-memory store and keychain holding one project, configured for `dev`.
+    fn unlocked_project() -> (Store, MemoryKeychain, Config) {
+        project_fixture(Store::open_in_memory().expect("in-memory store"))
+    }
+
+    fn project_fixture(store: Store) -> (Store, MemoryKeychain, Config) {
         let keychain = MemoryKeychain::default();
         session::init(&store, &keychain, b"pw", Duration::from_secs(3600))
             .expect("initialise test identity");
@@ -2730,6 +3270,333 @@ mod tests {
             environment: "dev".into(),
             org_id: None,
         };
+        (store, keychain, config)
+    }
+
+    #[test]
+    fn check_cli_reports_sorted_missing_names_and_honours_environment_override() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("vault.db");
+        let (store, keychain, dev) = project_fixture(Store::open(&db_path).unwrap());
+        dev.save_to(dir.path()).unwrap();
+        let app = App::new(&store, &keychain);
+        let staging = Config {
+            environment: "staging".into(),
+            ..dev.clone()
+        };
+        app.set(&dev, "PRESENT", b"stored-value-canary").unwrap();
+        app.set(&dev, "EXTRA", b"extra-value-canary").unwrap();
+        for name in ["PRESENT", "ALPHA", "ZULU", "EXTRA"] {
+            app.set(&staging, name, b"staging-value-canary").unwrap();
+        }
+        drop(store);
+        let before = std::fs::read(&db_path).unwrap();
+        let template = "\u{feff}# template\nZULU=template-canary\nexport ALPHA=\nPRESENT=\nZULU='another-canary'\n";
+        let template_path = dir.path().join(".env.example");
+        std::fs::write(&template_path, template).unwrap();
+
+        let check = |options: &[&str]| {
+            let cli = Cli::try_parse_from(
+                ["sotto", "check", ".env.example"]
+                    .into_iter()
+                    .chain(options.iter().copied()),
+            )
+            .unwrap();
+            let Some(Command::Check(args)) = cli.command else {
+                panic!("expected check command");
+            };
+            let mut output = Vec::new();
+            let result = args.run(
+                dir.path(),
+                cli.env.as_deref(),
+                &db_path,
+                &keychain,
+                &mut output,
+            );
+            (result, String::from_utf8(output).unwrap())
+        };
+
+        let (result, output) = check(&[]);
+        let error = result.unwrap_err();
+        assert_eq!(error.exit_code(), 1);
+        assert_eq!(error.to_string(), "missing required names");
+        assert_eq!(output, "ALPHA\nZULU\n");
+
+        let (result, output) = check(&["--json"]);
+        assert_eq!(result.unwrap_err().exit_code(), 1);
+        assert_eq!(output, "{\"missing\":[\"ALPHA\",\"ZULU\"]}\n");
+
+        let (result, output) = check(&["--env", "staging"]);
+        result.unwrap();
+        assert_eq!(output, "All required names are present\n");
+
+        let (result, output) = check(&["--json", "--env", "staging"]);
+        result.unwrap();
+        assert_eq!(output, "{\"missing\":[]}\n");
+
+        assert_eq!(Config::load_from(dir.path()).unwrap(), dev);
+        assert_eq!(std::fs::read_to_string(&template_path).unwrap(), template);
+        assert_eq!(std::fs::read(&db_path).unwrap(), before);
+    }
+
+    #[test]
+    fn check_cli_rejects_bad_templates_without_disclosing_contents_or_creating_a_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("vault.db");
+        let cli = Cli::try_parse_from(["sotto", "check", ".env.example", "--json"]).unwrap();
+        let Some(Command::Check(args)) = cli.command else {
+            panic!("expected check command");
+        };
+        let keychain = MemoryKeychain::default();
+        let mut output = Vec::new();
+
+        let unreadable = args
+            .run(dir.path(), None, &db_path, &keychain, &mut output)
+            .unwrap_err();
+        assert!(matches!(unreadable, Error::Io(_)));
+
+        std::fs::write(
+            dir.path().join(".env.example"),
+            "sensitive invalid name=template-canary",
+        )
+        .unwrap();
+        let malformed = args
+            .run(dir.path(), None, &db_path, &keychain, &mut output)
+            .unwrap_err();
+        assert!(matches!(malformed, Error::Input(_)));
+        assert!(malformed
+            .to_string()
+            .ends_with("is a malformed dotenv template"));
+        assert!(!malformed.to_string().contains("sensitive invalid name"));
+        assert!(!malformed.to_string().contains("template-canary"));
+        assert!(output.is_empty());
+        assert!(!db_path.exists());
+    }
+
+    const IMPORT_UPDATED: &str = "SYNTHETIC_UPDATED";
+    const IMPORT_OMITTED: &str = "SYNTHETIC_OMITTED";
+    const IMPORT_ADDED: &str = "SYNTHETIC_ADDED";
+
+    /// Seeds the import target `staging` with a secret that already has two versions and one
+    /// the import file omits, and `dev` with distinct values under the same names. Returns
+    /// `(store, keychain, staging, dev)`.
+    fn seeded_import_environments() -> (Store, MemoryKeychain, Config, Config) {
+        let (store, keychain, dev) = unlocked_project();
+        let staging = Config {
+            environment: "staging".into(),
+            ..dev.clone()
+        };
+        {
+            let app = App::new(&store, &keychain);
+            for (config, name, value) in [
+                (&staging, IMPORT_UPDATED, "staging-updated-v1"),
+                (&staging, IMPORT_UPDATED, "staging-updated-v2"),
+                (&staging, IMPORT_OMITTED, "staging-omitted-v1"),
+                (&dev, IMPORT_UPDATED, "dev-updated-v1"),
+                (&dev, IMPORT_OMITTED, "dev-omitted-v1"),
+            ] {
+                app.set(config, name, value.as_bytes())
+                    .expect("seed synthetic secret");
+            }
+        }
+        (store, keychain, staging, dev)
+    }
+
+    fn named_values(pairs: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
+        pairs
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.as_bytes().to_vec()))
+            .collect()
+    }
+
+    /// The stable store id behind a secret name, so a delete and recreate shows up as a new id.
+    fn secret_id(store: &Store, keychain: &MemoryKeychain, config: &Config, name: &str) -> String {
+        let master = session::current_master_key(keychain)
+            .expect("read session")
+            .expect("unlocked session");
+        let keypair = session::account_keypair(store, &master).expect("account keypair");
+        Vault::open(store, &keypair, &config.project_id, &config.environment)
+            .expect("open vault")
+            .find_id_by_name(name)
+            .expect("resolve secret name")
+            .unwrap_or_else(|| panic!("{name} has no stored secret"))
+    }
+
+    /// Every stored row of one environment, tombstones included, keyed by secret id with its
+    /// retained versions. Equal ciphertext proves a secret was not rewritten.
+    type RawEnvironment = BTreeMap<String, (SyncSecret, Vec<SecretVersion>)>;
+
+    fn raw_environment(store: &Store, config: &Config) -> RawEnvironment {
+        let env = store
+            .get_environment(&config.project_id, &config.environment)
+            .expect("read environment")
+            .expect("environment exists");
+        store
+            .all_secrets(&env.id)
+            .expect("list stored secrets")
+            .into_iter()
+            .map(|row| {
+                let versions = store.secret_versions(&row.id).expect("list versions");
+                (row.id.clone(), (row, versions))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn dotenv_import_updates_and_adds_in_target_environment_only() {
+        let (store, keychain, staging, dev) = seeded_import_environments();
+        let app = App::new(&store, &keychain);
+        let updated_id = secret_id(&store, &keychain, &staging, IMPORT_UPDATED);
+        let omitted_id = secret_id(&store, &keychain, &staging, IMPORT_OMITTED);
+        let staging_before = raw_environment(&store, &staging);
+        let dev_before = raw_environment(&store, &dev);
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let file = dir.path().join("synthetic.env");
+        let input =
+            format!("{IMPORT_UPDATED}=staging-updated-v3\n{IMPORT_ADDED}=staging-added-v1\n");
+        std::fs::write(&file, &input).expect("write fixture");
+
+        import_dotenv(&app, &staging, &file).expect("import succeeds");
+
+        assert!(file.is_file(), "import must leave its input in place");
+        assert_eq!(
+            std::fs::read(&file).expect("read input back"),
+            input.as_bytes()
+        );
+        assert_eq!(
+            app.entries(&staging).expect("staging entries"),
+            named_values(&[
+                (IMPORT_ADDED, "staging-added-v1"),
+                (IMPORT_OMITTED, "staging-omitted-v1"),
+                (IMPORT_UPDATED, "staging-updated-v3"),
+            ])
+        );
+
+        // The other environment keeps its values, rows and history byte for byte.
+        assert_eq!(raw_environment(&store, &dev), dev_before);
+        assert_eq!(
+            app.entries(&dev).expect("dev entries"),
+            named_values(&[
+                (IMPORT_OMITTED, "dev-omitted-v1"),
+                (IMPORT_UPDATED, "dev-updated-v1"),
+            ])
+        );
+
+        // Existing names keep their secret ids, so nothing was deleted and recreated.
+        assert_eq!(
+            secret_id(&store, &keychain, &staging, IMPORT_UPDATED),
+            updated_id
+        );
+        assert_eq!(
+            secret_id(&store, &keychain, &staging, IMPORT_OMITTED),
+            omitted_id
+        );
+        let added_id = secret_id(&store, &keychain, &staging, IMPORT_ADDED);
+
+        let mut staging_after = raw_environment(&store, &staging);
+        let omitted_after = staging_after
+            .remove(&omitted_id)
+            .expect("omitted secret row is kept");
+        assert_eq!(
+            omitted_after, staging_before[&omitted_id],
+            "omitted secret must not be rewritten"
+        );
+
+        let (updated_row, updated_versions) = staging_after
+            .remove(&updated_id)
+            .expect("updated secret row is kept");
+        let (_, versions_before) = &staging_before[&updated_id];
+        assert!(!updated_row.deleted);
+        assert_eq!(updated_row.version, 3);
+        assert_eq!(
+            updated_versions.len(),
+            versions_before.len() + 1,
+            "import must append exactly one version"
+        );
+        assert_eq!(
+            &updated_versions[..versions_before.len()],
+            versions_before.as_slice(),
+            "earlier versions must be kept as stored"
+        );
+        let updated_history: Vec<_> = app
+            .secret_history(&staging, IMPORT_UPDATED)
+            .expect("updated history")
+            .into_iter()
+            .map(|item| (item.version, item.value))
+            .collect();
+        assert_eq!(
+            updated_history,
+            vec![
+                (3, Some(b"staging-updated-v3".to_vec())),
+                (2, Some(b"staging-updated-v2".to_vec())),
+                (1, Some(b"staging-updated-v1".to_vec())),
+            ]
+        );
+
+        let (added_row, added_versions) = staging_after
+            .remove(&added_id)
+            .expect("added secret row is stored");
+        assert!(!added_row.deleted);
+        assert_eq!(added_row.version, 1);
+        assert_eq!(added_versions.len(), 1);
+        assert!(
+            staging_after.is_empty(),
+            "unexpected extra rows: {:?}",
+            staging_after.keys().collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn dotenv_import_of_empty_or_comment_only_file_is_a_no_op() {
+        let (store, keychain, staging, dev) = seeded_import_environments();
+        let app = App::new(&store, &keychain);
+        let staging_before = raw_environment(&store, &staging);
+        let dev_before = raw_environment(&store, &dev);
+        let seeded = named_values(&[
+            (IMPORT_OMITTED, "staging-omitted-v1"),
+            (IMPORT_UPDATED, "staging-updated-v2"),
+        ]);
+        let dir = tempfile::tempdir().expect("temporary directory");
+
+        for (label, input) in [
+            ("empty", ""),
+            (
+                "comment-only",
+                "# synthetic comment\n\n# SYNTHETIC_UPDATED=commented-out\n",
+            ),
+        ] {
+            let file = dir.path().join(format!("{label}.env"));
+            std::fs::write(&file, input).expect("write fixture");
+
+            import_dotenv(&app, &staging, &file).expect("import succeeds");
+
+            assert_eq!(
+                app.entries(&staging).expect("staging entries"),
+                seeded,
+                "{label}"
+            );
+            assert_eq!(
+                raw_environment(&store, &staging),
+                staging_before,
+                "{label}: target rows or history changed"
+            );
+            assert_eq!(
+                raw_environment(&store, &dev),
+                dev_before,
+                "{label}: other environment changed"
+            );
+            assert!(file.is_file(), "{label}: input removed");
+            assert_eq!(
+                std::fs::read(&file).expect("read input back"),
+                input.as_bytes(),
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
+    fn dotenv_import_parse_error_includes_path_and_writes_nothing() {
+        let (store, keychain, config) = unlocked_project();
         let app = App::new(&store, &keychain);
         let dir = tempfile::tempdir().expect("temporary directory");
         let file = dir.path().join("broken dotenv.env");
@@ -2806,6 +3673,36 @@ mod tests {
             "shell history and process arguments",
             "unlock the local identity first",
             "synthetic value",
+        ] {
+            assert!(help.contains(expected), "missing {expected:?} in:\n{help}");
+        }
+    }
+
+    #[test]
+    fn task_approvals_json_flag_and_filter_parse() {
+        assert!(Cli::try_parse_from(["sotto", "task", "approvals", "--json"]).is_ok());
+        let cli = Cli::try_parse_from(["sotto", "task", "approvals", "--json", "--env", "staging"])
+            .unwrap();
+        assert_eq!(cli.env.as_deref(), Some("staging"));
+    }
+
+    #[test]
+    fn task_approvals_help_explains_json_and_stored_records() {
+        let mut command = Cli::command();
+        let help = command
+            .find_subcommand_mut("task")
+            .unwrap()
+            .find_subcommand_mut("approvals")
+            .unwrap()
+            .render_long_help()
+            .to_string();
+        for expected in [
+            "--json",
+            "sotto task approvals --json",
+            "sotto task approvals --json --env staging",
+            "stored approval records",
+            "not a guarantee that a task can currently run",
+            "all stored environments",
         ] {
             assert!(help.contains(expected), "missing {expected:?} in:\n{help}");
         }
@@ -3404,6 +4301,47 @@ mod tests {
     }
 
     #[test]
+    fn env_template_prints_blank_sorted_assignments() {
+        let names = vec!["PAYMENTS_URL".to_string(), "CA_CERT".to_string()];
+        let rendered = env_template(&names).expect("template should render");
+        assert_eq!(rendered, "CA_CERT=\nPAYMENTS_URL=\n");
+        let parsed = dotenv::parse(&rendered).expect("template should parse as dotenv");
+        assert_eq!(parsed.len(), 2);
+        assert!(parsed.iter().all(|(_, value)| value.is_empty()));
+    }
+
+    #[test]
+    fn env_template_of_an_empty_environment_is_empty() {
+        assert_eq!(env_template(&[]).expect("empty template should render"), "");
+    }
+
+    #[test]
+    fn env_template_rejects_a_name_dotenv_cannot_represent() {
+        for bad in ["BAD NAME", "1LEADING", "WITH-EQUALS", " SPACED", "SPACED "] {
+            let names = vec!["GOOD_KEY".to_string(), bad.to_string()];
+            let error = env_template(&names).expect_err("invalid name should be refused");
+            let message = error.to_string();
+            assert!(
+                message.contains(bad),
+                "error should name the offending key: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn env_template_parses_with_a_global_env_override() {
+        let cli = Cli::try_parse_from(["sotto", "--env", "staging", "env", "template"])
+            .expect("sotto --env staging env template should parse");
+        assert_eq!(cli.env.as_deref(), Some("staging"));
+        let Some(Command::Env {
+            command: EnvCommand::Template,
+        }) = cli.command
+        else {
+            panic!("expected EnvCommand::Template");
+        };
+    }
+
+    #[test]
     fn token_ls_json_parser_parses_flag() {
         let cli = Cli::try_parse_from(["sotto", "token", "ls", "--json"])
             .expect("sotto token ls --json should parse");
@@ -3752,6 +4690,15 @@ mod tests {
         )
     }
 
+    /// Values the overlay helper injects and the child must receive unchanged: spaces, both
+    /// quote kinds, a newline, non-ASCII text and literal dollar-sign text.
+    const OVERLAY_LITERALS: [(&str, &str); 4] = [
+        ("SOTTO_TEST_ENV_SPACES", "  padded   value  "),
+        ("SOTTO_TEST_ENV_QUOTES", "say \"hi\" and 'bye'"),
+        ("SOTTO_TEST_ENV_NEWLINE", "first line\nsecond line\n"),
+        ("SOTTO_TEST_ENV_LITERAL", "café$HOME-雪"),
+    ];
+
     /// Runs one helper pass in its own process and returns that process's exit status.
     ///
     /// The helper cannot run in the harness: on Unix `exec_or_replace` replaces the
@@ -3759,17 +4706,48 @@ mod tests {
     /// The wait is bounded so a regression cannot hang the suite, and the `--exact`
     /// filter names the helper below, so renaming that function moves this string too.
     fn run_helper(mode: &str) -> std::process::ExitStatus {
-        let mut child = std::process::Command::new(std::env::current_exe().expect("test binary"))
-            .args(["--exact", "tests::child_exit_status_helper", "--ignored"])
-            .env("SOTTO_TEST_CHILD_MODE", mode)
+        run_helper_with_environment(mode, &[]).0
+    }
+
+    /// Like `run_helper`, with `inherited_environment` set on the helper's own `Command` and
+    /// the helper's stderr returned beside its status.
+    fn run_helper_with_environment(
+        mode: &str,
+        inherited_environment: &[(&str, &str)],
+    ) -> (std::process::ExitStatus, String) {
+        use std::io::Read;
+
+        let mut command = std::process::Command::new(std::env::current_exe().expect("test binary"));
+        command
+            // `--nocapture`: libtest would otherwise hold the helper's stderr back, and the
+            // process replacement discards it.
+            .args([
+                "--exact",
+                "tests::child_exit_status_helper",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("SOTTO_TEST_CHILD_MODE", mode);
+        for (name, value) in inherited_environment {
+            command.env(name, value);
+        }
+        let mut child = command
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
             .spawn()
             .expect("spawn the helper process");
         let deadline = std::time::Instant::now() + Duration::from_secs(30);
         loop {
             if let Some(status) = child.try_wait().expect("wait for the helper") {
-                return status;
+                // The helper writes a few lines at most, so the unread pipe cannot fill first.
+                let mut stderr = Vec::new();
+                child
+                    .stderr
+                    .take()
+                    .expect("piped stderr")
+                    .read_to_end(&mut stderr)
+                    .expect("read the helper stderr");
+                return (status, String::from_utf8_lossy(&stderr).into_owned());
             }
             if std::time::Instant::now() >= deadline {
                 let _ = child.kill();
@@ -3786,16 +4764,91 @@ mod tests {
     #[ignore = "helper process for the exit-status tests; re-executed, never run directly"]
     fn child_exit_status_helper() {
         let mode = std::env::var("SOTTO_TEST_CHILD_MODE").expect("helper mode");
-        let code = mode.parse::<i32>().expect("helper mode is an exit code");
-        let (program, args) = exit_fixture(code);
+        let (program, args, entries) = if mode == "environment-overlay" {
+            let mut entries = vec![
+                ("SOTTO_TEST_ENV_REPLACE".to_string(), "injected".to_string()),
+                ("SOTTO_TEST_ENV_EMPTY".to_string(), String::new()),
+            ];
+            entries.extend(
+                OVERLAY_LITERALS
+                    .iter()
+                    .map(|(name, value)| (name.to_string(), value.to_string())),
+            );
+            (
+                std::env::current_exe()
+                    .expect("test binary")
+                    .display()
+                    .to_string(),
+                vec![
+                    "--exact".to_string(),
+                    "tests::child_environment_overlay_assertions".to_string(),
+                    "--ignored".to_string(),
+                ],
+                entries,
+            )
+        } else {
+            let code = mode.parse::<i32>().expect("helper mode is an exit code");
+            let (program, args) = exit_fixture(code);
+            (program, args, Vec::new())
+        };
         let mut argv = vec![program];
         argv.extend(args);
 
         // Success never returns here: the process becomes the child on Unix, and exits
         // with the child's status on Windows.
-        let error = run_with_entries(Vec::new(), argv)
+        let error = run_with_entries(entries, argv)
             .expect_err("the execution boundary must not return on success");
         panic!("the execution boundary returned instead of running the child: {error}");
+    }
+
+    #[test]
+    fn run_overlays_entries_on_inherited_environment_in_child() {
+        // The replaced variable's old value must not occur in the diagnostic's own wording
+        // ("overriding inherited environment variable"), or the leak check below proves nothing.
+        let mut inherited = vec![
+            ("SOTTO_TEST_ENV_KEEP", "inherited"),
+            ("SOTTO_TEST_ENV_REPLACE", "inherited-old"),
+            ("SOTTO_TEST_ENV_EMPTY", "inherited"),
+        ];
+        inherited.extend(
+            OVERLAY_LITERALS
+                .iter()
+                .map(|(name, _)| (*name, "inherited")),
+        );
+        let (status, stderr) = run_helper_with_environment("environment-overlay", &inherited);
+        assert_eq!(
+            status.code(),
+            Some(0),
+            "status: {status:?}\nstderr: {stderr}"
+        );
+
+        // The diagnostic names the overridden variable, not one that was only inherited, and
+        // prints neither the old nor the new value. Other stderr output is not constrained.
+        let warning = "warning: overriding inherited environment variable SOTTO_TEST_ENV_REPLACE";
+        assert!(
+            stderr.lines().any(|line| line == warning),
+            "stderr: {stderr}"
+        );
+        assert!(!stderr.contains("SOTTO_TEST_ENV_KEEP"), "stderr: {stderr}");
+        assert!(!stderr.contains("inherited-old"), "stderr: {stderr}");
+        assert!(!stderr.contains("injected"), "stderr: {stderr}");
+    }
+
+    #[test]
+    #[ignore = "helper process environment assertions; re-executed, never run directly"]
+    fn child_environment_overlay_assertions() {
+        assert_eq!(
+            std::env::var("SOTTO_TEST_ENV_KEEP").as_deref(),
+            Ok("inherited")
+        );
+        assert_eq!(
+            std::env::var("SOTTO_TEST_ENV_REPLACE").as_deref(),
+            Ok("injected")
+        );
+        assert_eq!(std::env::var("SOTTO_TEST_ENV_EMPTY").as_deref(), Ok(""));
+        for (name, value) in OVERLAY_LITERALS {
+            assert_eq!(std::env::var(name).as_deref(), Ok(value), "{name}");
+        }
     }
 
     #[test]

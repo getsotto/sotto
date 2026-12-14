@@ -1565,6 +1565,26 @@ async fn purge(pool: &PgPool, lease: &DeletionLease) -> Result<Option<DeletionVi
     .fetch_optional(&mut *tx)
     .await?;
     if completed.is_some() {
+        sqlx::query(
+            "INSERT INTO access_purge_evidence (org_id, registration, completed_at)
+             SELECT l.org_id, l.registration, d.completed_at
+             FROM access_prior_links l JOIN organization_deletions d ON d.org_id = l.org_id
+             WHERE l.org_id = $1 AND d.id = $2::uuid AND d.state = 'completed'",
+        )
+        .bind(&org_id)
+        .bind(&lease.id)
+        .execute(&mut *tx)
+        .await?;
+        // The prior link and receipt are sufficient for Access status after the purge.
+        // Drop the credential hashes and setup attempts, including their initiating owners.
+        sqlx::query("DELETE FROM access_org_connections WHERE org_id = $1")
+            .bind(&org_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM access_connection_attempts WHERE org_id = $1")
+            .bind(&org_id)
+            .execute(&mut *tx)
+            .await?;
         metrics::increment_tx(&mut tx, metrics::PURGE_ATTEMPTS, "completed").await?;
     }
     tx.commit().await?;

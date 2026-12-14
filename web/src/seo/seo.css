@@ -1,8 +1,24 @@
 /* Guide pages: the landing page's quiet-document voice, scoped to `main.seo`.
  * Base elements (main, header, h1-h3, p, section, code) inherit the Sordino
- * layer; everything here is what guides add: site nav, lead, steps, terminal
- * transcript, faq, and calls to action. Tokens come from sordino.css.
+ * layer; everything here is what guides add: site nav, breadcrumb, lead, key
+ * facts, steps, comparison tables, terminal transcript, faq, and calls to
+ * action. Tokens come from sordino.css.
  */
+
+main.seo a {
+  color: var(--link);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+main.seo a:visited {
+  color: var(--link-visited);
+}
+
+main.seo header.mast a.wordmark {
+  color: var(--ink);
+  text-decoration: none;
+}
 
 main.seo nav.site {
   display: flex;
@@ -22,9 +38,111 @@ main.seo nav.site a:hover {
   text-decoration: underline;
 }
 
+main.seo nav.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+main.seo nav.breadcrumb a {
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+main.seo nav.breadcrumb a:hover {
+  color: var(--text-body);
+  text-decoration: underline;
+}
+
+main.seo section.plain {
+  border-top: none;
+  margin-top: 0;
+  padding-top: 0;
+}
+
 main.seo p.lead {
   font-size: var(--text-md);
   color: var(--text-muted);
+}
+
+main.seo dl.facts {
+  margin: 0;
+  border-top: var(--border-hairline);
+  max-width: var(--measure);
+}
+
+main.seo dl.facts > div {
+  display: grid;
+  grid-template-columns: minmax(140px, 180px) 1fr;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: var(--border-hairline);
+}
+
+main.seo dl.facts dt {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--ink);
+}
+
+main.seo dl.facts dd {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+main.seo section.comparison {
+  max-width: none;
+}
+
+main.seo .table-wrap {
+  overflow-x: auto;
+  margin: 0 0 var(--space-4);
+}
+
+main.seo table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  text-align: left;
+}
+
+main.seo th,
+main.seo td {
+  padding: var(--space-3) var(--space-3);
+  border-bottom: var(--border-hairline);
+  vertical-align: top;
+}
+
+main.seo thead th {
+  color: var(--ink);
+  font-weight: var(--weight-semibold);
+  border-bottom: 1px solid var(--hairline-2);
+}
+
+main.seo tbody th {
+  color: var(--ink);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+
+main.seo tbody td {
+  color: var(--text-muted);
+}
+
+main.seo tbody td:last-child {
+  color: var(--text-body);
+}
+
+@media (max-width: 620px) {
+  main.seo dl.facts > div {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
+  }
 }
 
 main.seo ol.steps {

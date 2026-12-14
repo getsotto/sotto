@@ -185,3 +185,176 @@ fn custom_theme_file_is_listed_and_selectable() {
     let current = run(dir.path(), &["theme", "current"], &[]);
     assert_eq!(stdout(&current), "synth\n");
 }
+
+#[test]
+fn custom_theme_name_trims_surrounding_whitespace_and_keeps_inner_spaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let themes_dir = dir.path().join("themes");
+    std::fs::create_dir(&themes_dir).unwrap();
+    let palette = "bg = \"#120024\"\n\
+                   fg = \"#ffffff\"\n\
+                   accent = \"#ff007f\"\n\
+                   success = \"#00ff66\"\n\
+                   warning = \"#ffaa00\"\n\
+                   error = \"#ff0033\"\n\
+                   muted = \"#775588\"\n\
+                   border = \"#331144\"\n";
+    std::fs::write(
+        themes_dir.join("ocean.toml"),
+        format!("name = \"  ocean  \"\n{palette}"),
+    )
+    .unwrap();
+    std::fs::write(
+        themes_dir.join("fallback.toml"),
+        format!("name = \"   \"\n{palette}"),
+    )
+    .unwrap();
+    std::fs::write(
+        themes_dir.join("ocean-blue.toml"),
+        format!("name = \"  Ocean Blue  \"\n{palette}"),
+    )
+    .unwrap();
+
+    let ls = run(dir.path(), &["theme", "ls"], &[]);
+    assert!(ls.status.success(), "stderr: {}", stderr(&ls));
+    let ls_out = stdout(&ls);
+    assert!(
+        ls_out.lines().any(|line| line.starts_with("  ocean ")),
+        "stdout: {ls_out}"
+    );
+    assert!(
+        ls_out.lines().any(|line| line.starts_with("  fallback ")),
+        "stdout: {ls_out}"
+    );
+    assert!(
+        ls_out.lines().any(|line| line.starts_with("  Ocean Blue ")),
+        "stdout: {ls_out}"
+    );
+
+    for name in ["ocean", "fallback", "Ocean Blue"] {
+        let set = run(dir.path(), &["theme", "set", name], &[]);
+        assert!(set.status.success(), "{name}: stderr: {}", stderr(&set));
+        let current = run(dir.path(), &["theme", "current"], &[]);
+        assert!(
+            current.status.success(),
+            "{name}: stderr: {}",
+            stderr(&current)
+        );
+        assert_eq!(stdout(&current), format!("{name}\n"));
+    }
+}
+
+fn assert_read_only_theme_commands_ignore_config(label: &str, bytes: &[u8]) {
+    let dir = tempfile::tempdir().unwrap();
+    let config_path = dir.path().join("config.toml");
+    std::fs::write(&config_path, bytes).unwrap();
+
+    let current = run(dir.path(), &["theme", "current"], &[]);
+    assert_eq!(
+        current.status.code(),
+        Some(0),
+        "{label}: {}",
+        stderr(&current)
+    );
+    assert_eq!(stdout(&current), "nord\n", "{label}");
+    assert!(
+        !dir.path().join("store.db").exists(),
+        "{label}: theme current created store.db"
+    );
+
+    let list = run(dir.path(), &["theme", "ls"], &[]);
+    assert_eq!(list.status.code(), Some(0), "{label}: {}", stderr(&list));
+    let marked = stdout(&list)
+        .lines()
+        .find(|line| line.starts_with('*'))
+        .expect("one marked theme");
+    assert!(marked.starts_with("* nord"), "{label}: {marked:?}");
+    assert!(
+        !dir.path().join("store.db").exists(),
+        "{label}: theme ls created store.db"
+    );
+
+    let explicit = run(
+        dir.path(),
+        &["--theme", "monochrome", "theme", "current"],
+        &[],
+    );
+    assert_eq!(
+        explicit.status.code(),
+        Some(0),
+        "{label}: {}",
+        stderr(&explicit)
+    );
+    assert_eq!(stdout(&explicit), "monochrome\n", "{label}");
+    assert!(
+        !dir.path().join("store.db").exists(),
+        "{label}: explicit theme current created store.db"
+    );
+
+    let environment = run(
+        dir.path(),
+        &["theme", "current"],
+        &[("SOTTO_THEME", "tokyo-night")],
+    );
+    assert_eq!(
+        environment.status.code(),
+        Some(0),
+        "{label}: {}",
+        stderr(&environment)
+    );
+    assert_eq!(stdout(&environment), "tokyo-night\n", "{label}");
+    assert!(
+        !dir.path().join("store.db").exists(),
+        "{label}: environment theme current created store.db"
+    );
+
+    assert_eq!(
+        std::fs::read(config_path).unwrap(),
+        bytes,
+        "{label}: config changed"
+    );
+}
+
+#[test]
+fn read_only_theme_commands_ignore_malformed_global_config() {
+    for (label, bytes) in [
+        ("malformed TOML", &b"theme = ["[..]),
+        ("invalid UTF-8", &b"\xff\xfe"[..]),
+    ] {
+        assert_read_only_theme_commands_ignore_config(label, bytes);
+    }
+}
+
+#[test]
+fn theme_set_rejects_malformed_global_config_without_overwriting_it() {
+    for (label, bytes, expected_exit) in [
+        ("malformed TOML", &b"theme = ["[..], 1),
+        ("invalid UTF-8", &b"\xff\xfe"[..], 5),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let config_path = dir.path().join("config.toml");
+        std::fs::write(&config_path, bytes).unwrap();
+
+        let set = run(dir.path(), &["theme", "set", "sordino"], &[]);
+        assert_eq!(
+            set.status.code(),
+            Some(expected_exit),
+            "{label}: {}",
+            stderr(&set)
+        );
+        assert!(
+            !stderr(&set).contains("theme set to sordino"),
+            "{label}: reported a successful save: {}",
+            stderr(&set)
+        );
+        assert_eq!(
+            std::fs::read(config_path).unwrap(),
+            bytes,
+            "{label}: config changed"
+        );
+        assert!(
+            !dir.path().join("store.db").exists(),
+            "{label}: theme set created store.db"
+        );
+    }
+}

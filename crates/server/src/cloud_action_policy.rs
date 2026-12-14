@@ -34,6 +34,11 @@ pub enum ActionClass {
     SecretRead,
     SecretWrite,
     SecurityControl,
+    AccessSubmit,
+    AccessReview,
+    AccessCatalogueManage,
+    AccessHistoryRead,
+    AccessWithdrawOwn,
 }
 
 /// A route decision is intentionally separate from HTTP enforcement. The shadow seam can report
@@ -80,6 +85,7 @@ fn is_export_read(action: ActionClass) -> bool {
             | ActionClass::EnvironmentRead
             | ActionClass::GrantRead
             | ActionClass::SecretRead
+            | ActionClass::AccessHistoryRead
     )
 }
 
@@ -182,15 +188,9 @@ pub fn classify(method: &Method, path: &str) -> Option<ActionClass> {
 /// Decide whether an action would need hosted eligibility. Security controls and account bootstrap
 /// remain available so a person can initialise, recover, export, or revoke access safely.
 pub fn decide(action: ActionClass, state: EligibilityState) -> ShadowDecision {
-    let always_available = matches!(
-        action,
-        ActionClass::AccountBootstrap
-            | ActionClass::AccountRead
-            | ActionClass::AccountReset
-            | ActionClass::SecurityControl
-    );
-    if always_available
-        || (state == EligibilityState::ExportOnly && is_export_read(action))
+    if is_always_available(action)
+        || (state == EligibilityState::ExportOnly
+            && (is_export_read(action) || action == ActionClass::AccessWithdrawOwn))
         || matches!(
             state,
             EligibilityState::Paid | EligibilityState::RenewalRecovery
@@ -336,6 +336,35 @@ mod tests {
             decide(ActionClass::ProjectWrite, EligibilityState::RenewalRecovery),
             ShadowDecision::Allowed
         );
+    }
+
+    #[test]
+    fn access_workflow_uses_the_hosted_collaboration_and_export_windows() {
+        let actions = [
+            ActionClass::AccessSubmit,
+            ActionClass::AccessReview,
+            ActionClass::AccessHistoryRead,
+            ActionClass::AccessWithdrawOwn,
+            ActionClass::AccessCatalogueManage,
+        ];
+        for (state, expected) in [
+            (EligibilityState::Paid, [true; 5]),
+            (EligibilityState::RenewalRecovery, [true; 5]),
+            (
+                EligibilityState::ExportOnly,
+                [false, false, true, true, false],
+            ),
+            (EligibilityState::Free, [false; 5]),
+            (EligibilityState::PendingInitialPayment, [false; 5]),
+            (EligibilityState::Expired, [false; 5]),
+            (EligibilityState::Unavailable, [false; 5]),
+        ] {
+            assert_eq!(
+                actions.map(|action| decide(action, state) == ShadowDecision::Allowed),
+                expected,
+                "{state:?}"
+            );
+        }
     }
 
     #[test]

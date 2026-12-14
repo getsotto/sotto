@@ -4,6 +4,8 @@ import { fetchAccount, logout, me } from "./api";
 import { startLogin } from "./login";
 import { Shell } from "./Shell";
 import { deriveMasterKey, verifyAccountKeys } from "./vault";
+import { TeamPanel } from "./TeamPanel";
+import type { VaultDestination } from "./vaultDestination";
 import { VaultView } from "./VaultView";
 
 type Phase =
@@ -14,7 +16,7 @@ type Phase =
   | { kind: "locked"; salt: Uint8Array; encPrivateKeys: Uint8Array }
   | { kind: "unlocked"; master: Uint8Array; encPrivateKeys: Uint8Array };
 
-export function VaultApp() {
+export function VaultApp({ destination }: { destination?: VaultDestination } = {}) {
   const [phase, setPhase] = useState<Phase>({ kind: "checking" });
 
   useEffect(() => {
@@ -110,7 +112,7 @@ export function VaultApp() {
             The web client runs the same crypto core as the CLI, via WebAssembly. Your keys never
             leave this browser.
           </p>
-          <button className="primary" onClick={() => startLogin()}>
+          <button className="primary" onClick={() => startLogin(window.location.pathname)}>
             Log in with GitHub
           </button>
         </Shell>
@@ -127,8 +129,18 @@ export function VaultApp() {
         />
       );
     case "unlocked":
+      if (destination?.kind === "members") {
+        return (
+          <Shell onLogout={doLogout}>
+            <h1>Organisation members</h1>
+            <TeamPanel master={phase.master} encPrivateKeys={phase.encPrivateKeys} linkedOrgId={destination.orgId} />
+            <a href="/app">Back to vault</a>
+          </Shell>
+        );
+      }
       return (
         <VaultView
+          destination={destination}
           master={phase.master}
           encPrivateKeys={phase.encPrivateKeys}
           onLogout={doLogout}
@@ -149,6 +161,7 @@ function UnlockForm({
   onLogout: () => void;
 }) {
   const [password, setPassword] = useState("");
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [secretKey, setSecretKey] = useState("");
   const [secretKeyVisible, setSecretKeyVisible] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -157,6 +170,7 @@ function UnlockForm({
   async function unlock() {
     setBusy(true);
     setError(null);
+    setPasswordVisible(false);
     setSecretKeyVisible(false);
     let master: Uint8Array | null = null;
     try {
@@ -185,10 +199,26 @@ function UnlockForm({
           void unlock();
         }}
       >
-        <label>
-          Master password
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        </label>
+        <div className="secret-key-field">
+          <label htmlFor="unlock-master-password">Master password</label>
+          <div className="secret-key-controls">
+            <input
+              id="unlock-master-password"
+              className="master-password"
+              type={passwordVisible ? "text" : "password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            <button
+              type="button"
+              className="ghost sm"
+              disabled={busy}
+              onClick={() => setPasswordVisible((visible) => !visible)}
+            >
+              {passwordVisible ? "Hide master password" : "Show master password"}
+            </button>
+          </div>
+        </div>
         <div className="secret-key-field">
           <label htmlFor="unlock-secret-key">Secret key (SK1-…)</label>
           <div className="secret-key-controls">

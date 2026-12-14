@@ -51,6 +51,13 @@ struct Fixture {
     owner_password: String,
     owner_secret_key: String,
     invitee_login_code: String,
+    requester_login_code: String,
+    requester_email: String,
+    requester_user_id: String,
+    requester_password: String,
+    requester_secret_key: String,
+    workflow_org_id: String,
+    workflow_env_id: String,
     invitee_user_id: String,
     invitee_email: String,
     org_id: String,
@@ -65,29 +72,42 @@ fn main() {
         .expect("usage: e2e_seed <server-url>");
     let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
 
+    let requester_subject = format!("workflow-requester-{}", uuid::Uuid::new_v4());
+    let requester_email = format!("{requester_subject}@e2e.sotto.test");
     let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
 
-    // Mint sessions for both users directly against Postgres - same shortcut
+    // Mint sessions for the browser identities directly against Postgres - same shortcut
     // `crates/cli/tests/e2e.rs` already uses for its second test user, since the seed script's
     // job is to establish state, not to exercise the OAuth handshake itself (Playwright's
     // browser does that, separately, via the mock provider).
-    let (owner_token, invitee_token, invitee_id) = rt.block_on(async {
-        let pool = sotto_server::db::connect(&database_url)
-            .await
-            .expect("connect to postgres");
-        sotto_server::db::migrate(&pool).await.expect("migrate");
+    let (owner_token, invitee_token, invitee_id, requester_token, requester_id) =
+        rt.block_on(async {
+            let pool = sotto_server::db::connect(&database_url)
+                .await
+                .expect("connect to postgres");
+            sotto_server::db::migrate(&pool).await.expect("migrate");
 
-        let owner_id = insert_user(&pool, OWNER_SUBJECT, None).await;
-        let invitee_id = insert_user(&pool, INVITEE_SUBJECT, Some(INVITEE_EMAIL)).await;
+            let owner_id = insert_user(&pool, OWNER_SUBJECT, None).await;
+            let invitee_id = insert_user(&pool, INVITEE_SUBJECT, Some(INVITEE_EMAIL)).await;
+            let requester_id = insert_user(&pool, &requester_subject, Some(&requester_email)).await;
 
-        let owner_token = sotto_server::auth::session::issue(&pool, &owner_id)
-            .await
-            .expect("issue owner session");
-        let invitee_token = sotto_server::auth::session::issue(&pool, &invitee_id)
-            .await
-            .expect("issue invitee session");
-        (owner_token, invitee_token, invitee_id)
-    });
+            let owner_token = sotto_server::auth::session::issue(&pool, &owner_id)
+                .await
+                .expect("issue owner session");
+            let invitee_token = sotto_server::auth::session::issue(&pool, &invitee_id)
+                .await
+                .expect("issue invitee session");
+            let requester_token = sotto_server::auth::session::issue(&pool, &requester_id)
+                .await
+                .expect("issue requester session");
+            (
+                owner_token,
+                invitee_token,
+                invitee_id,
+                requester_token,
+                requester_id,
+            )
+        });
 
     // --- Owner: local identity, an org, a project + secret, pushed to the server. ---
     let owner_client = HttpClient::new(server_url.clone(), owner_token);
@@ -129,6 +149,26 @@ fn main() {
         .expect("set secret");
     remote::sync::push(&owner_client, &store_owner, &master_owner, &config).expect("push");
 
+    // A separate organisation keeps reviewer appointments and grants independent of the billing funnel.
+    let workflow_org_id = remote::team::create_org(&owner_client, &keypair_owner, "Workflow team")
+        .expect("create workflow org");
+    let project = Vault::create_project(&store_owner, &keypair_owner, "workflow")
+        .expect("create workflow project");
+    let config = Config {
+        project_id: project.id.clone(),
+        project: "workflow".into(),
+        environment: "dev".into(),
+        org_id: Some(workflow_org_id.clone()),
+    };
+    let vault =
+        Vault::open(&store_owner, &keypair_owner, &project.id, "dev").expect("open workflow vault");
+    vault
+        .set(SECRET_NAME, SECRET_VALUE)
+        .expect("set workflow secret");
+    let workflow_env_id = vault.env_id().to_owned();
+    remote::sync::push(&owner_client, &store_owner, &master_owner, &config)
+        .expect("push workflow vault");
+
     // --- Invitee: their own local identity, account material pushed so a public key is on file
     // (required before `invite` can seal them a working org-key grant). ---
     let invitee_client = HttpClient::new(server_url.clone(), invitee_token);
@@ -151,6 +191,27 @@ fn main() {
         Err(e) => panic!("upload invitee account: {e}"),
     }
 
+    // The requester opens a real vault grant in an independent browser session.
+    let requester_client = HttpClient::new(server_url.clone(), requester_token);
+    let requester_store = Store::open_in_memory().expect("open requester store");
+    let requester_password = b"workflow-requester-password";
+    let requester_kit = session::init(
+        &requester_store,
+        &MemoryKeychain::default(),
+        requester_password,
+        TTL,
+    )
+    .expect("requester init");
+    let material = sotto_cli::account::material(&requester_store).expect("requester material");
+    requester_client
+        .put_account(&remote::api::AccountBundle {
+            public_key: STANDARD.encode(&material.public_key),
+            enc_private_keys: STANDARD.encode(&material.enc_private_keys),
+            kdf_params: STANDARD.encode(&material.kdf_params),
+            recovery_blob: STANDARD.encode(&material.recovery_blob),
+        })
+        .expect("upload requester account");
+
     // The invite itself is NOT performed here: it's a funnel step Playwright drives live, by
     // typing `invitee_email` into TeamPanel's "Invite by email" field. This only prepares the
     // invitee to BE inviteable - their public key is on file, so the live invite grants cleanly.
@@ -160,6 +221,13 @@ fn main() {
         owner_password: String::from_utf8(OWNER_PASSWORD.to_vec()).unwrap(),
         owner_secret_key: kit.secret_key,
         invitee_login_code: INVITEE_SUBJECT.into(),
+        requester_login_code: requester_subject,
+        requester_email,
+        requester_user_id: requester_id,
+        requester_password: String::from_utf8(requester_password.to_vec()).unwrap(),
+        requester_secret_key: requester_kit.secret_key,
+        workflow_org_id,
+        workflow_env_id,
         invitee_user_id: invitee_id,
         invitee_email: INVITEE_EMAIL.into(),
         org_id,
@@ -173,10 +241,7 @@ fn main() {
     );
 }
 
-/// Insert (or reuse, on a rerun) a fixed-subject test user directly - the same shortcut
-/// `crates/cli/tests/e2e.rs` uses for its second user. Fixed, not random, subjects: the E2E
-/// server's mock OAuth provider must resolve to this exact row when Playwright logs in with the
-/// matching code.
+/// Use the same subject the browser will present to the mock OAuth provider.
 async fn insert_user(pool: &sqlx::PgPool, subject: &str, email: Option<&str>) -> String {
     let id = format!("e2e-{subject}");
     sqlx::query(
