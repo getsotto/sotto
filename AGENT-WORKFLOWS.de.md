@@ -64,13 +64,13 @@ Mit `always-ask` führst du die Aufgabe in einem interaktiven Terminal mit `sott
 Du erteilst die Freigabe lokal in einem interaktiven Terminal. Sotto zeigt die Projektidentität, den ermittelten Pfad zur ausführbaren Datei, alle Argumente, das Arbeitsverzeichnis, die Umgebung und die maximale Laufzeit an. Prüfe diese Angaben und lies den Sicherheitshinweis, bevor du die Freigabe bestätigst.
 
 ```sh
+sotto unlock
 sotto task approve test --env dev
 ```
 
-Entsperre Sotto in einem separaten Terminal und rufe die Aufgabe anschließend über ihren Namen auf.
+Führe die Aufgabe in derselben Sitzung aus. Ist die Sitzung beendet, entsperre den Tresor erneut und erneuere vor dem Start die Sitzungsfreigabe.
 
 ```sh
-sotto unlock
 sotto task run test --env dev
 ```
 

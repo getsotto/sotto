@@ -64,13 +64,13 @@ Com `always-ask`, execute a tarefa em um terminal interativo com `sotto task run
 A aprovação é local e interativa. Antes de pedir sua confirmação, o Sotto mostra a identidade do projeto, o caminho do executável encontrado, cada argumento, o diretório de trabalho, o ambiente e o tempo limite. Confira essas informações e leia o aviso de segurança antes de aprovar.
 
 ```sh
+sotto unlock
 sotto task approve test --env dev
 ```
 
-Desbloqueie o Sotto em outro terminal e execute a tarefa pelo nome.
+Execute a tarefa na mesma sessão. Se ela terminou, desbloqueie novamente e renove a aprovação de sessão antes de executar a tarefa.
 
 ```sh
-sotto unlock
 sotto task run test --env dev
 ```
 
