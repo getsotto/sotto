@@ -119,6 +119,7 @@ fn profile_history(profile: &Path, data: &Path) -> Result<std::path::PathBuf> {
     use sha2::{Digest, Sha256};
     // A custom store may be shared. Keep Windows history in the local user
     // profile and partition it by the canonical store path.
+    std::fs::create_dir_all(data)?;
     let key = crate::agent_approvals::project_root_key(&data.canonicalize()?);
     let partition = format!("{:x}", Sha256::digest(key.as_bytes()));
     Ok(profile.join("sotto").join("history-stores").join(partition))
@@ -176,7 +177,7 @@ mod tests {
         let profile = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
         let other = tempfile::tempdir().unwrap();
-        let path = profile_history(profile.path(), data.path()).unwrap();
+        let path = profile_history(profile.path(), &data.path().join("fresh")).unwrap();
         assert!(path.starts_with(profile.path()));
         assert_ne!(path, profile_history(profile.path(), other.path()).unwrap());
     }
