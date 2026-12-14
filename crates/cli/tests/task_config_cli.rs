@@ -1078,3 +1078,40 @@ mod interactive_approval_tests {
         assert!(!project.join(".sotto-data").exists());
     }
 }
+
+#[test]
+fn task_history_filters_before_limiting_without_opening_the_vault() {
+    use sotto_cli::agent_runner::{TaskRunOutcome, TaskRunStatus};
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("data");
+    write_project_config(&project);
+    let root = project_root_key(&project.canonicalize().unwrap());
+    for (name, env) in [("test", "dev"), ("test", "prod"), ("build", "dev")] {
+        let outcome = TaskRunOutcome {
+            task_name: name.into(),
+            environment: env.into(),
+            status: TaskRunStatus::Completed,
+            test_summary: None,
+            exit_code: Some(0),
+        };
+        sotto_cli::agent_history::record(&data, PROJECT_ID, &root, &outcome, 23).unwrap();
+    }
+    let output = task_cli(
+        &project,
+        &data,
+        &["history", "test", "--env", "dev", "--limit", "1", "--json"],
+    );
+    assert!(output.status.success(), "{:?}", output.stderr);
+    let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["task_name"], "test");
+    assert_eq!(rows[0]["environment"], "dev");
+    assert_eq!(rows[0]["duration_ms"], 23);
+    assert!(!data.join("store.db").exists());
+    for limit in ["0", "1001"] {
+        assert!(!task_cli(&project, &data, &["history", "--limit", limit])
+            .status
+            .success());
+    }
+}
