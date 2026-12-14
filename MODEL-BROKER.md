@@ -1,0 +1,63 @@
+# Local model broker
+
+Use this for a text evaluation when the evaluator must never receive the provider key.
+A trusted launcher runs Sotto on the host. It gives the evaluator in a separate sandbox
+only two pipes, one for requests and one for replies. Each broker process serves one grant.
+
+## Before granting access
+
+Disable direct network access in the sandbox. Keep the host keychain, Sotto data directory,
+host processes and command execution outside its reach. A process running as your usual
+unrestricted user can invoke Sotto itself. The broker does not create this isolation.
+Keep host diagnostics separate from the reply pipe. Run the broker from the trusted
+checkout where you created the grant.
+
+The evaluator controls the prompt and can send anything it can read to the approved provider.
+Limit its inputs accordingly. Use a dedicated provider key with a provider-side spending
+limit where available. Prompts go directly to the provider. Sotto Cloud is not involved.
+
+## Start a session
+
+In the trusted checkout, choose an existing vault entry in the intended environment.
+Pass its name only. The operator is responsible for matching the credential to the provider.
+
+```sh
+sotto --env dev broker grant --provider openai --credential OPENAI_API_KEY \
+  --models gpt-4.1-mini --ttl 30m --max-requests 10 \
+  --max-output-tokens 512 --total-output-tokens 2048
+```
+
+Copy the JSON result's `id` into the launcher's configuration. Unlock Sotto on the host
+and have the launcher start `sotto broker serve --grant <id>`. Send one JSON object per line
+to its standard input. For example, the following request reserves 128 output tokens.
+
+```json
+{"model":"gpt-4.1-mini","input":"Name the capital of Portugal.","max_output_tokens":128}
+```
+
+Each reply contains either `{"text":"Lisbon"}` or an `error` code. Treat text as untrusted.
+Invalid input gives `invalid_request`, policy failures give `denied`, and an unavailable
+vault entry or locked vault gives `unavailable`. Transport failures and unsupported
+responses give `provider_error`. Lines over 64 KiB including the newline close the channel
+after the error. Input text is limited to 16 KiB and provider responses to 1 MiB.
+
+Only [OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/methods/create)
+at `https://api.openai.com/v1/responses` is supported. The broker disables storage and
+streaming in the request and accepts completed assistant text. The caller cannot supply
+headers, URLs, tools or additional request fields. Redirects and proxy settings are disabled.
+
+## Inspect and stop
+
+Run `sotto broker ls` in the same checkout to see limits, expiry in Unix milliseconds,
+revocation, requests and reserved output tokens. Local records include the entry name,
+models and environment. They omit key values, prompts and replies. Each request looks up
+the selected entry again, so rotation takes effect on the next lookup.
+
+Limits are shared across processes. Grant up to 24 hours, 10,000 requests, 32,768 output
+tokens per request and 10 million output tokens overall. Choose up to 32 exact model names.
+Provider minimums and supported options still apply. The full requested allowance is charged
+before sending, even on failure. These counters measure reservations. They cannot establish
+actual usage or a monetary cap.
+
+Run `sotto broker revoke <id>` to prevent further reservations. Revocation and expiry cannot
+cancel a request already reserved. Close the pipes when the evaluation ends.
