@@ -29,10 +29,12 @@ const RECOVERY_KEY_BYTES: usize = 32;
 const RECOVERY_AAD: &[u8] = b"sotto/v1/recovery";
 /// Keychain entry holding the persistent secret key.
 const KC_SECRET_KEY: &str = "secret-key";
-/// Keychain entry holding the cached session (master key + expiry).
+/// Keychain entry holding the cached session (master key, expiry and unlock identifier).
 const KC_SESSION: &str = "session";
 /// Session layout: 32-byte master key followed by an 8-byte little-endian expiry (unix ms).
-const SESSION_LEN: usize = 32 + 8;
+const LEGACY_SESSION_LEN: usize = 32 + 8;
+// Bind session approvals to a fresh unlock, even for equal expiry timestamps.
+const SESSION_LEN: usize = LEGACY_SESSION_LEN + 16;
 /// Marker sealed under the master key at init and checked at unlock.
 const VERIFIER_PLAINTEXT: &[u8] = b"sotto-verifier-v1";
 const VERIFIER_AAD: &[u8] = b"sotto/v1/verifier";
@@ -210,16 +212,33 @@ pub fn account_keypair(store: &Store, master: &MasterKey) -> Result<wrap::Keypai
 /// Return the cached master key if the session is still valid, else `None` (locked or expired).
 /// A malformed or expired entry is purged.
 pub fn current_master_key(keychain: &dyn Keychain) -> Result<Option<MasterKey>> {
+    Ok(read_session(keychain)?.map(|session| session.key))
+}
+
+struct CachedSession {
+    key: MasterKey,
+    id: Option<[u8; 16]>,
+}
+
+/// A legacy session can open a vault but needs a fresh unlock for session approvals.
+pub fn unlock_id(keychain: &dyn Keychain) -> Result<[u8; 16]> {
+    read_session(keychain)?
+        .ok_or(Error::Locked)?
+        .id
+        .ok_or_else(|| Error::Input("run `sotto unlock` again to enable session approvals".into()))
+}
+
+fn read_session(keychain: &dyn Keychain) -> Result<Option<CachedSession>> {
     let Some(mut buf) = keychain.get(KC_SESSION)? else {
         return Ok(None);
     };
-    if buf.len() != SESSION_LEN {
+    if !matches!(buf.len(), LEGACY_SESSION_LEN | SESSION_LEN) {
         buf.zeroize();
         keychain.delete(KC_SESSION)?;
         return Ok(None);
     }
 
-    let expiry = i64::from_le_bytes(buf[32..SESSION_LEN].try_into().expect("8 bytes"));
+    let expiry = i64::from_le_bytes(buf[32..LEGACY_SESSION_LEN].try_into().expect("8 bytes"));
     if now_ms() >= expiry {
         buf.zeroize();
         keychain.delete(KC_SESSION)?;
@@ -228,8 +247,12 @@ pub fn current_master_key(keychain: &dyn Keychain) -> Result<Option<MasterKey>> 
 
     let mut key = [0u8; 32];
     key.copy_from_slice(&buf[..32]);
+    let id = buf[LEGACY_SESSION_LEN..].try_into().ok();
     buf.zeroize();
-    Ok(Some(MasterKey(key)))
+    Ok(Some(CachedSession {
+        key: MasterKey(key),
+        id,
+    }))
 }
 
 fn derive(password: &[u8], secret_key: &[u8], salt: &[u8; kdf::SALT_LEN]) -> Result<MasterKey> {
@@ -247,6 +270,7 @@ fn cache_session(keychain: &dyn Keychain, master_key: &MasterKey, ttl: Duration)
     let mut buf = Vec::with_capacity(SESSION_LEN);
     buf.extend_from_slice(master_key.as_bytes());
     buf.extend_from_slice(&expiry.to_le_bytes());
+    buf.extend_from_slice(&random::bytes::<16>());
     let result = keychain.set(KC_SESSION, &buf);
     buf.zeroize();
     result
@@ -298,6 +322,22 @@ mod tests {
             .unwrap();
         let recovered = wrap::unwrap_key(&recovery_key, &keys.recovery_blob, RECOVERY_AAD).unwrap();
         assert_eq!(&recovered, master.as_bytes());
+    }
+
+    #[test]
+    fn approval_ids_change_per_unlock_and_legacy_sessions_still_open() {
+        let (store, kc) = setup();
+        init(&store, &kc, b"pw", TTL).unwrap();
+        let id = unlock_id(&kc).unwrap();
+        assert_eq!(id, unlock_id(&kc).unwrap());
+        lock(&kc).unwrap();
+        assert!(matches!(unlock_id(&kc), Err(Error::Locked)));
+        unlock(&store, &kc, b"pw", TTL).unwrap();
+        assert_ne!(unlock_id(&kc).unwrap(), id);
+        let cached = kc.get(KC_SESSION).unwrap().unwrap();
+        kc.set(KC_SESSION, &cached[..LEGACY_SESSION_LEN]).unwrap();
+        assert!(current_master_key(&kc).unwrap().is_some());
+        assert!(unlock_id(&kc).is_err());
     }
 
     #[test]
