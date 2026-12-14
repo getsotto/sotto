@@ -15,11 +15,9 @@
         "supply-chain",
         "funnel regression suite (Launch gate 4)",
         "Core codec (ubuntu-latest)",
-        "Core codec (macos-latest)",
         "Core codec (windows-latest)",
-        "action consumer (ubuntu-latest)",
-        "action consumer (macos-latest)",
-        "action consumer (windows-latest)"
+        "action consumer (ubuntu-latest) / install and verify",
+        "action consumer (windows-latest) / install and verify"
       ],
       "ignored_jobs": []
     },

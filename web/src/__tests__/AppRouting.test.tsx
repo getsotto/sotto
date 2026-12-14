@@ -38,11 +38,16 @@ describe("App document titles", () => {
     ["/app/", "Vault | Sotto"],
     ["/cloud", "Cloud account | Sotto"],
     ["/cloud/", "Cloud account | Sotto"],
+    ["/s/example-token", "Shared secret | Sotto"],
+    ["/s/example-token#synthetic", "Shared secret | Sotto"],
+    ["/s/%FF", "Invalid share link | Sotto"],
   ])("sets a static title for %s", (path, title) => {
     visit(path);
     const { unmount } = render(<StrictMode><App /></StrictMode>);
 
     expect(document.title).toBe(title);
+    // Titles must stay static: never the token, fragment or any secret content.
+    expect(document.title).not.toMatch(/example-token|synthetic|%FF/i);
     unmount();
     expect(document.title).toBe(landingTitle);
   });
@@ -55,6 +60,14 @@ describe("App document titles", () => {
     visit("/app");
     rerender(<App />);
     expect(document.title).toBe("Vault | Sotto");
+
+    visit("/s/example-token");
+    rerender(<App />);
+    expect(document.title).toBe("Shared secret | Sotto");
+
+    visit("/s/%FF");
+    rerender(<App />);
+    expect(document.title).toBe("Invalid share link | Sotto");
 
     visit("/");
     rerender(<App />);
@@ -81,7 +94,7 @@ describe("App share-link routing", () => {
     expect(screen.queryByText("vault")).not.toBeInTheDocument();
   });
 
-  it.each(["/s/%", "/s/%FF"])("renders an invalid link for the malformed share path %s", (path) => {
+  it.each(["/s/%", "/s/%FF", "/s/%/", "/s/%FF/"])("renders an invalid link for the malformed share path %s", (path) => {
     visit(path);
 
     expect(() => render(<App />)).not.toThrow();
@@ -107,4 +120,36 @@ describe("App share-link routing", () => {
 
     expect(screen.getByText("recipient:hello world")).toBeInTheDocument();
   });
+
+  it.each(["/s/example-token", "/s/example-token/"])(
+    "routes %s to the recipient page with the same token and preserves the fragment",
+    (path) => {
+      visit(`${path}#synthetic`);
+
+      render(<App />);
+
+      expect(screen.getByText("recipient:example-token")).toBeInTheDocument();
+      expect(window.location.hash).toBe("#synthetic");
+    },
+  );
+
+  it("decodes a percent-encoded token before a trailing slash", () => {
+    visit("/s/hello%20world/");
+
+    render(<App />);
+
+    expect(screen.getByText("recipient:hello world")).toBeInTheDocument();
+  });
+
+  it.each(["/s/example-token//", "/s/example-token/extra", "/s/example-token/extra/", "/s/", "/s//"])(
+    "keeps %s outside the recipient route",
+    (path) => {
+      visit(path);
+
+      render(<App />);
+
+      expect(screen.getByText("landing")).toBeInTheDocument();
+      expect(screen.queryByText(/^recipient:/)).not.toBeInTheDocument();
+    },
+  );
 });
