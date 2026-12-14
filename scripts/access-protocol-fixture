@@ -416,6 +416,33 @@ def check_consent_expires_while_locked(client, container, path, session, nonce, 
         approval.result(timeout=12)
 
 
+def check_workflow_subsecond_expiry(container, actor, introspect):
+    # Certify that the whole request fell after the advertised integer expiry and
+    # before the stored fractional deadline. Retry only when scheduling misses the window.
+    for _ in range(3):
+        expiry = fixture_sql(container, r"""
+            UPDATE access_workflow_delegations d
+            SET expires_at = date_trunc('second', clock_timestamp()) + interval '2.95 seconds'
+            FROM sessions s WHERE s.token_hash = d.session_hash AND s.user_id = :'actor' AND d.phase = 'token'
+            RETURNING floor(extract(epoch FROM d.expires_at))::bigint AS expiry \gset
+            SELECT pg_sleep_until(to_timestamp(:'expiry'::bigint));
+            SELECT :'expiry';
+        """, actor=actor)
+        assert expiry.isdecimal(), "expected one workflow token with a fractional expiry"
+        result = introspect()
+        still_before_deadline = fixture_sql(container, """
+            SELECT clock_timestamp() < d.expires_at
+            FROM access_workflow_delegations d JOIN sessions s ON s.token_hash = d.session_hash
+            WHERE s.user_id = :'actor' AND d.phase = 'token'
+              AND floor(extract(epoch FROM d.expires_at))::bigint = :'expiry'::bigint;
+        """, actor=actor, expiry=expiry)
+        if still_before_deadline == "t":
+            assert result == {"active": False}, "workflow token remained active at its advertised expiry"
+            return
+        assert still_before_deadline == "f", "expected the same token after introspection"
+    raise RuntimeError("introspection missed the subsecond expiry window on all attempts")
+
+
 def check_workflow_delegation(client, container):
     cli, scope = "sotto-access-cli", "workflow:read"
     callback = f"http://127.0.0.1:{port()}/access/callback"
@@ -535,6 +562,7 @@ def check_workflow_delegation(client, container):
 
     access_token = issue(other_session)
     assert introspect(access_token)["active"] is True
+    check_workflow_subsecond_expiry(container, actor, lambda: introspect(access_token))
     expired = fixture_sql(container, """
         UPDATE access_workflow_delegations d SET expires_at = now() - interval '1 second'
         FROM sessions s WHERE s.token_hash = d.session_hash AND s.user_id = :'actor' AND d.phase = 'token'

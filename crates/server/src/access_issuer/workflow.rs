@@ -287,7 +287,8 @@ async fn exchange(
     let token = secret();
     let expiry = sqlx::query_scalar::<_, i64>(
         "UPDATE access_workflow_delegations d SET phase = 'token', secret_hash = $1,
-              callback = NULL, challenge = NULL, expires_at = LEAST(s.expires_at, now() + $2::integer * interval '1 second')
+              callback = NULL, challenge = NULL,
+              expires_at = date_trunc('second', LEAST(s.expires_at, now() + $2::integer * interval '1 second'))
          FROM sessions s WHERE d.secret_hash = $3 AND d.registration = $4
            AND d.phase = 'code' AND d.callback = $5 AND d.challenge = $6 AND d.expires_at > now()
            AND s.token_hash = d.session_hash AND s.expires_at > now()
@@ -332,7 +333,8 @@ async fn introspect(
         "SELECT s.user_id, floor(extract(epoch FROM d.expires_at))::bigint
          FROM access_workflow_delegations d JOIN sessions s ON s.token_hash = d.session_hash
          WHERE d.secret_hash = $1 AND d.registration = $2 AND d.phase = 'token'
-           AND d.expires_at > now() AND s.expires_at > now()",
+           AND date_trunc('second', d.expires_at) > statement_timestamp()
+           AND s.expires_at > statement_timestamp()",
     )
     .bind(hash_token(&request.token))
     .bind(&issuer.registration)
