@@ -32,7 +32,25 @@ pub fn record(
     outcome: &TaskRunOutcome,
     duration_ms: u64,
 ) -> Result<()> {
-    let finished_at_ms = SystemTime::now()
+    record_at(
+        data_dir,
+        project_id,
+        root,
+        outcome,
+        duration_ms,
+        SystemTime::now(),
+    )
+}
+
+pub(crate) fn record_at(
+    data_dir: &Path,
+    project_id: &str,
+    root: &str,
+    outcome: &TaskRunOutcome,
+    duration_ms: u64,
+    finished_at: SystemTime,
+) -> Result<()> {
+    let finished_at_ms = finished_at
         .duration_since(UNIX_EPOCH)
         .map_err(|error| Error::Store(format!("reading task completion time: {error}")))?
         .as_millis();
@@ -58,10 +76,10 @@ pub fn record(
         ],
     )?;
     transaction.execute(
-        "DELETE FROM history WHERE id < (
-            SELECT id FROM history ORDER BY id DESC LIMIT 1 OFFSET ?1
+        "DELETE FROM history WHERE id IN (
+            SELECT id FROM history ORDER BY finished_at_ms DESC, id DESC LIMIT -1 OFFSET ?1
          )",
-        [(MAX_ENTRIES - 1) as i64],
+        [MAX_ENTRIES as i64],
     )?;
     transaction.commit()?;
     Ok(())
@@ -85,7 +103,7 @@ pub fn list(
          WHERE project_id = ?1 AND project_root = ?2
            AND (?3 IS NULL OR task_name = ?3)
            AND (?4 IS NULL OR environment = ?4)
-         ORDER BY id DESC LIMIT ?5",
+         ORDER BY finished_at_ms DESC, id DESC LIMIT ?5",
     )?;
     let rows = statement.query_map(
         params![
@@ -119,6 +137,7 @@ fn profile_history(profile: &Path, data: &Path) -> Result<std::path::PathBuf> {
     use sha2::{Digest, Sha256};
     // A custom store may be shared. Keep Windows history in the local user
     // profile and partition it by the canonical store path.
+    std::fs::create_dir_all(data)?;
     let key = crate::agent_approvals::project_root_key(&data.canonicalize()?);
     let partition = format!("{:x}", Sha256::digest(key.as_bytes()));
     Ok(profile.join("sotto").join("history-stores").join(partition))
@@ -151,7 +170,8 @@ fn open(data_dir: &Path) -> Result<Connection> {
              status TEXT NOT NULL,
              exit_code INTEGER,
              duration_ms INTEGER NOT NULL
-         );",
+         );
+         CREATE INDEX IF NOT EXISTS history_completion ON history(finished_at_ms, id);",
     )?;
     Ok(connection)
 }
@@ -177,9 +197,28 @@ mod tests {
         let profile = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
         let other = tempfile::tempdir().unwrap();
-        let path = profile_history(profile.path(), data.path()).unwrap();
+        let path = profile_history(profile.path(), &data.path().join("fresh")).unwrap();
         assert!(path.starts_with(profile.path()));
         assert_ne!(path, profile_history(profile.path(), other.path()).unwrap());
+    }
+
+    #[test]
+    fn history_limits_by_completion_even_when_writes_arrive_out_of_order() {
+        let data = tempfile::tempdir().unwrap();
+        for (name, time) in [("recent", 20), ("older", 10)] {
+            record_at(
+                data.path(),
+                "project",
+                "root",
+                &outcome(name, "dev"),
+                1,
+                UNIX_EPOCH + Duration::from_millis(time),
+            )
+            .unwrap();
+        }
+        let latest = list(data.path(), "project", "root", None, None, 1).unwrap();
+        assert_eq!(latest[0].task_name, "recent");
+        assert_eq!(latest[0].finished_at_ms, 20);
     }
 
     #[test]
