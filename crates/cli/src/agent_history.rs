@@ -93,6 +93,20 @@ pub fn list(
     environment: Option<&str>,
     limit: usize,
 ) -> Result<Vec<HistoryEntry>> {
+    list_with_status(data_dir, project_id, root, task, environment, None, limit)
+}
+
+/// Like [`list`], but when `status` is set keep only records with that stored status
+/// (for example `failed`). Every filter applies before the limit.
+pub fn list_with_status(
+    data_dir: &Path,
+    project_id: &str,
+    root: &str,
+    task: Option<&str>,
+    environment: Option<&str>,
+    status: Option<&str>,
+    limit: usize,
+) -> Result<Vec<HistoryEntry>> {
     if !data_dir.try_exists()? {
         return Ok(Vec::new());
     }
@@ -103,7 +117,8 @@ pub fn list(
          WHERE project_id = ?1 AND project_root = ?2
            AND (?3 IS NULL OR task_name = ?3)
            AND (?4 IS NULL OR environment = ?4)
-         ORDER BY finished_at_ms DESC, id DESC LIMIT ?5",
+           AND (?5 IS NULL OR status = ?5)
+         ORDER BY finished_at_ms DESC, id DESC LIMIT ?6",
     )?;
     let rows = statement.query_map(
         params![
@@ -111,6 +126,7 @@ pub fn list(
             root,
             task,
             environment,
+            status,
             limit.min(MAX_ENTRIES) as i64
         ],
         |row| {

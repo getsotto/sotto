@@ -59,6 +59,16 @@ pub enum TaskRunStatus {
 }
 
 impl TaskRunStatus {
+    /// Every status, for listing the names a user may filter by.
+    pub const ALL: [Self; 6] = [
+        Self::Completed,
+        Self::Failed,
+        Self::TimedOut,
+        Self::Cancelled,
+        Self::CouldNotStart,
+        Self::WaitFailed,
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Completed => "completed",
