@@ -342,10 +342,18 @@ pub fn run_with_confirmation(
             || start.elapsed().as_millis() as u64,
             |report| report.duration_ms,
         );
+        let finished_at = std::time::SystemTime::now();
         let entry = outcome.clone();
         // A history write must never change the result of a command that has already run.
         save_history(move || {
-            crate::agent_history::record(&data_dir, &config.project_id, &root, &entry, duration_ms)
+            crate::agent_history::record_at(
+                &data_dir,
+                &config.project_id,
+                &root,
+                &entry,
+                duration_ms,
+                finished_at,
+            )
         })
         .await;
         Ok(outcome)
