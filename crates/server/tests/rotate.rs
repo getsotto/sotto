@@ -718,16 +718,14 @@ async fn assisted_removal_checks_deadline_and_generation_through_cancel_and_rota
         post(&pool, &owner, &rotate, drop_member(first)).await.0,
         StatusCode::PRECONDITION_FAILED
     );
+    let mut empty_confirmation: Value =
+        serde_json::from_str(&rotate_body(revision, &retained[..1], &[])).unwrap();
+    empty_confirmation["deadline_revisions"] = json!([]);
     assert_eq!(
-        post(
-            &pool,
-            &owner,
-            &rotate,
-            rotate_body(revision, &retained[..1], &[])
-        )
-        .await
-        .0,
-        StatusCode::PRECONDITION_FAILED
+        post(&pool, &owner, &rotate, empty_confirmation.to_string())
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
     );
 
     // A grant added after preparation must survive the deadline rotation.
@@ -787,9 +785,24 @@ async fn assisted_removal_checks_deadline_and_generation_through_cancel_and_rota
 
     let reissued = member_grant["grant_generation"].as_i64().unwrap();
     assert_eq!(
-        put(&owner, reissued, None, Some(end)).await.0,
+        put(&owner, reissued, None, Some(future)).await.0,
         StatusCode::OK
     );
+    let (_, body) = get(&pool, &owner, &format!("{root}/secrets")).await;
+    let snapshot: Value = serde_json::from_str(&body).unwrap();
+    // Existing CLI member removal rotates without an assisted deadline revision.
+    let (status, body) = post(
+        &pool,
+        &owner,
+        &rotate,
+        rotate_body(
+            snapshot["revision"].as_i64().unwrap(),
+            &[(owner_id, b"owner-final"), (admin_id, b"admin-final")],
+            &[],
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
     let (status, body) = request(
         &pool,
         "DELETE",

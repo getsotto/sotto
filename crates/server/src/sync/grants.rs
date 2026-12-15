@@ -191,9 +191,8 @@ struct RotateRequest {
     /// exactly the env's `secret_versions` rows, so history never silently dies at a rotation.
     #[serde(default)]
     history_keys: Vec<HistoryKeyEntry>,
-    /// Current deadline revisions for omitted recipients with overdue removal scheduled.
-    #[serde(default)]
-    deadline_revisions: Vec<DeadlineRevision>,
+    /// Current deadline revisions for an assisted removal. Ordinary rotations omit this field.
+    deadline_revisions: Option<Vec<DeadlineRevision>>,
 }
 
 #[derive(Deserialize)]
@@ -356,14 +355,14 @@ async fn rotate(
         ));
     }
 
-    let verified_deadlines = verify_deadline_removals(
-        &mut tx,
-        &env_id,
-        &user.user_id,
-        &seen,
-        &req.deadline_revisions,
-    )
-    .await?;
+    let verified_deadlines = match req.deadline_revisions.as_deref() {
+        Some(revisions) => {
+            verify_deadline_removals(&mut tx, &env_id, &user.user_id, &seen, revisions).await?
+        }
+        // Explicit revocation remains available through ordinary rotation, including to older
+        // CLI clients. Only guarded assisted removals can confirm a deadline obligation.
+        None => HashSet::new(),
+    };
 
     // The rewrapped data keys must cover exactly the env's secrets - none left under the old key, and
     // none for a secret that isn't here (a mismatch means the client rewrapped a stale snapshot).
@@ -537,6 +536,11 @@ async fn verify_deadline_removals(
     retained: &HashSet<&str>,
     revisions: &[DeadlineRevision],
 ) -> Result<HashSet<i64>> {
+    if revisions.is_empty() {
+        return Err(Error::BadRequest(
+            "assisted removal requires a deadline revision".into(),
+        ));
+    }
     let mut supplied = HashMap::new();
     for entry in revisions {
         if retained.contains(entry.user_id.as_str())
@@ -579,7 +583,7 @@ async fn verify_deadline_removals(
                 ));
             }
             verified.insert(*generation);
-        } else if !revisions.is_empty() {
+        } else {
             return Err(Error::Precondition(
                 "deadline rotation must retain every grant without a supplied deadline".into(),
             ));
