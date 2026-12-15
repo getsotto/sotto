@@ -49,7 +49,10 @@ fn verify(project: &Path, data: &Path, workflow_ref: &str, input: &[u8]) -> Outp
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(input).unwrap();
+    if let Err(error) = child.stdin.take().unwrap().write_all(input) {
+        // An invalid policy can close the pipe before reading the assertion.
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+    }
     child.wait_with_output().unwrap()
 }
 
@@ -82,6 +85,10 @@ fn verify_rejects_invalid_and_oversized_stdin_without_echoing_it() {
         compact_jwt,
     );
 
+    assert!(
+        std::fs::read_dir(&data).unwrap().next().is_none(),
+        "unverified input opened the approval database"
+    );
     let invalid = b"not-a-jwt\n";
     assert_rejected(verify(&project, &data, WORKFLOW_REF, invalid), invalid);
 

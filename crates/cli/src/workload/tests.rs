@@ -115,7 +115,7 @@ fn no_network_needed_to_reject_invalid_or_expired_identity() {
         "x".repeat(TOKEN_LIMIT + 1),
     ] {
         assert!(verifier
-            .verify(&store, &policy(), "sotto:ci:evaluation", &input)
+            .verify(|| Ok(&store), &policy(), "sotto:ci:evaluation", &input)
             .is_err());
     }
 }

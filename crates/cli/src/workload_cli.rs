@@ -31,7 +31,7 @@ pub fn run(command: &WorkloadCommand) -> Result<()> {
         ));
     }
     let (_, root) = Config::discover(&std::env::current_dir()?)?;
-    let approvals = super::open_task_approval_store(&root.canonicalize()?)?;
+    let root = root.canonicalize()?;
     let mut bytes = Zeroizing::new(Vec::new());
     io::stdin()
         .lock()
@@ -43,7 +43,12 @@ pub fn run(command: &WorkloadCommand) -> Result<()> {
         .strip_suffix("\r\n")
         .or_else(|| raw.strip_suffix('\n'))
         .unwrap_or(raw);
-    let identity = Verifier::default().verify(&approvals, policy, audience, token)?;
+    let identity = Verifier::default().verify(
+        || super::open_task_approval_store(&root),
+        policy,
+        audience,
+        token,
+    )?;
     println!("{}", serde_json::json!(identity));
     Ok(())
 }
