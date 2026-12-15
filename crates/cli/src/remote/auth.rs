@@ -41,6 +41,41 @@ struct Deadlines {
     per_read: Duration,
 }
 
+// Keep the existing session format for sync clients. Bind its exact bytes to the
+// login identity for brokers. Partial writes and racing logins fail closed.
+const KC_LOGIN_BINDING: &str = "server-session-binding";
+
+fn login_binding(server: &str, subject: &str, token: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    for field in [server.trim_end_matches('/'), subject, token] {
+        hash.update((field.len() as u64).to_be_bytes());
+        hash.update(field.as_bytes());
+    }
+    hash.finalize().into()
+}
+
+pub fn store_login(
+    keychain: &dyn Keychain,
+    server: &str,
+    subject: &str,
+    token: &str,
+) -> Result<()> {
+    keychain.set(KC_LOGIN_BINDING, &login_binding(server, subject, token))?;
+    store_session(keychain, token)
+}
+
+pub(crate) fn bound_session(
+    keychain: &dyn Keychain,
+    server: &str,
+    subject: &str,
+) -> Option<zeroize::Zeroizing<String>> {
+    let token = zeroize::Zeroizing::new(current_session(keychain).ok()??);
+    let binding = keychain.get(KC_LOGIN_BINDING).ok()??;
+    let expected = login_binding(server, subject, &token);
+    bool::from(binding.as_slice().ct_eq(&expected)).then_some(token)
+}
+
 pub fn store_session(keychain: &dyn Keychain, token: &str) -> Result<()> {
     keychain.set(KC_SERVER_SESSION, token.as_bytes())
 }
@@ -57,7 +92,8 @@ pub fn current_session(keychain: &dyn Keychain) -> Result<Option<String>> {
 }
 
 pub fn clear_session(keychain: &dyn Keychain) -> Result<()> {
-    keychain.delete(KC_SERVER_SESSION)
+    keychain.delete(KC_SERVER_SESSION)?;
+    keychain.delete(KC_LOGIN_BINDING)
 }
 
 /// Build the server's GitHub-login URL with our loopback redirect + CSRF state, asking for the

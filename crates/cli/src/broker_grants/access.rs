@@ -28,6 +28,10 @@ struct Status {
 }
 
 impl AccessBinding {
+    fn session(&self, keychain: &dyn Keychain) -> Option<Zeroizing<String>> {
+        auth::bound_session(keychain, &self.issuer, &self.subject)
+    }
+
     fn matches(&self, project: &str, status: Status) -> Option<bool> {
         (status.user_id == self.subject
             && status.org_id == self.organisation
@@ -68,7 +72,7 @@ impl AccessBinding {
     ) -> Option<bool> {
         let login = GlobalConfig::load_from(&paths::config_file(data)).ok()??;
         let url = self.endpoint(&login, config.org_id.as_deref())?;
-        let session = Zeroizing::new(auth::current_session(keychain).ok()??);
+        let session = self.session(keychain)?;
         let response = client
             .get(url)
             .bearer_auth(session.as_str())
@@ -119,6 +123,27 @@ impl AccessBinding {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unrelated_login_cannot_supply_a_broker_session() {
+        let kc = crate::keychain::MemoryKeychain::default();
+        let binding = AccessBinding::fixture();
+        auth::store_login(&kc, &binding.issuer, &binding.subject, "fixture-one").unwrap();
+        assert!(binding.session(&kc).is_some());
+        auth::store_login(
+            &kc,
+            "https://other.example.test",
+            &binding.subject,
+            "fixture-two",
+        )
+        .unwrap();
+        assert!(binding.session(&kc).is_none());
+        auth::store_login(&kc, &binding.issuer, "other-user", "fixture-three").unwrap();
+        assert!(binding.session(&kc).is_none());
+        auth::store_login(&kc, &binding.issuer, &binding.subject, "fixture-one").unwrap();
+        auth::store_session(&kc, "fixture-other").unwrap();
+        assert!(binding.session(&kc).is_none());
+    }
+
     #[test]
     fn only_the_original_login_and_organisation_can_select_a_status_route() {
         let binding = AccessBinding::fixture();
