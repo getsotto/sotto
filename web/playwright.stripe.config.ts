@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
+import { stripeClockSpec, stripeSpec, testDir } from "./playwright.stripe-specs";
+
 // Real Stripe smoke is intentionally opt-in. It runs the production billing adapter with test
 // credentials, while the required pull-request gate uses playwright.config.ts and local fixtures.
 const SERVER_ORIGIN = process.env.SOTTO_E2E_SERVER_ORIGIN ?? "http://127.0.0.1:8099";
@@ -9,13 +11,10 @@ const USE_TEST_CLOCK_CHECKOUT = process.env.SOTTO_E2E_TEST_CLOCK_CHECKOUT_ENABLE
 const SERVER_FEATURES = USE_TEST_CLOCK_CHECKOUT
   ? "e2e-mock-oauth,e2e-stripe-test-clock"
   : "e2e-mock-oauth";
-const TEST_MATCH = USE_TEST_CLOCK_CHECKOUT
-  ? /stripe(?:-test-clock)?\.spec\.ts/
-  : /stripe\.spec\.ts/;
 
 export default defineConfig({
-  testDir: "./e2e",
-  testMatch: TEST_MATCH,
+  testDir,
+  testMatch: USE_TEST_CLOCK_CHECKOUT ? [stripeSpec, stripeClockSpec] : stripeSpec,
   timeout: 120_000,
   fullyParallel: false,
   forbidOnly: true,

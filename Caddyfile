@@ -71,10 +71,23 @@ www.{$SOTTO_DOMAIN} {
 	# one office/NAT egress IP. The threshold is a generous starting point - raise it, or split
 	# into per-endpoint zones, to taste. Contact-verification POSTs are the deliberate exception:
 	# their dedicated per-IP zone below complements account/destination limits in the application.
-	@ratelimited path /auth/github/* /integrations/access/oidc/.well-known/openid-configuration /integrations/access/oidc/jwks /integrations/access/oidc/authorize /integrations/access/oidc/token /integrations/access/v1/connection-attempts/* /shares /shares/* /community /telemetry/* /health/ready /webhooks/resend
+	@ratelimited path /auth/github/* /integrations/access/oidc/.well-known/openid-configuration /integrations/access/oidc/jwks /integrations/access/oidc/authorize /integrations/access/oidc/token /integrations/access/v1/connection-attempts/* /integrations/access/workflow/v1/authorize /integrations/access/workflow/v1/consent /integrations/access/workflow/v1/token /shares /shares/* /community /telemetry/* /health/ready /webhooks/resend
 	handle @ratelimited {
 		rate_limit {
 			zone unauthenticated {
+				key {remote_host}
+				events 120
+				window 1m
+			}
+		}
+		reverse_proxy {$SOTTO_API:127.0.0.1:8080}
+	}
+
+	# Keep sign-out available when unrelated requests exhaust the general limit.
+	@workflow_revocation path /integrations/access/workflow/v1/revoke
+	handle @workflow_revocation {
+		rate_limit {
+			zone access_workflow_revocation {
 				key {remote_host}
 				events 120
 				window 1m
@@ -139,7 +152,7 @@ www.{$SOTTO_DOMAIN} {
 	# `crates/server/src/lib.rs` serve - keep the two in sync. Note that `path` matches exactly, so
 	# /health does not cover /health/ready: a new sub-path needs its own entry or it falls through
 	# to the SPA below and answers a probe with HTML.
-	@api path /integrations/access/v1/orgs/* /health /server/info /auth/me /auth/logout /account /account/* /projects /projects/* /environments/* /orgs /orgs/* /machine/* /billing/* /ops/organisation-deletion/metrics /ops/organisation-deletion/* /ops/billing/transfers/* /ops/billing/founding-price-notices /ops/cloud/metrics /ops/cloud/coverage-rejections /ops/cloud/coverage-rejections/* /ops/cloud/retention /ops/cloud/retention/* /ops/cloud/notices /ops/cloud/notices/*
+	@api path /integrations/access/workflow/v1/metadata /integrations/access/workflow/v1/introspect /integrations/access/v1/orgs/* /health /server/info /auth/me /auth/logout /account /account/* /projects /projects/* /environments/* /orgs /orgs/* /machine/* /billing/* /ops/organisation-deletion/metrics /ops/organisation-deletion/* /ops/billing/transfers/* /ops/billing/founding-price-notices /ops/cloud/metrics /ops/cloud/coverage-rejections /ops/cloud/coverage-rejections/* /ops/cloud/retention /ops/cloud/retention/* /ops/cloud/notices /ops/cloud/notices/* /ops/cloud/internal-coverage-grants /ops/cloud/internal-coverage-grants/*
 	handle @api {
 		reverse_proxy {$SOTTO_API:127.0.0.1:8080}
 	}
@@ -211,7 +224,7 @@ www.{$SOTTO_DOMAIN} {
 		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
-		Referrer-Policy "no-referrer"
+		?Referrer-Policy "no-referrer"
 		Permissions-Policy "geolocation=(), microphone=(), camera=()"
 		Cross-Origin-Opener-Policy "same-origin"
 		-Server

@@ -14,9 +14,16 @@
 
 pub mod account;
 pub mod agent_approvals;
+pub mod agent_history;
 pub mod agent_mcp;
+pub mod agent_results;
 pub mod agent_runner;
+pub mod agent_sessions;
 pub mod agent_tasks;
+pub mod broker;
+mod broker_anthropic;
+pub mod broker_grants;
+mod broker_openai;
 pub mod clipboard;
 pub mod commands;
 pub mod config;
@@ -28,8 +35,11 @@ pub mod keychain;
 pub mod paths;
 pub mod prompts;
 pub mod remote;
+mod runner_http;
 pub mod session;
 pub mod store;
 pub mod theme;
 pub mod tui;
 pub mod vault;
+pub mod workload;
+mod workload_replay;
