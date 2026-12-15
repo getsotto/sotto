@@ -445,6 +445,7 @@ export function TeamPanel({
 
       {openOrg !== null && (
         <>
+          <p>Organisation ID: <code>{openOrg.org.id}</code></p>
           {plan !== null && (
             <p>
               Plan: <strong>{plan.effectiveTier}</strong>
