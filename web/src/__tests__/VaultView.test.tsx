@@ -1351,10 +1351,15 @@ describe("VaultView copying from a secret row", () => {
 
     const copy = await openSecrets();
     expect(screen.getByRole("button", { name: "Copy secret-b" })).toBeInTheDocument();
+    // the status region is there, empty, before anything is copied, so
+    // screen readers announce the result as a change
+    const status = document.querySelector(".row-copy-status");
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toBeEmptyDOMElement();
     copy.focus();
     fireEvent.click(copy);
 
-    expect(await screen.findByText("Copied secret-a.", { selector: '[role="status"]' })).toBeInTheDocument();
+    expect(await screen.findByText("Copied secret-a.", { selector: '[role="status"]' })).toBe(status);
     expect(writeText).toHaveBeenCalledExactlyOnceWith(value);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Copy secret-a" }));
     expect(screen.getByRole("button", { name: "secret-a" })).not.toHaveAttribute("aria-current");
@@ -1390,15 +1395,24 @@ describe("VaultView copying from a secret row", () => {
     fireEvent.click(await openSecrets());
     expect(await screen.findByText(/Could not copy secret-a/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Copy secret-a" }));
+    const copyA = screen.getByRole("button", { name: "Copy secret-a" });
+    copyA.focus();
+    fireEvent.click(copyA);
     expect(screen.queryByText(/Could not copy secret-a/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy secret-a" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Copy secret-b" })).toBeDisabled();
+    // busy, but still focusable: aria-disabled, not disabled
+    expect(copyA).toHaveAttribute("aria-disabled", "true");
+    expect(copyA).not.toBeDisabled();
+    expect(document.activeElement).toBe(copyA);
+    expect(screen.getByRole("button", { name: "Copy secret-b" })).toHaveAttribute("aria-disabled", "true");
+    // a click while busy starts no second copy
+    fireEvent.click(screen.getByRole("button", { name: "Copy secret-b" }));
+    expect(writeText).toHaveBeenCalledTimes(2);
 
     await act(async () => retry.resolve());
     expect(await screen.findByText("Copied secret-a.")).toBeInTheDocument();
     expect(writeText).toHaveBeenNthCalledWith(2, value);
-    expect(screen.getByRole("button", { name: "Copy secret-a" })).toBeEnabled();
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "Copy secret-a" })).not.toHaveAttribute("aria-disabled");
     expectValueNeverShown();
   });
 });

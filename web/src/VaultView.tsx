@@ -754,7 +754,10 @@ export function VaultView({
                   <button
                     className="row-copy"
                     aria-label={`Copy ${s.name}`}
-                    disabled={rowCopyBusyId !== null}
+                    // aria-disabled, not disabled: a disabled button loses
+                    // focus while the copy is pending. copySecretFromRow
+                    // ignores clicks while one is busy.
+                    aria-disabled={rowCopyBusyId !== null || undefined}
                     onClick={() => void copySecretFromRow(s)}
                   >
                     {rowCopyBusyId === s.entry.id ? "Copying…" : "Copy"}
@@ -763,7 +766,8 @@ export function VaultView({
               ))}
                 </ul>
               )}
-              {rowCopyFeedback !== null && <p role="status">{rowCopyFeedback}</p>}
+              {/* Mounted empty, so the result is announced as a change. */}
+              <p role="status" className="row-copy-status">{rowCopyFeedback ?? ""}</p>
             </>
           )}
           {members !== null && members.length > 0 && (!destination ||

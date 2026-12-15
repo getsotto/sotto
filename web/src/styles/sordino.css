@@ -211,6 +211,15 @@ ul.items li.secret-row > button.row-copy {
   color: var(--text-muted);
 }
 
+ul.items li.secret-row > button.row-copy[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.row-copy-status:empty {
+  margin: 0;
+}
+
 /* The active row, echoing the CLI's `*` for the active environment. */
 ul.items li > button[aria-current="true"] {
   background: var(--paper-sunk);
