@@ -22,9 +22,18 @@ impl ReplayStore {
     }
 
     pub(crate) fn consume_workload(&self, issuer_id: &str, expires_at: i64) -> Result<()> {
+        self.consume_with_clock(issuer_id, expires_at, unix_seconds)
+    }
+
+    fn consume_with_clock(
+        &self,
+        issuer_id: &str,
+        expires_at: i64,
+        clock: impl FnOnce() -> Result<i64>,
+    ) -> Result<()> {
         let transaction =
             Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
-        let now = unix_seconds()?;
+        let now = clock()?;
         if issuer_id.is_empty() || expires_at <= now {
             return Err(unavailable());
         }
@@ -33,7 +42,27 @@ impl ReplayStore {
             "CREATE TABLE IF NOT EXISTS workload_replay (
                 issuer_digest BLOB PRIMARY KEY NOT NULL,
                 expires_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS workload_pruning (
+                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                last_expiry INTEGER NOT NULL
             )",
+        )?;
+        // Never accept assertions while the clock makes a pruned token valid again.
+        // Persist the greatest expiry actually removed, even across process restarts.
+        let floor: i64 = transaction.query_row(
+            "SELECT COALESCE(MAX(last_expiry), 0) FROM workload_pruning",
+            [],
+            |row| row.get(0),
+        )?;
+        if now < floor {
+            return Err(unavailable());
+        }
+        transaction.execute(
+            "INSERT OR REPLACE INTO workload_pruning (singleton, last_expiry)
+             SELECT 1, MAX(expires_at) FROM workload_replay WHERE expires_at <= ?1
+             HAVING MAX(expires_at) > ?2",
+            params![now, floor],
         )?;
         transaction.execute("DELETE FROM workload_replay WHERE expires_at <= ?1", [now])?;
         let digest: [u8; 32] = Sha256::digest(issuer_id.as_bytes()).into();
@@ -70,6 +99,24 @@ mod tests {
     fn assert_unavailable(result: Result<()>) {
         assert!(matches!(result, Err(Error::Input(message))
             if message == "workload token is unavailable for this request"));
+    }
+
+    #[test]
+    fn pruning_survives_clock_rollback_and_restart() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = ReplayStore::open(temp.path()).unwrap();
+        store
+            .consume_with_clock("original", 1200, || Ok(1000))
+            .unwrap();
+        store
+            .consume_with_clock("later", 1400, || Ok(1250))
+            .unwrap();
+        drop(store);
+        let reopened = ReplayStore::open(temp.path()).unwrap();
+        assert_unavailable(reopened.consume_with_clock("original", 1200, || Ok(1100)));
+        reopened
+            .consume_with_clock("fresh", 1400, || Ok(1200))
+            .unwrap();
     }
 
     #[test]

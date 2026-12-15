@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 
 // Synthetic RS256 fixture signed once with a disposable key. Only the public key is retained.
 const N: &str = "1UxVjaKMS0eaKgM6BJqVzztxh8DWlwyoePm916N6uPxBH8-_mzC0Rvx7G0idkv3TutVfd8gaAbKBPF9gFYEvmYQnyhPNZ_Z3mPGKaQau36xWdnSZz9Cq3dXkqhKdxpHbQB3KXYnLIvaXRn9f5OCHHMl1Yyf6xX3kirjTjkVG8iw4w2ynjeSD4fP2f1grcZ-wk6bhiUPrehEIjOlijFnyxRJWHan0UjnLZ-AXeLSHvFB95QtCPj5rtJmJEOUeyOcN_THHe4ksT4t_aL1ohCLfNaKZDiZ1yS7Sn-mRHq6gij8fMYUXYWiiA3II9drAiQPNtVDo1X9wYHJHAQ8vR4t_UQ";
-const SIGNATURE:&str="FCymCgwQTc1Wywn_R5Kf7azrS24U0z9g20jyvB7lvigh3lys34ZviPjUaZTTcS1P_63JiDQvirVBa6ICxHLDXq5x3d8Fxgas8tr8wB5dJZrgLiHijDSdiGoY8dnYzYJBt5yKkD4PgSrcMPPeudVG9QkaKgw5NHEezWkQnd5WRmmf_1NwDSOjbWtpMC1hOUqfSEzsnymW-G6SrgB6OJ5j7dnnvBNJAd4AKnXnqNKIl70ouXXGADP73WQ0VgJRmrVNDifpxugHJVrKa2Cyy709PxuFaNV65thGTc034pYTa-tTZivZb38RWDIPK_jE0Ghp89nCGDjBCncus32buckJ3w";
+const SIGNATURE: &str = "FCymCgwQTc1Wywn_R5Kf7azrS24U0z9g20jyvB7lvigh3lys34ZviPjUaZTTcS1P_63JiDQvirVBa6ICxHLDXq5x3d8Fxgas8tr8wB5dJZrgLiHijDSdiGoY8dnYzYJBt5yKkD4PgSrcMPPeudVG9QkaKgw5NHEezWkQnd5WRmmf_1NwDSOjbWtpMC1hOUqfSEzsnymW-G6SrgB6OJ5j7dnnvBNJAd4AKnXnqNKIl70ouXXGADP73WQ0VgJRmrVNDifpxugHJVrKa2Cyy709PxuFaNV65thGTc034pYTa-tTZivZb38RWDIPK_jE0Ghp89nCGDjBCncus32buckJ3w";
 const CLAIMS: &str = r#"{"iss":"https://token.actions.githubusercontent.com","aud":"sotto:ci:evaluation","jti":"test-id","iat":1000,"nbf":999,"exp":1300,"repository_id":"42","repository_owner_id":"23","workflow_ref":"owner/repo/.github/workflows/eval.yml@refs/heads/main","ref":"refs/heads/main","event_name":"push","run_id":"123","run_attempt":"1"}"#;
 
 fn keys() -> KeySet {
