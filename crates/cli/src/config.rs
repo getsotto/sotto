@@ -49,8 +49,15 @@ impl Config {
     pub fn discover(start: &Path) -> Result<(Self, PathBuf)> {
         let mut dir = Some(start);
         while let Some(d) = dir {
-            if d.join(CONFIG_FILE).is_file() {
+            let config_path = d.join(CONFIG_FILE);
+            if config_path.is_file() {
                 return Ok((Self::load_from(d)?, d.to_path_buf()));
+            }
+            if config_path.is_dir() {
+                return Err(Error::Io(format!(
+                    "{} is a directory, not a config file",
+                    config_path.display()
+                )));
             }
             dir = d.parent();
         }
@@ -180,6 +187,25 @@ mod tests {
         let (found_config, found_dir) = Config::discover(&start).unwrap();
         assert_eq!(found_config, sample());
         assert_eq!(found_dir, parent);
+    }
+
+    #[test]
+    fn discover_reports_directory_instead_of_parent_config() {
+        let temp = tempfile::tempdir().unwrap();
+        let parent = temp.path().join("parent");
+        let nested = parent.join("nested");
+        let start = nested.join("src");
+        std::fs::create_dir_all(&start).unwrap();
+        sample().save_to(&parent).unwrap();
+        std::fs::create_dir_all(nested.join(CONFIG_FILE)).unwrap();
+
+        let error = Config::discover(&start).unwrap_err();
+        assert_eq!(error.exit_code(), 5);
+        let rendered = error.to_string();
+        assert!(
+            rendered.contains(&nested.join(CONFIG_FILE).display().to_string()),
+            "{rendered}"
+        );
     }
 
     #[test]
