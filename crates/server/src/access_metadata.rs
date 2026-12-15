@@ -268,11 +268,22 @@ async fn grant_status(
 struct GrantDeadlineStatus {
     status: String,
     grant_generation: Option<i64>,
+    #[serde(skip)]
+    deadline_at: Option<String>,
+}
+
+#[derive(Serialize)]
+struct GrantDeadlineResponse {
+    #[serde(flatten)]
+    status: GrantDeadlineStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deadline_at: Option<Option<String>>,
 }
 
 #[derive(Deserialize)]
 struct DeadlineStatusQuery {
     grant_generation: Option<i64>,
+    include_deadline: Option<bool>,
 }
 
 async fn deadline_status_fact(
@@ -288,17 +299,25 @@ async fn deadline_status_fact(
            WHEN g.grant_generation IS NOT NULL THEN 'permanent'
            WHEN last.removal_confirmed_at IS NOT NULL THEN 'removed'
            ELSE 'unavailable'
-         END AS status, COALESCE(g.grant_generation, last.grant_generation) AS grant_generation
+         END AS status, COALESCE(g.grant_generation, last.grant_generation) AS grant_generation,
+         CASE WHEN recorded.deadline >= TIMESTAMPTZ '0001-01-01T00:00:00Z'
+                    AND recorded.deadline < TIMESTAMPTZ '10000-01-01T00:00:00Z'
+              THEN to_char(recorded.deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
+         END AS deadline_at
          FROM (VALUES (1)) AS subject(dummy)
          LEFT JOIN environment_grants g ON g.env_id = $1 AND g.user_id = $2
            AND ($3::bigint IS NULL OR g.grant_generation = $3)
          LEFT JOIN assisted_grant_deadlines active ON (active.grant_generation, active.env_id, active.user_id) = (g.grant_generation, g.env_id, g.user_id)
            AND active.removal_confirmed_at IS NULL
          LEFT JOIN LATERAL (
-           SELECT grant_generation, removal_confirmed_at FROM assisted_grant_deadlines
+           SELECT grant_generation, removal_confirmed_at, deadline_at FROM assisted_grant_deadlines
            WHERE env_id = $1 AND user_id = $2 AND ($3::bigint IS NULL OR grant_generation = $3)
            ORDER BY grant_generation DESC LIMIT 1
-         ) last ON true",
+         ) last ON true
+         CROSS JOIN LATERAL (VALUES (
+             CASE WHEN g.grant_generation IS NOT NULL THEN active.deadline_at
+                  WHEN last.removal_confirmed_at IS NOT NULL THEN last.deadline_at END
+         )) recorded(deadline)",
     )
     .bind(env_id)
     .bind(user_id)
@@ -313,15 +332,30 @@ async fn grant_deadline_status(
     Path((org_id, env_id, user_id)): Path<(String, String, String)>,
     Query(query): Query<DeadlineStatusQuery>,
     headers: HeaderMap,
-) -> Result<Json<GrantDeadlineStatus>> {
+) -> Result<Json<GrantDeadlineResponse>> {
     let mut tx = authorised_snapshot(&app.pool, &issuer, &org_id, &headers).await?;
     require_environment(&mut tx, &org_id, &env_id).await?;
     if member_role(&mut tx, &org_id, &user_id).await?.is_none() {
         return Err(Error::NotFound("member not found".into()));
     }
-    let status = deadline_status_fact(&mut tx, &env_id, &user_id, query.grant_generation).await?;
+    let mut status =
+        deadline_status_fact(&mut tx, &env_id, &user_id, query.grant_generation).await?;
     tx.commit().await?;
-    Ok(Json(status))
+    let deadline_at = if query.include_deadline == Some(true) {
+        if status.deadline_at.is_none()
+            && matches!(status.status.as_str(), "scheduled" | "overdue" | "removed")
+        {
+            // A legacy deadline outside the RFC 3339 UTC range cannot confirm an observation.
+            status.status = "unavailable".into();
+        }
+        Some(status.deadline_at.take())
+    } else {
+        None
+    };
+    Ok(Json(GrantDeadlineResponse {
+        status,
+        deadline_at,
+    }))
 }
 
 #[cfg(test)]
