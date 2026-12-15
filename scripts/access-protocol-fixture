@@ -1035,7 +1035,10 @@ def check_workflow_metadata(client, db, org, other_org, owner, owner_id, member_
         get(f"{target}/members/{member_id}/readiness", 404, error="not_found")
         get(f"{target}/members/{member_id}/grant-status", 404, error="not_found")
 
-    assert get(deadline_path) == {"status": "unavailable", "grant_generation": None, "deadline_at": None}
+    assert get(deadline_path) == {"status": "unavailable", "grant_generation": None}
+    assert get(deadline_path + "?include_deadline=true") == {
+        "status": "unavailable", "grant_generation": None, "deadline_at": None,
+    }
     pending = {"member": True, "environment_belongs": True, "grant_present": False, "reviewer_available": True}
     # The other admin has no grant and can still review. The owner cannot review their own request.
     assert get(owner_readiness) == pending
@@ -1053,13 +1056,16 @@ def check_workflow_metadata(client, db, org, other_org, owner, owner_id, member_
     assert get(member_readiness) == {**pending, "grant_present": True}
     permanent = get(deadline_path)
     assert permanent["status"] == "permanent" and permanent["grant_generation"] > 0
-    assert permanent["deadline_at"] is None
+    assert "deadline_at" not in permanent
+    assert get(deadline_path + "?include_deadline=true") == {**permanent, "deadline_at": None}
     generation = permanent["grant_generation"]
-    receipt_path = f"{deadline_path}?grant_generation={generation}"
+    legacy_receipt = f"{deadline_path}?grant_generation={generation}"
+    receipt_path = legacy_receipt + "&include_deadline=true"
     db("""
         INSERT INTO assisted_grant_deadlines (grant_generation, env_id, user_id, deadline_at)
         VALUES (:'generation', :'env', :'member', '2099-01-01T10:00:00+02:00');
     """, generation=str(generation), env=environment, member=member_id)
+    assert get(legacy_receipt) == {"status": "scheduled", "grant_generation": generation}
     assert get(receipt_path) == {"status": "scheduled", "grant_generation": generation,
                                  "deadline_at": "2099-01-01T08:00:00.000000Z"}
     db("""
@@ -1089,9 +1095,16 @@ def check_workflow_metadata(client, db, org, other_org, owner, owner_id, member_
     assert get(receipt_path) == {"status": "removed", "grant_generation": generation,
                                  "deadline_at": "2000-01-01T08:00:00.000000Z"}
     get(receipt_path, 401, other_credential, "unauthorized")
-    assert get(f"{owner_readiness.rsplit('/', 1)[0]}/grant-deadline-status?grant_generation={generation}") == {
+    other_holder = f"{owner_readiness.rsplit('/', 1)[0]}/grant-deadline-status"
+    assert get(f"{other_holder}?grant_generation={generation}&include_deadline=true") == {
         "status": "unavailable", "grant_generation": None, "deadline_at": None,
     }
+    db("""
+        UPDATE assisted_grant_deadlines SET deadline_at = '10000-01-01T00:00:00Z'
+        WHERE grant_generation = :'generation';
+    """, generation=str(generation))
+    assert get(legacy_receipt) == {"status": "removed", "grant_generation": generation}
+    assert get(receipt_path) == {"status": "unavailable", "grant_generation": generation, "deadline_at": None}
     # A stale grant row still cannot establish access after membership is gone.
     db("DELETE FROM organization_memberships WHERE org_id = :'org' AND user_id = :'member';",
        org=org, member=member_id)

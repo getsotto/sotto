@@ -317,6 +317,10 @@ paths:
           in: query
           description: Look up a tracked generation, including after a replacement grant.
           schema: { type: integer, format: int64 }
+        - name: include_deadline
+          in: query
+          description: Request the recorded deadline while keeping the default v1 response unchanged.
+          schema: { type: boolean, default: false }
       security:
         - accessCredential: []
       responses:
@@ -330,7 +334,7 @@ paths:
               schema:
                 type: object
                 additionalProperties: false
-                required: [status, grant_generation, deadline_at]
+                required: [status, grant_generation]
                 properties:
                   grant_generation:
                     type: [integer, 'null']
@@ -338,7 +342,7 @@ paths:
                   deadline_at:
                     type: [string, 'null']
                     format: date-time
-                    description: Recorded UTC deadline for a scheduled, overdue or confirmed removed grant.
+                    description: Present when requested. Recorded UTC deadline for a scheduled, overdue or confirmed removed grant, or null when unavailable.
                   status:
                     type: string
                     enum: [permanent, scheduled, overdue, removed, unavailable]
