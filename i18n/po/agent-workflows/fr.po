@@ -24,6 +24,10 @@ msgid "Try the [disposable reference project](examples/agent-onboarding/README.m
 msgstr ""
 
 #: src/AGENT-WORKFLOWS.md
+msgid "For text evaluations in an isolated sandbox, see the [local model broker](MODEL-BROKER.md)."
+msgstr "Pour évaluer du texte dans un environnement isolé, consultez le [courtier de modèles local](MODEL-BROKER.md)."
+
+#: src/AGENT-WORKFLOWS.md
 msgid "Security boundary"
 msgstr "Limites de sécurité"
 
@@ -82,6 +86,10 @@ msgstr "Dans la version 2, définissez `approval` dans `[task.permissions]`. La 
 #: src/AGENT-WORKFLOWS.md
 msgid "With `always-ask`, run the task in an interactive terminal using `sotto task run` without `--json`. Review the command each time. This mode stores no approval and blocks MCP and non-interactive runs. The following approval example applies to the other modes."
 msgstr "Avec `always-ask`, exécutez la tâche dans un terminal interactif avec `sotto task run` sans `--json`. Vérifiez la commande à chaque fois. Ce mode ne conserve aucune approbation et bloque MCP et les exécutions non interactives. L’exemple suivant concerne les autres modes."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "If an MCP request scoped by `sotto mcp --session <id>` needs interactive approval, use the same ID when handing off. Run `sotto task run <task> --env <environment> --session <id>` in an interactive terminal without `--json`. Never omit the ID. If the result is `approval_unavailable`, check the task approval and session before retrying with that same ID."
+msgstr "Si une requête MCP est limitée par `sotto mcp --session <id>` et nécessite une approbation interactive, utilisez le même ID pour le relais. Exécutez `sotto task run <task> --env <environment> --session <id>` dans un terminal interactif, sans `--json`. N’omettez jamais l’ID. Si le résultat est `approval_unavailable`, vérifiez l’approbation de la tâche et la session avant de réessayer avec ce même ID."
 
 #: src/AGENT-WORKFLOWS.md
 msgid "Approval is a local, interactive action. Sotto displays the project identity, resolved executable, each argument, working directory, environment and timeout, then asks for confirmation. Read that display and the trust warning before accepting:"
