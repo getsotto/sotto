@@ -3,8 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createShare,
   fetchEnvironmentProject,
+  fetchGrantDeadlines,
   fetchPayerTransfers,
   me,
+  postRotate,
+  putGrantDeadline,
   ServerUnreachableError,
 } from "../api";
 
@@ -155,5 +158,65 @@ describe("me response errors", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ user_id: "alice" })));
 
     await expect(me()).resolves.toEqual({ userId: "alice" });
+  });
+});
+
+describe("assisted removal requests", () => {
+  const grant = {
+    user_id: "member/a", grant_generation: 20, deadline_revision: null,
+    deadline_at: null, status: "permanent",
+  };
+
+  it("uses the legacy flow when the server does not advertise assisted removal", async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ capabilities: [] }));
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(fetchGrantDeadlines("env/a")).resolves.toBeNull();
+    expect(fetch).toHaveBeenCalledExactlyOnceWith("/server/info", { credentials: "include" });
+  });
+
+  it("keeps the generation and explicit null revision on a first write", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ capabilities: ["assisted-removal-v1"] }))
+      .mockResolvedValueOnce(Response.json({ items: [grant] }))
+      .mockResolvedValueOnce(Response.json({
+        ...grant, deadline_revision: 0, deadline_at: "2099-12-01T10:00:00Z", status: "scheduled",
+      }));
+    vi.stubGlobal("fetch", fetch);
+
+    const rows = await fetchGrantDeadlines("env/a");
+    expect(fetch).toHaveBeenNthCalledWith(2, "/environments/env%2Fa/grant-deadlines", {
+      credentials: "include", cache: "no-store",
+    });
+    expect(rows).toEqual([{
+      userId: "member/a", grantGeneration: 20, deadlineRevision: null, deadlineAt: null, status: "permanent",
+    }]);
+    await expect(putGrantDeadline("env/a", rows?.[0] ?? expect.unreachable("Expected an advertised grant."), "2099-12-01T10:00:00Z")).resolves.toMatchObject({
+      deadlineRevision: 0, status: "scheduled",
+    });
+    expect(fetch).toHaveBeenNthCalledWith(3, "/environments/env%2Fa/grant-deadlines/member%2Fa",
+      expect.objectContaining({
+        credentials: "include",
+        method: "PUT",
+        body: JSON.stringify({
+          grant_generation: 20, deadline_revision: null, deadline_at: "2099-12-01T10:00:00Z",
+        }),
+      }),
+    );
+  });
+
+  it("only sends rotation deadline revisions when supplied", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetch);
+    const rotation = { baseRevision: 7, grants: [], dataKeys: [], machineGrants: [], historyKeys: [] };
+
+    await postRotate("env/a", rotation);
+    await postRotate("env/a", {
+      ...rotation, deadlineRevisions: [{ userId: "member/a", grantGeneration: 20, deadlineRevision: 0 }],
+    });
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).not.toHaveProperty("deadline_revisions");
+    expect(JSON.parse(fetch.mock.calls[1][1].body).deadline_revisions).toEqual([
+      { user_id: "member/a", grant_generation: 20, deadline_revision: 0 },
+    ]);
   });
 });

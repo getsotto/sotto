@@ -16,6 +16,7 @@ vi.mock("../api", () => ({
   createShare: vi.fn(),
   fetchEnvironments: vi.fn(),
   fetchEnvironmentProject: vi.fn(),
+  fetchGrantDeadlines: vi.fn(async () => null),
   fetchGrantHolders: vi.fn(),
   fetchHistory: vi.fn(),
   fetchMachineTokens: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock("../api", () => ({
   fetchSnapshot: vi.fn(),
   grantOrgKey: vi.fn(),
   postRotate: vi.fn(),
+  putGrantDeadline: vi.fn(),
 }));
 
 vi.mock("../vault", () => ({
@@ -75,6 +77,7 @@ function secret(id: string, deleted = false): SecretEntry {
 function renderVault() {
   render(
     <VaultView
+      userId="owner"
       master={new Uint8Array(32)}
       encPrivateKeys={new Uint8Array([9])}
       onLogout={vi.fn()}
@@ -1692,5 +1695,141 @@ describe("VaultView empty states", () => {
     expect(
       screen.getByRole("link", { name: "Manage Cloud billing and recovery" }),
     ).toHaveAttribute("href", "/cloud");
+  });
+});
+
+describe("VaultView assisted removal", () => {
+  const permanent: api.GrantDeadline = {
+    userId: "owner", grantGeneration: 1, deadlineRevision: 4, deadlineAt: null, status: "permanent",
+  };
+  const scheduled: api.GrantDeadline = {
+    userId: "member-a", grantGeneration: 2, deadlineRevision: 1,
+    deadlineAt: "2099-12-01T10:00:00Z", status: "scheduled",
+  };
+  const overdue: api.GrantDeadline = {
+    userId: "member-b", grantGeneration: 3, deadlineRevision: 2,
+    deadlineAt: "2020-12-01T10:00:00Z", status: "overdue",
+  };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([
+      { id: "org-1", encName: new Uint8Array(), role: "owner", encOrgKey: null },
+    ]);
+    vi.mocked(api.fetchProjects).mockResolvedValue([{ ...project("project-a"), orgId: "org-1" }]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(new Uint8Array([7]));
+    vi.mocked(api.fetchSecrets).mockResolvedValue([]);
+    vi.mocked(api.fetchMembers).mockResolvedValue([permanent, scheduled, overdue].map((grant, index) => ({
+      userId: grant.userId, role: grant.userId === "owner" ? "owner" : "member",
+      publicKey: new Uint8Array([index + 1]),
+    })));
+    vi.mocked(vault.decryptProjectName).mockReturnValue("project-a");
+    vi.mocked(vault.decryptEnvName).mockReturnValue("env-a");
+    vi.mocked(vault.openEnvGrant).mockReturnValue(new Uint8Array([8]));
+    vi.mocked(api.fetchGrantDeadlines).mockResolvedValue([permanent, scheduled, overdue]);
+    vi.mocked(api.fetchGrantHolders).mockResolvedValue([permanent.userId, scheduled.userId, overdue.userId]);
+    vi.mocked(api.fetchSnapshot).mockResolvedValue({ revision: 7, secrets: [secret("current")] });
+    vi.mocked(api.fetchHistory).mockResolvedValue([
+      { secretId: "current", version: 1, encDataKey: new Uint8Array([4]) },
+    ]);
+    vi.mocked(api.fetchMachineTokens).mockResolvedValue([
+      { tokenId: "ci", name: "CI", publicKey: new Uint8Array([4]) },
+    ]);
+    vi.mocked(vault.rewrapDataKey).mockReturnValue(new Uint8Array([8]));
+    vi.mocked(vault.sealGrantTo).mockImplementation((key) => key);
+  });
+
+  async function openEnvironment() {
+    renderVault();
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+  }
+
+  it("labels holder grants by server status and keeps removal explicit", async () => {
+    await openEnvironment();
+    expect(await screen.findByText(/Removal overdue/)).toBeInTheDocument();
+    expect(screen.getByText(/Removal scheduled/)).toBeInTheDocument();
+    expect(screen.getByText(/Permanent access/)).toBeInTheDocument();
+    expect(screen.getByText(/Access continues until/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove access for member-b" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Remove access for member-a" })).toBeNull();
+    expect(api.postRotate).not.toHaveBeenCalled();
+  });
+
+  it("writes absolute UTC deadlines with the displayed revision and cancels with null", async () => {
+    await openEnvironment();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit deadline for member-a" }));
+    const field = screen.getByLabelText("Removal deadline (UTC) for member-a");
+    expect(field).toHaveValue("2099-12-01T10:00");
+    fireEvent.change(field, { target: { value: "2099-12-10T18:45" } });
+    vi.mocked(api.putGrantDeadline)
+      .mockResolvedValueOnce({ ...scheduled, deadlineRevision: 2, deadlineAt: "2099-12-10T18:45:00Z" })
+      .mockResolvedValueOnce({ ...scheduled, deadlineRevision: 3, deadlineAt: null, status: "permanent" });
+    fireEvent.click(screen.getByRole("button", { name: "Save deadline" }));
+    await waitFor(() => expect(api.putGrantDeadline).toHaveBeenCalledWith(
+      "env-a", scheduled, "2099-12-10T18:45:00.000Z",
+    ));
+    await screen.findByRole("button", { name: "Edit deadline for member-a" });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel deadline for member-a" }));
+    await waitFor(() => expect(api.putGrantDeadline).toHaveBeenLastCalledWith(
+      "env-a", expect.objectContaining({ userId: "member-a", deadlineRevision: 2 }), null,
+    ));
+    expect(await screen.findByRole("button", { name: "Set deadline for member-a" })).toBeInTheDocument();
+    expect(api.postRotate).not.toHaveBeenCalled();
+  });
+
+  it("omits only the confirmed overdue recipient and preserves remaining rotation coverage", async () => {
+    await openEnvironment();
+    fireEvent.click(await screen.findByRole("button", { name: "Remove access for member-b" }));
+    expect(api.postRotate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm removal of member-b" }));
+    await waitFor(() => expect(api.postRotate).toHaveBeenCalledExactlyOnceWith("env-a", {
+      baseRevision: 7,
+      grants: [
+        { userId: "owner", encVaultKey: new Uint8Array([1]) },
+        { userId: "member-a", encVaultKey: new Uint8Array([2]) },
+      ],
+      dataKeys: [{ secretId: "current", encDataKey: new Uint8Array([8]) }],
+      historyKeys: [{ secretId: "current", version: 1, encDataKey: new Uint8Array([8]) }],
+      machineGrants: [{ tokenId: "ci", encVaultKey: new Uint8Array([4]) }],
+      deadlineRevisions: [
+        { userId: "member-b", grantGeneration: 3, deadlineRevision: 2 },
+      ],
+    }));
+    expect(await screen.findByText("Removed access for member-b and rotated the environment key.")).toBeInTheDocument();
+  });
+
+  it("retains every holder during ordinary rotation, including overdue grants", async () => {
+    await openEnvironment();
+    await screen.findByText(/Removal overdue/);
+    fireEvent.click(screen.getByRole("button", { name: "Rotate environment key" }));
+    await waitFor(() => expect(api.postRotate).toHaveBeenCalledOnce());
+    const [, rotation] = vi.mocked(api.postRotate).mock.calls[0];
+    expect(rotation.grants.map((grant) => grant.userId)).toEqual(["owner", "member-a", "member-b"]);
+    expect(rotation).not.toHaveProperty("deadlineRevisions");
+  });
+
+  it("refreshes and stops when the overdue grant changes before rotation", async () => {
+    await openEnvironment();
+    fireEvent.click(await screen.findByRole("button", { name: "Remove access for member-b" }));
+    vi.mocked(api.fetchGrantDeadlines).mockResolvedValue([
+      permanent, scheduled, { ...overdue, deadlineRevision: 3, status: "permanent", deadlineAt: null },
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm removal of member-b" }));
+    expect(await screen.findByText(/The removal deadline changed/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/Removal overdue/)).toBeNull());
+    expect(api.postRotate).not.toHaveBeenCalled();
+  });
+
+  it("does not fetch or expose deadline management for an organisation member", async () => {
+    vi.mocked(api.fetchOrgs).mockResolvedValue([
+      { id: "org-1", encName: new Uint8Array(), role: "member", encOrgKey: null },
+    ]);
+    await openEnvironment();
+    expect(await screen.findByRole("heading", { name: "Secrets" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Environment access deadlines" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Rotate environment key" })).toBeNull();
+    expect(api.fetchGrantDeadlines).not.toHaveBeenCalled();
   });
 });
