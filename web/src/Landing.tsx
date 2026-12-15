@@ -306,6 +306,9 @@ function CommunitySection() {
         <a href={REPO}>Star on GitHub</a>
         <a href={GOOD_FIRST}>Good first issues</a>
         <a href={`${REPO}/blob/main/CONTRIBUTING.md`}>Contributing</a>
+        {stats !== null && stats.contributorCount > stats.contributors.length && (
+          <a href={`${REPO}/graphs/contributors`}>View all contributors on GitHub</a>
+        )}
       </p>
     </section>
   );
