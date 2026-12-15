@@ -90,7 +90,11 @@ async fn reports_mode_without_database_or_credentials() {
         assert_eq!(value["entitlement_model"], "organisation_tiers_v1");
         assert_eq!(value["payer_transfers_available"], false);
         assert_eq!(value["payer_transfer_setup_available"], false);
-        assert_eq!(value.as_object().unwrap().len(), 4);
+        assert_eq!(
+            value["capabilities"],
+            serde_json::json!(["assisted-removal-v1"])
+        );
+        assert_eq!(value.as_object().unwrap().len(), 5);
     }
 }
 
