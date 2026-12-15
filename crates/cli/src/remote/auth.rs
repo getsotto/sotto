@@ -64,7 +64,7 @@ pub fn store_login(
     subject: &str,
     token: &str,
 ) -> Result<Option<std::fs::File>> {
-    let guard = keychain.session_guard(true)?;
+    let guard = keychain.login_guard()?;
     keychain.set(KC_LOGIN_BINDING, &login_binding(server, subject, token))?;
     store_session(keychain, token)?;
     Ok(guard)
@@ -97,9 +97,14 @@ pub fn current_session(keychain: &dyn Keychain) -> Result<Option<String>> {
 }
 
 pub fn clear_session(keychain: &dyn Keychain) -> Result<()> {
-    let _guard = keychain.session_guard(true)?;
+    // A broken lock directory must never prevent removal of the bearer.
+    // Without the guard, leave the non-secret digest alone in case a login is in flight.
+    let guard = keychain.login_guard();
     keychain.delete(KC_SERVER_SESSION)?;
-    keychain.delete(KC_LOGIN_BINDING)
+    if guard.is_ok() {
+        keychain.delete(KC_LOGIN_BINDING)?;
+    }
+    Ok(())
 }
 
 /// Build the server's GitHub-login URL with our loopback redirect + CSRF state, asking for the
@@ -479,8 +484,10 @@ mod tests {
     struct LoginKeychain(Option<tempfile::NamedTempFile>, MemoryKeychain);
 
     impl Keychain for LoginKeychain {
-        fn session_guard(&self, wait: bool) -> Result<Option<std::fs::File>> {
-            assert!(wait);
+        fn session_guard(&self, _: bool) -> Result<Option<std::fs::File>> {
+            panic!("remote login must not take the vault lock")
+        }
+        fn login_guard(&self) -> Result<Option<std::fs::File>> {
             let slot = self
                 .0
                 .as_ref()
@@ -501,6 +508,18 @@ mod tests {
     }
 
     #[test]
+    fn login_does_not_take_the_vault_session_lock() {
+        let kc = LoginKeychain(
+            Some(tempfile::NamedTempFile::new().unwrap()),
+            MemoryKeychain::default(),
+        );
+        let publication =
+            store_login(&kc, "https://issuer.example.test", "user", "fixture").unwrap();
+        drop(publication);
+        clear_session(&kc).unwrap();
+    }
+
+    #[test]
     fn login_keeps_the_session_lock_until_config_is_published() {
         let kc = LoginKeychain(
             Some(tempfile::NamedTempFile::new().unwrap()),
@@ -518,16 +537,18 @@ mod tests {
     }
 
     #[test]
-    fn login_and_logout_require_the_shared_session_lock_before_writing() {
+    fn login_requires_a_lock_but_logout_can_still_clear_the_session() {
         let kc = LoginKeychain(None, MemoryKeychain::default());
         let issuer = "https://issuer.example.test";
         store_login(&kc.1, issuer, "user", "original").unwrap();
         assert!(store_login(&kc, issuer, "user", "second").is_err());
-        assert!(clear_session(&kc).is_err());
+
         assert_eq!(
             bound_session(&kc, issuer, "user").unwrap().as_str(),
             "original"
         );
+        clear_session(&kc).unwrap();
+        assert!(current_session(&kc).unwrap().is_none());
     }
 
     #[test]
