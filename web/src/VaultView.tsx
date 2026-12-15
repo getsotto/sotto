@@ -129,6 +129,7 @@ export function VaultView({
   // Selection loads can resolve out of order; only the latest generation may update the view.
   const projectLoad = useRef(0);
   const envLoad = useRef(0);
+  const selectedEnv = useRef<NamedEnv | null>(null);
   const revealGeneration = useRef(0);
   const secretButtons = useRef(new Map<string, HTMLButtonElement>());
 
@@ -240,6 +241,7 @@ export function VaultView({
   async function selectProject(np: NamedProject, key = nameKeyFor(np.project.orgId)) {
     const load = ++projectLoad.current;
     ++envLoad.current; // a project switch also invalidates any in-flight environment load
+    selectedEnv.current = null;
     setLoadingEnvId(null);
     setError(null);
     setNotice(null);
@@ -280,6 +282,7 @@ export function VaultView({
 
   async function selectEnv(ne: NamedEnv, orgId = activeProject?.project.orgId) {
     const load = ++envLoad.current;
+    selectedEnv.current = ne;
     setLoadingEnvId(ne.env.id);
     setError(null);
     setNotice(null);
@@ -389,6 +392,8 @@ export function VaultView({
 
   async function saveDeadline(grant: GrantDeadline, deadlineAt: string | null) {
     if (!canManageGrants || openEnv === null || !beginMutation(openEnv.envId, "deadline")) return;
+    // Keep an older refresh from replacing or clearing the rows during the save.
+    ++deadlineLoad.current;
     const { envId } = openEnv;
     const selection = envLoad.current;
     setError(null);
@@ -396,7 +401,6 @@ export function VaultView({
     try {
       const updated = await putGrantDeadline(envId, grant, deadlineAt);
       if (selection === envLoad.current) {
-        ++deadlineLoad.current;
         setDeadlines((rows) => rows?.map((row) => row.userId === updated.userId ? updated : row) ?? null);
         setNotice(deadlineAt === null ? "Removal deadline cancelled." : "Removal deadline saved.");
       }
@@ -491,17 +495,12 @@ export function VaultView({
         historyKeys,
         ...(deadlineRevisions === undefined ? {} : { deadlineRevisions }),
       });
-      if (selectionIsCurrent()) {
-        // Reload the environment under the new key (fetches the re-sealed grant).
-        const current = envs?.find((e) => e.env.id === envId);
-        if (current !== undefined) {
-          await selectEnv(current);
-          // selectEnv clears transient notices before reloading. Only restore the rotation
-          // success after that reload if no newer selection superseded it.
-          if (envLoad.current === selectionGeneration + 1) {
-            setNotice(removal === undefined ? "environment key rotated" : `Removed access for ${removal.userId} and rotated the environment key.`);
-          }
-        } else {
+      const current = selectedEnv.current;
+      if (current?.env.id === envId) {
+        // The same environment may have been reopened with the old grant while rotation ran.
+        const reloadGeneration = envLoad.current + 1;
+        await selectEnv(current);
+        if (envLoad.current === reloadGeneration) {
           setNotice(removal === undefined ? "environment key rotated" : `Removed access for ${removal.userId} and rotated the environment key.`);
         }
       }

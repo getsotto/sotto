@@ -1779,6 +1779,61 @@ describe("VaultView assisted removal", () => {
     expect(api.postRotate).not.toHaveBeenCalled();
   });
 
+  it("keeps deadline rows when a refresh fails during a successful save", async () => {
+    await openEnvironment();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit deadline for member-a" }));
+    const refresh = deferred<api.GrantDeadline[]>();
+    const save = deferred<api.GrantDeadline>();
+    vi.mocked(api.fetchGrantDeadlines).mockReturnValueOnce(refresh.promise);
+    vi.mocked(api.putGrantDeadline).mockReturnValueOnce(save.promise);
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh deadlines" }));
+    await waitFor(() => expect(api.fetchGrantDeadlines).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "Save deadline" }));
+    expect(api.putGrantDeadline).toHaveBeenCalledOnce();
+
+    await act(async () => refresh.reject(new Error("Deadline refresh failed.")));
+    await act(async () => save.resolve({ ...scheduled, deadlineRevision: 2 }));
+    expect(screen.getByText("Removal deadline saved.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit deadline for member-a" })).toBeEnabled();
+    expect(screen.getByText(/Removal overdue/)).toBeInTheDocument();
+    expect(screen.queryByText("Deadline refresh failed.")).not.toBeInTheDocument();
+    vi.mocked(api.putGrantDeadline).mockResolvedValueOnce({
+      ...scheduled, deadlineRevision: 3, deadlineAt: null, status: "permanent",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel deadline for member-a" }));
+    expect(api.putGrantDeadline).toHaveBeenLastCalledWith(
+      "env-a", expect.objectContaining({ deadlineRevision: 2 }), null,
+    );
+    expect(await screen.findByRole("button", { name: "Set deadline for member-a" })).toBeEnabled();
+  });
+
+  it("shares the rotated key after an environment is reselected during rotation", async () => {
+    const rotation = deferred<void>();
+    const oldKey = new Uint8Array([8]);
+    const rotatedKey = new Uint8Array([9]);
+    vi.mocked(api.postRotate).mockReturnValueOnce(rotation.promise);
+    vi.mocked(vault.openEnvGrant).mockImplementation((_master, _keys, grant) => grant);
+    vi.mocked(vault.sealGrantTo).mockImplementation((_publicKey, key) => key);
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(oldKey);
+
+    await openEnvironment();
+    fireEvent.click(await screen.findByRole("button", { name: "Rotate environment key" }));
+    await waitFor(() => expect(api.postRotate).toHaveBeenCalledOnce());
+
+    fireEvent.click(screen.getByRole("button", { name: "env-a" }));
+    await screen.findByRole("button", { name: "Rotating…" });
+    expect(api.fetchMyGrant).toHaveBeenCalledTimes(2);
+
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(rotatedKey);
+    await act(async () => rotation.resolve());
+    const recipient = await screen.findByRole("combobox", { name: /Share this environment with/ });
+    fireEvent.change(recipient, { target: { value: "member-a" } });
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(api.createGrant).toHaveBeenCalledExactlyOnceWith("env-a", "member-a", rotatedKey);
+    await screen.findByText("shared this environment with member-a");
+  });
+
   it("omits only the confirmed overdue recipient and preserves remaining rotation coverage", async () => {
     await openEnvironment();
     fireEvent.click(await screen.findByRole("button", { name: "Remove access for member-b" }));
