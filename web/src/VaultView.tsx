@@ -88,10 +88,12 @@ export function VaultView({
   const [projects, setProjects] = useState<NamedProject[] | null>(null);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectsError, setProjectsError] = useState<string | null>(null);
+  const [projectQuery, setProjectQuery] = useState("");
   const [activeProject, setActiveProject] = useState<NamedProject | null>(null);
   const [envs, setEnvs] = useState<NamedEnv[] | null>(null);
   const [openEnv, setOpenEnv] = useState<OpenEnv | null>(null);
   const [loadingEnvId, setLoadingEnvId] = useState<string | null>(null);
+  const [loadingProjectId, setLoadingProjectId] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<Revealed | null>(null);
   const [copyBusy, setCopyBusy] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
@@ -195,6 +197,7 @@ export function VaultView({
     setError(null);
     setNotice(null);
     setActiveProject(np);
+    setLoadingProjectId(np.project.id);
     setEnvs(null);
     setOpenEnv(null);
     setRevealed(null);
@@ -219,6 +222,10 @@ export function VaultView({
         return;
       }
       setError(message(e));
+    } finally {
+      if (load === projectLoad.current) {
+        setLoadingProjectId(null);
+      }
     }
   }
 
@@ -514,6 +521,10 @@ export function VaultView({
     }
   }
 
+  const normalizedProjectQuery = projectQuery.trim().toLocaleLowerCase();
+  const filteredProjects = (projects ?? []).filter((project) =>
+    project.name.toLocaleLowerCase().includes(normalizedProjectQuery),
+  );
   const normalizedSecretQuery = secretQuery.trim().toLocaleLowerCase();
   const filteredSecrets =
     openEnv?.secrets.filter((secret) =>
@@ -546,6 +557,7 @@ export function VaultView({
         Everything you can decrypt on this device. Names are metadata; values stay sealed until you
         reveal them.
       </p>
+      <p><a href="/cloud">Manage Cloud billing and recovery</a></p>
       {error !== null && <p role="alert">{error}</p>}
       <div role="status" aria-live="polite" aria-atomic="true">
         {notice !== null && <p className="notice">{notice}</p>}
@@ -582,19 +594,37 @@ export function VaultView({
                 <button onClick={() => void loadProjects(orgKeys)}>Retry projects</button>
               </p>
             )}
-            <ul className="items">
-            {(projects ?? []).map((p) => (
-              <li key={p.project.id}>
-                <button
-                  onClick={() => void selectProject(p)}
-                  aria-current={activeProject?.project.id === p.project.id ? "true" : undefined}
-                >
-                  {p.name}
-                  <span className="meta">{p.project.orgId !== null ? "org" : "personal"}</span>
-                </button>
-              </li>
-            ))}
-            </ul>
+            {(projects ?? []).length > 0 && (
+              <>
+                <label>
+                  Filter projects by name
+                  <input
+                    type="search"
+                    value={projectQuery}
+                    onChange={(event) => setProjectQuery(event.target.value)}
+                    autoComplete="off"
+                  />
+                </label>
+                {filteredProjects.length === 0 ? (
+                  <p className="muted" role="status">No projects match this filter.</p>
+                ) : (
+                  <ul className="items">
+                    {filteredProjects.map((p) => (
+                      <li key={p.project.id}>
+                        <button
+                          onClick={() => void selectProject(p)}
+                          aria-current={activeProject?.project.id === p.project.id ? "true" : undefined}
+                          aria-busy={loadingProjectId === p.project.id ? "true" : undefined}
+                        >
+                          {p.name}
+                          <span className="meta">{p.project.orgId !== null ? "org" : "personal"}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
           </>
         )}
       </section>}
@@ -619,6 +649,13 @@ export function VaultView({
               ))}
             </ul>
           )}
+        </section>
+      )}
+
+      {!destination && loadingProjectId !== null && (
+        <section aria-busy="true">
+          <h2>Environments</h2>
+          <p role="status" aria-live="polite" className="muted">Loading environments…</p>
         </section>
       )}
 
