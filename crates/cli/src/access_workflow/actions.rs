@@ -139,15 +139,19 @@ impl Action {
     }
 }
 
-struct ReadContext<'a> {
-    http: &'a Client,
-    origin: &'a Url,
-    browser: &'a Url,
-    org: &'a str,
-    token: &'a str,
+pub(super) struct ReadContext<'a> {
+    pub(super) http: &'a Client,
+    pub(super) origin: &'a Url,
+    pub(super) browser: &'a Url,
+    pub(super) org: &'a str,
+    pub(super) token: &'a str,
 }
 
 impl ReadContext<'_> {
+    pub(super) fn completed_request(&self, id: Uuid) -> Result<Option<OwnRequest>> {
+        self.find::<OwnRequest>("my-requests", Some("completed"), |item| item.id == id)
+    }
+
     fn find<T: serde::de::DeserializeOwned>(
         &self,
         route: &str,
@@ -202,7 +206,7 @@ impl Snapshot {
     }
 }
 
-fn prompt_result<T>(result: std::result::Result<T, InquireError>) -> Result<Option<T>> {
+pub(super) fn prompt_result<T>(result: std::result::Result<T, InquireError>) -> Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
         Err(InquireError::OperationCanceled | InquireError::OperationInterrupted) => Ok(None),
@@ -521,6 +525,36 @@ mod tests {
             });
             assert!(result.unwrap().is_none());
         }
+    }
+
+    #[test]
+    fn delegation_reads_only_personal_completed_requests_across_pages() {
+        let id = Uuid::new_v4();
+        let (origin, server) = fixture(vec![
+            page(json!([]), Some("next-page")),
+            page(
+                json!([{"id":id,"label":"Dev","environment":"env-id",
+                "state":"Fulfilled","submittedAt":"fixture"}]),
+                None,
+            ),
+        ]);
+        let item = ReadContext {
+            http: &http(),
+            origin: &origin,
+            browser: &origin,
+            org: "team",
+            token: "read-fixture",
+        }
+        .completed_request(id)
+        .unwrap()
+        .unwrap();
+        assert_eq!(item.id, id);
+        assert_eq!(item.environment, "env-id");
+        let requests = server.join().unwrap();
+        assert!(requests.iter().all(|request| request
+            .target
+            .contains("/api/workflow/v1/orgs/team/my-requests?state=completed")));
+        assert!(requests[1].target.contains("cursor=next-page"));
     }
 
     #[test]
