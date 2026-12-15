@@ -1,6 +1,7 @@
 use super::*;
 
 pub struct Delegation {
+    pub access: AccessBinding,
     pub request_id: Uuid,
     pub model: String,
     pub ttl_seconds: u64,
@@ -57,6 +58,12 @@ impl ApprovalStore {
                 id, parent_id, limits.request_id.to_string(), limits.model,
                 expires, limits.max_requests, limits.max_output_tokens, limits.total_output_tokens
             ],
+        )?;
+        let binding = limits.access;
+        tx.execute(
+            "INSERT INTO broker_access_bindings (child_id, issuer, subject, organisation, environment)
+             VALUES (?1,?2,?3,?4,?5)",
+            params![id,binding.issuer,binding.subject,binding.organisation,binding.environment],
         )?;
         let grant = check_grant(&tx, project, root, &id, &limits.model, 1)?;
         tx.commit()?;

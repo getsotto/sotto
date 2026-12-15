@@ -10,6 +10,8 @@ use uuid::Uuid;
 use crate::agent_approvals::ApprovalStore;
 use crate::error::{Error, Result};
 
+mod access;
+pub use access::AccessBinding;
 mod delegation;
 pub use delegation::Delegation;
 #[cfg(test)]
@@ -262,6 +264,11 @@ fn initialise_schema(connection: &Connection) -> Result<()> {
             max_output_tokens INTEGER NOT NULL,
             total_output_tokens INTEGER NOT NULL,
             reserved_output_tokens INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS broker_access_bindings (
+            child_id TEXT PRIMARY KEY NOT NULL REFERENCES broker_delegations(id),
+            issuer TEXT NOT NULL, subject TEXT NOT NULL,
+            organisation TEXT NOT NULL, environment TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS broker_children ON broker_delegations(parent_id);
         CREATE TABLE IF NOT EXISTS broker_grant_models (
