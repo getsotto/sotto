@@ -186,7 +186,9 @@ describe("assisted removal requests", () => {
     vi.stubGlobal("fetch", fetch);
 
     await expect(fetchGrantDeadlines("env/a")).resolves.toBeNull();
-    expect(fetch).toHaveBeenCalledExactlyOnceWith("/server/info", { credentials: "include" });
+    expect(fetch).toHaveBeenCalledExactlyOnceWith("/server/info", {
+      credentials: "include", headers: new Headers({ "Sotto-API-Version": "1" }),
+    });
   });
 
   it("keeps the generation and explicit null revision on a first write", async () => {
@@ -200,7 +202,7 @@ describe("assisted removal requests", () => {
 
     const rows = await fetchGrantDeadlines("env/a");
     expect(fetch).toHaveBeenNthCalledWith(2, "/environments/env%2Fa/grant-deadlines", {
-      credentials: "include", cache: "no-store",
+      credentials: "include", cache: "no-store", headers: new Headers({ "Sotto-API-Version": "1" }),
     });
     expect(rows).toEqual([{
       userId: "member/a", grantGeneration: 20, deadlineRevision: null, deadlineAt: null, status: "permanent",
