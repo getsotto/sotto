@@ -85,3 +85,35 @@ approval database is unchanged. An approval backup may predate a revocation or r
 reservations. Check and revoke restored grants before reconnecting evaluators, then
 issue fresh grants with the remaining allowance. The local counters cannot detect rollback
 of the approval database by the host.
+
+## Delegate after an Access request
+
+A trusted operator can link a narrower local grant to their own fulfilled Access
+request. Use the checkout's exact organisation ID and a trusted Sotto issuer.
+Find the request with `sotto access --org TEAM my-requests --completed` and the
+parent with `sotto broker ls`. Substitute the IDs and an allowed model below.
+
+```sh
+sotto access --org TEAM delegate REQUEST_ID --grant PARENT_ID \
+  --model gpt-4.1-mini --ttl 5m --max-requests 2 \
+  --max-output-tokens 128 --total-output-tokens 256
+```
+
+The request must be **Fulfilled** for the same environment ID. An approval awaiting
+a grant, a matching display name or visibility as a reviewer is insufficient.
+Check the issuer, organisation, project, environment, entry name and limits at the
+terminal. Confirmation defaults to no, including with `--json`. Access records
+environment access. The operator separately authorises model use. Existing direct
+grants remain available without this workflow.
+
+Give the trusted launcher the child ID for `sotto broker serve --grant CHILD_ID`
+or the hosted runner. Keep the parent and host storage outside the sandbox.
+The child inherits the checkout, vault binding, provider and credential entry.
+It allows one model, cannot outlive the parent and cannot delegate again.
+Creation reserves no capacity. Each dispatch charges both grants atomically, so
+other children or direct use may exhaust the parent first.
+
+`sotto broker ls` includes `parent_id` and `access_request_id` on children.
+Use `sotto broker revoke CHILD_ID` to stop one child, or revoke the parent to stop
+all of them. Later changes in Access do not revoke local grants automatically.
+Choose short lifetimes and revoke locally when access changes.
