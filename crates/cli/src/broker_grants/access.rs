@@ -124,6 +124,17 @@ impl AccessBinding {
 mod tests {
     use super::*;
     #[test]
+    fn broker_login_uses_the_same_https_origin_as_access() {
+        let kc = crate::keychain::MemoryKeychain::default();
+        let mut binding = AccessBinding::fixture();
+        auth::store_login(&kc, &binding.issuer, &binding.subject, "fixture").unwrap();
+        binding.issuer = "https://ISSUER.example.test:443/".into();
+        assert!(binding.session(&kc).is_some());
+        binding.issuer = "https://issuer.example.test:8443".into();
+        assert!(binding.session(&kc).is_none());
+    }
+
+    #[test]
     fn unrelated_login_cannot_supply_a_broker_session() {
         let kc = crate::keychain::MemoryKeychain::default();
         let binding = AccessBinding::fixture();
