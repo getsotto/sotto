@@ -100,7 +100,10 @@ brokers reject legacy children without a recorded issuer and subject. New
 children are stored separately and remain unavailable to older brokers.
 Switching accounts or issuers in another data directory with the same OS
 keychain can invalidate the saved login. Sign in again to restore the matching
-account before retrying.
+account before retrying. Login and theme changes serialise updates to the
+settings file and replace it atomically. The operating system keychain and the
+file cannot be committed together. If login is interrupted between writes,
+the broker refuses mismatched records. Run `sotto login` again to recover.
 
 Find the request with `sotto access --org TEAM my-requests --completed` and the
 parent with `sotto broker ls`. Substitute the IDs and an allowed model below.
