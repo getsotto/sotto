@@ -40,3 +40,5 @@ pub mod store;
 pub mod theme;
 pub mod tui;
 pub mod vault;
+pub mod workload;
+mod workload_replay;
