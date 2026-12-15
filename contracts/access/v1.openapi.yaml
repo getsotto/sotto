@@ -312,6 +312,11 @@ paths:
       - $ref: '#/components/parameters/User'
     get:
       operationId: getAccessGrantDeadlineStatus
+      parameters:
+        - name: grant_generation
+          in: query
+          description: Look up a tracked generation, including after a replacement grant.
+          schema: { type: integer, format: int64 }
       security:
         - accessCredential: []
       responses:

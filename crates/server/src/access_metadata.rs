@@ -1,12 +1,12 @@
 //! Read-only workflow facts scoped to an active Access organisation connection.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware;
 use axum::response::Response;
 use axum::routing::get;
 use axum::{Extension, Json, Router};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
 use crate::access_connections::{active_credential, Issuer};
@@ -270,10 +270,16 @@ struct GrantDeadlineStatus {
     grant_generation: Option<i64>,
 }
 
+#[derive(Deserialize)]
+struct DeadlineStatusQuery {
+    grant_generation: Option<i64>,
+}
+
 async fn deadline_status_fact(
     db: &mut PgConnection,
     env_id: &str,
     user_id: &str,
+    grant_generation: Option<i64>,
 ) -> Result<GrantDeadlineStatus> {
     Ok(sqlx::query_as(
         "SELECT CASE
@@ -285,15 +291,18 @@ async fn deadline_status_fact(
          END AS status, COALESCE(g.grant_generation, last.grant_generation) AS grant_generation
          FROM (VALUES (1)) AS subject(dummy)
          LEFT JOIN environment_grants g ON g.env_id = $1 AND g.user_id = $2
+           AND ($3::bigint IS NULL OR g.grant_generation = $3)
          LEFT JOIN assisted_grant_deadlines active ON (active.grant_generation, active.env_id, active.user_id) = (g.grant_generation, g.env_id, g.user_id)
            AND active.removal_confirmed_at IS NULL
          LEFT JOIN LATERAL (
            SELECT grant_generation, removal_confirmed_at FROM assisted_grant_deadlines
-           WHERE env_id = $1 AND user_id = $2 ORDER BY grant_generation DESC LIMIT 1
+           WHERE env_id = $1 AND user_id = $2 AND ($3::bigint IS NULL OR grant_generation = $3)
+           ORDER BY grant_generation DESC LIMIT 1
          ) last ON true",
     )
     .bind(env_id)
     .bind(user_id)
+    .bind(grant_generation)
     .fetch_one(db)
     .await?)
 }
@@ -302,6 +311,7 @@ async fn grant_deadline_status(
     State(app): State<AppState>,
     Extension(issuer): Issuer,
     Path((org_id, env_id, user_id)): Path<(String, String, String)>,
+    Query(query): Query<DeadlineStatusQuery>,
     headers: HeaderMap,
 ) -> Result<Json<GrantDeadlineStatus>> {
     let mut tx = authorised_snapshot(&app.pool, &issuer, &org_id, &headers).await?;
@@ -309,7 +319,7 @@ async fn grant_deadline_status(
     if member_role(&mut tx, &org_id, &user_id).await?.is_none() {
         return Err(Error::NotFound("member not found".into()));
     }
-    let status = deadline_status_fact(&mut tx, &env_id, &user_id).await?;
+    let status = deadline_status_fact(&mut tx, &env_id, &user_id, query.grant_generation).await?;
     tx.commit().await?;
     Ok(Json(status))
 }
@@ -415,7 +425,7 @@ mod tests {
 
         let mut deadline = pool.begin().await.unwrap();
         assert_eq!(
-            deadline_status_fact(&mut deadline, &env_id, &requester)
+            deadline_status_fact(&mut deadline, &env_id, &requester, None)
                 .await
                 .unwrap()
                 .status,
@@ -432,7 +442,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            deadline_status_fact(&mut deadline, &env_id, &requester)
+            deadline_status_fact(&mut deadline, &env_id, &requester, None)
                 .await
                 .unwrap()
                 .status,
@@ -444,7 +454,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            deadline_status_fact(&mut deadline, &env_id, &requester)
+            deadline_status_fact(&mut deadline, &env_id, &requester, None)
                 .await
                 .unwrap()
                 .status,
@@ -457,7 +467,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            deadline_status_fact(&mut deadline, &env_id, &requester)
+            deadline_status_fact(&mut deadline, &env_id, &requester, None)
                 .await
                 .unwrap()
                 .status,
@@ -471,7 +481,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            deadline_status_fact(&mut deadline, &env_id, &requester)
+            deadline_status_fact(&mut deadline, &env_id, &requester, None)
                 .await
                 .unwrap()
                 .status,
@@ -487,7 +497,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            deadline_status_fact(&mut deadline, &env_id, &requester)
+            deadline_status_fact(&mut deadline, &env_id, &requester, None)
                 .await
                 .unwrap()
                 .status,

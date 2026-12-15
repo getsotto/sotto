@@ -61,9 +61,14 @@ whether a renewal or grant replacement has happened. If it times out, check
 the current status before trying again.
 
 Access can read the minimal status for a current member through the
-organisation-scoped `grant-deadline-status` endpoint. Match the returned grant
-generation with the tracked obligation before interpreting a historical
-removal. The endpoint does not expose key material or accept writes.
+organisation-scoped `grant-deadline-status` endpoint. Pass the tracked
+`grant_generation` to recover confirmed removal after a replacement grant, and
+match the generation in the response before resolving the obligation. The
+endpoint does not expose key material or accept writes.
+
+Organisation offboarding can still revoke a grant before its deadline through
+the ordinary CLI member removal flow. Only a rotation with the expected grant
+generation and deadline revision confirms an assisted removal.
 
 ## Disposable verification
 
