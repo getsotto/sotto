@@ -30,6 +30,7 @@ case "$mode" in
     cp "$sdk/python/tests/test_broker.py" "$stage/consumer/"
     (cd "$stage/consumer" && "$stage/venv/bin/python" -I -m unittest discover && \
       "$stage/venv/bin/python" -I python_consumer.py)
+    "$stage/venv/bin/python" -I -m unittest discover -s "$sdk/qualification"
     (cd "$stage/sdk-node" && npm test)
     (
       cd "$stage/consumer"

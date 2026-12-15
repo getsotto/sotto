@@ -59,7 +59,7 @@ For remote CI use the separate [HTTPS runner](../WORKLOADS.md#customer-hosted-mo
 
 ## Packaging and testing
 
-From the checkout, use Python 3.10 or later and Node.js 22 or later. Use an
+From the checkout, use Python 3.10 or later and Node.js 22.14.0 or later. Use an
 empty output directory for each build.
 
 ```sh
@@ -73,7 +73,7 @@ archives in isolated consumers and check wire framing, UTF-8, recovery after a
 broker rejection and malformed replies against a shared protocol fixture.
 They also run the client unit suites and compile a consumer against the
 installed TypeScript declarations. CI tests Python 3.10, 3.12 and 3.14 with
-Node.js 22 and 24.
+Node.js 22.14.0 and 24.
 
 ## Versioning and distribution
 
@@ -92,3 +92,10 @@ retention settings. Distribution uses Actions artefacts exclusively.
 python3 -m pip install ./sotto_broker-0.1.0-py3-none-any.whl
 npm install ./sotto-broker-0.1.0.tgz
 ```
+
+## Optional staging qualification
+
+The [operator checklist](qualification/README.md) covers staging Access checks
+and an optional one-request provider smoke using the installed Python client.
+The smoke requires explicit opt-in and private binary pipes from a trusted
+launcher. Its mock-pipe tests run offline.
