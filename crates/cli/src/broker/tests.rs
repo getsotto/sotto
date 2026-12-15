@@ -34,6 +34,7 @@ fn with_broker(provider: &str, test: impl FnOnce(&Broker<'_>)) {
         project,
         root,
         id: &grant.id,
+        deadline: None,
     });
 }
 
@@ -299,5 +300,21 @@ fn anthropic_routes_only_to_messages_and_uses_its_own_credentials() {
         let wrong = broker.handle(PROMPT, unlock, |_| Some(openai_response("wrong", "format")));
         assert_eq!(wrong, json!({"error":"provider_error"}));
         assert_eq!(stored_grant(broker).reserved_output_tokens, 128);
+    });
+}
+
+#[test]
+fn expired_workload_cannot_reserve_or_dispatch() {
+    with_broker("openai", |broker| {
+        let runner = Broker {
+            deadline: Some(1),
+            client: broker.client.clone(),
+            ..*broker
+        };
+        let response = runner.handle(PROMPT, unlock, |_| {
+            panic!("expired workload reached provider")
+        });
+        assert_eq!(response, json!({"error":"denied"}));
+        assert_eq!(stored_grant(&runner).requests, 0);
     });
 }

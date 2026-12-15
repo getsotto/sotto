@@ -37,6 +37,15 @@ pub enum BrokerCommand {
         #[arg(long)]
         moved: bool,
     },
+    /// Run one GitHub Actions grant on loopback behind a trusted HTTPS proxy.
+    Runner {
+        #[arg(long)]
+        grant: String,
+        #[arg(long, value_parser = clap::value_parser!(u16).range(1..))]
+        port: u16,
+        #[command(flatten)]
+        policy: sotto_cli::workload::GithubPolicy,
+    },
     /// Serve one grant on the trusted host. Expose only the pipes to the sandbox.
     Serve {
         #[arg(long)]
@@ -87,13 +96,20 @@ pub fn run(command: &BrokerCommand, env: Option<&str>) -> Result<()> {
         BrokerCommand::Revoke { id, moved } => {
             store.broker_revoke(project, (!moved).then_some(key.as_str()), id)?
         }
-        BrokerCommand::Serve { grant } => broker::serve(
+        BrokerCommand::Serve { grant } | BrokerCommand::Runner { grant, .. } => broker::serve(
             &store,
             &data_dir,
             &config,
             &key,
             grant,
             &OsKeychain::new(super::KEYCHAIN_SERVICE),
+            match command {
+                BrokerCommand::Runner { port, policy, .. } => broker::Transport::Github {
+                    port: *port,
+                    policy,
+                },
+                _ => broker::Transport::Stdio,
+            },
         )?,
     }
     Ok(())
