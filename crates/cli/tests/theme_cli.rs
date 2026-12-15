@@ -113,6 +113,56 @@ fn set_rejects_unknown_theme() {
     assert_eq!(stdout(&current), "nord\n");
 }
 
+/// Runs `theme set <name>` after saving `sordino`, checks that it fails and leaves the saved
+/// theme alone, and returns its stderr.
+fn failed_set_stderr(dir: &Path, name: &str) -> String {
+    assert!(run(dir, &["theme", "set", "sordino"], &[]).status.success());
+    let set = run(dir, &["theme", "set", name], &[]);
+    assert!(!set.status.success());
+    let current = run(dir, &["theme", "current"], &[]);
+    assert_eq!(stdout(&current), "sordino\n");
+    stderr(&set).to_owned()
+}
+
+#[test]
+fn set_suggests_a_close_stock_theme() {
+    let dir = tempfile::tempdir().unwrap();
+    let err = failed_set_stderr(dir.path(), "nordd");
+    assert!(err.contains("did you mean `nord`?"), "stderr: {err}");
+    assert!(err.contains("sotto theme ls"), "stderr: {err}");
+}
+
+#[test]
+fn set_suggests_a_close_custom_theme() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("themes")).unwrap();
+    std::fs::write(
+        dir.path().join("themes/synthwave.toml"),
+        palette_with_accent("#ff007f"),
+    )
+    .unwrap();
+    let err = failed_set_stderr(dir.path(), "Synthwav");
+    assert!(err.contains("did you mean `synthwave`?"), "stderr: {err}");
+}
+
+#[test]
+fn set_gives_no_guess_for_tied_or_unrelated_names() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("themes")).unwrap();
+    for name in ["dusk-a", "dusk-b"] {
+        std::fs::write(
+            dir.path().join(format!("themes/{name}.toml")),
+            palette_with_accent("#ff007f"),
+        )
+        .unwrap();
+    }
+    for name in ["dusk-c", "nope"] {
+        let err = failed_set_stderr(dir.path(), name);
+        assert!(!err.contains("did you mean"), "stderr: {err}");
+        assert!(err.contains("sotto theme ls"), "stderr: {err}");
+    }
+}
+
 #[test]
 fn env_beats_saved_and_flag_beats_env() {
     let dir = tempfile::tempdir().unwrap();
