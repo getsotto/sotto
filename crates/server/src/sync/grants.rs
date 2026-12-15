@@ -14,7 +14,9 @@
 use std::collections::{HashMap, HashSet};
 
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
+use axum::middleware;
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -38,6 +40,16 @@ pub fn router() -> Router<AppState> {
             post(create_grant).get(list_grant_holders),
         )
         .route("/environments/{env_id}/grant", get(get_grant))
+        .route(
+            "/environments/{env_id}/grant-status",
+            get(get_grant_status).layer(middleware::map_response(|mut response: Response| async {
+                response.headers_mut().insert(
+                    header::CACHE_CONTROL,
+                    header::HeaderValue::from_static("no-store"),
+                );
+                response
+            })),
+        )
         .route("/environments/{env_id}/rotate", post(rotate))
 }
 
@@ -52,6 +64,52 @@ struct CreateGrant {
 #[derive(Serialize)]
 struct GrantView {
     enc_vault_key: String,
+}
+
+#[derive(Serialize)]
+struct GrantStatus {
+    user_id: String,
+    org_id: String,
+    project_id: String,
+    environment_id: String,
+    grant_present: bool,
+}
+
+/// Report the authenticated member's own grant status without reading the sealed key.
+async fn get_grant_status(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(env_id): Path<String>,
+) -> Result<Json<GrantStatus>> {
+    let (project_id, access) = env_access(&state, &env_id, &user.user_id).await?;
+    let not_found = || Error::NotFound("environment not found".into());
+    let org_id = access.org_id().ok_or_else(not_found)?;
+
+    // Recheck the authorised scope and current membership in the same snapshot as the grant.
+    let grant_present = sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM environment_grants g WHERE g.env_id = e.id AND g.user_id = m.user_id
+         )
+         FROM environments e
+         JOIN projects p ON p.id = e.project_id
+         JOIN organization_memberships m ON m.org_id = p.org_id AND m.user_id = $4
+         WHERE e.id = $1 AND p.id = $2 AND p.org_id = $3",
+    )
+    .bind(&env_id)
+    .bind(&project_id)
+    .bind(org_id)
+    .bind(&user.user_id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(not_found)?;
+
+    Ok(Json(GrantStatus {
+        user_id: user.user_id,
+        org_id: org_id.to_owned(),
+        project_id,
+        environment_id: env_id,
+        grant_present,
+    }))
 }
 
 #[derive(Serialize)]

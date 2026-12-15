@@ -10,6 +10,8 @@ use uuid::Uuid;
 use crate::agent_approvals::ApprovalStore;
 use crate::error::{Error, Result};
 
+mod access;
+pub use access::AccessBinding;
 mod delegation;
 pub use delegation::Delegation;
 #[cfg(test)]
@@ -142,16 +144,20 @@ impl ApprovalStore {
              WHERE project_id = ?1 AND (?2 IS NULL OR project_root = ?2) AND id = ?3",
             params![project, root, id],
         )?;
-        if changed == 0
-            && self.connection.execute(
-                "UPDATE broker_delegations SET revoked=1 WHERE id=?3 AND parent_id IN
-            (SELECT id FROM broker_grants WHERE project_id=?1 AND (?2 IS NULL OR project_root=?2))",
-                params![project, root, id],
-            )? == 0
-        {
-            return Err(unavailable());
+        if changed != 0 {
+            return Ok(());
         }
-        Ok(())
+        // Keep legacy children revocable during a rolling upgrade.
+        for table in ["broker_online_delegations", "broker_delegations"] {
+            if self.connection.execute(
+                &format!("UPDATE {table} SET revoked=1 WHERE id=?3 AND parent_id IN
+                    (SELECT id FROM broker_grants WHERE project_id=?1 AND (?2 IS NULL OR project_root=?2))"),
+                params![project, root, id],
+            )? != 0 {
+                return Ok(());
+            }
+        }
+        Err(unavailable())
     }
 
     pub fn broker_check(
@@ -204,7 +210,7 @@ impl ApprovalStore {
         )?;
         if grant.parent_id.is_some() {
             transaction.execute(
-                "UPDATE broker_delegations SET requests=?2,reserved_output_tokens=?3 WHERE id=?1",
+                "UPDATE broker_online_delegations SET requests=?2,reserved_output_tokens=?3 WHERE id=?1",
                 params![id, grant.requests, grant.reserved_output_tokens],
             )?;
         }
@@ -263,6 +269,22 @@ fn initialise_schema(connection: &Connection) -> Result<()> {
             total_output_tokens INTEGER NOT NULL,
             reserved_output_tokens INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS broker_online_delegations (
+            id TEXT PRIMARY KEY NOT NULL,
+            parent_id TEXT NOT NULL REFERENCES broker_grants(id),
+            request_id TEXT NOT NULL,
+            issuer TEXT NOT NULL, subject TEXT NOT NULL,
+            organisation TEXT NOT NULL, environment TEXT NOT NULL,
+            model TEXT NOT NULL,
+            expires_at_ms INTEGER NOT NULL,
+            revoked INTEGER NOT NULL DEFAULT 0,
+            max_requests INTEGER NOT NULL,
+            requests INTEGER NOT NULL DEFAULT 0,
+            max_output_tokens INTEGER NOT NULL,
+            total_output_tokens INTEGER NOT NULL,
+            reserved_output_tokens INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS broker_online_children ON broker_online_delegations(parent_id);
         CREATE INDEX IF NOT EXISTS broker_children ON broker_delegations(parent_id);
         CREATE TABLE IF NOT EXISTS broker_grant_models (
             grant_id TEXT NOT NULL REFERENCES broker_grants(id),
@@ -315,7 +337,7 @@ fn check_grant(
         .query_row(
             &format!(
                 "SELECT {GRANT_COLUMNS} FROM broker_grants
-             WHERE project_id = ?1 AND project_root = ?2 AND id = COALESCE((SELECT parent_id FROM broker_delegations WHERE id=?3),?3)"
+             WHERE project_id = ?1 AND project_root = ?2 AND id = COALESCE((SELECT parent_id FROM broker_online_delegations WHERE id=?3),?3)"
             ),
             params![project, root, id],
             read_grant,
