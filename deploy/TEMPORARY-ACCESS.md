@@ -70,6 +70,22 @@ Organisation offboarding can still revoke a grant before its deadline through
 the ordinary CLI member removal flow. Only a rotation with the expected grant
 generation and deadline revision confirms an assisted removal.
 
+## Deployment recovery
+
+After the deadline migration applies, use a compatible forward server build
+for recovery. An older image whose embedded migrations end before the deadline
+migration cannot start against that database. Returning to that image requires
+a compatible database recovery point and reconciliation of later writes.
+
+A point-in-time restore can undo a rotation, erase a receipt and rewind grant
+generations. Before reopening Access or resuming assisted removals after a
+restore, discard prepared rotations and reconcile tracked deadlines and
+confirmations against the recovered grants with an authorised key holder. Treat
+confirmations from the abandoned database history as requiring fresh evidence,
+even when generation numbers match. Rotate again if the intended removal is
+outstanding. Journal replay for organisation purges does not reconcile grant
+deadlines or removal receipts.
+
 ## Disposable verification
 
 Run `python3 -B -m unittest discover -s scripts/tests -p test_temporary_access_contract.py -v`.
