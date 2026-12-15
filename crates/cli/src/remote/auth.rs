@@ -48,7 +48,9 @@ const KC_LOGIN_BINDING: &str = "server-session-binding";
 fn login_binding(server: &str, subject: &str, token: &str) -> [u8; 32] {
     use sha2::{Digest, Sha256};
     let mut hash = Sha256::new();
-    for field in [server.trim_end_matches('/'), subject, token] {
+    let origin = super::workflow_auth::https_origin(server);
+    let issuer = origin.as_ref().map_or(server, |url| url.as_str());
+    for field in [issuer, subject, token] {
         hash.update((field.len() as u64).to_be_bytes());
         hash.update(field.as_bytes());
     }
