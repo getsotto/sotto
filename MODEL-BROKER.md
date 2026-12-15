@@ -92,11 +92,15 @@ of the approval database by the host.
 
 A trusted operator can link a narrower local grant to their own fulfilled Access
 request. Use the checkout's exact organisation ID and a trusted Sotto issuer.
-Sign in on the trusted host with `sotto login` using the same account and
+After upgrading, sign in again on the trusted host with `sotto login` using the same account and
 HTTPS Sotto issuer you will use for the Access browser prompt. Upgrade both
 the server and every broker host before delegating. Stop old brokers and revoke
 old children first. Older clients do not enforce the online check, and updated
-brokers reject legacy children without a recorded issuer and subject.
+brokers reject legacy children without a recorded issuer and subject. New
+children are stored separately and remain unavailable to older brokers.
+Switching accounts or issuers in another data directory with the same OS
+keychain can invalidate the saved login. Sign in again to restore the matching
+account before retrying.
 
 Find the request with `sotto access --org TEAM my-requests --completed` and the
 parent with `sotto broker ls`. Substitute the IDs and an allowed model below.

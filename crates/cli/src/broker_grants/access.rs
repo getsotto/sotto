@@ -96,7 +96,7 @@ impl AccessBinding {
 impl ApprovalStore {
     pub(crate) fn broker_binding(&self, id: &str) -> Result<AccessBinding> {
         Ok(self.connection.query_row(
-            "SELECT issuer, subject, organisation, environment FROM broker_access_bindings WHERE child_id=?1",
+            "SELECT issuer, subject, organisation, environment FROM broker_online_delegations WHERE id=?1",
             [id],
             |row| Ok(AccessBinding {
                 issuer: row.get(0)?,
