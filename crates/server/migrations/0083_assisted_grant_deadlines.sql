@@ -1,6 +1,8 @@
--- Assign each grant row a generation. Replacing a row must not inherit its deadline.
+-- Assign each grant row a generation and keep its last issued revision after cancellation.
 ALTER TABLE environment_grants
-    ADD COLUMN grant_generation BIGINT GENERATED ALWAYS AS IDENTITY;
+    ADD COLUMN grant_generation BIGINT GENERATED ALWAYS AS IDENTITY,
+    ADD COLUMN last_deadline_revision BIGINT NOT NULL DEFAULT -1
+        CHECK (last_deadline_revision >= -1);
 
 ALTER TABLE environment_grants
     ADD CONSTRAINT environment_grants_generation_unique UNIQUE (grant_generation);
