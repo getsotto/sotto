@@ -21,6 +21,7 @@ fn help_lists_workflow_reads_and_interactive_actions() {
         "withdraw",
         "approve",
         "decline",
+        "delegate",
         "--org",
         "--json",
     ] {
@@ -103,4 +104,33 @@ fn actions_reject_ambiguous_names_and_free_text_arguments() {
         command.extend(args);
         assert_eq!(cli(&command).status.code(), Some(2), "{command:?}");
     }
+}
+
+#[test]
+fn delegation_requires_a_terminal_even_for_json_output() {
+    let id = "550e8400-e29b-41d4-a716-446655440000";
+    let output = cli(&[
+        "access",
+        "--org",
+        "team",
+        "--server",
+        "http://example.invalid",
+        "--json",
+        "delegate",
+        id,
+        "--grant",
+        id,
+        "--model",
+        "fixture",
+        "--ttl",
+        "5m",
+        "--max-requests",
+        "2",
+        "--max-output-tokens",
+        "8",
+        "--total-output-tokens",
+        "16",
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("require an interactive terminal"));
 }
