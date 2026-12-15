@@ -105,3 +105,30 @@ Kit elsewhere, remove that copy too.
 
 Finish by discarding the disposable VM or OS user and its dedicated credential store
 when you no longer need it. Deleting the temporary files leaves OS credentials behind.
+
+## Automated rehearsal without a vault
+
+From the repository root, build the CLI and run the rehearsal with Python 3.11 or
+later.
+
+```sh
+cargo build --locked -p sotto-cli --bin sotto
+python3 scripts/agent-rehearsal.py target/debug/sotto
+```
+
+On Windows use `python scripts/agent-rehearsal.py target/debug/sotto.exe` after
+the build.
+
+The script copies `rehearsal.sotto.toml` as `sotto.toml` and uses the example task
+declaration in a temporary project. It substitutes the current Python interpreter
+and a launch probe that writes a marker inside that project if it runs. The
+temporary data directory starts empty. Doctor and host setup discover the project,
+and `task check` reports `approval_required`. The rehearsal parses the three
+host outputs and launches the binary from the generated Codex configuration. It
+performs the MCP handshake, discovers the task and checks that execution returns
+`approval_required` without creating the marker. It uses no installed agent host,
+vault credentials or OS credential store. The temporary project and data are
+removed on exit.
+
+GitHub Actions runs the rehearsal on Linux and Windows for pull requests and
+adds macOS for pushes to `main` and manual runs.

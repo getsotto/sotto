@@ -919,7 +919,7 @@ fn observation_input_error(error: sqlx::Error, message: &str) -> Error {
     }
 }
 
-async fn normalise_rfc3339_timestamp(
+pub(crate) async fn normalise_rfc3339_timestamp(
     tx: &mut Transaction<'_, Postgres>,
     value: &str,
     message: &str,
