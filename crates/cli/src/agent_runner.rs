@@ -1057,9 +1057,26 @@ mod tests {
             .unwrap();
         assert_eq!(result.status, TaskRunStatus::Failed);
         let root_key = project_root_key(&root.path().canonicalize().unwrap());
-        let rows =
-            crate::agent_history::list(data.path(), &config.project_id, &root_key, None, None, 10)
-                .unwrap();
+        let rows = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match crate::agent_history::list(
+                    data.path(),
+                    &config.project_id,
+                    &root_key,
+                    None,
+                    None,
+                    10,
+                ) {
+                    Ok(rows) if rows.is_empty() => {}
+                    Err(Error::Store(message)) if message == "database is locked" => {}
+                    result => break result,
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("task history was not committed within five seconds")
+        .unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].exit_code, Some(7));
         assert_eq!(rows[0].status, "failed");
