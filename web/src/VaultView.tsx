@@ -156,6 +156,12 @@ export function VaultView({
     return () => { ++deadlineLoad.current; };
   }, [canManageGrants, openEnv, deadlineRefresh]);
 
+  function refreshSelectedDeadlines(envId: string) {
+    if (selectedEnv.current?.env.id !== envId) return;
+    ++deadlineLoad.current;
+    setDeadlineRefresh((current) => current + 1);
+  }
+
   function beginMutation(envId: string, operation: "sharing" | "rotation" | "deadline"): boolean {
     if (mutations.current.has(envId)) return false;
     mutations.current.add(envId);
@@ -375,11 +381,10 @@ export function VaultView({
           // Best-effort only; the member may just see the org id for names.
         }
       }
-      if (!shareStillCurrent()) {
-        return;
+      refreshSelectedDeadlines(envId);
+      if (shareStillCurrent()) {
+        setNotice(`shared this environment with ${member.userId}`);
       }
-      setDeadlineRefresh((current) => current + 1);
-      setNotice(`shared this environment with ${member.userId}`);
     } catch (e) {
       if (!shareStillCurrent()) {
         return;
@@ -403,6 +408,8 @@ export function VaultView({
       if (selection === envLoad.current) {
         setDeadlines((rows) => rows?.map((row) => row.userId === updated.userId ? updated : row) ?? null);
         setNotice(deadlineAt === null ? "Removal deadline cancelled." : "Removal deadline saved.");
+      } else {
+        refreshSelectedDeadlines(envId);
       }
     } catch (e) {
       if (selection === envLoad.current) {

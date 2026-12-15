@@ -1808,6 +1808,77 @@ describe("VaultView assisted removal", () => {
     expect(await screen.findByRole("button", { name: "Set deadline for member-a" })).toBeEnabled();
   });
 
+  it.each(["env-a", "env-b"])("scopes the refresh after a pending share to %s", async (selected) => {
+    const share = deferred<void>();
+    const newHolder: api.GrantDeadline = {
+      userId: "member-c", grantGeneration: 4, deadlineRevision: null, deadlineAt: null, status: "permanent",
+    };
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a"), environment("env-b")]);
+    vi.mocked(vault.decryptEnvName).mockImplementation((_key, id) => id);
+    vi.mocked(api.fetchMembers).mockResolvedValue([
+      { userId: "member-c", role: "member", publicKey: new Uint8Array([5]) },
+    ]);
+    vi.mocked(api.createGrant).mockReturnValueOnce(share.promise);
+
+    await openEnvironment();
+    const recipient = await screen.findByRole("combobox", { name: /Share this environment with/ });
+    fireEvent.change(recipient, { target: { value: "member-c" } });
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(api.createGrant).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole("button", { name: selected }));
+    await waitFor(() => expect(api.fetchGrantDeadlines).toHaveBeenNthCalledWith(2, selected));
+    await screen.findByRole("button", { name: "Edit deadline for member-a" });
+    vi.mocked(api.fetchGrantDeadlines).mockResolvedValue([permanent, scheduled, overdue, newHolder]);
+    await act(async () => share.resolve());
+
+    if (selected === "env-a") {
+      expect(screen.getByRole("button", { name: "Set deadline for member-c" })).toBeEnabled();
+      expect(api.fetchGrantDeadlines).toHaveBeenNthCalledWith(3, "env-a");
+    } else {
+      expect(api.fetchGrantDeadlines).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText("member-c", { selector: "strong" })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByText("shared this environment with member-c")).not.toBeInTheDocument();
+  });
+
+  it.each(["env-a", "env-b"])("scopes the refresh after a pending deadline save to %s", async (selected) => {
+    const save = deferred<api.GrantDeadline>();
+    const updated = { ...scheduled, deadlineRevision: 2, deadlineAt: "2099-12-10T18:45:00Z" };
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a"), environment("env-b")]);
+    vi.mocked(vault.decryptEnvName).mockImplementation((_key, id) => id);
+    vi.mocked(api.putGrantDeadline).mockReturnValueOnce(save.promise);
+
+    await openEnvironment();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit deadline for member-a" }));
+    fireEvent.change(screen.getByLabelText("Removal deadline (UTC) for member-a"), {
+      target: { value: "2099-12-10T18:45" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save deadline" }));
+    expect(api.putGrantDeadline).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole("button", { name: selected }));
+    await waitFor(() => expect(api.fetchGrantDeadlines).toHaveBeenNthCalledWith(2, selected));
+    await screen.findByRole("button", { name: "Edit deadline for member-a" });
+    vi.mocked(api.fetchGrantDeadlines).mockResolvedValue([permanent, updated, overdue]);
+    await act(async () => save.resolve(updated));
+
+    if (selected === "env-a") {
+      vi.mocked(api.putGrantDeadline).mockResolvedValueOnce({
+        ...updated, deadlineRevision: 3, deadlineAt: null, status: "permanent",
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Cancel deadline for member-a" }));
+      expect(api.putGrantDeadline).toHaveBeenLastCalledWith("env-a", updated, null);
+      await screen.findByRole("button", { name: "Set deadline for member-a" });
+      expect(api.fetchGrantDeadlines).toHaveBeenNthCalledWith(3, "env-a");
+    } else {
+      expect(api.fetchGrantDeadlines).toHaveBeenCalledTimes(2);
+      fireEvent.click(screen.getByRole("button", { name: "Edit deadline for member-a" }));
+      expect(screen.getByLabelText("Removal deadline (UTC) for member-a")).toHaveValue("2099-12-01T10:00");
+    }
+    expect(screen.queryByText("Removal deadline saved.")).not.toBeInTheDocument();
+  });
+
   it("shares the rotated key after an environment is reselected during rotation", async () => {
     const rotation = deferred<void>();
     const oldKey = new Uint8Array([8]);
