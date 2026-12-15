@@ -1,6 +1,7 @@
-//! Access workflows without opening the vault or storing credentials.
+//! Access workflows without unlocking the vault or storing credentials.
 
 mod actions;
+mod delegate;
 
 use std::io::Read;
 use std::time::Duration;
@@ -58,6 +59,8 @@ enum AccessCommand {
         #[arg(long, value_parser = cursor)]
         cursor: Option<String>,
     },
+    /// Delegate part of an existing local broker grant after a fulfilled Access request.
+    Delegate(delegate::DelegateArgs),
     /// Show a single request's status and direct link.
     Show { id: Uuid },
     #[command(flatten)]
@@ -314,7 +317,10 @@ fn list_url(
 }
 
 pub(super) fn run(args: &AccessArgs) -> Result<()> {
-    if matches!(args.command, AccessCommand::Action(_)) {
+    if matches!(
+        args.command,
+        AccessCommand::Action(_) | AccessCommand::Delegate(_)
+    ) {
         actions::require_terminal()?;
     }
     let server = match config::server_url_override(args.server.as_deref()) {
@@ -387,6 +393,16 @@ pub(super) fn run(args: &AccessArgs) -> Result<()> {
                 )
             });
             Ok(())
+        }
+        AccessCommand::Delegate(options) => {
+            let context = actions::ReadContext {
+                http: &http,
+                origin,
+                browser: &browser,
+                org: &args.org,
+                token: &token,
+            };
+            delegate::run(options, &context, args.json)
         }
         AccessCommand::Show { id } => {
             let url = endpoint(origin, &format!("/api/workflow/v1/requests/{id}"));
