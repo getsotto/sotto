@@ -6,13 +6,20 @@ run metadata only. It never unlocks the vault or issues a machine token.
 
 ## Set the trust policy on the host
 
-Choose a protected branch and a workflow whose changes require review. Trust every step
-that runs in the job with `id-token: write`. Any of those steps can request an identity.
+Choose a protected branch and a workflow whose changes require review. The verifier identifies
+a workflow, so every job with `id-token: write` in that workflow can obtain the same
+audience. Trust every step in every such job. Use a separate workflow if any sibling
+job with that permission runs untrusted code.
 Keep the verifier, its arguments and its data directory under the host operator's control.
 Never derive policy from the job's request.
 
-From a trusted Sotto checkout, pipe a fresh token to the following command and close
-standard input. Replace the sample IDs, workflow ref and audience with your own values.
+Run inside a trusted project containing `sotto.toml`, or one of its subdirectories.
+Use `sotto init` to initialise a new project if needed. Keep the host's Sotto data
+directory outside the checkout, including any `SOTTO_DATA_DIR` override. The host
+must be able to write its local replay records there.
+
+Pipe a fresh token to the following command and close standard input. Replace the
+sample IDs, workflow ref and audience with your own values.
 
 ```sh
 sotto workload verify \
