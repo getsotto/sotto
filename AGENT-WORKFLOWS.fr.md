@@ -4,6 +4,8 @@ Sotto permet à un agent de programmation local d’accéder aux tâches déclar
 
 Try the [disposable reference project](examples/agent-onboarding/README.md) with synthetic data in a separate OS user or disposable VM before connecting a project with real credentials. Sotto shares OS keychain credentials across data directories within the same credential store. The reusable [Sotto agent skill](skills/sotto-agent-tasks/SKILL.md) guides task discovery and execution.
 
+Pour évaluer du texte dans un environnement isolé, consultez le [courtier de modèles local](MODEL-BROKER.md).
+
 ## Limites de sécurité
 
 Approuver une tâche, c’est autoriser le code actuel du projet à s’exécuter avec les secrets en clair d’un environnement Sotto précis. La tâche peut lire ces secrets, les transmettre, les afficher, les transformer ou les divulguer par d’autres moyens. Sotto n’isole pas les tâches dans un bac à sable. N’approuvez une tâche que si vous faites confiance à la copie de travail du projet, à son code et à ses dépendances.
