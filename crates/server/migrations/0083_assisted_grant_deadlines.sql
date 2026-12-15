@@ -21,3 +21,6 @@ CREATE TABLE assisted_grant_deadlines (
 CREATE INDEX assisted_grant_deadlines_environment_idx
     ON assisted_grant_deadlines (env_id, deadline_at)
     WHERE removal_confirmed_at IS NULL;
+
+CREATE INDEX assisted_grant_deadlines_recipient_history_idx
+    ON assisted_grant_deadlines (env_id, user_id, grant_generation DESC);
