@@ -318,3 +318,50 @@ fn expired_workload_cannot_reserve_or_dispatch() {
         assert_eq!(stored_grant(&runner).requests, 0);
     });
 }
+
+#[test]
+fn parent_revocation_blocks_a_live_delegated_broker_before_unlock() {
+    with_broker("openai", |broker| {
+        let child = broker
+            .approvals
+            .broker_delegate(
+                broker.project,
+                broker.root,
+                broker.id,
+                crate::broker_grants::Delegation {
+                    request_id: uuid::Uuid::new_v4(),
+                    model: "test-model".into(),
+                    ttl_seconds: 30,
+                    max_requests: 2,
+                    max_output_tokens: 64,
+                    total_output_tokens: 128,
+                },
+            )
+            .unwrap();
+        let runner = Broker {
+            id: &child.id,
+            client: broker.client.clone(),
+            ..*broker
+        };
+        let response = runner.handle(PROMPT, unlock, |_| Some(openai_response("o", "k")));
+        assert_eq!(response, json!({"text":"ok"}));
+        broker
+            .approvals
+            .broker_revoke(broker.project, Some(broker.root), broker.id)
+            .unwrap();
+        let denied = runner.handle(
+            PROMPT,
+            |_| panic!("unexpected unlock"),
+            |_| panic!("unexpected dispatch"),
+        );
+        assert_eq!(denied, json!({"error":"denied"}));
+        let grants = broker
+            .approvals
+            .broker_list(broker.project, broker.root)
+            .unwrap();
+        assert_eq!(grants.len(), 2);
+        assert!(grants
+            .iter()
+            .all(|g| g.revoked && g.requests == 1 && g.reserved_output_tokens == 64));
+    });
+}
