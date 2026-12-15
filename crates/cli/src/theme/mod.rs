@@ -477,7 +477,7 @@ pub fn suggest_theme(name: &str, themes_dir: Option<&Path>) -> Option<String> {
 }
 
 /// Edits (insertions, deletions, substitutions and swaps of adjacent characters) needed to
-/// turn `a` into `b`.
+/// turn `a` into `b`, without editing a swapped pair again.
 fn edit_distance(a: &[char], b: &[char]) -> usize {
     let mut rows = vec![vec![0; b.len() + 1]; a.len() + 1];
     for (i, row) in rows.iter_mut().enumerate() {
