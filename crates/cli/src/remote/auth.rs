@@ -63,6 +63,7 @@ pub fn store_login(
     subject: &str,
     token: &str,
 ) -> Result<()> {
+    let _guard = keychain.session_guard(true)?;
     keychain.set(KC_LOGIN_BINDING, &login_binding(server, subject, token))?;
     store_session(keychain, token)
 }
@@ -94,6 +95,7 @@ pub fn current_session(keychain: &dyn Keychain) -> Result<Option<String>> {
 }
 
 pub fn clear_session(keychain: &dyn Keychain) -> Result<()> {
+    let _guard = keychain.session_guard(true)?;
     keychain.delete(KC_SERVER_SESSION)?;
     keychain.delete(KC_LOGIN_BINDING)
 }
@@ -471,6 +473,36 @@ fn random_state() -> String {
 mod tests {
     use super::*;
     use crate::keychain::MemoryKeychain;
+
+    #[test]
+    fn login_and_logout_require_the_shared_session_lock_before_writing() {
+        struct Busy(MemoryKeychain);
+        impl Keychain for Busy {
+            fn session_guard(&self, wait: bool) -> Result<Option<std::fs::File>> {
+                assert!(wait);
+                Err(Error::Keychain("session lock unavailable".into()))
+            }
+            fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
+                self.0.get(key)
+            }
+            fn set(&self, key: &str, value: &[u8]) -> Result<()> {
+                self.0.set(key, value)
+            }
+            fn delete(&self, key: &str) -> Result<()> {
+                self.0.delete(key)
+            }
+        }
+
+        let kc = Busy(MemoryKeychain::default());
+        let issuer = "https://issuer.example.test";
+        store_login(&kc.0, issuer, "user", "original").unwrap();
+        assert!(store_login(&kc, issuer, "user", "second").is_err());
+        assert!(clear_session(&kc).is_err());
+        assert_eq!(
+            bound_session(&kc, issuer, "user").unwrap().as_str(),
+            "original"
+        );
+    }
 
     #[test]
     fn session_round_trips_in_keychain() {
