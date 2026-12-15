@@ -271,15 +271,19 @@ impl Broker<'_> {
 
 /// Bind to the environment and its sealed vault key. Entry rotation leaves both intact.
 pub fn vault_binding(store: &Store, project: &str, environment: &str) -> Result<String> {
-    use sha2::{Digest, Sha256};
     let env = store
         .get_environment(project, environment)?
         .ok_or_else(|| Error::Input("broker environment is unavailable".into()))?;
+    Ok(environment_binding(&env))
+}
+
+pub(crate) fn environment_binding(env: &crate::store::Environment) -> String {
+    use sha2::{Digest, Sha256};
     let mut digest = Sha256::new();
     digest.update(env.id.as_bytes());
     digest.update([0]);
     digest.update(&env.enc_vault_key);
-    Ok(format!("{:x}", digest.finalize()))
+    format!("{:x}", digest.finalize())
 }
 
 fn lookup(
