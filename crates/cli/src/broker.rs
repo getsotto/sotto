@@ -1,4 +1,4 @@
-//! Text-only model requests on a private pair of pipes owned by a trusted launcher.
+//! Text-only model requests over private pipes or a federated loopback runner.
 
 use crate::{
     agent_approvals::ApprovalStore,
@@ -39,6 +39,15 @@ struct Broker<'a> {
     project: &'a str,
     root: &'a str,
     id: &'a str,
+    deadline: Option<i64>,
+}
+
+pub enum Transport<'a> {
+    Stdio,
+    Github {
+        port: u16,
+        policy: &'a crate::workload::GithubPolicy,
+    },
 }
 
 pub fn serve(
@@ -48,6 +57,7 @@ pub fn serve(
     root: &str,
     id: &str,
     keychain: &dyn Keychain,
+    transport: Transport<'_>,
 ) -> Result<()> {
     let client = Client::builder()
         .https_only(true)
@@ -57,16 +67,17 @@ pub fn serve(
         .timeout(Duration::from_secs(90))
         .build()
         .map_err(|_| Error::Input("cannot initialise broker transport".into()))?;
-    let broker = Broker {
-        client,
-        approvals,
-        project: &config.project_id,
-        root,
-        id,
-    };
     // Keep the database handle while re-reading the selected entry for each request.
     let store = Store::open_read_only(&paths::store_file(data_dir)).ok();
-    frames(io::stdin().lock(), io::stdout().lock(), |line| {
+    let dispatch = |line: &[u8], deadline: Option<i64>| {
+        let broker = Broker {
+            client: client.clone(),
+            approvals,
+            project: &config.project_id,
+            root,
+            id,
+            deadline,
+        };
         if same_context(config, root, data_dir) != Some(true) {
             return json!({"error":"denied"});
         }
@@ -90,7 +101,36 @@ pub fn serve(
                 read_response(response)
             },
         )
-    })?;
+    };
+    match transport {
+        Transport::Stdio => frames(io::stdin().lock(), io::stdout().lock(), |line| {
+            dispatch(line, None)
+        })?,
+        Transport::Github { port, policy } => {
+            policy.validate()?;
+            if !approvals
+                .broker_list(&config.project_id, root)?
+                .iter()
+                .any(|g| g.id == id && !g.revoked)
+            {
+                return Err(Error::Input("unknown or revoked runner grant".into()));
+            }
+            let mut verifier = crate::workload::Verifier::default();
+            let audience = format!("sotto:broker:{id}");
+            let policy = policy.clone();
+            let data_dir = data_dir.to_owned();
+            crate::runner_http::serve(
+                port,
+                move |token| {
+                    verifier
+                        .verify(&data_dir, &policy, &audience, token)
+                        .ok()
+                        .map(|identity| identity.expires_at)
+                },
+                |expiry, line| dispatch(line, Some(expiry)),
+            )?;
+        }
+    }
     Ok(())
 }
 
@@ -209,12 +249,13 @@ impl Broker<'_> {
         .map_err(|_| "unavailable")?;
         // Reserve after preparation. A failed transport might still have incurred a charge.
         self.approvals
-            .broker_claim(
+            .broker_claim_before(
                 self.project,
                 self.root,
                 self.id,
                 &p.model,
                 p.max_output_tokens,
+                self.deadline,
             )
             .map_err(|_| "denied")?;
         let response = send(request).ok_or("provider_error")?;

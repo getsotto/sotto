@@ -65,3 +65,78 @@ the clock catches up. A new token from
 the same job is a new identity assertion. The check does not impose a job budget.
 Independent hosts or restoring an older database can permit reuse. Keep a single
 authoritative store and wait for outstanding tokens to expire after restoring it.
+
+## Customer-hosted model runner
+
+The runner gives one GitHub Actions workflow access to one [model grant](MODEL-BROKER.md).
+The operator runs the broker in a trusted checkout on a dedicated host. CI submits
+a text request. It cannot select the credential, provider, URL or a command to execute.
+
+1. Create a fresh model grant for this workflow and deployment. Unlock the host vault.
+2. Start the runner with that grant's ID and the intended workflow identity.
+
+   ```sh
+   sotto broker runner --grant <id> --port 9417 \
+     --owner-id 23 --repository-id 42 \
+     --workflow-ref owner/repo/.github/workflows/eval.yml@refs/heads/main
+   ```
+
+3. Route only HTTPS `POST /v1/model` through a trusted reverse proxy on that host to
+   `http://127.0.0.1:9417/v1/model`. Restrict ingress, enforce request and connection limits,
+   strip untrusted forwarding headers and disable request, authorisation header and body
+   logging. Keep the loopback port private. The proxy handles TLS and can see the assertion
+   and prompt. Allow outbound HTTPS to GitHub's signing-key host and the approved provider.
+4. Configure `SOTTO_GRANT_ID` as a GitHub Actions variable and set the trusted HTTPS URL
+   in the reviewed workflow. The ID is an audience selector, with no authority on its own.
+
+The example uses a dedicated job with no checkout. Replace the example hostname and model
+before use. Keep the destination fixed in trusted code. The workflow must never forward
+its assertion on a redirect or expose the response as a command.
+
+```yaml
+on:
+  push:
+    branches: [main]
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          GRANT: ${{ vars.SOTTO_GRANT_ID }}
+        with:
+          script: |
+            const token = await core.getIDToken('sotto:broker:' + process.env.GRANT)
+            const response = await fetch('https://runner.example.org/v1/model', {
+              method: 'POST',
+              redirect: 'error',
+              signal: AbortSignal.timeout(120000),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer ' + token
+              },
+              body: JSON.stringify({
+                model: 'gpt-4.1-mini',
+                input: 'Name the capital of Portugal.',
+                max_output_tokens: 128
+              })
+            })
+            if (!response.ok) throw new Error('Runner HTTP ' + response.status)
+            const result = await response.json()
+            if (typeof result.text !== 'string' || !result.text.includes('Lisbon')) {
+              throw new Error('Evaluation failed')
+            }
+```
+
+The runner validates and consumes the assertion itself. Do not send it through
+`workload verify` first. The runner checks identity before collecting the body or reserving its
+single evaluation slot. HTTP 503 means authentication capacity or the evaluation slot
+is busy. An invalid identity returns 401. A verified identity can be consumed even if
+the runner returns 503 or rejects the body. Obtain a fresh assertion for each attempt. A timeout
+can occur after the provider has received a request. Avoid automatic retries.
+
+The response body follows the local broker's text or error format. Inspect reservations
+with `sotto broker ls` and revoke the grant before stopping the runner. Identity expiry
+is checked again before reservation. Requests already reserved can finish.
