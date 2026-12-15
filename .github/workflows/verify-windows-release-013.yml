@@ -1,0 +1,28 @@
+name: Windows release rehearsal
+on:
+  push:
+    branches: [verify-windows-release-013]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87
+        with:
+          toolchain: stable
+      - name: Reproduce the original assertions
+        shell: bash
+        run: |
+          set -eu
+          git restore --source=3cbb1be2cc60171d3b81df63d3f0643798bd8ad8 -- crates/cli/tests/task_config_cli.rs
+          cargo test --locked -p sotto-cli --test task_config_cli task_show_ > "$RUNNER_TEMP/before.log" 2>&1 || tail -30 "$RUNNER_TEMP/before.log"
+          git restore -- crates/cli/tests/task_config_cli.rs
+      - run: cargo test --locked -p sotto-cli --test task_config_cli task_show_
+      - run: cargo test --workspace
+      - run: cargo build --release -p sotto-cli --target x86_64-pc-windows-msvc
