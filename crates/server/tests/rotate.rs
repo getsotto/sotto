@@ -648,6 +648,18 @@ async fn assisted_removal_checks_deadline_and_generation_through_cancel_and_rota
         );
     }
 
+    assert_eq!(
+        put(&owner, generation, None, Some("9999-12-31T23:59:59-01:00"))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        put(&owner, generation, None, Some("0001-01-01T00:00:00+01:00"))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
     let (status, body) = put(&owner, generation, None, Some(future)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let scheduled: Value = serde_json::from_str(&body).unwrap();

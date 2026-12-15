@@ -928,13 +928,15 @@ pub(crate) async fn normalise_rfc3339_timestamp(
         return Err(Error::BadRequest(message.into()));
     }
     sqlx::query_scalar(
-        "SELECT to_char($1::timestamptz AT TIME ZONE 'UTC', \
-                'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')",
+        "SELECT to_char(value, 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
+         FROM (VALUES ($1::timestamptz AT TIME ZONE 'UTC')) AS utc(value)
+         WHERE value >= TIMESTAMP '0001-01-01' AND value < TIMESTAMP '10000-01-01'",
     )
     .bind(value)
-    .fetch_one(&mut **tx)
+    .fetch_optional(&mut **tx)
     .await
-    .map_err(|error| observation_input_error(error, message))
+    .map_err(|error| observation_input_error(error, message))?
+    .ok_or_else(|| Error::BadRequest(message.into()))
 }
 
 fn looks_like_rfc3339(value: &str) -> bool {
