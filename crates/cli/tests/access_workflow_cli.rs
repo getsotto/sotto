@@ -8,7 +8,7 @@ fn cli(args: &[&str]) -> std::process::Output {
 }
 
 #[test]
-fn help_lists_only_workflow_reads() {
+fn help_lists_workflow_reads_and_interactive_actions() {
     let output = cli(&["access", "--help"]);
     assert!(output.status.success());
     let help = String::from_utf8_lossy(&output.stdout);
@@ -17,16 +17,14 @@ fn help_lists_only_workflow_reads() {
         "my-requests",
         "reviews",
         "show",
+        "request",
+        "withdraw",
+        "approve",
+        "decline",
         "--org",
         "--json",
     ] {
         assert!(help.contains(command), "missing help for {command}");
-    }
-    for command in ["approve", "withdraw", "decline"] {
-        assert!(
-            !help.contains(command),
-            "unexpected action in help: {command}"
-        );
     }
 }
 
@@ -66,5 +64,43 @@ fn explicit_issuer_bypasses_local_configuration() {
             .unwrap();
         assert_eq!(output.status.code(), Some(1));
         assert!(String::from_utf8_lossy(&output.stderr).contains("requires an HTTPS Sotto origin"));
+    }
+}
+
+#[test]
+fn actions_require_a_terminal_before_discovery() {
+    let id = "550e8400-e29b-41d4-a716-446655440000";
+    for (action, selector) in [
+        ("request", "environment-id"),
+        ("withdraw", id),
+        ("approve", id),
+        ("decline", id),
+    ] {
+        let output = cli(&[
+            "access",
+            "--server",
+            "http://example.invalid",
+            "--org",
+            "team",
+            action,
+            selector,
+        ]);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("require an interactive terminal"));
+    }
+}
+
+#[test]
+fn actions_reject_ambiguous_names_and_free_text_arguments() {
+    let id = "550e8400-e29b-41d4-a716-446655440000";
+    for args in [
+        vec!["request", "Environment label"],
+        vec!["approve", "not-a-uuid"],
+        vec!["request", "environment-id", "--reason", "reason"],
+        vec!["decline", id, "--note", "note"],
+    ] {
+        let mut command = vec!["access", "--org", "team"];
+        command.extend(args);
+        assert_eq!(cli(&command).status.code(), Some(2), "{command:?}");
     }
 }
