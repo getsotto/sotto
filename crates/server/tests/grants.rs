@@ -501,3 +501,119 @@ async fn invite_requires_admin() {
         StatusCode::FORBIDDEN
     );
 }
+
+#[tokio::test]
+async fn grant_status_tracks_only_the_authenticated_current_member() {
+    let Some(pool) = pool_or_skip().await else {
+        eprintln!("skipping: DATABASE_URL not set");
+        return;
+    };
+    let (org, project, env) = ("gr-status-o", "gr-status-p", "gr-status-e");
+    let (owner_id, member_id) = ("gr-status-owner", "gr-status-member");
+    reset_orgs(&pool, &[org]).await;
+    let owner = fresh_session(&pool, owner_id, owner_id).await;
+    let member = fresh_session(&pool, member_id, member_id).await;
+
+    for (uri, body) in [
+        ("/orgs".into(), org_body(org)),
+        (
+            format!("/orgs/{org}/members"),
+            member_body(member_id, "member"),
+        ),
+        ("/projects".into(), org_project_body(project, org)),
+        (
+            format!("/projects/{project}/environments"),
+            env_body(env, b"owner-key"),
+        ),
+        (
+            format!("/environments/{env}/grants"),
+            grant_body(member_id, b"member-key"),
+        ),
+    ] {
+        let (status, body) = post(&pool, &owner, &uri, body).await;
+        assert!(status.is_success(), "{uri}: {status} {body}");
+    }
+
+    let uri = format!("/environments/{env}/grant-status?user_id={owner_id}");
+    let status_response = || async {
+        app(pool.clone())
+            .oneshot(
+                Request::get(&uri)
+                    .header("authorization", format!("Bearer {member}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    };
+    let assert_status = |expected| async move {
+        let response = status_response().await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let body: serde_json::Value = serde_json::from_str(&body_text(response).await).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "user_id": member_id,
+                "org_id": org,
+                "project_id": project,
+                "environment_id": env,
+                "grant_present": expected,
+            }),
+        );
+    };
+    assert_status(true).await;
+
+    sqlx::query("DELETE FROM environment_grants WHERE env_id = $1 AND user_id = $2")
+        .bind(env)
+        .bind(member_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // The owner's grant still exists, even with their ID supplied in the query string.
+    assert_status(false).await;
+
+    let (status, body) = post(
+        &pool,
+        &owner,
+        &format!("/environments/{env}/grants"),
+        grant_body(member_id, b"stale-member-key"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // Leave the grant behind to verify that membership is independently required.
+    sqlx::query("DELETE FROM organization_memberships WHERE org_id = $1 AND user_id = $2")
+        .bind(org)
+        .bind(member_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let denied = status_response().await;
+    assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+    assert_eq!(denied.headers()["cache-control"], "no-store");
+
+    let personal_project = "gr-status-personal";
+    let personal_env = "gr-status-personal-env";
+    for (uri, body) in [
+        ("/projects".into(), project_body(personal_project)),
+        (
+            format!("/projects/{personal_project}/environments"),
+            env_body(personal_env, b"personal-key"),
+        ),
+    ] {
+        let (status, body) = post(&pool, &owner, &uri, body).await;
+        assert!(status.is_success(), "{uri}: {status} {body}");
+    }
+    for env in ["gr-status-missing", personal_env] {
+        assert_eq!(
+            get(&pool, &owner, &format!("/environments/{env}/grant-status"))
+                .await
+                .0,
+            StatusCode::NOT_FOUND,
+        );
+    }
+    assert_eq!(
+        get(&pool, "invalid", &uri).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+}

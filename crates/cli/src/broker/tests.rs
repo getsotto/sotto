@@ -329,6 +329,7 @@ fn parent_revocation_blocks_a_live_delegated_broker_before_unlock() {
                 broker.root,
                 broker.id,
                 crate::broker_grants::Delegation {
+                    access: crate::broker_grants::AccessBinding::fixture(),
                     request_id: uuid::Uuid::new_v4(),
                     model: "test-model".into(),
                     ttl_seconds: 30,
@@ -343,7 +344,12 @@ fn parent_revocation_blocks_a_live_delegated_broker_before_unlock() {
             client: broker.client.clone(),
             ..*broker
         };
-        let response = runner.handle(PROMPT, unlock, |_| Some(openai_response("o", "k")));
+        let response = runner.handle_checked(
+            PROMPT,
+            |_| Some(true),
+            unlock,
+            |_| Some(openai_response("o", "k")),
+        );
         assert_eq!(response, json!({"text":"ok"}));
         broker
             .approvals
@@ -363,5 +369,88 @@ fn parent_revocation_blocks_a_live_delegated_broker_before_unlock() {
         assert!(grants
             .iter()
             .all(|g| g.revoked && g.requests == 1 && g.reserved_output_tokens == 64));
+    });
+}
+
+#[test]
+fn unavailable_access_is_transient_but_an_absent_grant_revokes_the_child() {
+    with_broker("openai", |broker| {
+        let child = broker
+            .approvals
+            .broker_delegate(
+                broker.project,
+                broker.root,
+                broker.id,
+                crate::broker_grants::Delegation {
+                    access: crate::broker_grants::AccessBinding::fixture(),
+                    request_id: uuid::Uuid::new_v4(),
+                    model: "test-model".into(),
+                    ttl_seconds: 30,
+                    max_requests: 2,
+                    max_output_tokens: 64,
+                    total_output_tokens: 128,
+                },
+            )
+            .unwrap();
+        let runner = Broker {
+            id: &child.id,
+            client: broker.client.clone(),
+            ..*broker
+        };
+        for (status, error) in [
+            (None, "unavailable"),
+            (Some(false), "denied"),
+            (Some(true), "denied"),
+        ] {
+            let reply = runner.handle_checked(
+                PROMPT,
+                |binding| {
+                    assert_eq!(binding.subject, "user");
+                    assert_ne!(status, Some(true), "revoked children must fail locally");
+                    status
+                },
+                |_| panic!("unexpected unlock"),
+                |_| panic!("unexpected dispatch"),
+            );
+            assert_eq!(reply, json!({"error":error}));
+        }
+        let grants = broker
+            .approvals
+            .broker_list(broker.project, broker.root)
+            .unwrap();
+        assert!(grants.iter().all(|g| g.requests == 0
+            && g.reserved_output_tokens == 0
+            && g.revoked == g.parent_id.is_some()));
+    });
+}
+
+#[test]
+fn legacy_delegation_without_an_issuer_cannot_dispatch() {
+    with_broker("openai", |broker| {
+        let id = uuid::Uuid::new_v4().to_string();
+        broker.approvals.connection.execute(
+            "INSERT INTO broker_delegations
+             (id,parent_id,request_id,model,expires_at_ms,max_requests,max_output_tokens,total_output_tokens)
+             SELECT ?1,id,?2,'test-model',expires_at_ms,1,64,64 FROM broker_grants WHERE id=?3",
+            rusqlite::params![id,uuid::Uuid::new_v4().to_string(),broker.id],
+        ).unwrap();
+        let runner = Broker {
+            id: &id,
+            client: broker.client.clone(),
+            ..*broker
+        };
+        let reply = runner.handle_checked(
+            PROMPT,
+            |_| panic!("unexpected status request"),
+            |_| panic!("unexpected unlock"),
+            |_| panic!("unexpected dispatch"),
+        );
+        assert_eq!(reply, json!({"error":"denied"}));
+        assert!(broker
+            .approvals
+            .broker_list(broker.project, broker.root)
+            .unwrap()
+            .iter()
+            .all(|grant| grant.requests == 0));
     });
 }
