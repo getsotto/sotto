@@ -17,7 +17,7 @@ pub const TOKEN_LIMIT: usize = 16 * 1024;
 const ISSUER: &str = "https://token.actions.githubusercontent.com";
 const JWKS: &str = "https://token.actions.githubusercontent.com/.well-known/jwks";
 
-#[derive(clap::Args)]
+#[derive(Clone, clap::Args)]
 pub struct GithubPolicy {
     /// Immutable GitHub repository ID.
     #[arg(long)]

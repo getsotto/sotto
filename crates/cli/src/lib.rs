@@ -35,6 +35,7 @@ pub mod keychain;
 pub mod paths;
 pub mod prompts;
 pub mod remote;
+mod runner_http;
 pub mod session;
 pub mod store;
 pub mod theme;

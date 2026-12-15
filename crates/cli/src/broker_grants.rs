@@ -147,10 +147,28 @@ impl ApprovalStore {
         model: &str,
         tokens: u32,
     ) -> Result<Grant> {
+        self.broker_claim_before(project, root, id, model, tokens, None)
+    }
+
+    pub(crate) fn broker_claim_before(
+        &self,
+        project: &str,
+        root: &str,
+        id: &str,
+        model: &str,
+        tokens: u32,
+        deadline: Option<i64>,
+    ) -> Result<Grant> {
         let transaction =
             Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
         initialise_schema(&transaction)?;
         let mut grant = check_grant(&transaction, project, root, id, model, tokens)?;
+        // Recheck identity expiry after vault preparation and any wait for the writer lock.
+        if let Some(expiry) = deadline {
+            if now_ms()? / 1000 >= expiry {
+                return Err(unavailable());
+            }
+        }
         grant.requests += 1;
         grant.reserved_output_tokens += tokens;
         transaction.execute(
