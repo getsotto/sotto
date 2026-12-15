@@ -54,12 +54,12 @@ inquire.workspace = true
 ratatui.workspace = true
 crossterm.workspace = true
 tokio.workspace = true
+axum.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
 # End-to-end test: run the real server in-process against Postgres and drive it over HTTP.
 sotto-server = { path = "../server" }
-axum = { workspace = true }
 sqlx = { version = "0.8", default-features = false, features = [
     "runtime-tokio",
     "postgres",
