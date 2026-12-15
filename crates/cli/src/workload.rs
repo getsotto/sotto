@@ -1,8 +1,8 @@
 //! Single-use workload identities issued by GitHub Actions for direct branch pushes.
 
 use crate::{
-    agent_approvals::ApprovalStore,
     error::{Error, Result},
+    workload_replay::ReplayStore,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
 use reqwest::blocking::Client;
@@ -214,9 +214,9 @@ pub struct Verifier {
 
 impl Verifier {
     /// Open the replay store only after signature and policy checks have succeeded.
-    pub fn verify<S: std::borrow::Borrow<ApprovalStore>>(
+    pub fn verify(
         &mut self,
-        open_store: impl FnOnce() -> Result<S>,
+        data_dir: &std::path::Path,
         policy: &GithubPolicy,
         audience: &str,
         raw: &str,
@@ -240,8 +240,7 @@ impl Verifier {
         let identity = claims
             .check(policy, audience, now as i64)
             .ok_or_else(denied)?;
-        open_store()?
-            .borrow()
+        ReplayStore::open(data_dir)?
             .consume_workload(&claims.jti, claims.exp)
             .map_err(|_| denied())?;
         Ok(identity)

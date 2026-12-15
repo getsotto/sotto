@@ -58,7 +58,7 @@ Tokens must already be valid, unexpired and issued for at most ten minutes. Keep
 host clock synchronised. A long-running verifier caches public keys for up to one minute.
 A new signing key can take that long to be accepted.
 
-All processes sharing the local approvals database share a single-use check. The host
+All processes sharing the same Sotto data directory use a dedicated replay database. The host
 records only a digest of the token ID and its expiry for this check. A new token from
 the same job is a new identity assertion. The check does not impose a job budget.
 Independent hosts or restoring an older database can permit reuse. Keep a single

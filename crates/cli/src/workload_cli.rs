@@ -43,12 +43,8 @@ pub fn run(command: &WorkloadCommand) -> Result<()> {
         .strip_suffix("\r\n")
         .or_else(|| raw.strip_suffix('\n'))
         .unwrap_or(raw);
-    let identity = Verifier::default().verify(
-        || super::open_task_approval_store(&root),
-        policy,
-        audience,
-        token,
-    )?;
+    let identity =
+        Verifier::default().verify(&super::approval_data_dir(&root)?, policy, audience, token)?;
     println!("{}", serde_json::json!(identity));
     Ok(())
 }
