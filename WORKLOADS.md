@@ -59,7 +59,9 @@ host clock synchronised. A long-running verifier caches public keys for up to on
 A new signing key can take that long to be accepted.
 
 All processes sharing the same Sotto data directory use a dedicated replay database. The host
-records only a digest of the token ID and its expiry for this check. A new token from
+records a digest of the token ID and its expiry. It remembers the latest expiry removed
+during cleanup. If the clock moves back before that time, verification stops until
+the clock catches up. A new token from
 the same job is a new identity assertion. The check does not impose a job budget.
 Independent hosts or restoring an older database can permit reuse. Keep a single
 authoritative store and wait for outstanding tokens to expire after restoring it.
