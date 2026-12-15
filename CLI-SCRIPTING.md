@@ -159,3 +159,25 @@ consent file listed on stderr while the CLI is waiting.
 If discovery is unavailable, open Sotto in your browser and launch Access from the organisation
 page where configured. If the API version is unavailable, the CLI prints the registered Access
 catalogue link.
+
+## Take Sotto Access workflow actions interactively
+
+Use the exact environment ID from `sotto access --org team-a environments` to submit a
+request. Use the request ID from `my-requests` or `reviews` to withdraw, approve or decline.
+Action commands require a terminal and a deployment that enables workflow actions.
+The CLI reads the current record with read consent and asks you to confirm the organisation,
+environment, request and action. Confirming opens separate browser consent for write access.
+Enter any reason or decline note at the terminal prompt.
+
+```bash
+sotto access --org team-a request <environment-id>
+sotto access --org team-a withdraw <request-id>
+sotto access --org team-a approve <request-id>
+sotto access --org team-a decline <request-id>
+```
+
+Approval records the decision. An environment key holder grants access separately in Sotto.
+If Access reports that the request changed, refresh it before deciding again. If a response is
+lost, the CLI retries with the same operation identifier and payload. If the result remains
+uncertain or the CLI is interrupted, check the request history or My requests in Access before
+trying again.
