@@ -95,10 +95,34 @@ pub struct Approval {
 
 pub struct ApprovalStore {
     data_dir: PathBuf,
-    connection: Connection,
+    pub(crate) connection: Connection,
+    agent_session: Option<String>,
+}
+
+pub(crate) struct BusyTimeoutGuard<'a> {
+    connection: &'a Connection,
+    previous: Duration,
+}
+
+impl Drop for BusyTimeoutGuard<'_> {
+    fn drop(&mut self) {
+        let _ = self.connection.busy_timeout(self.previous);
+    }
 }
 
 impl ApprovalStore {
+    /// Preserve the caller's lock policy, including MCP's zero timeout, on every exit.
+    pub(crate) fn temporary_fail_fast(&self) -> Result<BusyTimeoutGuard<'_>> {
+        let millis: u32 = self
+            .connection
+            .query_row("PRAGMA busy_timeout", [], |row| row.get(0))?;
+        self.fail_fast()?;
+        Ok(BusyTimeoutGuard {
+            connection: &self.connection,
+            previous: Duration::from_millis(millis.into()),
+        })
+    }
+
     pub fn open(data_dir: &Path) -> Result<Self> {
         let directory = private_directory(data_dir, DIRECTORY)?;
         let path = directory.join(DATABASE);
@@ -119,8 +143,19 @@ impl ApprovalStore {
 
         Ok(Self {
             data_dir: data_dir.to_path_buf(),
+            agent_session: None,
             connection,
         })
+    }
+
+    /// Pin this caller to an additional execution limit. An ID never grants approval.
+    pub fn with_agent_session(mut self, id: String) -> Self {
+        self.agent_session = Some(id);
+        self
+    }
+
+    pub fn agent_session_id(&self) -> Option<&str> {
+        self.agent_session.as_deref()
     }
 
     pub fn data_dir(&self) -> &Path {

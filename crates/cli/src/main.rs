@@ -34,7 +34,11 @@ use sotto_cli::store::Store;
 use sotto_cli::tui;
 use sotto_cli::vault::Vault;
 
+mod access_workflow;
+mod agent_session_cli;
 mod agent_setup;
+mod broker_cli;
+mod workload_cli;
 
 /// How long an unlocked session lasts before the master password is needed again.
 const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60);
@@ -72,6 +76,8 @@ enum Command {
         #[arg(long)]
         org: Option<String>,
     },
+    /// Read Sotto Access workflow records.
+    Access(access_workflow::AccessArgs),
     /// Manage organisations (teams).
     Org {
         #[command(subcommand)]
@@ -199,11 +205,26 @@ changes."#)]
     Lock,
     /// Manage project-declared tasks for local agent workflows.
     #[command(
-        after_help = "Examples:\n  sotto task validate\n  sotto task approve test --env dev\n  sotto task approvals\n  sotto task run test --env dev\n  sotto task revoke test --env dev\n\nTask approval requires a local interactive terminal. Running a task requires a current approval and an unlocked Sotto session. Approved project code receives plaintext secrets from the selected environment; Sotto is not a sandbox."
+        after_help = "Examples:\n  sotto task show build-docs\n  sotto task validate\n  sotto task approve test --env dev\n  sotto task approvals\n  sotto task run test --env dev\n  sotto task revoke test --env dev\n\nTask approval requires a local interactive terminal. Running a task requires a current approval and an unlocked Sotto session. Approved project code receives plaintext secrets from the selected environment; Sotto is not a sandbox."
     )]
     Task {
         #[command(subcommand)]
         command: TaskCommand,
+    },
+    /// Verify a short-lived GitHub Actions workload identity.
+    Workload {
+        #[command(subcommand)]
+        command: workload_cli::WorkloadCommand,
+    },
+    /// Grant and serve bounded model requests over a private stdio channel.
+    Broker {
+        #[command(subcommand)]
+        command: broker_cli::BrokerCommand,
+    },
+    /// Manage local execution limits for approved tasks in this checkout.
+    Session {
+        #[command(subcommand)]
+        command: agent_session_cli::SessionCommand,
     },
     /// Set up and check local agent workflows.
     Agent {
@@ -214,7 +235,11 @@ changes."#)]
     #[command(
         after_help = "The server uses stdin/stdout for MCP messages. Configure your MCP host to launch `sotto mcp` from the project directory. Run `sotto unlock` separately before calling run_task."
     )]
-    Mcp,
+    Mcp {
+        /// Pin every tool request to this local execution session.
+        #[arg(long)]
+        session: Option<String>,
+    },
     /// Show identity, session, and project status.
     Status {
         /// Output as a JSON object.
@@ -236,7 +261,7 @@ changes."#)]
     },
     /// Print a secret's value. Refuses to print to a terminal without --reveal.
     #[command(
-        after_help = "Interactive selection:\n  Omitting NAME opens a picker when stdin, stdout, and stderr are terminals, TERM is not dumb, and CI is not active. Scripts must supply NAME. A picker selection is copied to the clipboard automatically unless --no-copy is used. --no-copy does not allow plaintext terminal output; use --reveal to print it. Supplying NAME alone does not copy.\n\nExamples:\n  sotto get\n  sotto get DATABASE_URL --copy\n  sotto get DATABASE_URL --reveal"
+        after_help = "Interactive selection:\n  Omitting NAME opens a picker when stdin, stdout, and stderr are terminals, TERM is not dumb, and CI is not active. Scripts must supply NAME. A picker selection is copied to the clipboard automatically unless --no-copy is used. --no-copy does not allow plaintext terminal output; use --reveal to print it. Supplying NAME alone does not copy.\n\nExamples:\n  sotto get\n  sotto get DATABASE_URL --copy\n  sotto get DATABASE_URL --reveal\n  sotto get BUILD_CERT --at-version 1 | openssl dgst -sha256"
     )]
     Get {
         name: Option<String>,
@@ -249,6 +274,9 @@ changes."#)]
         /// Do not copy the secret to the clipboard in an interactive terminal.
         #[arg(long, conflicts_with = "copy")]
         no_copy: bool,
+        /// Read this version from the local history instead of the current value (1 or greater).
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(i64).range(1..))]
+        at_version: Option<i64>,
     },
     /// List secret names in the active environment.
     Ls {
@@ -369,6 +397,12 @@ enum ThemeCommand {
     Ls,
     /// Set the active theme.
     Set { name: String },
+    /// Check a theme file without installing or selecting it.
+    #[command(after_help = "Examples:\n  sotto theme validate ./themes/dusk.toml")]
+    Validate {
+        /// Path to the theme TOML file to check.
+        path: PathBuf,
+    },
     /// Show the current active theme.
     Current,
 }
@@ -424,6 +458,8 @@ enum TaskCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Show one declared task's executable, arguments, working directory and timeout.
+    Show { name: String },
     /// Validate `sotto.tasks.toml` without opening the local secret store.
     Validate,
     /// Approve one declared task for one environment after reviewing its full command.
@@ -460,6 +496,9 @@ or resolved executable can make an old approval unusable."#)]
     /// Run one locally approved task with the selected Sotto environment.
     Run {
         name: String,
+        /// Restrict this request to a named execution session ID.
+        #[arg(long)]
+        session: Option<String>,
         /// Output the task outcome and stable reason code as JSON.
         #[arg(long)]
         json: bool,
@@ -470,6 +509,9 @@ or resolved executable can make an old approval unusable."#)]
     )]
     Check {
         name: String,
+        /// Restrict this request to a named execution session ID.
+        #[arg(long)]
+        session: Option<String>,
         /// Output the approval check and stable reason code as JSON.
         #[arg(long)]
         json: bool,
@@ -672,6 +714,22 @@ fn run() -> Result<()> {
         return print_data_dir(&sotto_cli::paths::data_dir()?);
     }
 
+    if let Some(Command::Workload { command }) = &cli.command {
+        return workload_cli::run(command);
+    }
+
+    if let Some(Command::Broker { command }) = &cli.command {
+        return broker_cli::run(command, cli.env.as_deref());
+    }
+
+    if let Some(Command::Access(args)) = &cli.command {
+        return access_workflow::run(args);
+    }
+
+    if let Some(Command::Session { command }) = &cli.command {
+        return agent_session_cli::run(command, cli.env.as_deref());
+    }
+
     if let Some(Command::Agent { command }) = &cli.command {
         return agent_setup::run(command);
     }
@@ -703,6 +761,18 @@ fn run() -> Result<()> {
                     println!("{}: {}", task.name(), task.description());
                     println!("  environments: {}", task.environments().join(", "));
                 }
+                return Ok(());
+            }
+            TaskCommand::Show { name } => {
+                let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
+                let (project_root, manifest) =
+                    sotto_cli::agent_tasks::TaskManifest::discover(&cwd)?;
+                let task = manifest
+                    .tasks()
+                    .iter()
+                    .find(|task| task.name() == name)
+                    .ok_or_else(|| Error::NotFound(format!("agent task `{name}`")))?;
+                print_task_declaration(task, &project_root);
                 return Ok(());
             }
             TaskCommand::Validate => {
@@ -742,11 +812,19 @@ fn run() -> Result<()> {
                 })?;
                 return revoke_task_approval(name, environment);
             }
-            TaskCommand::Check { name, json } => {
-                return check_task_cli(name, cli.env.as_deref(), *json);
+            TaskCommand::Check {
+                name,
+                json,
+                session,
+            } => {
+                return check_task_cli(name, cli.env.as_deref(), *json, session.clone());
             }
-            TaskCommand::Run { name, json: true } => {
-                return run_task_json(name, cli.env.as_deref());
+            TaskCommand::Run {
+                name,
+                json: true,
+                session,
+            } => {
+                return run_task_json(name, cli.env.as_deref(), session.clone());
             }
             TaskCommand::Run { json: false, .. } => {
                 cli.env.as_deref().ok_or_else(|| {
@@ -755,7 +833,7 @@ fn run() -> Result<()> {
                     )
                 })?;
             }
-            TaskCommand::Ls { .. } | TaskCommand::Validate => {}
+            TaskCommand::Ls { .. } | TaskCommand::Show { .. } | TaskCommand::Validate => {}
         }
     }
 
@@ -825,8 +903,8 @@ fn run() -> Result<()> {
         std::process::exit(2);
     }
 
-    if matches!(&cli.command, Some(Command::Mcp)) {
-        return run_mcp_server();
+    if let Some(Command::Mcp { session }) = &cli.command {
+        return run_mcp_server(session.as_deref());
     }
 
     if let Some(Command::Check(args)) = &cli.command {
@@ -1007,6 +1085,7 @@ fn run() -> Result<()> {
         }
         Command::Task { command } => match command {
             TaskCommand::Ls { .. }
+            | TaskCommand::Show { .. }
             | TaskCommand::Validate
             | TaskCommand::Approve { .. }
             | TaskCommand::Approvals { .. }
@@ -1016,10 +1095,15 @@ fn run() -> Result<()> {
             | TaskCommand::Run { json: true, .. } => {
                 unreachable!("task commands are handled before store init")
             }
-            TaskCommand::Run { name, json: false } => run_approved_task_cli(
+            TaskCommand::Run {
+                name,
+                json: false,
+                session,
+            } => run_approved_task_cli(
                 &app,
                 &cwd,
                 &name,
+                session,
                 cli.env.as_deref().ok_or_else(|| {
                     Error::MissingArgument(
                         "missing required option --env <ENVIRONMENT> for task execution".into(),
@@ -1027,8 +1111,12 @@ fn run() -> Result<()> {
                 })?,
             ),
         },
+        Command::Workload { .. } => unreachable!("workload runs before store init"),
+        Command::Broker { .. } => unreachable!("broker runs before store init"),
+        Command::Access(_) => unreachable!("Access reads run before store init"),
+        Command::Session { .. } => unreachable!("sessions run before store init"),
         Command::Agent { .. } => unreachable!("agent setup runs before store init"),
-        Command::Mcp => Err(Error::Input(
+        Command::Mcp { .. } => Err(Error::Input(
             "MCP server must start before local command setup".into(),
         )),
         Command::Status { json } => status(&app, &cwd, json, &theme),
@@ -1047,7 +1135,13 @@ fn run() -> Result<()> {
             reveal,
             copy,
             no_copy,
+            at_version,
         } => {
+            if at_version.is_some() && name.is_none() {
+                return Err(Error::Input(
+                    "--at-version needs a secret name; it cannot use the picker".into(),
+                ));
+            }
             if no_copy && !reveal && io::stdout().is_terminal() {
                 return Err(Error::Input(
                     "refusing to print a secret to a terminal; use --reveal or pipe the output"
@@ -1068,7 +1162,10 @@ fn run() -> Result<()> {
                     }
                 },
             };
-            let mut value = app.get(&config, &name)?;
+            let mut value = match at_version {
+                Some(version) => local_version(&app, &config, &name, version)?,
+                None => app.get(&config, &name)?,
+            };
             let automatic_copy = is_interactive
                 && !reveal
                 && !no_copy
@@ -1238,11 +1335,20 @@ fn print_data_dir(dir: &Path) -> Result<()> {
         .map_err(|error| Error::Io(error.to_string()))
 }
 
-fn run_approved_task_cli(app: &App, cwd: &Path, task_name: &str, environment: &str) -> Result<()> {
+fn run_approved_task_cli(
+    app: &App,
+    cwd: &Path,
+    task_name: &str,
+    session: Option<String>,
+    environment: &str,
+) -> Result<()> {
     let (_, discovered_root) = Config::discover(cwd)?;
     let project_root = std::fs::canonicalize(&discovered_root)
         .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
-    let approvals = open_task_approval_store(&project_root)?;
+    let mut approvals = open_task_approval_store(&project_root)?;
+    if let Some(id) = session {
+        approvals = approvals.with_agent_session(id);
+    }
     let (runtime, receiver) = task_runtime()?;
     let _guard = runtime.enter();
     let run = agent_runner::run_with_confirmation(
@@ -1280,6 +1386,7 @@ fn task_runtime() -> Result<(tokio::runtime::Runtime, tokio::sync::watch::Receiv
 }
 
 fn task_preflight_context(
+    session: Option<String>,
     environment: Option<&str>,
 ) -> std::result::Result<(&str, PathBuf, ApprovalStore), TaskRunFailure> {
     let environment = environment
@@ -1301,11 +1408,20 @@ fn task_preflight_context(
         reason: TaskRunReason::ApprovalUnavailable,
         error,
     })?;
+    let approvals = match session {
+        Some(id) => approvals.with_agent_session(id),
+        None => approvals,
+    };
     Ok((environment, cwd, approvals))
 }
 
-fn check_task_cli(name: &str, environment: Option<&str>, json: bool) -> Result<()> {
-    let checked = task_preflight_context(environment).and_then(|(env, cwd, approvals)| {
+fn check_task_cli(
+    name: &str,
+    environment: Option<&str>,
+    json: bool,
+    session: Option<String>,
+) -> Result<()> {
+    let checked = task_preflight_context(session, environment).and_then(|(env, cwd, approvals)| {
         agent_runner::preflight(&approvals, &cwd, name, env)?;
         Ok(env)
     });
@@ -1330,8 +1446,8 @@ fn check_task_cli(name: &str, environment: Option<&str>, json: bool) -> Result<(
     }
 }
 
-fn run_task_json(name: &str, environment: Option<&str>) -> Result<()> {
-    let (env, cwd, approvals) = match task_preflight_context(environment) {
+fn run_task_json(name: &str, environment: Option<&str>, session: Option<String>) -> Result<()> {
+    let (env, cwd, approvals) = match task_preflight_context(session, environment) {
         Ok(context) => context,
         Err(failure) => {
             print_task_result(
@@ -1410,15 +1526,20 @@ fn print_task_result(
     Ok(())
 }
 
-fn run_mcp_server() -> Result<()> {
+fn run_mcp_server(session: Option<&str>) -> Result<()> {
     let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
-    let (_, discovered_root) = Config::discover(&cwd)?;
+    let (config, discovered_root) = Config::discover(&cwd)?;
     let project_root = std::fs::canonicalize(&discovered_root)
         .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
     // Fail startup before creating local Sotto state if the project's task declaration is
     // missing or invalid. The server reloads it for listing and the runner revalidates on launch.
     sotto_cli::agent_tasks::TaskManifest::load_from(&project_root)?;
-    let approvals = open_task_approval_store(&project_root)?;
+    let mut approvals = open_task_approval_store(&project_root)?;
+    if let Some(id) = session {
+        let root_key = sotto_cli::agent_approvals::project_root_key(&project_root);
+        approvals.active_session(&config.project_id, &root_key, id)?;
+        approvals = approvals.with_agent_session(id.to_owned());
+    }
 
     let store_path = sotto_cli::paths::store_path()?;
     if let Some(parent) = store_path.parent() {
@@ -1441,6 +1562,28 @@ fn run_mcp_server() -> Result<()> {
         .build()
         .map_err(|error| Error::Io(format!("starting MCP runtime: {error}")))?;
     runtime.block_on(sotto_cli::agent_mcp::serve_stdio(server))
+}
+
+fn print_task_declaration(task: &TaskDeclaration, project_root: &Path) {
+    println!("Task: {:?}", task.name());
+    println!("Description: {}", task.description());
+    println!("Executable: {:?}", task.executable());
+    if task.args().is_empty() {
+        println!("Arguments: (none)");
+    } else {
+        for (index, argument) in task.args().iter().enumerate() {
+            println!("Argument {index}: {argument:?}");
+        }
+    }
+    println!(
+        "Working directory: {:?}",
+        task.working_directory(project_root)
+    );
+    let timeout = task
+        .timeout_seconds()
+        .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
+    println!("Execution timeout: {timeout} seconds");
+    println!("Environments: {}", task.environments().join(", "));
 }
 
 fn confirm_task(
@@ -1684,6 +1827,10 @@ fn revoke_task_approval(name: &str, environment: &str) -> Result<()> {
 fn open_task_approval_store(
     project_root: &Path,
 ) -> Result<sotto_cli::agent_approvals::ApprovalStore> {
+    sotto_cli::agent_approvals::ApprovalStore::open(&approval_data_dir(project_root)?)
+}
+
+fn approval_data_dir(project_root: &Path) -> Result<std::path::PathBuf> {
     let data_dir = sotto_cli::paths::data_dir()?;
     ensure_approval_data_dir_outside_project(&data_dir, project_root)?;
     std::fs::create_dir_all(&data_dir)
@@ -1691,7 +1838,7 @@ fn open_task_approval_store(
     let data_dir = std::fs::canonicalize(&data_dir)
         .map_err(|error| Error::Io(format!("resolving approval data directory: {error}")))?;
     ensure_approval_data_dir_outside_project(&data_dir, project_root)?;
-    sotto_cli::agent_approvals::ApprovalStore::open(&data_dir)
+    Ok(data_dir)
 }
 
 fn ensure_approval_data_dir_outside_project(data_dir: &Path, project_root: &Path) -> Result<()> {
@@ -2548,6 +2695,12 @@ fn theme_command(
             }
             Ok(())
         }
+        ThemeCommand::Validate { path } => {
+            let theme = sotto_cli::theme::parse_theme_file(path)
+                .map_err(|e| Error::Input(format!("{}: {e}", path.display())))?;
+            println!("{} is a valid theme (name: {})", path.display(), theme.name);
+            Ok(())
+        }
         ThemeCommand::Current => {
             println!("{}", current_theme.name);
             Ok(())
@@ -2979,6 +3132,15 @@ fn read_value(value: Option<String>, stdin: bool) -> Result<Vec<u8>> {
 
 /// Write a secret value to stdout. Refuses a terminal unless `reveal` is set; appends a newline
 /// only for human (terminal) output so piped output stays byte-exact.
+/// Read one locally retained version without writing a new current version or touching history.
+fn local_version(app: &App, config: &Config, name: &str, version: i64) -> Result<Vec<u8>> {
+    app.secret_history(config, name)?
+        .into_iter()
+        .find(|item| item.version == version)
+        .and_then(|item| item.value)
+        .ok_or_else(|| Error::NotFound(format!("`{name}` has no readable version {version}")))
+}
+
 fn write_value(value: &[u8], reveal: bool) -> Result<()> {
     let is_tty = io::stdout().is_terminal();
     if is_tty && !reveal {
@@ -3207,9 +3369,9 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        display_secret, env_list_json, history_json, history_line, import_dotenv, login_config,
-        machine_token_list_json, org_members_json, set_confirmation, Cli, CloudCommand, Command,
-        EnvCommand, OrgCommand, SharesCommand, ThemeCommand, TokenCommand,
+        display_secret, env_list_json, history_json, history_line, import_dotenv, local_version,
+        login_config, machine_token_list_json, org_members_json, set_confirmation, Cli,
+        CloudCommand, Command, EnvCommand, OrgCommand, SharesCommand, ThemeCommand, TokenCommand,
     };
     use super::{exec_or_replace, run_with_entries, Error};
 
@@ -3822,6 +3984,77 @@ mod tests {
     }
 
     #[test]
+    fn get_at_version_parser_accepts_positive_versions_and_rejects_non_positive() {
+        for version in [1_i64, 7, i64::MAX] {
+            let value = version.to_string();
+            let cli = Cli::try_parse_from(["sotto", "get", "DATABASE_URL", "--at-version", &value])
+                .unwrap_or_else(|err| panic!("version {version} should parse: {err}"));
+            assert!(matches!(
+                cli.command,
+                Some(Command::Get {
+                    at_version: Some(parsed),
+                    ..
+                }) if parsed == version
+            ));
+        }
+        for args in [
+            vec!["sotto", "get", "DATABASE_URL", "--at-version", "0"],
+            vec!["sotto", "get", "DATABASE_URL", "--at-version", "-1"],
+        ] {
+            assert!(
+                Cli::try_parse_from(&args).is_err(),
+                "non-positive version should fail: {args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn local_version_reads_exact_bytes_without_changing_the_current_value() {
+        let (store, keychain, config) = unlocked_project();
+        let app = App::new(&store, &keychain);
+        app.set(&config, "BUILD_CERT", &[0xff, 0x00, 0x0a])
+            .expect("v1");
+        app.set(&config, "BUILD_CERT", b"").expect("v2");
+        app.set(&config, "BUILD_CERT", b"current\n").expect("v3");
+
+        let before: Vec<_> = app
+            .secret_history(&config, "BUILD_CERT")
+            .expect("history before")
+            .into_iter()
+            .map(|item| (item.version, item.value))
+            .collect();
+        assert_eq!(
+            local_version(&app, &config, "BUILD_CERT", 1).expect("v1 bytes"),
+            vec![0xff, 0x00, 0x0a],
+            "binary and trailing bytes must round-trip"
+        );
+        assert_eq!(
+            local_version(&app, &config, "BUILD_CERT", 2).expect("v2 empty"),
+            Vec::<u8>::new(),
+            "an empty version must stay empty"
+        );
+        assert_eq!(
+            app.get(&config, "BUILD_CERT").expect("current value"),
+            b"current\n",
+            "reading an old version must not change the active value"
+        );
+        let after: Vec<_> = app
+            .secret_history(&config, "BUILD_CERT")
+            .expect("history after")
+            .into_iter()
+            .map(|item| (item.version, item.value))
+            .collect();
+        assert_eq!(after, before, "history must not change");
+        assert!(
+            matches!(
+                local_version(&app, &config, "BUILD_CERT", 99),
+                Err(Error::NotFound(_))
+            ),
+            "a missing version must fail with NotFound"
+        );
+    }
+
+    #[test]
     fn rollback_parser_accepts_positive_versions_and_rejects_non_positive() {
         for version in [1_i64, 42, i64::MAX] {
             let value = version.to_string();
@@ -4018,6 +4251,8 @@ mod tests {
 
         for expected in [
             "Omitting NAME opens a picker",
+            "--at-version",
+            "at-version 1 | openssl dgst -sha256",
             "Scripts must supply NAME",
             "copied to the clipboard automatically unless --no-copy is used",
             "--no-copy does not allow plaintext terminal output",
