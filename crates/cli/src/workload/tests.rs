@@ -115,7 +115,19 @@ fn no_network_needed_to_reject_invalid_or_expired_identity() {
         "x".repeat(TOKEN_LIMIT + 1),
     ] {
         assert!(verifier
-            .verify(&store, &policy(), "sotto:ci:evaluation", &input)
+            .verify(|| Ok(&store), &policy(), "sotto:ci:evaluation", &input)
             .is_err());
     }
+}
+
+#[test]
+fn at_signs_in_workflow_names_and_branches_are_literal() {
+    let mut policy = policy();
+    policy.workflow_ref =
+        "owner/repo/.github/workflows/eval@host.yml@refs/heads/main@release".into();
+    policy.validate().unwrap();
+    let mut claims: Claims = serde_json::from_str(CLAIMS).unwrap();
+    claims.workflow_ref.clone_from(&policy.workflow_ref);
+    claims.git_ref = "refs/heads/main@release".into();
+    assert!(claims.check(&policy, "sotto:ci:evaluation", 1000).is_some());
 }

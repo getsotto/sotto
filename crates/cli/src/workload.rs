@@ -174,7 +174,7 @@ fn positive(value: &str) -> Option<u64> {
 
 impl Claims {
     fn check(&self, policy: &GithubPolicy, audience: &str, now: i64) -> Option<Identity> {
-        let (_, branch) = policy.workflow_ref.split_once('@')?;
+        let (_, branch) = policy.workflow_ref.split_once("@refs/heads/")?;
         if self.iss != ISSUER
             || self.aud != audience
             || audience.is_empty()
@@ -185,7 +185,7 @@ impl Claims {
             || self.exp.checked_sub(self.iat)? > 600
             || self.event_name != "push"
             || self.workflow_ref != policy.workflow_ref
-            || self.git_ref != branch
+            || self.git_ref.strip_prefix("refs/heads/") != Some(branch)
             || self
                 .job_workflow_ref
                 .as_ref()
@@ -213,9 +213,10 @@ pub struct Verifier {
 }
 
 impl Verifier {
-    pub fn verify(
+    /// Open the replay store only after signature and policy checks have succeeded.
+    pub fn verify<S: std::borrow::Borrow<ApprovalStore>>(
         &mut self,
-        store: &ApprovalStore,
+        open_store: impl FnOnce() -> Result<S>,
         policy: &GithubPolicy,
         audience: &str,
         raw: &str,
@@ -239,7 +240,8 @@ impl Verifier {
         let identity = claims
             .check(policy, audience, now as i64)
             .ok_or_else(denied)?;
-        store
+        open_store()?
+            .borrow()
             .consume_workload(&claims.jti, claims.exp)
             .map_err(|_| denied())?;
         Ok(identity)
