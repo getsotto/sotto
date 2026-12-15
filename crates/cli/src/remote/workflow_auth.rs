@@ -141,6 +141,10 @@ impl WorkflowIssuer {
         Ok(self.authorize_scope(SCOPE)?.token)
     }
 
+    pub fn authorize_member(&self) -> Result<(Zeroizing<String>, String)> {
+        self.authorize_scope(SCOPE)?.into_subject_bound()
+    }
+
     pub fn authorize_action_preview(&self) -> Result<WorkflowActionPreview<'_>> {
         self.require_actions()?;
         let (token, subject) = self.authorize_scope(SCOPE)?.into_subject_bound()?;
@@ -194,7 +198,7 @@ fn workflow_client() -> Result<Client> {
         .map_err(|_| Error::Network("could not initialise the workflow client".into()))
 }
 
-fn https_origin(value: &str) -> Option<Url> {
+pub(crate) fn https_origin(value: &str) -> Option<Url> {
     let authority = value.strip_prefix("https://")?;
     let authority = authority.strip_suffix('/').unwrap_or(authority);
     if authority.contains(['/', '\\', '@', '?', '#'])
