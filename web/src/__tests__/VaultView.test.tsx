@@ -1763,9 +1763,12 @@ describe("VaultView assisted removal", () => {
     const field = screen.getByLabelText("Removal deadline (UTC) for member-a");
     expect(field).toHaveValue("2099-12-01T10:00");
     fireEvent.change(field, { target: { value: "2099-12-10T18:45" } });
-    vi.mocked(api.putGrantDeadline)
-      .mockResolvedValueOnce({ ...scheduled, deadlineRevision: 2, deadlineAt: "2099-12-10T18:45:00Z" })
-      .mockResolvedValueOnce({ ...scheduled, deadlineRevision: 3, deadlineAt: null, status: "permanent" });
+    const updated = { ...scheduled, deadlineRevision: 2, deadlineAt: "2099-12-10T18:45:00Z" };
+    const cancelled = { ...updated, deadlineRevision: 3, deadlineAt: null, status: "permanent" } as const;
+    vi.mocked(api.putGrantDeadline).mockResolvedValueOnce(updated).mockResolvedValueOnce(cancelled);
+    vi.mocked(api.fetchGrantDeadlines)
+      .mockResolvedValueOnce([permanent, updated, overdue])
+      .mockResolvedValueOnce([permanent, cancelled, overdue]);
     fireEvent.click(screen.getByRole("button", { name: "Save deadline" }));
     await waitFor(() => expect(api.putGrantDeadline).toHaveBeenCalledWith(
       "env-a", scheduled, "2099-12-10T18:45:00.000Z",
@@ -1792,20 +1795,62 @@ describe("VaultView assisted removal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save deadline" }));
     expect(api.putGrantDeadline).toHaveBeenCalledOnce();
 
+    const updated = { ...scheduled, deadlineRevision: 2 };
+    const cancelled = { ...updated, deadlineRevision: 3, deadlineAt: null, status: "permanent" } as const;
+    vi.mocked(api.fetchGrantDeadlines)
+      .mockResolvedValueOnce([permanent, updated, overdue])
+      .mockResolvedValueOnce([permanent, cancelled, overdue]);
     await act(async () => refresh.reject(new Error("Deadline refresh failed.")));
-    await act(async () => save.resolve({ ...scheduled, deadlineRevision: 2 }));
+    await act(async () => save.resolve(updated));
     expect(screen.getByText("Removal deadline saved.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit deadline for member-a" })).toBeEnabled();
     expect(screen.getByText(/Removal overdue/)).toBeInTheDocument();
     expect(screen.queryByText("Deadline refresh failed.")).not.toBeInTheDocument();
-    vi.mocked(api.putGrantDeadline).mockResolvedValueOnce({
-      ...scheduled, deadlineRevision: 3, deadlineAt: null, status: "permanent",
-    });
+    vi.mocked(api.putGrantDeadline).mockResolvedValueOnce(cancelled);
     fireEvent.click(screen.getByRole("button", { name: "Cancel deadline for member-a" }));
     expect(api.putGrantDeadline).toHaveBeenLastCalledWith(
       "env-a", expect.objectContaining({ deadlineRevision: 2 }), null,
     );
     expect(await screen.findByRole("button", { name: "Set deadline for member-a" })).toBeEnabled();
+  });
+
+  it("reloads newly shared holders when saving a deadline invalidates the share refresh", async () => {
+    const shareRefresh = deferred<api.GrantDeadline[]>();
+    const save = deferred<api.GrantDeadline>();
+    const newHolder: api.GrantDeadline = {
+      userId: "member-c", grantGeneration: 4, deadlineRevision: null, deadlineAt: null, status: "permanent",
+    };
+    const updated = { ...scheduled, deadlineRevision: 2, deadlineAt: "2099-12-10T18:45:00Z" };
+    vi.mocked(api.fetchMembers).mockResolvedValue([
+      { userId: "member-c", role: "member", publicKey: new Uint8Array([5]) },
+    ]);
+    vi.mocked(api.createGrant).mockResolvedValueOnce(undefined);
+    vi.mocked(api.putGrantDeadline).mockReturnValueOnce(save.promise);
+
+    await openEnvironment();
+    await screen.findByRole("button", { name: "Edit deadline for member-a" });
+    vi.mocked(api.fetchGrantDeadlines)
+      .mockReturnValueOnce(shareRefresh.promise)
+      .mockResolvedValueOnce([permanent, updated, overdue, newHolder]);
+    const recipient = await screen.findByRole("combobox", { name: /Share this environment with/ });
+    fireEvent.change(recipient, { target: { value: "member-c" } });
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    await waitFor(() => expect(api.fetchGrantDeadlines).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit deadline for member-a" }));
+    fireEvent.change(screen.getByLabelText("Removal deadline (UTC) for member-a"), {
+      target: { value: "2099-12-10T18:45" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save deadline" }));
+    expect(api.putGrantDeadline).toHaveBeenCalledWith("env-a", scheduled, "2099-12-10T18:45:00.000Z");
+
+    await act(async () => save.resolve(updated));
+    await act(async () => shareRefresh.resolve([permanent, scheduled, overdue, newHolder]));
+    expect(screen.getByText("Removal deadline saved.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Set deadline for member-c" })).toBeEnabled();
+    expect(api.fetchGrantDeadlines).toHaveBeenNthCalledWith(3, "env-a");
+    fireEvent.click(screen.getByRole("button", { name: "Edit deadline for member-a" }));
+    expect(screen.getByLabelText("Removal deadline (UTC) for member-a")).toHaveValue("2099-12-10T18:45");
   });
 
   it.each(["env-a", "env-b"])("scopes the refresh after a pending share to %s", async (selected) => {
@@ -1864,9 +1909,9 @@ describe("VaultView assisted removal", () => {
     await act(async () => save.resolve(updated));
 
     if (selected === "env-a") {
-      vi.mocked(api.putGrantDeadline).mockResolvedValueOnce({
-        ...updated, deadlineRevision: 3, deadlineAt: null, status: "permanent",
-      });
+      const cancelled = { ...updated, deadlineRevision: 3, deadlineAt: null, status: "permanent" } as const;
+      vi.mocked(api.putGrantDeadline).mockResolvedValueOnce(cancelled);
+      vi.mocked(api.fetchGrantDeadlines).mockResolvedValueOnce([permanent, cancelled, overdue]);
       fireEvent.click(screen.getByRole("button", { name: "Cancel deadline for member-a" }));
       expect(api.putGrantDeadline).toHaveBeenLastCalledWith("env-a", updated, null);
       await screen.findByRole("button", { name: "Set deadline for member-a" });

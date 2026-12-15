@@ -408,9 +408,8 @@ export function VaultView({
       if (selection === envLoad.current) {
         setDeadlines((rows) => rows?.map((row) => row.userId === updated.userId ? updated : row) ?? null);
         setNotice(deadlineAt === null ? "Removal deadline cancelled." : "Removal deadline saved.");
-      } else {
-        refreshSelectedDeadlines(envId);
       }
+      refreshSelectedDeadlines(envId);
     } catch (e) {
       if (selection === envLoad.current) {
         setError(message(e));
