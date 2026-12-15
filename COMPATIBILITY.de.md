@@ -8,6 +8,22 @@ Bei der Prüfung von Access war [v0.11.1](https://github.com/getsotto/sotto/rele
 
 Der Veröffentlichungsworkflow erstellt Pakete für macOS auf Apple Silicon und Intel, Linux auf x86_64 und ARM64 sowie Windows auf x86_64. Die Build- und Testmatrix ist im [Workflow zur Veröffentlichung der CLI](.github/workflows/release.yml) festgelegt. Eine erfolgreiche Paketierung belegt für sich genommen noch nicht, dass alle interaktiven Funktionen und Schlüsselbundoperationen auf dem jeweiligen Betriebssystem funktionieren.
 
+## HTTP-API von Sotto
+
+Die CLI und die Webanwendung fordern mit dem Header `Sotto-API-Version: 1` die Hauptversion 1 an. Die API-Versionen sind unabhängig von den Versionsnummern von Sotto. Für Anfragen ohne diesen Header gilt standardmäßig Version 1, damit bestehende Clients weiterhin dieselben URLs verwenden können.
+
+Um eine Bereitstellung zu prüfen, sieh dir die Antwortheader von `GET /server/info` an.
+
+```sh
+curl -i -H 'Sotto-API-Version: 1' "$SOTTO_SERVER/server/info"
+```
+
+Server mit Versionsunterstützung geben `Sotto-API-Version: 1` zurück und führen `Sotto-API-Version` in `Vary` auf. Ältere Server können den Anfrageheader ignorieren und den Antwortheader weglassen. Konfiguriere Reverse-Proxys so, dass sie beide Header weiterleiten, und gemeinsam genutzte Caches so, dass sie `Vary` berücksichtigen.
+
+Nur der Wert `1` ist zulässig und darf nur einmal vorkommen. Bei leeren, wiederholten, durch Kommas getrennten oder nicht unterstützten Werten antwortet der Server vor der Ausführung mit HTTP 400 und `X-Sotto-Error-Code: bad_request`. Clients sollten unbekannte Antwortfelder ignorieren. Inkompatible Änderungen erfordern eine neue Hauptversion. Für Anfragen ohne Versionsangabe muss Version 1 der Standard bleiben.
+
+Für Zustandsprüfungen, Verwaltungsrouten, Weiterleitungen bei der Anmeldung und Rückkehr von GitHub, Webhooks von Anbietern, Telemetrie und Sotto Access gelten eigene Schnittstellenverträge.
+
 ## Sotto Access
 
 Die erste Revision des Hauptzweigs mit dem vollständigen Serververtrag in Version 1 und der Webnavigation ist `1cce26194223f004f3fec5441ef3bf1669cee1eb`. Die vorgeschlagene Version 0.12.0 verwendet dasselbe Schema. Die folgende Tabelle nennt die beiden Quellrevisionen für den Probelauf vor der Veröffentlichung.
