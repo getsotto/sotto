@@ -131,9 +131,10 @@ jobs:
 ```
 
 The runner validates and consumes the assertion itself. Do not send it through
-`workload verify` first. The runner accepts one request at a time and returns HTTP 503
-when busy. An invalid identity returns 401. A verified identity is consumed even if the
-model request subsequently fails. Obtain a fresh assertion for each attempt. A timeout
+`workload verify` first. The runner checks identity before collecting the body or reserving its
+single evaluation slot. HTTP 503 means authentication capacity or the evaluation slot
+is busy. An invalid identity returns 401. A verified identity can be consumed even if
+the runner returns 503 or rejects the body. Obtain a fresh assertion for each attempt. A timeout
 can occur after the provider has received a request. Avoid automatic retries.
 
 The response body follows the local broker's text or error format. Inspect reservations

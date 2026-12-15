@@ -117,12 +117,18 @@ pub fn serve(
             }
             let mut verifier = crate::workload::Verifier::default();
             let audience = format!("sotto:broker:{id}");
-            crate::runner_http::serve(port, |token, line| {
-                let Ok(identity) = verifier.verify(data_dir, policy, &audience, token) else {
-                    return json!({"error":"unauthorised"});
-                };
-                dispatch(line, Some(identity.expires_at))
-            })?;
+            let policy = policy.clone();
+            let data_dir = data_dir.to_owned();
+            crate::runner_http::serve(
+                port,
+                move |token| {
+                    verifier
+                        .verify(&data_dir, &policy, &audience, token)
+                        .ok()
+                        .map(|identity| identity.expires_at)
+                },
+                |expiry, line| dispatch(line, Some(expiry)),
+            )?;
         }
     }
     Ok(())
