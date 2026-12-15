@@ -6,6 +6,8 @@ only two pipes, one for requests and one for replies. Each broker process serves
 
 For a remote GitHub Actions job, follow the [customer-hosted runner guide](WORKLOADS.md#customer-hosted-model-runner).
 
+Use the [Python and TypeScript clients](sdk/README.md) to exchange text over these pipes.
+
 ## Before granting access
 
 Disable direct network access in the sandbox. Keep the host keychain, Sotto data directory,
