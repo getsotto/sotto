@@ -3,10 +3,24 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
 
-use crate::agent_approvals::ApprovalStore;
+use crate::agent_approvals::{ensure_database_file, private_directory, verify_private_file};
 use crate::error::{Error, Result};
 
-impl ApprovalStore {
+// Scoped MCP launches fail fast on contention. Never reserve their approvals database
+// for identity checks, even when rechecking an already consumed assertion.
+pub(crate) struct ReplayStore {
+    connection: rusqlite::Connection,
+}
+impl ReplayStore {
+    pub(crate) fn open(data_dir: &std::path::Path) -> Result<Self> {
+        let path = private_directory(data_dir, "workload-identities")?.join("replay.db");
+        ensure_database_file(&path)?;
+        verify_private_file(&path)?;
+        let connection = rusqlite::Connection::open(path)?;
+        connection.busy_timeout(std::time::Duration::from_secs(5))?;
+        Ok(Self { connection })
+    }
+
     pub(crate) fn consume_workload(&self, issuer_id: &str, expires_at: i64) -> Result<()> {
         let transaction =
             Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
@@ -59,9 +73,26 @@ mod tests {
     }
 
     #[test]
+    fn replay_writes_are_independent_of_task_approval_locks() {
+        let temp = tempfile::tempdir().unwrap();
+        let approvals = crate::agent_approvals::ApprovalStore::open(temp.path()).unwrap();
+        let replay = ReplayStore::open(temp.path()).unwrap();
+        replay
+            .connection
+            .busy_timeout(std::time::Duration::ZERO)
+            .unwrap();
+        let _claim =
+            Transaction::new_unchecked(&approvals.connection, TransactionBehavior::Immediate)
+                .unwrap();
+        replay
+            .consume_workload("fresh", unix_seconds().unwrap() + 60)
+            .unwrap();
+    }
+
+    #[test]
     fn rejects_expired_tokens_and_empty_ids() {
         let temp = tempfile::tempdir().unwrap();
-        let store = ApprovalStore::open(temp.path()).unwrap();
+        let store = ReplayStore::open(temp.path()).unwrap();
         let now = unix_seconds().unwrap();
 
         assert_unavailable(store.consume_workload("expired-jti", now));
@@ -73,7 +104,7 @@ mod tests {
     fn rejects_duplicates_after_reopening_and_prunes_expired_rows() {
         let temp = tempfile::tempdir().unwrap();
         let expires_at = unix_seconds().unwrap() + 60;
-        let store = ApprovalStore::open(temp.path()).unwrap();
+        let store = ReplayStore::open(temp.path()).unwrap();
         store.consume_workload("used-jti", expires_at).unwrap();
         let stored_digest: Vec<u8> = store
             .connection
@@ -91,7 +122,7 @@ mod tests {
             .unwrap();
         drop(store);
 
-        let reopened = ApprovalStore::open(temp.path()).unwrap();
+        let reopened = ReplayStore::open(temp.path()).unwrap();
         assert_unavailable(reopened.consume_workload("used-jti", expires_at));
         let remaining: i64 = reopened
             .connection
@@ -103,11 +134,11 @@ mod tests {
     #[test]
     fn concurrent_connections_consume_a_workload_only_once() {
         let temp = tempfile::tempdir().unwrap();
-        let first = ApprovalStore::open(temp.path()).unwrap();
-        let second = ApprovalStore::open(temp.path()).unwrap();
+        let first = ReplayStore::open(temp.path()).unwrap();
+        let second = ReplayStore::open(temp.path()).unwrap();
         let expires_at = unix_seconds().unwrap() + 60;
         let barrier = Barrier::new(2);
-        let consume = |store: ApprovalStore| {
+        let consume = |store: ReplayStore| {
             barrier.wait();
             store.consume_workload("shared-jti", expires_at)
         };

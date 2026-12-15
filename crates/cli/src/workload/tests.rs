@@ -105,7 +105,6 @@ fn policy_requires_direct_push_with_exact_owner_repository_workflow_and_time() {
 #[test]
 fn no_network_needed_to_reject_invalid_or_expired_identity() {
     let temp = tempfile::tempdir().unwrap();
-    let store = ApprovalStore::open(temp.path()).unwrap();
     let mut verifier = Verifier {
         keys: Some((Instant::now(), keys())),
     };
@@ -115,7 +114,7 @@ fn no_network_needed_to_reject_invalid_or_expired_identity() {
         "x".repeat(TOKEN_LIMIT + 1),
     ] {
         assert!(verifier
-            .verify(|| Ok(&store), &policy(), "sotto:ci:evaluation", &input)
+            .verify(temp.path(), &policy(), "sotto:ci:evaluation", &input)
             .is_err());
     }
 }
