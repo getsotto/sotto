@@ -1,7 +1,7 @@
 use std::future::IntoFuture;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -21,14 +21,18 @@ const MAX_BODY_BYTES: usize = 64 * 1024;
 const BODY_TIMEOUT: Duration = Duration::from_secs(10);
 
 struct Job {
-    token: Zeroizing<String>,
+    expires_at: i64,
     body: axum::body::Bytes,
     reply: oneshot::Sender<Value>,
     permit: OwnedSemaphorePermit,
 }
 
+type Authenticate = dyn FnMut(&str) -> Option<i64> + Send;
+
 #[derive(Clone)]
 struct Dispatch {
+    authenticate: Arc<Mutex<Authenticate>>,
+    checking: Arc<Semaphore>,
     jobs: mpsc::Sender<Job>,
     available: Arc<Semaphore>,
 }
@@ -40,13 +44,20 @@ struct Server {
     _shutdown: oneshot::Sender<()>,
 }
 
-pub(crate) fn serve(port: u16, handle: impl FnMut(&str, &[u8]) -> Value) -> io::Result<()> {
-    let mut server = start(port)?;
+pub(crate) fn serve(
+    port: u16,
+    authenticate: impl FnMut(&str) -> Option<i64> + Send + 'static,
+    handle: impl FnMut(i64, &[u8]) -> Value,
+) -> io::Result<()> {
+    let mut server = start_with_auth(port, authenticate)?;
     run_jobs(&mut server.jobs, handle);
     Ok(())
 }
 
-fn start(port: u16) -> io::Result<Server> {
+fn start_with_auth(
+    port: u16,
+    authenticate: impl FnMut(&str) -> Option<i64> + Send + 'static,
+) -> io::Result<Server> {
     let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))?;
     #[cfg(test)]
     let address = listener.local_addr()?;
@@ -62,6 +73,8 @@ fn start(port: u16) -> io::Result<Server> {
 
     let (send_jobs, jobs) = mpsc::channel(1);
     let dispatch = Dispatch {
+        authenticate: Arc::new(Mutex::new(authenticate)),
+        checking: Arc::new(Semaphore::new(8)),
         jobs: send_jobs,
         available: Arc::new(Semaphore::new(1)),
     };
@@ -85,10 +98,10 @@ fn start(port: u16) -> io::Result<Server> {
     })
 }
 
-fn run_jobs(jobs: &mut mpsc::Receiver<Job>, mut handle: impl FnMut(&str, &[u8]) -> Value) {
+fn run_jobs(jobs: &mut mpsc::Receiver<Job>, mut handle: impl FnMut(i64, &[u8]) -> Value) {
     while let Some(job) = jobs.blocking_recv() {
         if !job.reply.is_closed() {
-            let value = handle(&job.token, &job.body);
+            let value = handle(job.expires_at, &job.body);
             drop(job.permit);
             let _ = job.reply.send(value);
         }
@@ -118,11 +131,26 @@ async fn request(State(dispatch): State<Dispatch>, request: Request) -> Response
         return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported media type");
     }
 
-    // One permit covers body collection, the hand-off and the blocking call.
-    let Ok(permit) = dispatch.available.try_acquire_owned() else {
+    // Separate bounded authentication from the evaluation slot. Keep the check permit
+    // on the blocking thread so a disconnect cannot leave unbounded work behind.
+    let Ok(check) = dispatch.checking.try_acquire_owned() else {
         return error(StatusCode::SERVICE_UNAVAILABLE, "busy");
     };
     let token = Zeroizing::new(token.to_owned());
+    let authenticate = dispatch.authenticate;
+    let verified = tokio::task::spawn_blocking(move || {
+        let _check = check;
+        let mut verify = authenticate.lock().ok()?;
+        verify(&token)
+    })
+    .await;
+    let Ok(Some(expires_at)) = verified else {
+        return error(StatusCode::UNAUTHORIZED, "unauthorised");
+    };
+
+    let Ok(permit) = dispatch.available.try_acquire_owned() else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "busy");
+    };
     let body = match timeout(BODY_TIMEOUT, to_bytes(request.into_body(), MAX_BODY_BYTES)).await {
         Ok(Ok(body)) => body,
         Ok(Err(_)) => {
@@ -135,7 +163,7 @@ async fn request(State(dispatch): State<Dispatch>, request: Request) -> Response
     };
     let (reply, result) = oneshot::channel();
     let job = Job {
-        token,
+        expires_at,
         body,
         reply,
         permit,
@@ -144,9 +172,6 @@ async fn request(State(dispatch): State<Dispatch>, request: Request) -> Response
         return error(StatusCode::SERVICE_UNAVAILABLE, "unavailable");
     }
     match result.await {
-        Ok(value) if value.get("error").and_then(Value::as_str) == Some("unauthorised") => {
-            error(StatusCode::UNAUTHORIZED, "unauthorised")
-        }
         Ok(value) => response(StatusCode::OK, value),
         Err(_) => error(StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
     }
@@ -196,6 +221,10 @@ mod tests {
 
     const TOKEN: &str = "synthetic-secret";
 
+    fn start(port: u16) -> io::Result<Server> {
+        start_with_auth(port, |token| (token == TOKEN).then_some(123))
+    }
+
     fn client() -> Client {
         Client::builder()
             .no_proxy()
@@ -239,8 +268,8 @@ mod tests {
         let worker = thread::spawn(move || {
             // The handler owns non-Send state created on its calling thread.
             let body_copy = std::rc::Rc::new(b"{}".to_vec());
-            run_jobs(&mut jobs, |token, body| {
-                assert_eq!(token, TOKEN);
+            run_jobs(&mut jobs, |expiry, body| {
+                assert_eq!(expiry, 123);
                 assert_eq!(body, body_copy.as_slice());
                 entered.send(()).unwrap();
                 blocked.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -257,6 +286,14 @@ mod tests {
         expect(
             post(&client, &url).body("{}"),
             StatusCode::SERVICE_UNAVAILABLE,
+        );
+        expect(
+            client
+                .post(&url)
+                .bearer_auth("invalid-fixture")
+                .header(CONTENT_TYPE, "application/json")
+                .body("{}"),
+            StatusCode::UNAUTHORIZED,
         );
         release.send(()).unwrap();
         assert_eq!(first.join().unwrap(), r#"{"ok":true}"#);
@@ -312,6 +349,18 @@ mod tests {
     }
 
     #[test]
+    fn authentication_precedes_body_collection() {
+        let server = start(0).unwrap();
+        let reply = client()
+            .post(url(&server))
+            .bearer_auth("invalid-fixture")
+            .header(CONTENT_TYPE, "application/json")
+            .body(vec![b' '; MAX_BODY_BYTES + 1]);
+        expect(reply, StatusCode::UNAUTHORIZED);
+        assert!(server.jobs.is_empty());
+    }
+
+    #[test]
     fn rejects_nonempty_query() {
         let server = start(0).unwrap();
         let url = format!("{}?input={TOKEN}", url(&server));
@@ -319,25 +368,14 @@ mod tests {
     }
 
     #[test]
-    fn maps_callback_unauthorised_to_401() {
-        let server = start(0).unwrap();
-        let url = format!("{}?", url(&server));
-        let Server {
-            mut jobs,
-            _shutdown: shutdown,
-            ..
-        } = server;
-        let worker = thread::spawn(move || {
-            run_jobs(&mut jobs, |token, _| {
-                assert_eq!(token, TOKEN);
-                json!({"error": "unauthorised"})
-            });
-        });
-
-        let body = expect(post(&client(), &url).body("{}"), StatusCode::UNAUTHORIZED);
+    fn rejects_invalid_identity_without_dispatch() {
+        let server = start_with_auth(0, |_| None).unwrap();
+        let body = expect(
+            post(&client(), &url(&server)).body("{}"),
+            StatusCode::UNAUTHORIZED,
+        );
         assert_eq!(body, r#"{"error":"unauthorised"}"#);
-        drop(shutdown);
-        worker.join().unwrap();
+        assert!(server.jobs.is_empty());
     }
 
     #[test]
@@ -379,7 +417,12 @@ mod tests {
     #[test]
     fn propagates_bind_failure() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let error = serve(listener.local_addr().unwrap().port(), |_, _| Value::Null).unwrap_err();
+        let error = serve(
+            listener.local_addr().unwrap().port(),
+            |_| None,
+            |_, _| Value::Null,
+        )
+        .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::AddrInUse);
     }
 }
