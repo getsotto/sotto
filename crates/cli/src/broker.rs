@@ -118,7 +118,8 @@ pub fn serve(
             let mut verifier = crate::workload::Verifier::default();
             let audience = format!("sotto:broker:{id}");
             crate::runner_http::serve(port, |token, line| {
-                let Ok(identity) = verifier.verify(approvals, policy, &audience, token) else {
+                let Ok(identity) = verifier.verify(|| Ok(approvals), policy, &audience, token)
+                else {
                     return json!({"error":"unauthorised"});
                 };
                 dispatch(line, Some(identity.expires_at))
