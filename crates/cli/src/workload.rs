@@ -213,9 +213,10 @@ pub struct Verifier {
 }
 
 impl Verifier {
-    pub fn verify(
+    /// Open the replay store only after signature and policy checks have succeeded.
+    pub fn verify<S: std::borrow::Borrow<ApprovalStore>>(
         &mut self,
-        store: &ApprovalStore,
+        open_store: impl FnOnce() -> Result<S>,
         policy: &GithubPolicy,
         audience: &str,
         raw: &str,
@@ -239,7 +240,8 @@ impl Verifier {
         let identity = claims
             .check(policy, audience, now as i64)
             .ok_or_else(denied)?;
-        store
+        open_store()?
+            .borrow()
             .consume_workload(&claims.jti, claims.exp)
             .map_err(|_| denied())?;
         Ok(identity)
