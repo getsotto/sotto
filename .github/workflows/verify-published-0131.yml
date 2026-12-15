@@ -1,0 +1,26 @@
+name: Verify published Windows installer
+on:
+  push:
+    branches: [verify-published-0131]
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install and verify published Windows CLI
+        shell: pwsh
+        run: |
+          $env:SOTTO_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'sotto-release'
+          $env:SOTTO_VERSION = 'v0.13.1'
+          pwsh -NoProfile -File ./install.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = Join-Path $env:SOTTO_INSTALL_DIR 'sotto.exe'
+          if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne 'ce039dcb2face01b1ff2add201fba618e6f52169c686dd8959c05568b2d5f8ef') { throw 'Binary differs from verified release' }
+          $version = & $exe --version
+          if ($version -ne 'sotto 0.13.1') { throw 'Wrong CLI version' }
+          Write-Host $version
+          & $exe broker --help
