@@ -164,7 +164,8 @@ export function TeamPanel({
     try {
       const rows = await fetchOrgs();
       const choices = rows.filter((org) => linkedOrgId === undefined || org.id === linkedOrgId)
-        .map((org) => ({ org, name: orgDisplayName(master, encPrivateKeys, org) }));
+        .map((org) => ({ org, name: orgDisplayName(master, encPrivateKeys, org) }))
+        .sort((a, b) => a.name.localeCompare(b.name));
       setOrgs(choices);
       if (linkedOrgId !== undefined && choices.length === 1) await selectOrg(choices[0]);
     } catch (e) {

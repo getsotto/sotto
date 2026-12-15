@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
+import { stripeClockSpec, stripeSpec, testDir } from "./playwright.stripe-specs";
+
 // The funnel regression suite (Launch gate 4 - see docs/OUTREACH.md and
 // docs/adr/0001-continuous-deploy-during-launch-waves.md). Runs against a real, already-built
 // web app and a real `sotto-server` process (built with the test-only OAuth and billing adapters,
@@ -13,8 +15,10 @@ const SERVER_PORT = 8099;
 const WEB_PORT = 5199;
 
 export default defineConfig({
-  testDir: "./e2e",
-  testMatch: /(?:funnel|landing-terminal-motion|recipient|workflow-navigation)\.spec\.ts/,
+  testDir,
+  testMatch: "**/*.spec.ts",
+  // Real Stripe suites require the separate opt-in config, never the pull-request gate.
+  testIgnore: [stripeSpec, stripeClockSpec],
   fullyParallel: false, // shared server + Postgres state; the funnel is one linear story
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,

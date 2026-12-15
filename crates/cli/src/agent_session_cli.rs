@@ -1,0 +1,163 @@
+//! Local execution limits. Creating a session neither unlocks the vault nor grants permission.
+
+use std::collections::BTreeMap;
+
+use clap::Subcommand;
+use sotto_cli::agent_approvals::{approval_fingerprint, project_root_key};
+use sotto_cli::agent_sessions::{AgentSession, NewSession};
+use sotto_cli::agent_tasks::TaskManifest;
+use sotto_cli::config::Config;
+use sotto_cli::error::{Error, Result};
+
+#[derive(Subcommand)]
+pub enum SessionCommand {
+    /// Limit future launch attempts to a task set in this checkout and environment.
+    Create {
+        /// Short label identifying the workload.
+        #[arg(long)]
+        name: String,
+        /// Comma-separated list of declared task names.
+        #[arg(long, required = true, value_delimiter = ',')]
+        tasks: Vec<String>,
+        /// Lifetime for new launches, from 1s to 24h.
+        #[arg(long, default_value = "30m", value_parser = lifetime)]
+        ttl: u64,
+        /// Shared launch budget, including failed launches.
+        #[arg(long, default_value_t = 25, value_parser = clap::value_parser!(u32).range(1..=10000))]
+        max_runs: u32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List this checkout's sessions, including expired and revoked sessions.
+    Ls {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show a local session and its remaining launch budget.
+    Inspect {
+        id: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Prevent new launches without interrupting running tasks.
+    Revoke { id: String },
+}
+
+pub(crate) fn lifetime(value: &str) -> std::result::Result<u64, String> {
+    let bad = || "expected a lifetime from 1s to 24h, for example 30m".to_owned();
+    let (digits, scale) = match value.as_bytes().last() {
+        Some(b's') => (&value[..value.len() - 1], 1),
+        Some(b'm') => (&value[..value.len() - 1], 60),
+        Some(b'h') => (&value[..value.len() - 1], 3600),
+        _ => return Err(bad()),
+    };
+    if !digits.bytes().all(|n| n.is_ascii_digit()) {
+        return Err(bad());
+    }
+    digits
+        .parse::<u64>()
+        .ok()
+        .and_then(|n| n.checked_mul(scale))
+        .filter(|seconds| (1..=86400).contains(seconds))
+        .ok_or_else(bad)
+}
+
+fn show(session: &AgentSession) {
+    println!(
+        "{}  {:?}  {:?}  {}/{} attempts used  expires {} ms since Unix epoch  {}  tasks {:?}",
+        session.id,
+        session.name,
+        session.environment,
+        session.runs,
+        session.max_runs,
+        session.expires_at_ms,
+        if session.revoked {
+            "revoked"
+        } else {
+            "not revoked"
+        },
+        session.tasks
+    );
+}
+
+pub fn run(command: &SessionCommand, env: Option<&str>) -> Result<()> {
+    let (config, root) = Config::discover(&std::env::current_dir()?)?;
+    let root = root.canonicalize()?;
+    let key = project_root_key(&root);
+    let project = &config.project_id;
+    let store = super::open_task_approval_store(&root)?;
+    match command {
+        SessionCommand::Create {
+            name,
+            tasks,
+            ttl,
+            max_runs,
+            json,
+        } => {
+            let environment = env.filter(|s| !s.is_empty()).ok_or_else(|| {
+                Error::MissingArgument("session creation requires --env <ENVIRONMENT>".into())
+            })?;
+            let manifest = TaskManifest::load_from(&root)?;
+            let mut selected = BTreeMap::new();
+            for name in tasks {
+                let task = manifest
+                    .tasks()
+                    .iter()
+                    .find(|t| t.name() == name)
+                    .ok_or_else(|| Error::Input(format!("unknown task {name:?}")))?;
+                if !task.environments().iter().any(|e| e == environment) {
+                    return Err(Error::Input(format!(
+                        "task {name:?} does not allow this environment"
+                    )));
+                }
+                let fingerprint = approval_fingerprint(
+                    &manifest.fingerprint_for(name)?,
+                    &task.resolve_executable(&root)?,
+                )?;
+                if selected.insert(name.clone(), fingerprint).is_some() {
+                    return Err(Error::Input(format!("duplicate task {name:?}")));
+                }
+            }
+            let created = store.create_session(
+                project,
+                &key,
+                NewSession {
+                    name: name.clone(),
+                    environment: environment.to_owned(),
+                    tasks: selected,
+                    ttl_seconds: *ttl,
+                    max_runs: *max_runs,
+                },
+            )?;
+            if *json {
+                println!("{}", super::to_json(&created)?);
+            } else {
+                show(&created);
+            }
+        }
+        SessionCommand::Ls { json } => {
+            let mut sessions = store.sessions(project, &key)?;
+            sessions.retain(|s| env.is_none_or(|e| e == s.environment));
+            if *json {
+                println!("{}", super::to_json(&sessions)?);
+            } else {
+                for session in &sessions {
+                    show(session);
+                }
+            }
+        }
+        SessionCommand::Inspect { id, json } => {
+            let session = store.inspect_session(project, &key, id)?;
+            if *json {
+                println!("{}", super::to_json(&session)?);
+            } else {
+                show(&session);
+            }
+        }
+        SessionCommand::Revoke { id } => {
+            store.revoke_session(project, &key, id)?;
+            eprintln!("revoked execution session {id:?}");
+        }
+    }
+    Ok(())
+}
