@@ -1107,7 +1107,8 @@ describe("TeamPanel audit recovery", () => {
     expect(screen.getByText("team", { selector: "strong" })).toBeInTheDocument();
 
     await act(async () => retry.resolve(result));
-    expect(screen.queryByRole("button", { name: /audit log/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry audit log" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh audit log" })).toBeEnabled();
     if (result.length === 0) {
       expect(screen.getByText("No events yet.")).toBeInTheDocument();
     } else {
@@ -1179,6 +1180,100 @@ describe("TeamPanel audit recovery", () => {
       expect(screen.queryByRole("button", { name: "Retry audit log" })).not.toBeInTheDocument();
       expect(api.fetchAudit).toHaveBeenCalledTimes(2);
     }
+  });
+});
+
+describe("TeamPanel audit refresh", () => {
+  const event = (id: number, action: string): AuditEvent => ({
+    id,
+    actor: "user-a",
+    action,
+    target: null,
+    envId: null,
+    detail: null,
+    at: "2026-12-15T00:00:00Z",
+  });
+
+  beforeEach(() => {
+    resetMocks();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([{ ...org("org-a"), role: "owner" }]);
+    vi.mocked(api.fetchMembers).mockResolvedValue([member("loaded-member")]);
+    vi.mocked(api.fetchEntitlements).mockResolvedValue({ ...freePlan, effectiveTier: "team" });
+  });
+
+  it.each([
+    { state: "empty", initial: [] as AuditEvent[], shown: "No events yet." },
+    { state: "populated", initial: [event(1, "secret.read")], shown: /secret\.read/ },
+  ])("refreshes only the audit log after a successful $state read", async ({ initial, shown }) => {
+    const refresh = deferred<AuditEvent[]>();
+    vi.mocked(api.fetchAudit)
+      .mockResolvedValueOnce(initial)
+      .mockReturnValueOnce(refresh.promise);
+
+    render(<TeamPanel master={new Uint8Array(32)} encPrivateKeys={new Uint8Array([1])} />);
+    fireEvent.click(await screen.findByRole("button", { name: /org-a/ }));
+    expect(await screen.findByText(shown)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry audit log" })).not.toBeInTheDocument();
+
+    const button = screen.getByRole("button", { name: "Refresh audit log" });
+    act(() => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+    expect(api.fetchAudit).toHaveBeenCalledTimes(2);
+    expect(api.fetchAudit).toHaveBeenLastCalledWith("org-a");
+    expect(screen.getByRole("button", { name: "Refresh audit log" })).toBeDisabled();
+    expect(screen.getByText("Loading audit log…")).toBeInTheDocument();
+    expect(screen.getByText(shown)).toBeInTheDocument();
+
+    await act(async () => refresh.resolve([event(2, "secret.write")]));
+    expect(screen.getByText(/secret\.write/)).toBeInTheDocument();
+    expect(screen.queryByText("No events yet.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/secret\.read/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh audit log" })).toBeEnabled();
+    for (const request of [api.fetchOrgs, api.fetchMembers, api.fetchEntitlements, api.fetchSponsoredSeats]) {
+      expect(request).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("offers Retry audit log when a refresh fails", async () => {
+    vi.mocked(api.fetchAudit)
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error("refresh failure"))
+      .mockResolvedValueOnce([event(3, "member.invite")]);
+    render(<TeamPanel master={new Uint8Array(32)} encPrivateKeys={new Uint8Array([1])} />);
+    fireEvent.click(await screen.findByRole("button", { name: /org-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Refresh audit log" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load audit log: refresh failure");
+    expect(screen.queryByRole("button", { name: "Refresh audit log" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry audit log" }));
+    expect(await screen.findByText(/member\.invite/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(api.fetchAudit).toHaveBeenCalledTimes(3);
+    expect(api.fetchMembers).toHaveBeenCalledTimes(1);
+  });
+
+  it("discards a refresh that finishes after switching organisations", async () => {
+    const lateRefresh = deferred<AuditEvent[]>();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([
+      { ...org("org-a"), role: "owner" },
+      { ...org("org-b"), role: "owner" },
+    ]);
+    vi.mocked(api.fetchAudit).mockImplementation(async (id) => (id === "org-a" ? [] : [event(5, "org-b.event")]));
+    render(<TeamPanel master={new Uint8Array(32)} encPrivateKeys={new Uint8Array([1])} />);
+    fireEvent.click(await screen.findByRole("button", { name: /org-a/ }));
+    expect(await screen.findByText("No events yet.")).toBeInTheDocument();
+
+    vi.mocked(api.fetchAudit).mockReturnValueOnce(lateRefresh.promise);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh audit log" }));
+    fireEvent.click(screen.getByRole("button", { name: /org-b/ }));
+    expect(await screen.findByText(/org-b\.event/)).toBeInTheDocument();
+
+    await act(async () => lateRefresh.resolve([event(4, "org-a.late")]));
+    expect(screen.queryByText(/org-a\.late/)).not.toBeInTheDocument();
+    expect(screen.getByText(/org-b\.event/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh audit log" })).toBeEnabled();
   });
 });
 
