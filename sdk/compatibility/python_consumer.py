@@ -10,6 +10,8 @@ class InstalledConsumer(unittest.TestCase):
     def test_protocol(self):
         fixture = json.loads(Path(__file__).with_name("protocol.json").read_text(encoding="utf-8"))
         exchanges = fixture["exchanges"]
+        self.assertIsInstance(exchanges, list)
+        self.assertTrue(exchanges, "Missing fixture exchanges")
         replies = io.BytesIO("".join(item["reply"] for item in exchanges).encode("utf-8"))
         requests = io.BytesIO()
         broker = Broker(replies, requests, fixture["model"])
