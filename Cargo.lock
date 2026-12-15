@@ -3638,6 +3638,7 @@ dependencies = [
  "nix",
  "ratatui",
  "reqwest",
+ "ring",
  "rpassword",
  "rusqlite",
  "serde",
