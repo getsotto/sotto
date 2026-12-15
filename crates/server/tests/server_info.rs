@@ -217,3 +217,33 @@ async fn health_checks_ignore_api_versions() {
     assert_eq!(response.status(), StatusCode::OK);
     assert!(!response.headers().contains_key("sotto-api-version"));
 }
+
+#[tokio::test]
+async fn only_personal_refund_requests_negotiate_the_api_version() {
+    let router = app(DeploymentMode::Cloud, false, false, false);
+    for (path, versioned) in [
+        ("/billing/refunds/example/review", false),
+        ("/billing/refunds/example/resolve", false),
+        ("/billing/refunds/example/process", false),
+        ("/billing/personal/refunds", true),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(path)
+                    .header("sotto-api-version", "2")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_ne!(response.status(), StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(
+            response.headers().contains_key("sotto-api-version"),
+            versioned,
+            "{path}"
+        );
+    }
+}

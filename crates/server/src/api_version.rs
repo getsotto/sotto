@@ -17,6 +17,9 @@ pub(crate) async fn negotiate(path: MatchedPath, request: Request, next: Next) -
         | "/health/ready"
         | "/auth/github/login"
         | "/auth/github/callback"
+        | "/billing/refunds/{request_id}/review"
+        | "/billing/refunds/{request_id}/resolve"
+        | "/billing/refunds/{request_id}/process"
         | "/billing/webhook"
         | "/webhooks/resend" => return next.run(request).await,
         p if p.starts_with("/ops/")
