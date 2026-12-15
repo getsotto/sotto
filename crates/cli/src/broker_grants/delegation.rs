@@ -50,20 +50,18 @@ impl ApprovalStore {
             return Err(unavailable());
         }
         let id = Uuid::new_v4().to_string();
-        tx.execute(
-            "INSERT INTO broker_delegations
-            (id,parent_id,request_id,model,expires_at_ms,max_requests,max_output_tokens,total_output_tokens)
-            VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-            params![
-                id, parent_id, limits.request_id.to_string(), limits.model,
-                expires, limits.max_requests, limits.max_output_tokens, limits.total_output_tokens
-            ],
-        )?;
+        // A pre-upgrade broker cannot see these rows and skip the online check.
         let binding = limits.access;
         tx.execute(
-            "INSERT INTO broker_access_bindings (child_id, issuer, subject, organisation, environment)
-             VALUES (?1,?2,?3,?4,?5)",
-            params![id,binding.issuer,binding.subject,binding.organisation,binding.environment],
+            "INSERT INTO broker_online_delegations
+             (id,parent_id,request_id,model,expires_at_ms,max_requests,max_output_tokens,total_output_tokens,
+              issuer,subject,organisation,environment)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            params![
+                id, parent_id, limits.request_id.to_string(), limits.model,
+                expires, limits.max_requests, limits.max_output_tokens, limits.total_output_tokens,
+                binding.issuer, binding.subject, binding.organisation, binding.environment
+            ],
         )?;
         let grant = check_grant(&tx, project, root, &id, &limits.model, 1)?;
         tx.commit()?;
@@ -76,7 +74,8 @@ const CHILD_COLUMNS: &str = "id, request_id, model, expires_at_ms, revoked, max_
 
 pub(super) fn children(db: &Connection, parent: &Grant) -> Result<Vec<Grant>> {
     let mut statement = db.prepare(&format!(
-        "SELECT {CHILD_COLUMNS} FROM broker_delegations WHERE parent_id=?1 ORDER BY id"
+        "SELECT {CHILD_COLUMNS} FROM broker_online_delegations WHERE parent_id=?1
+         UNION ALL SELECT {CHILD_COLUMNS} FROM broker_delegations WHERE parent_id=?1 ORDER BY id"
     ))?;
     let rows = statement.query_map([&parent.id], |row| child(parent, row))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -104,7 +103,9 @@ pub(super) fn resolve(db: &Connection, parent: Grant, id: &str) -> Result<Grant>
         return Ok(parent);
     }
     Ok(db.query_row(
-        &format!("SELECT {CHILD_COLUMNS} FROM broker_delegations WHERE id=?1 AND parent_id=?2"),
+        &format!(
+            "SELECT {CHILD_COLUMNS} FROM broker_online_delegations WHERE id=?1 AND parent_id=?2"
+        ),
         params![id, parent.id],
         |row| child(&parent, row),
     )?)

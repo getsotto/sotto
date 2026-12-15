@@ -331,7 +331,7 @@ fn aborted_child_debit_rolls_back_parent_charge() {
         .connection
         .execute_batch(
             "CREATE TEMP TRIGGER abort_child_debit
-             BEFORE UPDATE ON broker_delegations
+             BEFORE UPDATE ON broker_online_delegations
              BEGIN
                  SELECT RAISE(ABORT, 'simulated child debit failure');
              END;",
@@ -374,4 +374,26 @@ fn aborted_child_debit_rolls_back_parent_charge() {
     assert!(store
         .broker_check("project", "root", &child.id, "model-v2", 1)
         .is_err());
+}
+
+#[test]
+fn online_children_are_invisible_to_legacy_brokers() {
+    let (_directory, store, parent) = setup();
+    let child = store
+        .broker_delegate(
+            "project",
+            "root",
+            &parent.id,
+            delegation("model-v1", 1, 2, 2),
+        )
+        .unwrap();
+    let visible: bool = store
+        .connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM broker_delegations WHERE id=?1)",
+            [child.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!visible);
 }
