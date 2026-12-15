@@ -57,15 +57,17 @@ fn login_binding(server: &str, subject: &str, token: &str) -> [u8; 32] {
     hash.finalize().into()
 }
 
+/// Keep the returned session guard until the matching login config has been saved.
 pub fn store_login(
     keychain: &dyn Keychain,
     server: &str,
     subject: &str,
     token: &str,
-) -> Result<()> {
-    let _guard = keychain.session_guard(true)?;
+) -> Result<Option<std::fs::File>> {
+    let guard = keychain.session_guard(true)?;
     keychain.set(KC_LOGIN_BINDING, &login_binding(server, subject, token))?;
-    store_session(keychain, token)
+    store_session(keychain, token)?;
+    Ok(guard)
 }
 
 pub(crate) fn bound_session(
@@ -474,28 +476,52 @@ mod tests {
     use super::*;
     use crate::keychain::MemoryKeychain;
 
+    struct LoginKeychain(Option<tempfile::NamedTempFile>, MemoryKeychain);
+
+    impl Keychain for LoginKeychain {
+        fn session_guard(&self, wait: bool) -> Result<Option<std::fs::File>> {
+            assert!(wait);
+            let slot = self
+                .0
+                .as_ref()
+                .ok_or_else(|| Error::Keychain("session lock unavailable".into()))?;
+            let file = slot.reopen()?;
+            file.lock()?;
+            Ok(Some(file))
+        }
+        fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
+            self.1.get(key)
+        }
+        fn set(&self, key: &str, value: &[u8]) -> Result<()> {
+            self.1.set(key, value)
+        }
+        fn delete(&self, key: &str) -> Result<()> {
+            self.1.delete(key)
+        }
+    }
+
+    #[test]
+    fn login_keeps_the_session_lock_until_config_is_published() {
+        let kc = LoginKeychain(
+            Some(tempfile::NamedTempFile::new().unwrap()),
+            MemoryKeychain::default(),
+        );
+        let next = kc.0.as_ref().unwrap().reopen().unwrap();
+        let publication =
+            store_login(&kc, "https://issuer.example.test", "user", "fixture").unwrap();
+        assert!(matches!(
+            next.try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
+        drop(publication);
+        next.try_lock().unwrap();
+    }
+
     #[test]
     fn login_and_logout_require_the_shared_session_lock_before_writing() {
-        struct Busy(MemoryKeychain);
-        impl Keychain for Busy {
-            fn session_guard(&self, wait: bool) -> Result<Option<std::fs::File>> {
-                assert!(wait);
-                Err(Error::Keychain("session lock unavailable".into()))
-            }
-            fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
-                self.0.get(key)
-            }
-            fn set(&self, key: &str, value: &[u8]) -> Result<()> {
-                self.0.set(key, value)
-            }
-            fn delete(&self, key: &str) -> Result<()> {
-                self.0.delete(key)
-            }
-        }
-
-        let kc = Busy(MemoryKeychain::default());
+        let kc = LoginKeychain(None, MemoryKeychain::default());
         let issuer = "https://issuer.example.test";
-        store_login(&kc.0, issuer, "user", "original").unwrap();
+        store_login(&kc.1, issuer, "user", "original").unwrap();
         assert!(store_login(&kc, issuer, "user", "second").is_err());
         assert!(clear_session(&kc).is_err());
         assert_eq!(

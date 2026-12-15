@@ -2535,7 +2535,7 @@ fn login(
     // Verify the session works before persisting anything.
     let client = remote::HttpClient::new(server.clone(), token.clone());
     let me = remote::SyncApi::me(&client)?;
-    remote::auth::store_login(keychain, &server, &me.user_id, &token)?;
+    let _login_guard = remote::auth::store_login(keychain, &server, &me.user_id, &token)?;
 
     // Preserve a previously configured web URL and theme unless this login overrides it.
     let existing = remote::config::GlobalConfig::load_from(&config_path)?;
