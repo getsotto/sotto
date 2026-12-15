@@ -714,6 +714,17 @@ fn task_ls_fails_when_manifest_is_invalid_without_partial_output_or_source_echo(
     assert!(!data.exists());
 }
 
+// The CLI discovers the project from the child's current directory. Unix resolves
+// symlinks such as /var, while Windows preserves the spelling passed to current_dir.
+// Canonicalising on Windows would introduce a verbatim prefix and expand short names.
+fn displayed_project_root(project: &Path) -> std::path::PathBuf {
+    if cfg!(windows) {
+        project.to_path_buf()
+    } else {
+        project.canonicalize().unwrap()
+    }
+}
+
 #[test]
 fn task_show_prints_the_full_declaration_from_a_nested_directory_without_local_state() {
     let temp = tempdir().unwrap();
@@ -754,7 +765,7 @@ timeout_seconds = 45
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let root = std::fs::canonicalize(&project).unwrap();
+    let root = displayed_project_root(&project);
     let expected = format!(
         "Task: \"build-docs\"\nDescription: Build the documentation\nExecutable: \"sample-doc-builder\"\nArgument 0: \"build\"\nArgument 1: \"getting started.md\"\nWorking directory: {:?}\nExecution timeout: 45 seconds\nEnvironments: dev, staging\n",
         root.join("docs")
@@ -791,7 +802,7 @@ fn task_show_uses_defaults_and_fails_clearly_for_an_unknown_task() {
         "stderr: {}",
         String::from_utf8_lossy(&shown.stderr)
     );
-    let root = std::fs::canonicalize(&project).unwrap();
+    let root = displayed_project_root(&project);
     let expected = format!(
         "Task: \"test\"\nDescription: Run the test suite\nExecutable: \"missing-tool-12345\"\nArguments: (none)\nWorking directory: {:?}\nExecution timeout: 600 seconds\nEnvironments: dev\n",
         root
