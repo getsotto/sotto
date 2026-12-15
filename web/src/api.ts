@@ -73,7 +73,11 @@ async function readBody<T>(read: () => Promise<T>): Promise<T> {
 
 async function request(path: string, init: RequestInit = CREDS): Promise<Response> {
   try {
-    return await fetch(path, init);
+    // Access has its own version in the URL.
+    if (path.startsWith("/integrations/access/")) return await fetch(path, init);
+    const headers = new Headers(init.headers);
+    headers.set("Sotto-API-Version", "1");
+    return await fetch(path, { ...init, headers });
   } catch (cause) {
     // An abort is the caller's own doing and already means something to them; only a genuine
     // network failure gets rewritten. Matched on the name alone: browsers reject with a

@@ -16,6 +16,30 @@ and Windows x86_64. Its build and test matrix is defined in the
 [CLI release workflow](.github/workflows/release.yml). Building a release target does not by itself
 prove every interactive or keychain behaviour on that operating system.
 
+## Sotto HTTP API
+
+The CLI and web app request major version 1 with the `Sotto-API-Version: 1` header.
+API versions are independent of Sotto release numbers. Requests without the header
+default to version 1 so existing clients can keep using the same URLs.
+
+To check a deployment, inspect the response headers from `GET /server/info`.
+
+```sh
+curl -i -H 'Sotto-API-Version: 1' "$SOTTO_SERVER/server/info"
+```
+
+Version-aware servers return `Sotto-API-Version: 1` and include `Sotto-API-Version`
+in `Vary`. Older servers may ignore the request header and omit the response header.
+Forward both headers through reverse proxies and honour `Vary` in shared caches.
+
+Only the single value `1` is supported. Empty, repeated, comma-separated or unsupported
+values return HTTP 400 with `X-Sotto-Error-Code: bad_request` before the operation runs.
+Clients should ignore unfamiliar response fields. Breaking changes require a new major
+version and must leave the unversioned default on version 1.
+
+Health checks, operator routes, GitHub login and callback redirects, provider webhooks,
+telemetry and Sotto Access use their own contracts.
+
 ## Sotto Access
 
 The first mainline revision containing the complete version 1 server contract and web

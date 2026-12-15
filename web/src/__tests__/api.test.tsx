@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   createShare,
+  fetchAccessConnection,
   fetchEnvironmentProject,
   fetchGrantDeadlines,
   fetchPayerTransfers,
@@ -12,6 +13,15 @@ import {
 } from "../api";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("keeps Access on its independently versioned URL", async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 404 }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(fetchAccessConnection("org")).resolves.toBeNull();
+  const [path, init] = fetch.mock.calls[0];
+  expect(path).toBe("/integrations/access/v1/orgs/org/connection");
+  expect(new Headers(init.headers).has("Sotto-API-Version")).toBe(false);
+});
 
 describe("share creation responses", () => {
   it("preserves a known quota explanation without retrying", async () => {
@@ -60,8 +70,12 @@ describe("share creation responses", () => {
   });
 
   it("returns a successful token", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ token: "synthetic-token" })));
+    const fetch = vi.fn().mockResolvedValue(Response.json({ token: "synthetic-token" }));
+    vi.stubGlobal("fetch", fetch);
     await expect(createShare(new Uint8Array([1]), 1)).resolves.toBe("synthetic-token");
+    const headers = new Headers(fetch.mock.calls[0][1].headers);
+    expect(headers.get("Sotto-API-Version")).toBe("1");
+    expect(headers.get("content-type")).toBe("application/json");
   });
 });
 
