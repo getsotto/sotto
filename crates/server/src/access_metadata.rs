@@ -28,6 +28,10 @@ pub(crate) fn routes(cloud_pilot: bool) -> Router<AppState> {
         .route(
             "/orgs/{org_id}/environments/{env_id}/members/{user_id}/grant-status",
             get(grant_status),
+        )
+        .route(
+            "/orgs/{org_id}/environments/{env_id}/members/{user_id}/grant-deadline-status",
+            get(grant_deadline_status),
         );
     let routes = if cloud_pilot {
         routes.route(
@@ -260,6 +264,56 @@ async fn grant_status(
     Ok(Json(grant))
 }
 
+#[derive(Serialize, sqlx::FromRow)]
+struct GrantDeadlineStatus {
+    status: String,
+    grant_generation: Option<i64>,
+}
+
+async fn deadline_status_fact(
+    db: &mut PgConnection,
+    env_id: &str,
+    user_id: &str,
+) -> Result<GrantDeadlineStatus> {
+    Ok(sqlx::query_as(
+        "SELECT CASE
+           WHEN g.grant_generation IS NOT NULL AND active.deadline_at <= statement_timestamp() THEN 'overdue'
+           WHEN g.grant_generation IS NOT NULL AND active.deadline_at IS NOT NULL THEN 'scheduled'
+           WHEN g.grant_generation IS NOT NULL THEN 'permanent'
+           WHEN last.removal_confirmed_at IS NOT NULL THEN 'removed'
+           ELSE 'unavailable'
+         END AS status, COALESCE(g.grant_generation, last.grant_generation) AS grant_generation
+         FROM (VALUES (1)) AS subject(dummy)
+         LEFT JOIN environment_grants g ON g.env_id = $1 AND g.user_id = $2
+         LEFT JOIN assisted_grant_deadlines active ON (active.grant_generation, active.env_id, active.user_id) = (g.grant_generation, g.env_id, g.user_id)
+           AND active.removal_confirmed_at IS NULL
+         LEFT JOIN LATERAL (
+           SELECT grant_generation, removal_confirmed_at FROM assisted_grant_deadlines
+           WHERE env_id = $1 AND user_id = $2 ORDER BY grant_generation DESC LIMIT 1
+         ) last ON true",
+    )
+    .bind(env_id)
+    .bind(user_id)
+    .fetch_one(db)
+    .await?)
+}
+
+async fn grant_deadline_status(
+    State(app): State<AppState>,
+    Extension(issuer): Issuer,
+    Path((org_id, env_id, user_id)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<GrantDeadlineStatus>> {
+    let mut tx = authorised_snapshot(&app.pool, &issuer, &org_id, &headers).await?;
+    require_environment(&mut tx, &org_id, &env_id).await?;
+    if member_role(&mut tx, &org_id, &user_id).await?.is_none() {
+        return Err(Error::NotFound("member not found".into()));
+    }
+    let status = deadline_status_fact(&mut tx, &env_id, &user_id).await?;
+    tx.commit().await?;
+    Ok(Json(status))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -358,6 +412,88 @@ mod tests {
                 .grant_present
         );
         fresh.commit().await.unwrap();
+
+        let mut deadline = pool.begin().await.unwrap();
+        assert_eq!(
+            deadline_status_fact(&mut deadline, &env_id, &requester)
+                .await
+                .unwrap()
+                .status,
+            "permanent"
+        );
+        sqlx::query(
+            "INSERT INTO assisted_grant_deadlines (grant_generation, env_id, user_id, deadline_at)
+             SELECT grant_generation, env_id, user_id, now() + interval '1 day'
+             FROM environment_grants WHERE env_id = $1 AND user_id = $2",
+        )
+        .bind(&env_id)
+        .bind(&requester)
+        .execute(&mut *deadline)
+        .await
+        .unwrap();
+        assert_eq!(
+            deadline_status_fact(&mut deadline, &env_id, &requester)
+                .await
+                .unwrap()
+                .status,
+            "scheduled"
+        );
+        sqlx::query("UPDATE assisted_grant_deadlines SET deadline_at = statement_timestamp() WHERE env_id = $1")
+            .bind(&env_id)
+            .execute(&mut *deadline)
+            .await
+            .unwrap();
+        assert_eq!(
+            deadline_status_fact(&mut deadline, &env_id, &requester)
+                .await
+                .unwrap()
+                .status,
+            "overdue"
+        );
+        sqlx::query("DELETE FROM environment_grants WHERE env_id = $1 AND user_id = $2")
+            .bind(&env_id)
+            .bind(&requester)
+            .execute(&mut *deadline)
+            .await
+            .unwrap();
+        assert_eq!(
+            deadline_status_fact(&mut deadline, &env_id, &requester)
+                .await
+                .unwrap()
+                .status,
+            "unavailable"
+        );
+        sqlx::query(
+            "UPDATE assisted_grant_deadlines SET removal_confirmed_at = now() WHERE env_id = $1",
+        )
+        .bind(&env_id)
+        .execute(&mut *deadline)
+        .await
+        .unwrap();
+        assert_eq!(
+            deadline_status_fact(&mut deadline, &env_id, &requester)
+                .await
+                .unwrap()
+                .status,
+            "removed"
+        );
+        sqlx::query(
+            "INSERT INTO environment_grants (env_id, user_id, enc_vault_key)
+             VALUES ($1, $2, decode('01', 'hex'))",
+        )
+        .bind(&env_id)
+        .bind(&requester)
+        .execute(&mut *deadline)
+        .await
+        .unwrap();
+        assert_eq!(
+            deadline_status_fact(&mut deadline, &env_id, &requester)
+                .await
+                .unwrap()
+                .status,
+            "permanent"
+        );
+        deadline.rollback().await.unwrap();
 
         sqlx::query("DELETE FROM organizations WHERE id = $1")
             .bind(&org_id)

@@ -28,26 +28,46 @@ recipient requires handling that token separately.
 
 ## Capability and confirmation
 
-The proposed version 1 capability, `assisted-removal-v1`, must be explicitly
-advertised by Sotto before a client can offer a deadline. An issuer without the
-capability keeps existing grants permanent. No deadline or automatic removal is
-introduced for existing grants.
+Clients may offer deadlines when the issuer advertises `assisted-removal-v1` in
+the `capabilities` array from `GET /server/info`. Existing grants start as
+permanent. An authorised key holder can opt in by setting a deadline.
 
 Use the Sotto server clock and an absolute UTC deadline. At equality the grant is
 overdue. Scope a deadline to the environment, recipient and grant generation so
 a stale deadline cannot remove a subsequently issued grant. Renewal and removal
 must compare the same deadline revision. If renewal wins, discard the stale
 removal attempt. If removal wins, renewal requires a new grant. The existing
-environment revision still guards the rotation against concurrent writes.
+environment revision still guards the rotation against concurrent writes. A
+cancelled grant is permanent with a null deadline and a newer revision. A null
+revision identifies a grant with no previous deadline update.
 
 A timed-out request or a stale revision is insufficient evidence of removal.
 After an uncertain outcome, refresh the authoritative grant and rotation result
 before reporting completion. Report confirmed removal only when Sotto confirms
 the rotation removed the intended grant generation.
 
+## Using grant deadlines
+
+Sotto advertises `assisted-removal-v1` for compatible clients. In environment
+sharing, an organisation owner or admin who holds the environment key can open
+the grant deadline controls. Set or renew an end time, or clear the deadline
+to make the grant permanent. An overdue deadline remains visible while the
+grant is outstanding, even if Access is unavailable.
+
+Use the overdue removal action while the environment is unlocked. Sotto
+checks the grant generation and deadline revision and commits the key rotation
+before reporting removal. If the operation conflicts, refresh sharing to see
+whether a renewal or grant replacement has happened. If it times out, check
+the current status before trying again.
+
+Access can read the minimal status for a current member through the
+organisation-scoped `grant-deadline-status` endpoint. Match the returned grant
+generation with the tracked obligation before interpreting a historical
+removal. The endpoint does not expose key material or accept writes.
+
 ## Disposable verification
 
 Run `python3 -B -m unittest discover -s scripts/tests -p test_temporary_access_contract.py -v`.
 The fixture models the contract with an isolated clock and in-memory records.
 It exercises state and conflict rules without mutating grants or contacting a
-deployment. Server and client implementation belong to the subsequent PRs.
+deployment. Use disposable PostgreSQL integration tests to verify the server transactions separately.
