@@ -46,14 +46,39 @@ impl GlobalConfig {
         }
     }
 
+    /// Hold this across a global settings read, modification and replacement.
+    pub fn writer(path: &Path) -> Result<std::fs::File> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let lock = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path.with_extension("lock"))?;
+        lock.lock()?;
+        Ok(lock)
+    }
+
     pub fn save_to(&self, path: &Path) -> Result<()> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| Error::Io(format!("creating {}: {e}", parent.display())))?;
         }
         let text = toml::to_string_pretty(self).map_err(|e| Error::Config(e.to_string()))?;
-        std::fs::write(path, text)
-            .map_err(|e| Error::Io(format!("writing {}: {e}", path.display())))
+        let write_error = |e| Error::Io(format!("writing {}: {e}", path.display()));
+        let target = if path.is_symlink() {
+            path.canonicalize().map_err(write_error)?
+        } else {
+            path.to_owned()
+        };
+        let mut staged = tempfile::NamedTempFile::new_in(target.parent().unwrap_or(Path::new(".")))
+            .map_err(write_error)?;
+        std::io::Write::write_all(&mut staged, text.as_bytes()).map_err(write_error)?;
+        staged.as_file().sync_all().map_err(write_error)?;
+        staged.persist(target).map_err(|e| write_error(e.error))?;
+        Ok(())
     }
 }
 
