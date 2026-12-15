@@ -2,7 +2,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Broker, BrokerError } from '@sotto/broker';
 
-const { model, exchanges } = JSON.parse(readFileSync(new URL('./protocol.json', import.meta.url), 'utf8'));
+const fixture = new URL('./protocol.json', import.meta.url);
+let protocol;
+try {
+  protocol = JSON.parse(readFileSync(fixture, 'utf8'));
+} catch (cause) {
+  throw new Error('Cannot read the broker protocol fixture', { cause });
+}
+assert.ok(typeof protocol?.model === 'string' && protocol.model.length > 0, 'Missing fixture model');
+assert.ok(Array.isArray(protocol.exchanges) && protocol.exchanges.length > 0, 'Missing fixture exchanges');
+const { model, exchanges } = protocol;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 let replyController;
