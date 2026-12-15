@@ -126,12 +126,25 @@ async fn update(
     .fetch_one(&mut *tx)
     .await?;
     if let Some(deadline) = body.deadline_at {
-        let deadline = normalise_rfc3339_timestamp(
+        let normalised = normalise_rfc3339_timestamp(
             &mut tx,
             &deadline,
             "deadline_at must be an RFC 3339 timestamp",
         )
         .await?;
+        // Offsets and PostgreSQL precision rounding can cross the four-digit UTC year boundary.
+        let in_range: bool = sqlx::query_scalar(
+            "SELECT $1::timestamptz >= TIMESTAMPTZ '0001-01-01T00:00:00Z' \
+                    AND $1::timestamptz < TIMESTAMPTZ '10000-01-01T00:00:00Z'",
+        )
+        .bind(&deadline)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !in_range {
+            return Err(Error::BadRequest(
+                "deadline_at must have a four-digit UTC year".into(),
+            ));
+        }
         sqlx::query(
             "INSERT INTO assisted_grant_deadlines \
              (grant_generation, env_id, user_id, deadline_at, deadline_revision) \
@@ -142,7 +155,7 @@ async fn update(
         .bind(body.grant_generation)
         .bind(&env_id)
         .bind(&user_id)
-        .bind(deadline)
+        .bind(normalised)
         .bind(revision)
         .execute(&mut *tx)
         .await?;
