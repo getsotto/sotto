@@ -330,11 +330,15 @@ paths:
               schema:
                 type: object
                 additionalProperties: false
-                required: [status, grant_generation]
+                required: [status, grant_generation, deadline_at]
                 properties:
                   grant_generation:
                     type: [integer, 'null']
                     description: Generation the status refers to. Match it against the tracked grant before treating removal as confirmed.
+                  deadline_at:
+                    type: [string, 'null']
+                    format: date-time
+                    description: Recorded UTC deadline for a scheduled, overdue or confirmed removed grant.
                   status:
                     type: string
                     enum: [permanent, scheduled, overdue, removed, unavailable]

@@ -268,6 +268,7 @@ async fn grant_status(
 struct GrantDeadlineStatus {
     status: String,
     grant_generation: Option<i64>,
+    deadline_at: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -288,14 +289,17 @@ async fn deadline_status_fact(
            WHEN g.grant_generation IS NOT NULL THEN 'permanent'
            WHEN last.removal_confirmed_at IS NOT NULL THEN 'removed'
            ELSE 'unavailable'
-         END AS status, COALESCE(g.grant_generation, last.grant_generation) AS grant_generation
+         END AS status, COALESCE(g.grant_generation, last.grant_generation) AS grant_generation,
+         to_char((CASE WHEN g.grant_generation IS NOT NULL THEN active.deadline_at
+                       WHEN last.removal_confirmed_at IS NOT NULL THEN last.deadline_at
+                  END) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS deadline_at
          FROM (VALUES (1)) AS subject(dummy)
          LEFT JOIN environment_grants g ON g.env_id = $1 AND g.user_id = $2
            AND ($3::bigint IS NULL OR g.grant_generation = $3)
          LEFT JOIN assisted_grant_deadlines active ON (active.grant_generation, active.env_id, active.user_id) = (g.grant_generation, g.env_id, g.user_id)
            AND active.removal_confirmed_at IS NULL
          LEFT JOIN LATERAL (
-           SELECT grant_generation, removal_confirmed_at FROM assisted_grant_deadlines
+           SELECT grant_generation, removal_confirmed_at, deadline_at FROM assisted_grant_deadlines
            WHERE env_id = $1 AND user_id = $2 AND ($3::bigint IS NULL OR grant_generation = $3)
            ORDER BY grant_generation DESC LIMIT 1
          ) last ON true",

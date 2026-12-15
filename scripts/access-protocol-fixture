@@ -1035,7 +1035,7 @@ def check_workflow_metadata(client, db, org, other_org, owner, owner_id, member_
         get(f"{target}/members/{member_id}/readiness", 404, error="not_found")
         get(f"{target}/members/{member_id}/grant-status", 404, error="not_found")
 
-    assert get(deadline_path) == {"status": "unavailable", "grant_generation": None}
+    assert get(deadline_path) == {"status": "unavailable", "grant_generation": None, "deadline_at": None}
     pending = {"member": True, "environment_belongs": True, "grant_present": False, "reviewer_available": True}
     # The other admin has no grant and can still review. The owner cannot review their own request.
     assert get(owner_readiness) == pending
@@ -1053,15 +1053,26 @@ def check_workflow_metadata(client, db, org, other_org, owner, owner_id, member_
     assert get(member_readiness) == {**pending, "grant_present": True}
     permanent = get(deadline_path)
     assert permanent["status"] == "permanent" and permanent["grant_generation"] > 0
+    assert permanent["deadline_at"] is None
     generation = permanent["grant_generation"]
     receipt_path = f"{deadline_path}?grant_generation={generation}"
     db("""
-        INSERT INTO assisted_grant_deadlines
-            (grant_generation, env_id, user_id, deadline_at, removal_confirmed_at)
-        VALUES (:'generation', :'env', :'member', now() - interval '1 day', now());
+        INSERT INTO assisted_grant_deadlines (grant_generation, env_id, user_id, deadline_at)
+        VALUES (:'generation', :'env', :'member', '2099-01-01T10:00:00+02:00');
     """, generation=str(generation), env=environment, member=member_id)
-    db("DELETE FROM environment_grants WHERE env_id = :'env' AND user_id = :'member';",
-       env=environment, member=member_id)
+    assert get(receipt_path) == {"status": "scheduled", "grant_generation": generation,
+                                 "deadline_at": "2099-01-01T08:00:00.000000Z"}
+    db("""
+        UPDATE assisted_grant_deadlines SET deadline_at = '2000-01-01T10:00:00+02:00'
+        WHERE grant_generation = :'generation';
+    """, generation=str(generation))
+    assert get(receipt_path) == {"status": "overdue", "grant_generation": generation,
+                                 "deadline_at": "2000-01-01T08:00:00.000000Z"}
+    db("""
+        DELETE FROM environment_grants WHERE env_id = :'env' AND user_id = :'member';
+        UPDATE assisted_grant_deadlines SET removal_confirmed_at = now()
+        WHERE grant_generation = :'generation';
+    """, env=environment, member=member_id, generation=str(generation))
     assert get(grant_path) == {"member": True, "grant_present": False}
 
     # A backend query failure must never be reported as confirmed absence.
@@ -1075,10 +1086,11 @@ def check_workflow_metadata(client, db, org, other_org, owner, owner_id, member_
                    {**owner, "Content-Type": "application/json"}, grant)
     replacement = get(deadline_path)
     assert replacement["status"] == "permanent" and replacement["grant_generation"] != generation
-    assert get(receipt_path) == {"status": "removed", "grant_generation": generation}
+    assert get(receipt_path) == {"status": "removed", "grant_generation": generation,
+                                 "deadline_at": "2000-01-01T08:00:00.000000Z"}
     get(receipt_path, 401, other_credential, "unauthorized")
     assert get(f"{owner_readiness.rsplit('/', 1)[0]}/grant-deadline-status?grant_generation={generation}") == {
-        "status": "unavailable", "grant_generation": None,
+        "status": "unavailable", "grant_generation": None, "deadline_at": None,
     }
     # A stale grant row still cannot establish access after membership is gone.
     db("DELETE FROM organization_memberships WHERE org_id = :'org' AND user_id = :'member';",
