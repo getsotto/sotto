@@ -132,6 +132,29 @@ fn serve(project: &Path, data: &Path, id: &str, model: &str) -> Value {
 }
 
 #[test]
+fn usage_is_checkout_scoped_and_omits_grant_metadata() {
+    let (temp, project, data) = project_fixture();
+    let grant = create_grant(&project, &data);
+    let usage = |root: &Path| json_output(broker(root, &data, &["broker", "usage"]));
+    let report = usage(&project);
+    assert_eq!(report["version"], 1);
+    assert_eq!(report["totals"]["grants"], 1);
+    assert_eq!(report["totals"]["remaining_requests"], 2);
+    assert_eq!(report["providers"][0]["provider"], "openai");
+    assert_eq!(report["providers"][0]["remaining_output_tokens"], 100);
+    let text = report.to_string();
+    for field in ["id", "credential", "environment"] {
+        assert!(!text.contains(grant[field].as_str().unwrap()));
+    }
+    assert!(!text.contains("gpt-4.1-mini"));
+
+    let other = temp.path().join("other");
+    fs::create_dir(&other).unwrap();
+    write_project_config(&other);
+    assert_eq!(usage(&other)["providers"], json!([]));
+}
+
+#[test]
 fn grants_are_project_scoped_persist_revocation_and_serve_without_unlocking() {
     let (temp, project, data) = project_fixture();
     let created = create_grant(&project, &data);
