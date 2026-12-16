@@ -28,7 +28,7 @@ The caller closes the streams. Run blocking calls outside the event loop in asyn
 ### LangChain Core
 
 Install the wheel with its optional `[langchain]` extra, for example
-`python -m pip install "./sotto_broker-0.1.0-py3-none-any.whl[langchain]"`.
+`python -m pip install "./sotto_broker-0.2.0-py3-none-any.whl[langchain]"`.
 The adapter accepts plain text. Convert a template’s prompt value explicitly.
 
 ```python
@@ -71,6 +71,37 @@ async function evaluate(replies: ReadableStream<Uint8Array>, requests: WritableS
 Closing an idle client releases the stream locks. A transport or protocol failure can
 cancel the reader and abort the writer.
 
+### Vercel AI SDK
+
+Install the broker tarball with `ai@6` and `@ai-sdk/provider@3.0.19`.
+For strict TypeScript builds add `@types/json-schema` as a development
+dependency. The optional adapter accepts a single user text prompt.
+
+```ts
+import { generateText } from 'ai';
+import { Broker } from '@sotto/broker';
+import { brokerModel } from '@sotto/broker/ai-sdk';
+
+async function evaluate(replies: ReadableStream<Uint8Array>, requests: WritableStream<Uint8Array>) {
+  const broker = new Broker(replies, requests, 'gpt-4.1-mini');
+  try {
+    const model = brokerModel(broker, { maxOutputTokens: 128 });
+    const result = await generateText({
+      model, prompt: 'Name the capital of Portugal.', maxRetries: 0,
+    });
+    return result.text;
+  } finally {
+    broker.close();
+  }
+}
+```
+
+A call may lower the configured output limit. The adapter rejects higher
+limits, system messages, conversation history, tools, structured output,
+streaming and sampling settings. The broker supplies text only, so token
+usage is unknown and the finish reason is `other`. Keep retries disabled
+and avoid tracing sensitive prompts or responses.
+
 ## Handling failures
 
 Use one client per pair of pipes and wait for each result before submitting the next
@@ -108,14 +139,14 @@ fields in `typescript/package-lock.json` together. Use a major bump for
 incompatible public API changes, a minor bump for compatible features and a
 patch bump for compatible fixes.
 
-Push a matching tag such as `sdk-v0.1.0`. After the compatibility matrix passes,
-download and extract the `broker-sdk-v0.1.0` artefact from the Broker SDKs
+Push a matching tag such as `sdk-v0.2.0`. After the compatibility matrix passes,
+download and extract the `broker-sdk-v0.2.0` artefact from the Broker SDKs
 workflow run. GitHub Actions retains it for up to 90 days, subject to repository
 retention settings. Distribution uses Actions artefacts exclusively.
 
 ```sh
-python3 -m pip install ./sotto_broker-0.1.0-py3-none-any.whl
-npm install ./sotto-broker-0.1.0.tgz
+python3 -m pip install ./sotto_broker-0.2.0-py3-none-any.whl
+npm install ./sotto-broker-0.2.0.tgz
 ```
 
 ## Optional staging qualification
