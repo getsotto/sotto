@@ -292,7 +292,7 @@ paths:
       operationId: checkAccessReviewerThreshold
       description: >
         Read-only Cloud pilot check. A successful response signals support. The requester never
-        counts. Current role and review coverage are evaluated in one organisation snapshot.
+        counts. Current role and review coverage are evaluated in one organisation snapshot at a shared evaluation time.
         Supply exactly the recorded voter IDs to recheck a decision at finalisation.
       security:
         - accessCredential: []
@@ -302,6 +302,7 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required: [threshold]
               properties:
                 threshold: { type: integer, minimum: 1, maximum: 10 }

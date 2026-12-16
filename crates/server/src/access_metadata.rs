@@ -205,7 +205,7 @@ async fn eligibility(
         .await?
         .ok_or_else(|| Error::NotFound("organisation member not found".into()))?;
     let view =
-        person_eligibility::load_view_for_policy_in_snapshot(&app, &mut tx, &user_id).await?;
+        person_eligibility::load_view_for_policy_in_snapshot(&app, &mut tx, &user_id, None).await?;
     tx.commit().await?;
     if view.state == EligibilityState::Unavailable {
         return Err(Error::NotConfigured(
@@ -334,11 +334,26 @@ async fn reviewer_threshold_in_snapshot(
     let mut eligible = 0;
     let mut possible = candidates.len();
     let mut status = ReviewerThresholdStatus::assess(request.threshold, eligible, possible);
+    if status != ReviewerThresholdStatus::TemporarilyUnknown {
+        return Ok(status);
+    }
+
+    let snapshot_time =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM transaction_timestamp()))::bigint")
+            .fetch_one(&mut **tx)
+            .await?;
+
     for candidate in candidates.iter().take(MAX_REVIEWER_EVALUATIONS) {
         if status != ReviewerThresholdStatus::TemporarilyUnknown {
             break;
         }
-        let view = person_eligibility::load_view_for_policy_in_snapshot(app, tx, candidate).await?;
+        let view = person_eligibility::load_view_for_policy_in_snapshot(
+            app,
+            tx,
+            candidate,
+            Some(snapshot_time),
+        )
+        .await?;
         if view.state != EligibilityState::Unavailable {
             possible -= 1;
             if cloud_action_policy::decide(ActionClass::AccessReview, view.state)
