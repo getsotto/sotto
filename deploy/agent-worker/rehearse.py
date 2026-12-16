@@ -19,8 +19,13 @@ local = runpy.run_path(str(HERE.parents[1] / "scripts/agent-rehearsal.py"))
 def serve_once(listener, config):
     # Inetd mode lets the test own the listening socket and accept exactly one peer.
     with listener.accept()[0] as peer:
-        subprocess.run(["/usr/sbin/sshd", "-i", "-e", "-f", config],
-                       stdin=peer, stdout=peer, check=True, timeout=45)
+        daemon = subprocess.run(
+            ["/usr/sbin/sshd", "-i", "-e", "-f", config], stdin=peer, stdout=peer, timeout=45,
+        )
+        # In inetd mode sshd can exit 255 after a clean client disconnect.
+        # check_mcp independently requires every reply and a zero client exit.
+        if daemon.returncode not in (0, 255):
+            daemon.check_returncode()
 
 
 def rehearse(cli, root):
