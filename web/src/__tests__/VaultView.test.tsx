@@ -22,6 +22,7 @@ vi.mock("../api", () => ({
   fetchMachineTokens: vi.fn(),
   fetchMembers: vi.fn(),
   fetchMyGrant: vi.fn(),
+  fetchAgentPolicy: async () => ({ delegationsEnabled: true, revision: 0 }),
   fetchOrgs: vi.fn(),
   fetchProjects: vi.fn(),
   fetchSecrets: vi.fn(),
