@@ -537,6 +537,8 @@ fn create_worker_sessions(project: &std::path::Path, data: &std::path::Path) -> 
             &parent_id,
             "--name",
             "visible-worker",
+            "--max-runs",
+            "1",
             "--tasks",
             "visible",
             "--env",
