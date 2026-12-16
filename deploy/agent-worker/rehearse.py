@@ -40,7 +40,7 @@ def rehearse(cli, root):
 
     parent = session("create", "--name", "team")
     assignment = root / "assignment"
-    assignment.write_text(session("delegate", parent, "--name", "worker") + "\n")
+    assignment.write_text(session("delegate", parent, "--name", "worker", "--max-runs", "1") + "\n")
     identity, host = root / "identity", root / "host"
     for key in (identity, host):
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
