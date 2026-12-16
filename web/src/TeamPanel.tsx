@@ -609,12 +609,21 @@ export function TeamPanel({
               {auditError !== null && (
                 <p role="alert">Could not load audit log: {auditError}</p>
               )}
-              {(auditError !== null || auditLoading) && (
+              {(auditError !== null || (auditLoading && audit === null)) && (
                 <button
                   disabled={auditLoading}
                   onClick={() => void loadAudit(openOrg.org.id, orgLoadGeneration.current)}
                 >
                   Retry audit log
+                </button>
+              )}
+              {audit !== null && auditError === null && (
+                // After a successful read, fetch only this organisation's newest events again.
+                <button
+                  disabled={auditLoading}
+                  onClick={() => void loadAudit(openOrg.org.id, orgLoadGeneration.current)}
+                >
+                  Refresh audit log
                 </button>
               )}
               {audit !== null && (audit.length === 0 ? (
