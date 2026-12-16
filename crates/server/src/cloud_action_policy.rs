@@ -36,6 +36,7 @@ pub enum ActionClass {
     SecurityControl,
     AccessSubmit,
     AccessReview,
+    AccessCatalogueManage,
     AccessHistoryRead,
     AccessWithdrawOwn,
 }
@@ -344,15 +345,19 @@ mod tests {
             ActionClass::AccessReview,
             ActionClass::AccessHistoryRead,
             ActionClass::AccessWithdrawOwn,
+            ActionClass::AccessCatalogueManage,
         ];
         for (state, expected) in [
-            (EligibilityState::Paid, [true; 4]),
-            (EligibilityState::RenewalRecovery, [true; 4]),
-            (EligibilityState::ExportOnly, [false, false, true, true]),
-            (EligibilityState::Free, [false; 4]),
-            (EligibilityState::PendingInitialPayment, [false; 4]),
-            (EligibilityState::Expired, [false; 4]),
-            (EligibilityState::Unavailable, [false; 4]),
+            (EligibilityState::Paid, [true; 5]),
+            (EligibilityState::RenewalRecovery, [true; 5]),
+            (
+                EligibilityState::ExportOnly,
+                [false, false, true, true, false],
+            ),
+            (EligibilityState::Free, [false; 5]),
+            (EligibilityState::PendingInitialPayment, [false; 5]),
+            (EligibilityState::Expired, [false; 5]),
+            (EligibilityState::Unavailable, [false; 5]),
         ] {
             assert_eq!(
                 actions.map(|action| decide(action, state) == ShadowDecision::Allowed),

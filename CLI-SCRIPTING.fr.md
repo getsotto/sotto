@@ -66,3 +66,46 @@ sotto run -- sh -c 'exit 42'
 ```
 
 Si le lancement réussit, 42 est le code de sortie du programme. Il ne correspond à aucune catégorie d’erreur de Sotto. Un programme peut aussi renvoyer un code entre 1 et 7 pour ses propres raisons. Le nombre seul ne permet pas de savoir si Sotto a échoué avant le lancement ou si le programme a renvoyé ce code. Tenez-en compte lorsque vous traitez les erreurs dans vos scripts de compilation et vos tâches de CI.
+
+## Scriptifier les tâches du projet
+
+Utilisez `sotto task ls --json` pour découvrir les déclarations de tâches. La commande renvoie un tableau trié par nom de tâche. Chaque élément contient `name`, `description` et `environments`. La découverte fonctionne sans ouvrir le coffre-fort ni le magasin des approbations.
+
+Exécutez `sotto task check <task> --env <environment> --json` pour vérifier la déclaration, l’exécutable et l’approbation locale actuelle avant toute tentative d’exécution. La commande n’ouvre pas le coffre-fort et ne consomme aucune approbation. Seul le mode `session` nécessite de lire l’identifiant de session en cours. Un résultat `ready` signifie que les vérifications d’approbation ont réussi. L’exécution les vérifie à nouveau et peut tout de même échouer si le coffre-fort est verrouillé ou si le projet a changé.
+
+Exécutez `sotto task run <task> --env <environment> --json` pour obtenir le résultat de l’exécution. Les deux commandes émettent un objet contenant `task`, `environment`, `status`, `reason` et `exit_code`. Vérifiez également le statut du processus. Des erreurs d’analyse des arguments peuvent survenir avant qu’un résultat JSON soit disponible. Le code de sortie du processus enfant apparaît dans `exit_code`, s’il est disponible. La sortie du processus enfant est ignorée.
+
+Utilisez `reason` pour les décisions automatisées. Pour `approval_required`, vérifiez le mode d’approbation de la tâche. Une tâche en mode `always-ask` exige d’exécuter `sotto task run <task> --env <environment>` dans un terminal local interactif, sans `--json`. `sotto task approve` refuse les tâches en mode `always-ask`. Les autres modes exigent une approbation locale en cours de validité. `environment_not_allowed` signifie que la déclaration de la tâche n’autorise pas cet environnement, et `locked` signifie que la personne chargée du développement doit déverrouiller le coffre-fort séparément.
+
+Pour une requête limitée par `sotto mcp --session <id>`, utilisez le même ID pour le relais vers un terminal interactif. Exécutez `sotto task run <task> --env <environment> --session <id>` dans un terminal local interactif, sans `--json`. N’omettez jamais l’ID. Si le résultat est `approval_unavailable`, vérifiez l’approbation de la tâche et la session avant de réessayer avec le même ID.
+
+Avec MCP, transmettez le booléen facultatif `include_reason: true` à `run_task` pour recevoir un champ `reason` dans un résultat dont le statut est `error`. Les appels existants peuvent omettre cet argument et continuer à recevoir le format de résultat actuel. Les résultats d’exécution tels que `failed` et `timed_out` ont déjà des valeurs de statut distinctes.
+
+## Read Sotto Access workflow records
+
+Specify the Sotto organisation ID on every Access command. The CLI discovers the registered Access origin from your configured Sotto issuer. Use `--server https://sotto.example.org` after `sotto access` to select a different issuer. Each invocation opens browser consent for a short-lived read-only token. The token stays in memory for that invocation. These commands do not require a local vault.
+
+```sh
+sotto access --org team-a environments
+sotto access --org team-a my-requests --json
+sotto access --org team-b my-requests --completed
+sotto access --org team-b reviews --awaiting-grant
+sotto access --org team-a show 8b0af01f-a026-46cf-a6c1-38353bd93fb0
+```
+
+With `--json`, lists return `items` and `nextCursor`. Environment fields are `id` and `label`. My requests includes `id`, `label`, `environment`, `state` and `submittedAt`. Reviews includes `id`, `label`, `requester`, `submittedAt` and nullable `approvedAt` in each item, plus the page-level `reviewAllowed` flag. `show` returns `id`, `organisation`, `environment`, `label`, `state` and `link`. Reasons and decline notes are excluded from CLI output. Copy a non-null cursor into the same list command with `--cursor`, even when `items` is empty.
+
+Exit status 0 denotes success, including an empty page. Invalid input such as a non-HTTPS issuer origin uses 1. Command syntax errors use 2, and a missing or inaccessible request uses 3. Transport failure, expired authorisation, permission denial or an unsupported deployment use 5. Rate limiting uses 7. Diagnostics go to stderr. If the browser does not open, open the local consent file listed on stderr while the CLI is waiting. If discovery is unavailable, open Sotto in your browser and launch Access from the organisation page where configured. If the API version is unavailable, the CLI prints the registered Access catalogue link.
+
+## Take Sotto Access workflow actions interactively
+
+Use the exact environment ID from `sotto access --org team-a environments` to submit a request. Use the request ID from `my-requests` or `reviews` to withdraw, approve or decline. Action commands require a terminal and a deployment that enables workflow actions. The CLI reads the current record with read consent and asks you to confirm the organisation, environment, request and action. Confirming opens separate browser consent for write access. Enter any reason or decline note at the terminal prompt.
+
+```bash
+sotto access --org team-a request <environment-id>
+sotto access --org team-a withdraw <request-id>
+sotto access --org team-a approve <request-id>
+sotto access --org team-a decline <request-id>
+```
+
+Approval records the decision. An environment key holder grants access separately in Sotto. If Access reports that the request changed, refresh it before deciding again. If a response is lost, the CLI retries with the same operation identifier and payload. If the result remains uncertain or the CLI is interrupted, check the request history or My requests in Access before trying again.
