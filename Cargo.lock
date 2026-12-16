@@ -3624,7 +3624,7 @@ dependencies = [
 
 [[package]]
 name = "sotto-cli"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "arboard",
  "axum",
@@ -3658,7 +3658,7 @@ dependencies = [
 
 [[package]]
 name = "sotto-core"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "chacha20poly1305",
  "dryoc",
@@ -3669,7 +3669,7 @@ dependencies = [
 
 [[package]]
 name = "sotto-server"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -3694,7 +3694,7 @@ dependencies = [
 
 [[package]]
 name = "sotto-wasm"
-version = "0.13.1"
+version = "0.14.0"
 dependencies = [
  "getrandom 0.4.3",
  "sotto-core",
