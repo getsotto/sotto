@@ -1394,6 +1394,8 @@ def check_cloud_eligibility(client, container, restart_cloud):
     threshold(None, 1, path=threshold_path.replace(environment, str(uuid.uuid4())), status=404)
     threshold(None, 0, status=400)
     threshold(None, 1, [admin_id] * 51, status=400)
+    client.request(threshold_path, 400, "POST", {**credential, "Content-Type": "application/json"},
+                   json.dumps({"threshold": 1, "candidateIds": []}))
     bounded_candidates = [f"00000000-threshold-fixture-{n:02}" for n in range(50)]
     db("""
         INSERT INTO users (id, oauth_provider, oauth_subject)

@@ -230,6 +230,7 @@ async fn eligibility(
 const MAX_REVIEWER_EVALUATIONS: usize = 50;
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ReviewerThresholdRequest {
     threshold: usize,
     #[serde(default, deserialize_with = "candidate_ids_if_present")]
@@ -521,6 +522,10 @@ mod tests {
         }
         assert!(serde_json::from_value::<ReviewerThresholdRequest>(
             serde_json::json!({"threshold": 1, "candidate_ids": null})
+        )
+        .is_err());
+        assert!(serde_json::from_value::<ReviewerThresholdRequest>(
+            serde_json::json!({"threshold": 1, "candidateIds": []})
         )
         .is_err());
     }
