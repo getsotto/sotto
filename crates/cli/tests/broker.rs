@@ -148,6 +148,18 @@ fn usage_is_checkout_scoped_and_omits_grant_metadata() {
     }
     assert!(!text.contains("gpt-4.1-mini"));
 
+    let id = grant["id"].as_str().unwrap();
+    let reduced = broker(
+        &project,
+        &data,
+        &["broker", "tighten", id, "--total-output-tokens", "40"],
+    );
+    assert!(reduced.status.success());
+    let updated = usage(&project);
+    assert_eq!(updated["totals"]["remaining_output_tokens"], 40);
+    assert_eq!(updated["providers"][0]["remaining_output_tokens"], 40);
+    assert_eq!(updated["totals"]["remaining_requests"], 2);
+
     let other = temp.path().join("other");
     fs::create_dir(&other).unwrap();
     write_project_config(&other);
