@@ -37,6 +37,14 @@ pub enum BrokerCommand {
         #[arg(long)]
         moved: bool,
     },
+    /// Lower a root grant’s lifetime limits without resetting its reservations.
+    Tighten {
+        id: String,
+        #[arg(long, required_unless_present = "total_output_tokens")]
+        max_requests: Option<u32>,
+        #[arg(long)]
+        total_output_tokens: Option<u32>,
+    },
     /// Run one GitHub Actions grant on loopback behind a trusted HTTPS proxy.
     Runner {
         #[arg(long)]
@@ -96,6 +104,11 @@ pub fn run(command: &BrokerCommand, env: Option<&str>) -> Result<()> {
         BrokerCommand::Revoke { id, moved } => {
             store.broker_revoke(project, (!moved).then_some(key.as_str()), id)?
         }
+        BrokerCommand::Tighten {
+            id,
+            max_requests,
+            total_output_tokens,
+        } => store.broker_tighten(project, &key, id, *max_requests, *total_output_tokens)?,
         BrokerCommand::Serve { grant } | BrokerCommand::Runner { grant, .. } => broker::serve(
             &store,
             &data_dir,
