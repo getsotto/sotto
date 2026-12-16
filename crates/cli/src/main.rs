@@ -38,6 +38,7 @@ mod access_workflow;
 mod agent_session_cli;
 mod agent_setup;
 mod broker_cli;
+mod mcp_worker_file;
 mod workload_cli;
 
 /// How long an unlocked session lasts before the master password is needed again.
@@ -239,6 +240,9 @@ changes."#)]
         /// Pin every tool request to this local execution session.
         #[arg(long)]
         session: Option<String>,
+        /// Pin the server to the worker session named in this absolute file path.
+        #[arg(long, conflicts_with = "session")]
+        worker_file: Option<PathBuf>,
     },
     /// Show identity, session, and project status.
     Status {
@@ -903,8 +907,12 @@ fn run() -> Result<()> {
         std::process::exit(2);
     }
 
-    if let Some(Command::Mcp { session }) = &cli.command {
-        return run_mcp_server(session.as_deref());
+    if let Some(Command::Mcp {
+        session,
+        worker_file,
+    }) = &cli.command
+    {
+        return run_mcp_server(session.as_deref(), worker_file.as_deref());
     }
 
     if let Some(Command::Check(args)) = &cli.command {
@@ -1526,18 +1534,26 @@ fn print_task_result(
     Ok(())
 }
 
-fn run_mcp_server(session: Option<&str>) -> Result<()> {
+fn run_mcp_server(session: Option<&str>, worker_file: Option<&Path>) -> Result<()> {
     let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
     let (config, discovered_root) = Config::discover(&cwd)?;
     let project_root = std::fs::canonicalize(&discovered_root)
         .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
+    let worker_id = worker_file
+        .map(|path| mcp_worker_file::read_id(path, &project_root))
+        .transpose()?;
     // Fail startup before creating local Sotto state if the project's task declaration is
     // missing or invalid. The server reloads it for listing and the runner revalidates on launch.
     sotto_cli::agent_tasks::TaskManifest::load_from(&project_root)?;
     let mut approvals = open_task_approval_store(&project_root)?;
-    if let Some(id) = session {
+    if let Some(id) = worker_id.as_deref().or(session) {
         let root_key = sotto_cli::agent_approvals::project_root_key(&project_root);
-        approvals.active_session(&config.project_id, &root_key, id)?;
+        let active = approvals.active_session(&config.project_id, &root_key, id)?;
+        if worker_id.is_some() && active.parent_id.is_none() {
+            return Err(Error::Input(
+                "Worker file must identify a delegated session".into(),
+            ));
+        }
         approvals = approvals.with_agent_session(id.to_owned());
     }
 
