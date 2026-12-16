@@ -16,7 +16,9 @@ export function brokerModel(
     specificationVersion: 'v3',
     provider: 'sotto.broker',
     modelId: broker.modelId,
-    supportedUrls: {},
+    // Ask AI SDK to pass URLs through unchanged. Otherwise it downloads
+    // attachments before doGenerate can reject non-text content.
+    supportedUrls: { '*/*': [/.*/] },
     async doGenerate(options) {
       const { prompt, maxOutputTokens: requestedLimit = maxOutputTokens,
         headers, responseFormat, ...unsupported } = options;
