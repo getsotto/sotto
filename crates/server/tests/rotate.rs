@@ -55,6 +55,7 @@ fn app(pool: PgPool) -> Router {
         organisation_deletion_metrics_token: None,
         cloud_operations_metrics_token: None,
         cloud_coverage_repair_token: None,
+        internal_coverage_operator_token: None,
         provider_refresh_ingest_enabled: false,
         provider_refresh_worker_enabled: false,
         provider_refresh_reconciliation_enabled: false,
@@ -575,4 +576,260 @@ async fn rotate_rejects_duplicate_grantees() {
         .0,
         StatusCode::BAD_REQUEST
     );
+}
+
+#[tokio::test]
+async fn assisted_removal_checks_deadline_and_generation_through_cancel_and_rotation() {
+    use serde_json::{json, Value};
+
+    let Some(pool) = pool_or_skip().await else {
+        eprintln!("skipping: DATABASE_URL not set");
+        return;
+    };
+    let (org, project, env) = ("deadline-o", "deadline-p", "deadline-e");
+    let (owner_id, member_id, admin_id) = ("deadline-owner", "deadline-member", "deadline-admin");
+    reset_orgs(&pool, &[org]).await;
+    let owner = fresh_session(&pool, owner_id, owner_id).await;
+    let member = fresh_session(&pool, member_id, member_id).await;
+    let admin = fresh_session(&pool, admin_id, admin_id).await;
+    let revision = seed(&pool, &owner, org, project, env, member_id, &[]).await;
+    let root = format!("/environments/{env}");
+    let list = format!("{root}/grant-deadlines");
+    let update = format!("{list}/{member_id}");
+    let rotate = format!("{root}/rotate");
+    let end = "2000-01-01T00:00:00Z";
+    let future = "2099-01-01T00:00:00Z";
+
+    let (status, body) = get(&pool, &owner, &list).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let initial: Value = serde_json::from_str(&body).unwrap();
+    let items = initial["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    let initial_member = &items[0];
+    assert_eq!(initial_member["user_id"], member_id);
+    assert_eq!(initial_member["status"], "permanent");
+    assert_eq!(initial_member["deadline_at"], Value::Null);
+    assert_eq!(initial_member["deadline_revision"], Value::Null);
+    let generation = initial_member["grant_generation"].as_i64().unwrap();
+    let owner_generation = &items[1]["grant_generation"];
+
+    let put = |token, generation, revision, deadline| {
+        request(
+            &pool,
+            "PUT",
+            &update,
+            token,
+            Some(
+                json!({
+                    "grant_generation": generation,
+                    "deadline_revision": revision,
+                    "deadline_at": deadline
+                })
+                .to_string(),
+            ),
+        )
+    };
+    assert_eq!(
+        post(
+            &pool,
+            &owner,
+            &format!("/orgs/{org}/members"),
+            member_body(admin_id, "admin")
+        )
+        .await
+        .0,
+        StatusCode::CREATED
+    );
+    for token in [&member, &admin] {
+        assert_eq!(get(&pool, token, &list).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(
+            put(token, generation, None, Some(end)).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    assert_eq!(
+        put(&owner, generation, None, Some("9999-12-31T23:59:59-01:00"))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        put(&owner, generation, None, Some("0001-01-01T00:00:00+01:00"))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    let (status, body) = put(&owner, generation, None, Some(future)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let scheduled: Value = serde_json::from_str(&body).unwrap();
+    let revision_before_race = scheduled["deadline_revision"].as_i64().unwrap();
+    let (a, b) = tokio::join!(
+        put(&owner, generation, Some(revision_before_race), Some(future)),
+        put(&owner, generation, Some(revision_before_race), Some(future)),
+    );
+    let success = match (a.0, b.0) {
+        (StatusCode::OK, StatusCode::PRECONDITION_FAILED) => a.1,
+        (StatusCode::PRECONDITION_FAILED, StatusCode::OK) => b.1,
+        _ => panic!("expected exactly one concurrent renewal to succeed: {a:?}, {b:?}"),
+    };
+    let scheduled: Value = serde_json::from_str(&success).unwrap();
+    assert_eq!(scheduled["status"], "scheduled");
+    let first = scheduled["deadline_revision"].as_i64().unwrap();
+
+    let retained = [
+        (owner_id, &b"new-owner"[..]),
+        (member_id, &b"new-member"[..]),
+    ];
+    let (status, body) = post(
+        &pool,
+        &owner,
+        &rotate,
+        rotate_body(revision, &retained, &[]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let revision = revision + 1;
+    let (_, body) = get(&pool, &owner, &list).await;
+    let items: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(items["items"][0], scheduled);
+    assert_eq!(&items["items"][1]["grant_generation"], owner_generation);
+
+    let drop_member = |deadline_revision| {
+        let mut body: Value =
+            serde_json::from_str(&rotate_body(revision, &retained[..1], &[])).unwrap();
+        body["deadline_revisions"] = json!([{
+            "user_id": member_id,
+            "grant_generation": generation,
+            "deadline_revision": deadline_revision,
+        }]);
+        body.to_string()
+    };
+    assert_eq!(
+        post(&pool, &owner, &rotate, drop_member(first)).await.0,
+        StatusCode::PRECONDITION_FAILED
+    );
+    let (status, body) = put(&owner, generation, Some(first), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let cancelled: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(cancelled["status"], "permanent");
+    assert_eq!(cancelled["deadline_at"], Value::Null);
+    let cancelled_revision = cancelled["deadline_revision"].as_i64().unwrap();
+    assert!(cancelled_revision > first);
+    assert_eq!(
+        put(&owner, generation, None, Some(end)).await.0,
+        StatusCode::PRECONDITION_FAILED
+    );
+    let (status, body) = put(&owner, generation, Some(cancelled_revision), Some(end)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let overdue: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(overdue["status"], "overdue");
+    let latest = overdue["deadline_revision"].as_i64().unwrap();
+    assert!(latest > cancelled_revision);
+    assert_eq!(
+        post(&pool, &owner, &rotate, drop_member(first)).await.0,
+        StatusCode::PRECONDITION_FAILED
+    );
+    let mut empty_confirmation: Value =
+        serde_json::from_str(&rotate_body(revision, &retained[..1], &[])).unwrap();
+    empty_confirmation["deadline_revisions"] = json!([]);
+    assert_eq!(
+        post(&pool, &owner, &rotate, empty_confirmation.to_string())
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+
+    // A grant added after preparation must survive the deadline rotation.
+    assert_eq!(
+        post(
+            &pool,
+            &owner,
+            &format!("{root}/grants"),
+            grant_body(admin_id, b"admin")
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        post(&pool, &owner, &rotate, drop_member(latest)).await.0,
+        StatusCode::PRECONDITION_FAILED
+    );
+    let mut body: Value = serde_json::from_str(&drop_member(latest)).unwrap();
+    body["grants"].as_array_mut().unwrap().push(json!({
+        "user_id": admin_id,
+        "enc_vault_key": b64(b"new-admin")
+    }));
+    let (status, body) = post(&pool, &owner, &rotate, body.to_string()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let confirmed: bool = sqlx::query_scalar(
+        "SELECT removal_confirmed_at IS NOT NULL FROM assisted_grant_deadlines WHERE grant_generation = $1",
+    )
+    .bind(generation)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(confirmed);
+
+    assert_eq!(
+        post(
+            &pool,
+            &owner,
+            &format!("{root}/grants"),
+            grant_body(member_id, b"reissued")
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let (_, body) = get(&pool, &owner, &list).await;
+    let items: Value = serde_json::from_str(&body).unwrap();
+    let member_grant = &items["items"][1];
+    assert_eq!(member_grant["user_id"], member_id);
+    assert_eq!(member_grant["status"], "permanent");
+    assert_eq!(member_grant["deadline_revision"], Value::Null);
+    assert_ne!(member_grant["grant_generation"], generation);
+    assert_eq!(
+        put(&owner, generation, Some(latest), Some(future)).await.0,
+        StatusCode::PRECONDITION_FAILED
+    );
+
+    let reissued = member_grant["grant_generation"].as_i64().unwrap();
+    assert_eq!(
+        put(&owner, reissued, None, Some(future)).await.0,
+        StatusCode::OK
+    );
+    let (_, body) = get(&pool, &owner, &format!("{root}/secrets")).await;
+    let snapshot: Value = serde_json::from_str(&body).unwrap();
+    // Existing CLI member removal rotates without an assisted deadline revision.
+    let (status, body) = post(
+        &pool,
+        &owner,
+        &rotate,
+        rotate_body(
+            snapshot["revision"].as_i64().unwrap(),
+            &[(owner_id, b"owner-final"), (admin_id, b"admin-final")],
+            &[],
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = request(
+        &pool,
+        "DELETE",
+        &format!("/orgs/{org}/members/{member_id}"),
+        &owner,
+        None,
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
+    let confirmed: bool = sqlx::query_scalar(
+        "SELECT removal_confirmed_at IS NOT NULL FROM assisted_grant_deadlines WHERE grant_generation = $1",
+    )
+    .bind(reissued)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(!confirmed);
 }

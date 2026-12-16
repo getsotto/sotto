@@ -26,6 +26,8 @@ use crate::config::{DeploymentMode, OAuthConfig};
 use crate::error::{Error, Result};
 use crate::state::AppState;
 
+mod workflow;
+
 const PREFIX: &str = "/integrations/access/oidc";
 const LIFETIME: u64 = 120;
 const ASSERTION_TYPE: &str = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
@@ -48,13 +50,31 @@ pub struct AccessIssuer {
     registration: Vec<u8>,
     setup_callback: Option<Url>,
     pilot_orgs: Option<HashSet<String>>,
+    workflow_delegation: bool,
+    workflow_action_delegation: bool,
+}
+
+fn enabled_flag(name: &str) -> Result<bool> {
+    match std::env::var(name).as_deref() {
+        Ok("1") => Ok(true),
+        Ok("0") | Err(std::env::VarError::NotPresent) => Ok(false),
+        _ => Err(Error::Config(format!("{name} must be 0 or 1"))),
+    }
 }
 
 impl AccessIssuer {
     pub fn from_env(mode: DeploymentMode, oauth: Option<&OAuthConfig>) -> Result<Option<Self>> {
+        let workflow_delegation = enabled_flag("SOTTO_ACCESS_WORKFLOW_DELEGATION")?;
+        let workflow_action_delegation = enabled_flag("SOTTO_ACCESS_WORKFLOW_ACTION_DELEGATION")?;
+        if workflow_action_delegation && !workflow_delegation {
+            return Err(Error::Config(
+                "SOTTO_ACCESS_WORKFLOW_ACTION_DELEGATION requires SOTTO_ACCESS_WORKFLOW_DELEGATION=1".into(),
+            ));
+        }
         let previous_path = std::env::var_os(PREVIOUS_KEY).filter(|path| !path.is_empty());
         let setup_url = std::env::var_os(SETUP_CALLBACK).filter(|value| !value.is_empty());
-        if previous_path.is_none()
+        if !workflow_delegation
+            && previous_path.is_none()
             && setup_url.is_none()
             && [CLIENT_ID, CALLBACK, DEPLOYMENT_KEY, ISSUER_KEY]
                 .iter()
@@ -141,6 +161,8 @@ impl AccessIssuer {
             registration,
             setup_callback,
             pilot_orgs,
+            workflow_delegation,
+            workflow_action_delegation,
         }))
     }
 
@@ -152,6 +174,7 @@ impl AccessIssuer {
         };
         Router::new()
             .merge(connections)
+            .merge(workflow::router(self.workflow_delegation))
             .nest(
                 PREFIX,
                 Router::new()
