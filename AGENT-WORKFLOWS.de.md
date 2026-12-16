@@ -4,6 +4,8 @@
 
 Try the [disposable reference project](examples/agent-onboarding/README.md) with synthetic data in a separate OS user or disposable VM before connecting a project with real credentials. Sotto shares OS keychain credentials across data directories within the same credential store. The reusable [Sotto agent skill](skills/sotto-agent-tasks/SKILL.md) guides task discovery and execution.
 
+Informationen zur Textauswertung in einer isolierten Sandbox findest du unter [Lokaler Modellbroker](MODEL-BROKER.md).
+
 ## Sicherheitsgrenzen
 
 Mit der Freigabe einer Aufgabe erlaubst du dem aktuellen Projektcode, mit den Secrets einer bestimmten Sotto-Umgebung im Klartext zu arbeiten. Die Aufgabe kann diese Secrets lesen, versenden, ausgeben, umwandeln oder auf andere Weise offenlegen. Sotto führt Aufgaben ohne Sandbox aus. Gib eine Aufgabe nur frei, wenn du der Arbeitskopie des Projekts, ihrem Code und ihren Abhängigkeiten vertraust.
@@ -30,6 +32,16 @@ timeout_seconds = 600
 
 Die Datei verwendet TOML und enthält `version = 1` sowie mindestens einen Eintrag vom Typ `[[task]]`. Jede Aufgabe hat einen eindeutigen Namen in Kleinbuchstaben, eine Beschreibung, eine festgelegte ausführbare Datei, eine geordnete Liste von Argumenten (`args`) und mindestens eine zulässige Umgebung (`environments`). Im optionalen Feld `working_directory` kannst du einen absoluten Pfad oder einen Pfad relativ zum Projektstamm angeben. Ohne diese Angabe ist der Projektstamm das Arbeitsverzeichnis. Für das optionale Feld `timeout_seconds` sind Werte zwischen 1 und 3600 zulässig. Lässt du es weg, darf die Aufgabe bis zu 600 Sekunden laufen. Die Validierung weist unbekannte Felder und ungültige Deklarationen zurück. Gib Befehle und Argumente so an, dass sie bei der Codeprüfung sichtbar sind. Trage keine Secrets in die Datei ein.
 
+Version 1 übergibt alle Secrets und erbt die Umgebung des Elternprozesses. Setze `version = 2` und füge jeder Aufgabe eine Tabelle `[task.permissions]` hinzu, um den Zugriff zu begrenzen. Verwende nur die tatsächlichen Namen der Secrets, nie ihre Werte. Die Namen sind im Checkout sichtbar. Mit `secrets = []` erhält die Aufgabe keine Secrets. Fehlende oder unbrauchbare Einträge verhindern die Ausführung. Der Tresor muss entsperrt sein.
+
+```toml
+[task.permissions]
+secrets = ["TEST_DATABASE_URL"]
+inherit_environment = false
+```
+
+Version 2 entfernt standardmässig geerbte Variablen. Prüfe, ob das Programm ohne deine Einstellungen für `PATH` und das Benutzerverzeichnis läuft. Setze `inherit_environment = true` nur, wenn du der Aufgabe weitere Umgebungsvariablen anvertrauen kannst. Sie können Zugangsdaten enthalten. Sotto entfernt in beiden Versionen seine eigenen Zugangsdaten aus der Umgebung. Prüfe und genehmige jede Änderung der Berechtigungen erneut.
+
 Prüfe die Deklaration, bevor du die Aufgabe freigibst.
 
 ```sh
@@ -47,16 +59,22 @@ Das JSON-Array ist nach Aufgabennamen sortiert. Jeder Eintrag enthält `name`, `
 
 ## Aufgaben über die CLI freigeben und ausführen
 
+Lege in Version 2 `approval` unter `[task.permissions]` fest. Der Standard `persistent` behält das Verhalten von Version 1 bei. Bei `once` bleibt die Freigabe nach Prüfungen und bei fehlgeschlagener Vorbereitung der Secrets erhalten. Ein Lauf verbraucht sie vor dem Start, auch wenn der Kindprozess nicht startet. Entsperre bei `session` den Tresor vor der Freigabe. Wenn du den Tresor sperrst oder die Sitzung abläuft, endet die Sitzung und ihre Freigaben werden ungültig. Ein weiterer Aufruf von `sotto unlock` während einer gültigen Sitzung ändert weder ihre Ablaufzeit noch ihre Freigaben. Führe bei einer Sitzung im alten Format vor der Freigabe zuerst `sotto lock` und dann `sotto unlock` aus. Abgelaufene Einträge können sichtbar bleiben.
+
+Mit `always-ask` führst du die Aufgabe in einem interaktiven Terminal mit `sotto task run` ohne `--json` aus. Prüfe den Befehl jedes Mal. Dieser Modus speichert keine Freigabe und blockiert MCP und nicht interaktive Aufrufe. Das folgende Beispiel gilt für die übrigen Modi.
+
+Wenn für eine mit `sotto mcp --session <id>` eingeschränkte MCP-Anfrage eine interaktive Freigabe nötig ist, verwende bei der Übergabe dieselbe ID. Führe `sotto task run <task> --env <environment> --session <id>` in einem interaktiven Terminal ohne `--json` aus. Lass die ID niemals weg. Lautet das Ergebnis `approval_unavailable`, prüfe vor einem erneuten Versuch mit derselben ID die Aufgabenfreigabe und die Sitzung.
+
 Du erteilst die Freigabe lokal in einem interaktiven Terminal. Sotto zeigt die Projektidentität, den ermittelten Pfad zur ausführbaren Datei, alle Argumente, das Arbeitsverzeichnis, die Umgebung und die maximale Laufzeit an. Prüfe diese Angaben und lies den Sicherheitshinweis, bevor du die Freigabe bestätigst.
 
 ```sh
+sotto unlock
 sotto task approve test --env dev
 ```
 
-Entsperre Sotto in einem separaten Terminal und rufe die Aufgabe anschließend über ihren Namen auf.
+Führe die Aufgabe in derselben Sitzung aus. Ist die Sitzung beendet, entsperre den Tresor erneut und erneuere vor dem Start die Sitzungsfreigabe.
 
 ```sh
-sotto unlock
 sotto task run test --env dev
 ```
 
@@ -139,7 +157,7 @@ To use the [skill](skills/sotto-agent-tasks/SKILL.md), copy its directory into `
 Sotto stellt zwei Werkzeuge bereit.
 
 - `list_tasks` liefert die Namen und Beschreibungen der deklarierten Aufgaben sowie die zulässigen Umgebungen. Das Werkzeug gibt weder den Freigabestatus noch Namen oder Werte von Secrets preis.
-- `run_task` erwartet eine deklarierte Aufgabe (`task`) und eine zulässige Umgebung (`environment`). Befehle, Argumente und Secret-Werte lassen sich nicht übergeben. Bei Erfolg enthält die Antwort die Felder `task`, `environment`, `status`, `exit_code` sowie eine von Sotto erstellte Zusammenfassung im Feld `summary`. Die Ausgabe des Kindprozesses wird verworfen. Wenn das Schema das optionale boolesche Feld `include_reason` enthält, setze es auf `true`, um bei `status: "error"` einen stabilen Code in `reason` zu erhalten. So unterscheidest du eine fehlende Freigabe (`approval_required`) von einer unzulässigen Umgebung (`environment_not_allowed`). Ohne diese Option bleiben die Antwortfelder unverändert.
+- `run_task` erwartet eine deklarierte Aufgabe (`task`) und eine zulässige Umgebung (`environment`). Befehle, Argumente und Secret-Werte lassen sich nicht übergeben. Bei Erfolg enthält die Antwort die Felder `task`, `environment`, `status`, `exit_code` sowie eine von Sotto erstellte Zusammenfassung im Feld `summary`. Die Ausgabe des Kindprozesses wird verworfen. Wenn das Schema das optionale boolesche Feld `include_reason` enthält, setze es auf `true`, um bei `status: "error"` einen stabilen Code in `reason` zu erhalten. `approval_required` bedeutet zum Beispiel, dass die Aufgabe eine lokale Freigabe oder interaktive Bestätigung erfordert. `environment_not_allowed` bedeutet, dass die Aufgabendeklaration diese Umgebung nicht zulässt. Ohne diese Option bleiben die Antwortfelder unverändert.
 
 Für MCP-Protokollnachrichten verwendet der Server die Standardein- und -ausgabe. Starte ihn nicht über ein Programm, das eigene Meldungen auf die Standardausgabe schreibt. Zum Beenden drückst du Strg+C oder stoppst den Host. Sotto bricht laufende Aufgaben ab und wartet auf deren Ende, bevor es sich beendet.
 
@@ -149,7 +167,7 @@ Für MCP-Protokollnachrichten verwendet der Server die Standardein- und -ausgabe
 - **Aufgabendatei fehlt oder ist ungültig.** Erstelle oder korrigiere `sotto.tasks.toml` und führe anschließend `sotto task validate` oder `sotto task ls` aus. Sotto weist unbekannte Felder, doppelte Namen und nicht unterstützte Dateiversionen zurück.
 - **Deklarationen und Freigaben prüfen.** Mit `sotto task ls` siehst du die in `sotto.tasks.toml` deklarierten Aufgaben. Mit `sotto task approvals` siehst du, welche davon lokal für welche Umgebungen freigegeben wurden.
 - **Umgebung nicht zulässig.** Ergänze die Umgebung in der Liste `environments` der Aufgabe. Prüfe die Änderung und gib die Aufgabe für diese Umgebung erneut frei.
-- **Keine gültige Freigabe.** Prüfe den angezeigten Befehl und führe `sotto task approve <name> --env <environment>` in einem interaktiven Terminal aus. Änderungen an der Deklaration oder am ermittelten Pfad der ausführbaren Datei erfordern eine neue Freigabe.
+- **Keine gültige Freigabe.** Führe bei `always-ask` die Aufgabe in einem interaktiven Terminal mit `sotto task run` ohne `--json` aus. Prüfe bei den anderen Modi den angezeigten Befehl und führe `sotto task approve <name> --env <environment>` in einem interaktiven Terminal aus. Änderungen an der Deklaration oder am ermittelten Pfad der ausführbaren Datei erfordern eine neue Freigabe.
 - **Tresor gesperrt oder Sitzung abgelaufen.** Führe `sotto unlock` in einem separaten Terminal aus und versuche es erneut. Über den MCP-Protokollkanal ist keine Passwortabfrage möglich.
 - **Kein Terminal für die Freigabe verfügbar.** Führe den Freigabebefehl direkt in einem interaktiven Terminal aus. Sotto erteilt keine Freigaben über nicht interaktive Befehle oder MCP-Anfragen.
 - **Zeitlimit überschritten.** Das Zeitlimit beträgt standardmäßig 600 Sekunden und lässt sich auf bis zu 3600 Sekunden erhöhen. Benötigt die Aufgabe ein anderes Limit, passe `timeout_seconds` in der Deklaration an. Prüfe die Änderung und gib die Aufgabe erneut frei.

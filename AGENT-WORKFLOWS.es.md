@@ -4,6 +4,8 @@ Sotto permite que un agente de código local acceda a las tareas declaradas por 
 
 Try the [disposable reference project](examples/agent-onboarding/README.md) with synthetic data in a separate OS user or disposable VM before connecting a project with real credentials. Sotto shares OS keychain credentials across data directories within the same credential store. The reusable [Sotto agent skill](skills/sotto-agent-tasks/SKILL.md) guides task discovery and execution.
 
+Para evaluar texto en un entorno aislado, consulta el [intermediario local de modelos](MODEL-BROKER.md).
+
 ## Límites de seguridad
 
 Al aprobar una tarea, autorizas la ejecución del código actual del proyecto con los secretos en texto claro de un entorno concreto de Sotto. La tarea puede leer esos secretos, enviarlos, imprimirlos, transformarlos o divulgarlos de otras maneras. Sotto no aísla la ejecución de las tareas. Aprueba únicamente código y dependencias de confianza. Si no confías en la copia de trabajo, no apruebes sus tareas.
@@ -30,6 +32,16 @@ timeout_seconds = 600
 
 El archivo usa el formato TOML con `version = 1` y una o más entradas `[[task]]`. Cada tarea tiene un nombre único en minúsculas, una descripción, un ejecutable fijo, una lista ordenada de argumentos (`args`) y uno o más entornos permitidos (`environments`). El campo opcional `working_directory` acepta una ruta absoluta o relativa a la raíz del proyecto Sotto. Si lo omites, se usa la raíz del proyecto. El campo opcional `timeout_seconds` admite valores de 1 a 3600. Si lo omites, la tarea puede ejecutarse durante un máximo de 600 segundos. La validación rechaza los campos desconocidos y las declaraciones no válidas. Deja los comandos y argumentos a la vista de quien revise el código. Nunca incluyas secretos en este archivo.
 
+La versión 1 pasa todos los secretos y hereda el entorno del proceso padre. Para limitar el acceso, usa `version = 2` y añade una tabla `[task.permissions]` a cada tarea. Usa los nombres reales de los secretos, nunca los valores. Los nombres son visibles en el repositorio. Usa `secrets = []` para no pasar secretos. Los secretos ausentes o no utilizables bloquean la ejecución. La bóveda debe estar desbloqueada.
+
+```toml
+[task.permissions]
+secrets = ["TEST_DATABASE_URL"]
+inherit_environment = false
+```
+
+La versión 2 elimina por defecto las variables heredadas. Comprueba que el programa funciona sin tus ajustes de `PATH` y directorio personal. Usa `inherit_environment = true` solo si confías en la tarea para recibir otras variables del padre, que pueden contener credenciales. Sotto retira sus propias variables de credenciales en ambas versiones. Revisa y aprueba de nuevo los cambios de permisos.
+
 Valida la declaración antes de aprobarla.
 
 ```sh
@@ -47,16 +59,22 @@ El array JSON se ordena por nombre de tarea. Cada elemento contiene `name`, `des
 
 ## Aprobar y ejecutar tareas desde la CLI
 
+En la versión 2, configura `approval` en `[task.permissions]`. El valor predeterminado `persistent` mantiene el comportamiento de la versión 1. Con `once`, las comprobaciones y los fallos al preparar secretos conservan la aprobación. Una sola ejecución la consume antes del inicio, aunque el proceso no arranque. Con `session`, desbloquea antes de aprobar. Al bloquear la bóveda o caducar la sesión, la sesión termina y sus aprobaciones dejan de ser válidas. Volver a ejecutar `sotto unlock` durante una sesión vigente no cambia su caducidad ni sus aprobaciones. Si tienes una sesión de formato anterior, ejecuta `sotto lock` y luego `sotto unlock` antes de aprobar. Los registros caducados pueden seguir visibles.
+
+Con `always-ask`, ejecuta la tarea en una terminal interactiva con `sotto task run` sin `--json`. Revisa el comando cada vez. Este modo no guarda aprobaciones y bloquea MCP y las ejecuciones no interactivas. El ejemplo siguiente corresponde a los demás modos.
+
+Si una solicitud MCP está limitada por `sotto mcp --session <id>` y requiere aprobación interactiva, usa el mismo ID al transferirla. Ejecuta `sotto task run <task> --env <environment> --session <id>` en una terminal interactiva, sin `--json`. No omitas nunca el ID. Si el resultado es `approval_unavailable`, comprueba la aprobación de la tarea y la sesión antes de volver a intentarlo con ese mismo ID.
+
 La aprobación se realiza de forma local e interactiva. Antes de pedirte confirmación, Sotto muestra la identidad del proyecto, la ruta del ejecutable, cada argumento, el directorio de trabajo, el entorno y el tiempo máximo de ejecución. Revisa estos datos y lee la advertencia de seguridad antes de aceptar.
 
 ```sh
+sotto unlock
 sotto task approve test --env dev
 ```
 
-Desbloquea Sotto en otra terminal y ejecuta la tarea por su nombre.
+Ejecuta la tarea en la misma sesión. Si ha terminado, desbloquea de nuevo y renueva las aprobaciones de sesión antes de ejecutar la tarea.
 
 ```sh
-sotto unlock
 sotto task run test --env dev
 ```
 
@@ -139,7 +157,7 @@ To use the [skill](skills/sotto-agent-tasks/SKILL.md), copy its directory into `
 Sotto ofrece dos herramientas.
 
 - `list_tasks` devuelve los nombres, las descripciones y los entornos permitidos de las tareas declaradas. No revela el estado de las aprobaciones ni los nombres o valores de los secretos.
-- `run_task` acepta una tarea declarada (`task`) y un entorno permitido (`environment`). No acepta comandos, argumentos ni valores secretos. Si la tarea se ejecuta correctamente, la respuesta contiene `task`, `environment`, `status`, `exit_code` y un campo `summary` generado por Sotto. Se descarta la salida del proceso hijo. Si el esquema incluye el booleano opcional `include_reason`, pasa `true` para recibir un código estable en `reason` cuando se devuelva `status: "error"`. Así puedes distinguir una aprobación pendiente (`approval_required`) de un entorno no permitido (`environment_not_allowed`). Si omites la opción, los campos de respuesta no cambian.
+- `run_task` acepta una tarea declarada (`task`) y un entorno permitido (`environment`). No acepta comandos, argumentos ni valores secretos. Si la tarea se ejecuta correctamente, la respuesta contiene `task`, `environment`, `status`, `exit_code` y un campo `summary` generado por Sotto. Se descarta la salida del proceso hijo. Si el esquema incluye el booleano opcional `include_reason`, pasa `true` para recibir un código estable en `reason` cuando se devuelva `status: "error"`. Por ejemplo, `approval_required` significa que la tarea requiere aprobación local o confirmación interactiva. `environment_not_allowed` significa que la declaración de la tarea no permite ese entorno. Si omites la opción, los campos de respuesta no cambian.
 
 El servidor usa la entrada y la salida estándar para los mensajes del protocolo MCP. Evita iniciarlo mediante un programa que escriba mensajes ordinarios en la salida estándar. Para cerrarlo, pulsa Ctrl+C o detén la aplicación MCP. Sotto cancela las tareas en curso y espera a que se detengan antes de salir.
 
@@ -149,7 +167,7 @@ El servidor usa la entrada y la salida estándar para los mensajes del protocolo
 - **Falta el archivo de tareas o su contenido no es válido.** Crea o corrige `sotto.tasks.toml` y ejecuta `sotto task validate` o `sotto task ls`. Sotto rechaza los campos desconocidos, los nombres duplicados y las versiones de archivo no compatibles.
 - **Consultar las declaraciones y las aprobaciones.** Con `sotto task ls` puedes ver las tareas declaradas en `sotto.tasks.toml`. Con `sotto task approvals` puedes ver cuáles has aprobado localmente y para qué entornos.
 - **El entorno no está permitido.** Añade el entorno a la lista `environments` de la tarea, revisa el cambio y vuelve a aprobar la tarea para ese entorno.
-- **La tarea no tiene una aprobación vigente.** Revisa el comando que aparece en pantalla y ejecuta `sotto task approve <name> --env <environment>` en una terminal interactiva. Si cambian la declaración de la tarea o la ruta del ejecutable, debes volver a aprobarla.
+- **La tarea no tiene una aprobación vigente.** Con `always-ask`, usa `sotto task run` sin `--json` en una terminal interactiva. Para los demás modos, revisa el comando que aparece en pantalla y ejecuta `sotto task approve <name> --env <environment>` en una terminal interactiva. Si cambian la declaración de la tarea o la ruta del ejecutable, debes volver a aprobarla.
 - **La bóveda está bloqueada o la sesión ha caducado.** Ejecuta `sotto unlock` en otra terminal y vuelve a intentarlo. MCP no puede solicitar la contraseña a través del canal del protocolo.
 - **El comando de aprobación no dispone de una terminal.** Ejecútalo directamente en una terminal interactiva. Sotto no crea aprobaciones a partir de comandos no interactivos ni de solicitudes MCP.
 - **La tarea ha superado el tiempo máximo.** El límite predeterminado es de 600 segundos y el máximo es de 3600. Si la tarea necesita otro límite, ajusta `timeout_seconds` en la declaración, revisa el cambio y vuelve a aprobarla.

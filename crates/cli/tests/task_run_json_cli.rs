@@ -22,8 +22,10 @@ const FIXTURE: (&str, &[&str], &str) = (
     &["task-fixture.sh"],
     r#"
 [ "$SOTTO_TASK_JSON_FIXTURE" = synthetic-task-json-value ] || exit 99
+[ -z "$PARENT_CANARY" ] || exit 98
 printf 'child stdout: %s\n' "$SOTTO_TASK_JSON_FIXTURE"
 printf 'child stderr: %s\n' "$SOTTO_TASK_JSON_FIXTURE" >&2
+echo 'Tests: 2 passed, 2 total'
 read -r code < fixture-exit-code || exit 99
 printf '%s\n' "$code" > fixture-ran
 exit "$code"
@@ -36,6 +38,8 @@ const FIXTURE: (&str, &[&str], &str) = (
     &["/d", "/c", "task-fixture.cmd"],
     "@echo off\r\n\
      if not \"%SOTTO_TASK_JSON_FIXTURE%\"==\"synthetic-task-json-value\" exit /b 99\r\n\
+     if defined PARENT_CANARY exit /b 98\r\n\
+     echo Tests: 2 passed, 2 total\r\n\
      echo child stdout: %SOTTO_TASK_JSON_FIXTURE%\r\n\
      echo child stderr: %SOTTO_TASK_JSON_FIXTURE% 1>&2\r\n\
      set /p code=<fixture-exit-code\r\n\
@@ -126,7 +130,7 @@ fn approved_task_run_json_reports_child_outcomes_without_leaking_output() {
     fs::write(
         project.join("sotto.tasks.toml"),
         format!(
-            r#"version = 1
+            r#"version = 2
 
 [[task]]
 name = "{TASK}"
@@ -135,66 +139,144 @@ executable = {executable:?}
 args = {args:?}
 environments = ["dev"]
 timeout_seconds = 10
+
+[task.permissions]
+secrets = ["SOTTO_TASK_JSON_FIXTURE"]
 "#,
         ),
     )
     .unwrap();
 
-    let root = project.canonicalize().unwrap();
-    let manifest = TaskManifest::load_from(&root).unwrap();
-    let executable = manifest.tasks()[0].resolve_executable(&root).unwrap();
-    let fingerprint =
-        approval_fingerprint(&manifest.fingerprint_for(TASK).unwrap(), &executable).unwrap();
-    ApprovalStore::open(&data)
-        .unwrap()
-        .approve(
-            &config.project_id,
-            &project_root_key(&root),
-            TASK,
-            "dev",
-            &fingerprint,
-        )
-        .unwrap();
     let _session = FixtureSession::install(&memory);
-
-    let marker = project.join("fixture-ran");
-    let newline = if cfg!(windows) { "\r\n" } else { "\n" };
-    for (status, reason, child_code, cli_code) in
-        [("completed", None, 0, 0), ("failed", Some("failed"), 17, 1)]
-    {
-        fs::write(
-            project.join("fixture-exit-code"),
-            format!("{child_code}{newline}"),
-        )
-        .unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_sotto"))
-            .args(["task", "run", TASK, "--env", "dev", "--json"])
-            .current_dir(&project)
-            .env("SOTTO_DATA_DIR", &data)
-            .env_remove("SOTTO_TASK_JSON_FIXTURE")
-            .output()
+    for enabled in [false, true] {
+        if enabled {
+            let path = project.join("sotto.tasks.toml");
+            let declaration = fs::read_to_string(&path).unwrap();
+            fs::write(
+                path,
+                declaration + "\n[task.result]\nformat = \"test-summary\"\n",
+            )
             .unwrap();
-        for stream in [&output.stdout, &output.stderr] {
-            let stream = String::from_utf8_lossy(stream);
-            for canary in [FIXTURE_VALUE, "child stdout:", "child stderr:"] {
-                assert!(!stream.contains(canary), "{status}: child output leaked");
-            }
         }
-        assert_eq!(output.status.code(), Some(cli_code), "{status}: {output:?}");
-        assert_eq!(
-            fs::read_to_string(&marker).unwrap().trim(),
-            child_code.to_string()
-        );
-        fs::remove_file(&marker).unwrap();
-        assert_eq!(
-            serde_json::from_slice::<Value>(&output.stdout).unwrap(),
-            json!({
-                "task": TASK,
-                "environment": "dev",
-                "status": status,
-                "reason": reason,
-                "exit_code": child_code,
-            }),
-        );
+        let root = project.canonicalize().unwrap();
+        let manifest = TaskManifest::load_from(&root).unwrap();
+        let executable = manifest.tasks()[0].resolve_executable(&root).unwrap();
+        let fingerprint =
+            approval_fingerprint(&manifest.fingerprint_for(TASK).unwrap(), &executable).unwrap();
+        ApprovalStore::open(&data)
+            .unwrap()
+            .approve(
+                &config.project_id,
+                &project_root_key(&root),
+                TASK,
+                "dev",
+                &fingerprint,
+            )
+            .unwrap();
+
+        let marker = project.join("fixture-ran");
+        let newline = if cfg!(windows) { "\r\n" } else { "\n" };
+        for (status, reason, child_code, cli_code) in
+            [("completed", None, 0, 0), ("failed", Some("failed"), 17, 1)]
+        {
+            fs::write(
+                project.join("fixture-exit-code"),
+                format!("{child_code}{newline}"),
+            )
+            .unwrap();
+            let output = Command::new(env!("CARGO_BIN_EXE_sotto"))
+                .args(["task", "run", TASK, "--env", "dev", "--json"])
+                .current_dir(&project)
+                .env("SOTTO_DATA_DIR", &data)
+                .env("PARENT_CANARY", "must-not-inherit")
+                .env_remove("SOTTO_TASK_JSON_FIXTURE")
+                .output()
+                .unwrap();
+            for stream in [&output.stdout, &output.stderr] {
+                let stream = String::from_utf8_lossy(stream);
+                for canary in [FIXTURE_VALUE, "child stdout:", "child stderr:"] {
+                    assert!(!stream.contains(canary), "{status}: child output leaked");
+                }
+            }
+            assert_eq!(output.status.code(), Some(cli_code), "{status}: {output:?}");
+            assert_eq!(
+                fs::read_to_string(&marker).unwrap().trim(),
+                child_code.to_string()
+            );
+            fs::remove_file(&marker).unwrap();
+            let mut payload = serde_json::from_slice::<Value>(&output.stdout).unwrap();
+            if enabled {
+                let mut report = payload
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("test_summary")
+                    .unwrap();
+                assert!(report
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("duration_ms")
+                    .unwrap()
+                    .is_u64());
+                assert_eq!(report, json!({"passed":2,"failed":0,"skipped":0}));
+            }
+            assert_eq!(
+                payload,
+                json!({
+                    "task": TASK,
+                    "environment": "dev",
+                    "status": status,
+                    "reason": reason,
+                    "exit_code": child_code,
+                }),
+            );
+        }
+        if enabled {
+            // Exercise the real keychain path with a shared one-launch budget.
+            let invoke = |args: &[&str]| {
+                Command::new(env!("CARGO_BIN_EXE_sotto"))
+                    .args(args)
+                    .current_dir(&project)
+                    .env("SOTTO_DATA_DIR", &data)
+                    .env_remove("PARENT_CANARY")
+                    .env_remove("SOTTO_TASK_JSON_FIXTURE")
+                    .output()
+                    .unwrap()
+            };
+            let created = invoke(&[
+                "session",
+                "create",
+                "--name",
+                "fixture",
+                "--tasks",
+                TASK,
+                "--env",
+                "dev",
+                "--max-runs",
+                "1",
+                "--json",
+            ]);
+            assert!(created.status.success(), "{created:?}");
+            let record: Value = serde_json::from_slice(&created.stdout).unwrap();
+            let args = [
+                "task",
+                "run",
+                TASK,
+                "--session",
+                record["id"].as_str().unwrap(),
+                "--env",
+                "dev",
+                "--json",
+            ];
+            fs::write(project.join("fixture-exit-code"), format!("0{newline}")).unwrap();
+            assert!(invoke(&args).status.success());
+            fs::remove_file(&marker).unwrap();
+            let denied = invoke(&args);
+            assert!(!denied.status.success());
+            assert_eq!(
+                serde_json::from_slice::<Value>(&denied.stdout).unwrap()["reason"],
+                "agent_session_denied"
+            );
+            assert!(!marker.exists());
+        }
     }
 }

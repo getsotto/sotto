@@ -22,6 +22,7 @@ import {
 } from "./api";
 import { decryptOrgName, openOrgKey, sealGrantTo } from "./vault";
 import { AccessConnectionPanel, AccessPilotEntry } from "./AccessConnectionPanel";
+import { AgentPolicyPanel } from "./AgentPolicyPanel";
 import { OrganisationDeletionPanel } from "./OrganisationDeletionPanel";
 import { SponsoredTransferStart } from "./PayerTransferStart";
 
@@ -445,6 +446,7 @@ export function TeamPanel({
 
       {openOrg !== null && (
         <>
+          <p>Organisation ID: <code>{openOrg.org.id}</code></p>
           {plan !== null && (
             <p>
               Plan: <strong>{plan.effectiveTier}</strong>
@@ -491,6 +493,9 @@ export function TeamPanel({
           {linkedOrgId === undefined && (openOrg.org.role === "owner"
             ? <AccessConnectionPanel key={openOrg.org.id} orgId={openOrg.org.id} deleting={deletionActive} />
             : <AccessPilotEntry key={openOrg.org.id} orgId={openOrg.org.id} />)}
+          {(!linkedOrgId || linkedOrgId === openOrg.org.id) && (
+            <AgentPolicyPanel key={`agent-policy-${openOrg.org.id}`} orgId={openOrg.org.id} canManage={canManage} />
+          )}
           <h3>Members of {openOrg.name}</h3>
           {membersLoading && (
             <p className="muted">Loading…</p>
