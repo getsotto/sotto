@@ -16,6 +16,7 @@ const PREFIX: &str = "/integrations/access/workflow/v1";
 const ISSUER_PATH: &str = "/integrations/access/oidc";
 const CLIENT_ID: &str = "sotto-access-cli";
 const SCOPE: &str = "workflow:read";
+const ACTION_SCOPE: &str = "workflow:act";
 const CALLBACK_PATH: &str = "/access/callback";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024;
@@ -25,6 +26,7 @@ pub struct WorkflowIssuer {
     access_origin: Url,
     authorisation_endpoint: Url,
     token_endpoint: Url,
+    actions_supported: bool,
 }
 
 #[derive(Deserialize)]
@@ -33,6 +35,7 @@ struct Metadata {
     issuer: String,
     client_id: String,
     scope: String,
+    action_scope: Option<String>,
     access_origin: String,
     authorization_endpoint: String,
     token_endpoint: String,
@@ -45,6 +48,57 @@ struct TokenResponse {
     token_type: String,
     scope: String,
     expires_in: u64,
+    sub: Option<String>,
+}
+
+struct WorkflowGrant {
+    token: Zeroizing<String>,
+    subject: Option<String>,
+}
+
+impl WorkflowGrant {
+    fn into_subject_bound(self) -> Result<(Zeroizing<String>, String)> {
+        let subject = self.subject.filter(|subject| !subject.trim().is_empty())
+            .ok_or_else(|| Error::Unavailable(
+                "The issuer did not identify the consenting account. Continue in Access in your browser.".into(),
+            ))?;
+        Ok((self.token, subject))
+    }
+
+    fn into_matching_token(self, preview_subject: &str) -> Result<Zeroizing<String>> {
+        let (token, subject) = self.into_subject_bound()?;
+        if subject != preview_subject {
+            return Err(Error::Input(
+                "The action was authorised by a different Sotto account. Start again and use the same account for both browser consents.".into(),
+            ));
+        }
+        Ok(token)
+    }
+}
+
+/// A read grant used to inspect an action target before confirming the action.
+pub struct WorkflowActionPreview<'a> {
+    issuer: &'a WorkflowIssuer,
+    token: Zeroizing<String>,
+    subject: String,
+}
+
+impl WorkflowActionPreview<'_> {
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    pub fn authorize_action(self) -> Result<Zeroizing<String>> {
+        let Self {
+            issuer,
+            token,
+            subject,
+        } = self;
+        drop(token);
+        issuer
+            .authorize_scope(ACTION_SCOPE)?
+            .into_matching_token(&subject)
+    }
 }
 
 impl WorkflowIssuer {
@@ -52,11 +106,12 @@ impl WorkflowIssuer {
         let origin = https_origin(server)
             .ok_or_else(|| Error::Input("workflow access requires an HTTPS Sotto origin".into()))?;
         let http = workflow_client()?;
-        let metadata = request_json(
+        let metadata: Metadata = request_json(
             http.get(endpoint(&origin, &format!("{PREFIX}/metadata"))),
             "workflow issuer discovery",
             REQUEST_TIMEOUT,
         )?;
+        let actions_supported = advertises_actions(&metadata);
         let (access_origin, authorisation_endpoint, token_endpoint) =
             validate_metadata(&origin, metadata)?;
         Ok(Self {
@@ -64,6 +119,7 @@ impl WorkflowIssuer {
             access_origin,
             authorisation_endpoint,
             token_endpoint,
+            actions_supported,
         })
     }
 
@@ -71,7 +127,35 @@ impl WorkflowIssuer {
         &self.access_origin
     }
 
+    pub fn require_actions(&self) -> Result<()> {
+        if self.actions_supported {
+            Ok(())
+        } else {
+            Err(Error::Unavailable(
+                "this Sotto issuer does not offer Access workflow actions; continue in Access in your browser".into(),
+            ))
+        }
+    }
+
     pub fn authorize(&self) -> Result<Zeroizing<String>> {
+        Ok(self.authorize_scope(SCOPE)?.token)
+    }
+
+    pub fn authorize_member(&self) -> Result<(Zeroizing<String>, String)> {
+        self.authorize_scope(SCOPE)?.into_subject_bound()
+    }
+
+    pub fn authorize_action_preview(&self) -> Result<WorkflowActionPreview<'_>> {
+        self.require_actions()?;
+        let (token, subject) = self.authorize_scope(SCOPE)?.into_subject_bound()?;
+        Ok(WorkflowActionPreview {
+            issuer: self,
+            token,
+            subject,
+        })
+    }
+
+    fn authorize_scope(&self, scope: &str) -> Result<WorkflowGrant> {
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| Error::Io(e.to_string()))?;
         let port = listener
             .local_addr()
@@ -80,7 +164,13 @@ impl WorkflowIssuer {
         let redirect = format!("http://127.0.0.1:{port}{CALLBACK_PATH}");
         let state = Zeroizing::new(URL_SAFE_NO_PAD.encode(random::bytes::<32>()));
         let verifier = Zeroizing::new(URL_SAFE_NO_PAD.encode(random::bytes::<32>()));
-        let url = authorisation_url(&self.authorisation_endpoint, &redirect, &state, &verifier);
+        let url = authorisation_url(
+            &self.authorisation_endpoint,
+            &redirect,
+            &state,
+            &verifier,
+            scope,
+        );
 
         let code = super::auth::browser_callback(&listener, &url, |target| {
             parse_callback(target, &state)
@@ -96,7 +186,7 @@ impl WorkflowIssuer {
             "workflow token exchange",
             REQUEST_TIMEOUT,
         )?;
-        validate_token(response, &self.access_origin)
+        validate_token(response, &self.access_origin, scope)
     }
 }
 
@@ -108,7 +198,7 @@ fn workflow_client() -> Result<Client> {
         .map_err(|_| Error::Network("could not initialise the workflow client".into()))
 }
 
-fn https_origin(value: &str) -> Option<Url> {
+pub(crate) fn https_origin(value: &str) -> Option<Url> {
     let authority = value.strip_prefix("https://")?;
     let authority = authority.strip_suffix('/').unwrap_or(authority);
     if authority.contains(['/', '\\', '@', '?', '#'])
@@ -145,13 +235,23 @@ fn validate_metadata(origin: &Url, metadata: Metadata) -> Result<(Url, Url, Url)
     Ok((access, authorisation, token))
 }
 
-fn authorisation_url(endpoint: &Url, redirect: &str, state: &str, verifier: &str) -> Url {
+fn advertises_actions(metadata: &Metadata) -> bool {
+    metadata.action_scope.as_deref() == Some(ACTION_SCOPE)
+}
+
+fn authorisation_url(
+    endpoint: &Url,
+    redirect: &str,
+    state: &str,
+    verifier: &str,
+    scope: &str,
+) -> Url {
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     let mut url = endpoint.clone();
     url.query_pairs_mut()
         .append_pair("client_id", CLIENT_ID)
         .append_pair("response_type", "code")
-        .append_pair("scope", SCOPE)
+        .append_pair("scope", scope)
         .append_pair("redirect_uri", redirect)
         .append_pair("state", state)
         .append_pair("code_challenge", &challenge)
@@ -201,7 +301,11 @@ fn valid_secret(secret: &str) -> bool {
             .is_ok_and(|length| length == 32)
 }
 
-fn validate_token(response: TokenResponse, access_origin: &Url) -> Result<Zeroizing<String>> {
+fn validate_token(
+    response: TokenResponse,
+    access_origin: &Url,
+    scope: &str,
+) -> Result<WorkflowGrant> {
     let token = Zeroizing::new(response.access_token);
     if https_origin(&response.access_origin).as_ref() != Some(access_origin) {
         return Err(Error::Server(
@@ -209,13 +313,16 @@ fn validate_token(response: TokenResponse, access_origin: &Url) -> Result<Zeroiz
         ));
     }
     if response.token_type != "Bearer"
-        || response.scope != SCOPE
+        || response.scope != scope
         || !(1..=900).contains(&response.expires_in)
         || !valid_secret(&token)
     {
         return Err(Error::Server("invalid workflow token response".into()));
     }
-    Ok(token)
+    Ok(WorkflowGrant {
+        token,
+        subject: response.sub,
+    })
 }
 
 fn request_json<T: serde::de::DeserializeOwned>(
@@ -263,6 +370,7 @@ mod tests {
             issuer: format!("{SOTTO}{ISSUER_PATH}"),
             client_id: CLIENT_ID.into(),
             scope: SCOPE.into(),
+            action_scope: None,
             access_origin: ACCESS.into(),
             authorization_endpoint: format!("{SOTTO}{PREFIX}/authorize"),
             token_endpoint: format!("{SOTTO}{PREFIX}/token"),
@@ -320,6 +428,7 @@ mod tests {
             redirect,
             "state",
             verifier,
+            SCOPE,
         );
         let parameters: std::collections::BTreeMap<_, _> = url.query_pairs().collect();
         assert_eq!(parameters["client_id"], CLIENT_ID);
@@ -475,7 +584,10 @@ mod tests {
         };
         let response = serde_json::from_value(token(ACCESS)).unwrap();
         assert_eq!(
-            validate_token(response, &discovered).unwrap().as_str(),
+            validate_token(response, &discovered, SCOPE)
+                .unwrap()
+                .token
+                .as_str(),
             CODE
         );
         for other in [
@@ -484,8 +596,9 @@ mod tests {
             "https://access.example/private",
         ] {
             let response = serde_json::from_value(token(other)).unwrap();
-            let error = validate_token(response, &discovered)
-                .unwrap_err()
+            let error = validate_token(response, &discovered, SCOPE)
+                .err()
+                .expect("invalid grant")
                 .to_string();
             assert!(error.contains("does not match the discovered Access origin"));
             assert!(!error.contains(other) && !error.contains(CODE));
@@ -493,6 +606,99 @@ mod tests {
         let mut missing = token(ACCESS);
         missing.as_object_mut().unwrap().remove("access_origin");
         assert!(serde_json::from_value::<TokenResponse>(missing).is_err());
+    }
+
+    #[test]
+    fn action_authority_must_be_advertised_requested_and_returned_exactly() {
+        let mut metadata = metadata();
+        assert!(!advertises_actions(&metadata));
+        metadata.action_scope = Some("workflow:read workflow:act".into());
+        assert!(!advertises_actions(&metadata));
+        metadata.action_scope = Some(ACTION_SCOPE.into());
+        assert!(advertises_actions(&metadata));
+        let origin = https_origin(ACCESS).unwrap();
+        let endpoint = Url::parse(&metadata.authorization_endpoint).unwrap();
+        let url = authorisation_url(&endpoint, "callback", "state", "verifier", ACTION_SCOPE);
+        assert!(url
+            .query_pairs()
+            .any(|(key, value)| key == "scope" && value == ACTION_SCOPE));
+        let token = |scope: &str| TokenResponse {
+            access_token: CODE.into(),
+            access_origin: ACCESS.into(),
+            token_type: "Bearer".into(),
+            scope: scope.into(),
+            expires_in: 900,
+            sub: None,
+        };
+        assert!(validate_token(token(ACTION_SCOPE), &origin, ACTION_SCOPE).is_ok());
+        assert!(validate_token(token(SCOPE), &origin, ACTION_SCOPE).is_err());
+        assert!(validate_token(token(ACTION_SCOPE), &origin, SCOPE).is_err());
+    }
+
+    #[test]
+    fn action_preview_requires_a_subject_but_an_older_read_issuer_still_works() {
+        let origin = https_origin(ACCESS).unwrap();
+        let response = serde_json::json!({
+            "access_token": CODE, "token_type": "Bearer", "scope": SCOPE,
+            "expires_in": 900, "access_origin": ACCESS
+        });
+        let legacy = validate_token(
+            serde_json::from_value(response.clone()).unwrap(),
+            &origin,
+            SCOPE,
+        )
+        .unwrap();
+        assert_eq!(legacy.token.as_str(), CODE);
+        for subject in [None, Some(""), Some(" ")] {
+            let mut response: TokenResponse = serde_json::from_value(response.clone()).unwrap();
+            response.sub = subject.map(str::to_owned);
+            let grant = validate_token(response, &origin, SCOPE).unwrap();
+            let Err(error) = grant.into_subject_bound() else {
+                panic!("expected missing subject to be rejected");
+            };
+            let error = error.to_string();
+            assert!(error.contains("did not identify the consenting account"));
+            assert!(!error.contains(CODE));
+        }
+    }
+
+    #[test]
+    fn separate_action_consent_requires_the_same_subject_as_the_read_preview() {
+        let origin = https_origin(ACCESS).unwrap();
+        let grant = |scope: &str, subject: Option<&str>| {
+            validate_token(
+                serde_json::from_value(serde_json::json!({
+                    "access_token": CODE, "token_type": "Bearer", "scope": scope,
+                    "expires_in": 900, "access_origin": ACCESS, "sub": subject
+                }))
+                .unwrap(),
+                &origin,
+                scope,
+            )
+            .unwrap()
+        };
+        let (_, subject) = grant(SCOPE, Some("private-read-account"))
+            .into_subject_bound()
+            .unwrap();
+        let Err(error) =
+            grant(ACTION_SCOPE, Some("private-action-account")).into_matching_token(&subject)
+        else {
+            panic!("expected different subjects to be rejected");
+        };
+        let error = error.to_string();
+        assert!(error.contains("different Sotto account"));
+        assert!(!error.contains(&subject) && !error.contains("private-action-account"));
+        assert!(!error.contains(CODE));
+        assert!(grant(ACTION_SCOPE, None)
+            .into_matching_token(&subject)
+            .is_err());
+        assert_eq!(
+            grant(ACTION_SCOPE, Some(&subject))
+                .into_matching_token(&subject)
+                .unwrap()
+                .as_str(),
+            CODE,
+        );
     }
 
     #[test]
@@ -504,10 +710,12 @@ mod tests {
             token_type: "Bearer".into(),
             scope: scope.into(),
             expires_in,
+            sub: None,
         };
         assert_eq!(
-            validate_token(response(CODE, SCOPE, 900), &origin)
+            validate_token(response(CODE, SCOPE, 900), &origin, SCOPE)
                 .unwrap()
+                .token
                 .as_str(),
             CODE
         );
@@ -517,7 +725,10 @@ mod tests {
             response(CODE, SCOPE, 0),
             response(CODE, SCOPE, 901),
         ] {
-            let error = validate_token(invalid, &origin).unwrap_err().to_string();
+            let error = validate_token(invalid, &origin, SCOPE)
+                .err()
+                .expect("invalid grant")
+                .to_string();
             assert!(!error.contains("private") && !error.contains(CODE));
         }
     }

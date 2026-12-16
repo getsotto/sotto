@@ -4,6 +4,10 @@ Use this for a text evaluation when the evaluator must never receive the provide
 A trusted launcher runs Sotto on the host. It gives the evaluator in a separate sandbox
 only two pipes, one for requests and one for replies. Each broker process serves one grant.
 
+For a remote GitHub Actions job, follow the [customer-hosted runner guide](WORKLOADS.md#customer-hosted-model-runner).
+
+Use the [Python and TypeScript clients](sdk/README.md) to exchange text over these pipes.
+
 ## Before granting access
 
 Disable direct network access in the sandbox. Keep the host keychain, Sotto data directory,
@@ -83,3 +87,80 @@ approval database is unchanged. An approval backup may predate a revocation or r
 reservations. Check and revoke restored grants before reconnecting evaluators, then
 issue fresh grants with the remaining allowance. The local counters cannot detect rollback
 of the approval database by the host.
+
+## Delegate after an Access request
+
+A trusted operator can link a narrower local grant to their own fulfilled Access
+request. Use the checkout's exact organisation ID and a trusted Sotto issuer.
+After upgrading, sign in again on the trusted host with `sotto login` using the same account and
+HTTPS Sotto issuer you will use for the Access browser prompt. Upgrade both
+the server and every broker host before delegating. Stop old brokers and revoke
+old children first. Older clients do not enforce the online check, and updated
+brokers reject legacy children without a recorded issuer and subject. New
+children are stored separately and remain unavailable to older brokers.
+Switching accounts or issuers in another data directory with the same OS
+keychain can invalidate the saved login. Sign in again to restore the matching
+account before retrying. Login and theme changes serialise updates to the
+settings file and replace it atomically. The operating system keychain and the
+file cannot be committed together. If login is interrupted between writes,
+the broker refuses mismatched records. Run `sotto login` again to recover.
+
+Find the request with `sotto access --org TEAM my-requests --completed` and the
+parent with `sotto broker ls`. Substitute the IDs and an allowed model below.
+
+```sh
+sotto access --org TEAM delegate REQUEST_ID --grant PARENT_ID \
+  --model gpt-4.1-mini --ttl 5m --max-requests 2 \
+  --max-output-tokens 128 --total-output-tokens 256
+```
+
+The request must be **Fulfilled** for the same environment ID. An approval awaiting
+a grant, a matching display name or visibility as a reviewer is insufficient.
+Check the issuer, organisation, project, environment, entry name and limits at the
+terminal. Confirmation defaults to no, including with `--json`. Access records
+environment access. The operator separately authorises model use. Existing direct
+grants remain available without this workflow.
+
+Give the trusted launcher the child ID for `sotto broker serve --grant CHILD_ID`
+or the hosted runner. Keep the parent and host storage outside the sandbox.
+The child inherits the checkout, vault binding, provider and credential entry.
+It allows one model, cannot outlive the parent and cannot delegate again.
+Creation reserves no capacity. Each dispatch charges both grants atomically, so
+other children or direct use may exhaust the parent first.
+
+`sotto broker ls` includes `parent_id` and `access_request_id` on children.
+Use `sotto broker revoke CHILD_ID` to stop one child, or revoke the parent to stop
+all of them. The CLI checks the current Sotto environment grant when creating a child
+and before each delegated dispatch, including on the GitHub runner. It uses
+the host's saved login and checks the issuing server, account, organisation,
+project and environment. The status route returns no vault material. No login
+token is stored with the grant.
+
+A matching response reporting no grant revokes the child locally. Missing
+membership, an expired login, a server without the status route, an identity
+mismatch or a network failure blocks dispatch without reserving tokens.
+These failures can clear if access returns. A request already authorised can
+finish. This is a point-in-time check, so a change between checks can go
+unobserved. Closing an Access request alone does not remove a Sotto grant.
+Revoke locally to stop a child immediately, even when the server is offline.
+Direct broker grants continue to work offline.
+
+## Independent review checklist
+
+Use a disposable organisation, synthetic vault entries and a stub provider.
+Record the commit, OS, server version, test names and result counts. Exclude
+login material, prompts, replies and vault contents from the evidence.
+
+| Boundary | What to verify | Evidence to collect |
+| --- | --- | --- |
+| Access to Sotto | A completed request for one user and environment cannot authorise another. Only the matching member can report a current grant. | Workflow eligibility tests and the server grant-status test with PostgreSQL |
+| Sotto to broker | A revoked grant, a changed account, an offline issuer and a legacy child all stop before provider lookup. A direct grant still works offline. | Broker tests and a before/after comparison of parent and child counters |
+| Concurrent dispatch | Two consumers racing for the final request get at most one reservation. A failed child debit also rolls back the parent. | Delegation concurrency and rollback tests |
+| Interrupted execution | Losing a reply and reopening the store preserves both debits. A rejected request cannot spend capacity. | Reopen tests, exit statuses and reservation totals |
+| Host to sandbox | Only the intended pipes cross the boundary. The launcher owns deadlines and process cleanup. | Launcher configuration review and offline client compatibility tests |
+
+Review the checking interval and the trust placed in the host separately.
+A compromised host, a restored database or continued use of an old broker
+can invalidate these assumptions. Record any untested paths explicitly.
+These checks prepare evidence for independent review. They do not certify
+a deployment or replace an external audit.

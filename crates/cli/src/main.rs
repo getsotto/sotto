@@ -38,6 +38,7 @@ mod access_workflow;
 mod agent_session_cli;
 mod agent_setup;
 mod broker_cli;
+mod workload_cli;
 
 /// How long an unlocked session lasts before the master password is needed again.
 const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60);
@@ -209,6 +210,11 @@ changes."#)]
     Task {
         #[command(subcommand)]
         command: TaskCommand,
+    },
+    /// Verify a short-lived GitHub Actions workload identity.
+    Workload {
+        #[command(subcommand)]
+        command: workload_cli::WorkloadCommand,
     },
     /// Grant and serve bounded model requests over a private stdio channel.
     Broker {
@@ -708,6 +714,10 @@ fn run() -> Result<()> {
         return print_data_dir(&sotto_cli::paths::data_dir()?);
     }
 
+    if let Some(Command::Workload { command }) = &cli.command {
+        return workload_cli::run(command);
+    }
+
     if let Some(Command::Broker { command }) = &cli.command {
         return broker_cli::run(command, cli.env.as_deref());
     }
@@ -1101,6 +1111,7 @@ fn run() -> Result<()> {
                 })?,
             ),
         },
+        Command::Workload { .. } => unreachable!("workload runs before store init"),
         Command::Broker { .. } => unreachable!("broker runs before store init"),
         Command::Access(_) => unreachable!("Access reads run before store init"),
         Command::Session { .. } => unreachable!("sessions run before store init"),
@@ -2537,7 +2548,7 @@ fn login(
     // Verify the session works before persisting anything.
     let client = remote::HttpClient::new(server.clone(), token.clone());
     let me = remote::SyncApi::me(&client)?;
-    remote::auth::store_session(keychain, &token)?;
+    let _writer = remote::config::GlobalConfig::writer(&config_path)?;
 
     // Preserve a previously configured web URL and theme unless this login overrides it.
     let existing = remote::config::GlobalConfig::load_from(&config_path)?;
@@ -2552,6 +2563,7 @@ fn login(
             );
         }
     }
+    let _login_guard = remote::auth::store_login(keychain, &server, &me.user_id, &token)?;
     login_config(existing.as_ref(), server.clone(), web_override, &me.user_id)
         .save_to(&config_path)?;
     eprintln!("logged in to {server} (user {})", me.user_id);

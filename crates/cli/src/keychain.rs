@@ -15,6 +15,11 @@ pub trait Keychain {
         Ok(None)
     }
 
+    /// Serialise remote sign-ins independently of unlock-bound vault tasks.
+    fn login_guard(&self) -> Result<Option<std::fs::File>> {
+        Ok(None)
+    }
+
     /// Fetch a stored value, or `None` if absent.
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>>;
     /// Store (or replace) a value.
@@ -52,8 +57,22 @@ impl Keychain for OsKeychain {
     fn session_guard(&self, wait: bool) -> Result<Option<std::fs::File>> {
         // The keychain service is shared even when SOTTO_DATA_DIR selects another store.
         let dir = crate::paths::platform_data_dir();
-        let file = open_session_slot(dir.as_deref(), crate::paths::data_dir_override)?;
+        let file = open_session_slot(
+            "session.lock",
+            dir.as_deref(),
+            crate::paths::data_dir_override,
+        )?;
         Ok(Some(lock_session_slot(file, wait)?))
+    }
+
+    fn login_guard(&self) -> Result<Option<std::fs::File>> {
+        let dir = crate::paths::platform_data_dir();
+        let file = open_session_slot(
+            "login.lock",
+            dir.as_deref(),
+            crate::paths::data_dir_override,
+        )?;
+        Ok(Some(lock_session_slot(file, true)?))
     }
 
     fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
@@ -79,18 +98,19 @@ impl Keychain for OsKeychain {
 }
 
 fn open_session_slot(
+    name: &str,
     platform: Option<&std::path::Path>,
     custom: impl FnOnce() -> Result<Option<std::path::PathBuf>>,
 ) -> Result<std::fs::File> {
-    fn open(dir: &std::path::Path) -> Result<std::fs::File> {
+    let open = |dir: &std::path::Path| -> Result<std::fs::File> {
         std::fs::create_dir_all(dir)?;
         Ok(std::fs::File::options()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
-            .open(dir.join("session.lock"))?)
-    }
+            .open(dir.join(name))?)
+    };
     // Fall back only if the platform path cannot be opened, never on lock contention.
     platform
         .ok_or_else(|| Error::Io("could not determine the session lock directory".into()))
@@ -120,7 +140,10 @@ fn session_slot_uses_custom_store_when_platform_path_is_unavailable() {
     let custom = tempfile::tempdir().unwrap();
     let blocked = custom.path().join("blocked");
     std::fs::write(&blocked, b"file").unwrap();
-    let file = open_session_slot(Some(&blocked), || Ok(Some(custom.path().to_owned()))).unwrap();
+    let file = open_session_slot("session.lock", Some(&blocked), || {
+        Ok(Some(custom.path().to_owned()))
+    })
+    .unwrap();
     assert!(lock_session_slot(file, true).is_ok());
     assert!(custom.path().join("session.lock").exists());
 }
@@ -129,7 +152,7 @@ fn session_slot_uses_custom_store_when_platform_path_is_unavailable() {
 fn session_slot_contention_returns_without_waiting_for_release() {
     let dir = tempfile::tempdir().unwrap();
     let guard = lock_session_slot(
-        open_session_slot(Some(dir.path()), || Ok(None)).unwrap(),
+        open_session_slot("session.lock", Some(dir.path()), || Ok(None)).unwrap(),
         true,
     )
     .unwrap();
@@ -137,7 +160,11 @@ fn session_slot_contention_returns_without_waiting_for_release() {
     let (send, receive) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || {
         let _ = send.send(
-            lock_session_slot(open_session_slot(Some(&path), || Ok(None)).unwrap(), false).is_err(),
+            lock_session_slot(
+                open_session_slot("session.lock", Some(&path), || Ok(None)).unwrap(),
+                false,
+            )
+            .is_err(),
         );
     });
     let result = receive.recv_timeout(std::time::Duration::from_secs(2));
@@ -150,7 +177,7 @@ fn session_slot_contention_returns_without_waiting_for_release() {
 fn session_slot_is_exclusive_until_the_guard_drops() {
     let dir = tempfile::tempdir().unwrap();
     let guard = lock_session_slot(
-        open_session_slot(Some(dir.path()), || Ok(None)).unwrap(),
+        open_session_slot("session.lock", Some(dir.path()), || Ok(None)).unwrap(),
         true,
     )
     .unwrap();
