@@ -10,6 +10,8 @@ use uuid::Uuid;
 use crate::agent_approvals::ApprovalStore;
 use crate::error::{Error, Result};
 
+#[cfg(test)]
+mod worker_tests;
 mod workers;
 
 pub struct NewSession {
