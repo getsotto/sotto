@@ -8,7 +8,7 @@
 //! are unit-tested; the socket loop is thin.
 //! The session token lives in the OS keychain.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
@@ -41,6 +41,46 @@ struct Deadlines {
     per_read: Duration,
 }
 
+// Keep the existing session format for sync clients. Bind its exact bytes to the
+// login identity for brokers. Partial writes and racing logins fail closed.
+const KC_LOGIN_BINDING: &str = "server-session-binding";
+
+fn login_binding(server: &str, subject: &str, token: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    let origin = super::workflow_auth::https_origin(server);
+    let issuer = origin.as_ref().map_or(server, |url| url.as_str());
+    for field in [issuer, subject, token] {
+        hash.update((field.len() as u64).to_be_bytes());
+        hash.update(field.as_bytes());
+    }
+    hash.finalize().into()
+}
+
+/// Keep the returned session guard until the matching login config has been saved.
+pub fn store_login(
+    keychain: &dyn Keychain,
+    server: &str,
+    subject: &str,
+    token: &str,
+) -> Result<Option<std::fs::File>> {
+    let guard = keychain.login_guard()?;
+    keychain.set(KC_LOGIN_BINDING, &login_binding(server, subject, token))?;
+    store_session(keychain, token)?;
+    Ok(guard)
+}
+
+pub(crate) fn bound_session(
+    keychain: &dyn Keychain,
+    server: &str,
+    subject: &str,
+) -> Option<zeroize::Zeroizing<String>> {
+    let token = zeroize::Zeroizing::new(current_session(keychain).ok()??);
+    let binding = keychain.get(KC_LOGIN_BINDING).ok()??;
+    let expected = login_binding(server, subject, &token);
+    bool::from(binding.as_slice().ct_eq(&expected)).then_some(token)
+}
+
 pub fn store_session(keychain: &dyn Keychain, token: &str) -> Result<()> {
     keychain.set(KC_SERVER_SESSION, token.as_bytes())
 }
@@ -57,7 +97,14 @@ pub fn current_session(keychain: &dyn Keychain) -> Result<Option<String>> {
 }
 
 pub fn clear_session(keychain: &dyn Keychain) -> Result<()> {
-    keychain.delete(KC_SERVER_SESSION)
+    // A broken lock directory must never prevent removal of the bearer.
+    // Without the guard, leave the non-secret digest alone in case a login is in flight.
+    let guard = keychain.login_guard();
+    keychain.delete(KC_SERVER_SESSION)?;
+    if guard.is_ok() {
+        keychain.delete(KC_LOGIN_BINDING)?;
+    }
+    Ok(())
 }
 
 /// Build the server's GitHub-login URL with our loopback redirect + CSRF state, asking for the
@@ -95,7 +142,7 @@ pub fn parse_callback(target: &str, expected_state: &str) -> Result<String> {
         Some(_) => {
             return Err(Error::Server(
                 "callback state mismatch (possible CSRF)".into(),
-            ))
+            ));
         }
         None => return Err(Error::Server("callback missing state".into())),
     }
@@ -185,6 +232,63 @@ fn accept_with_deadlines(
     expected_state: &str,
     deadlines: Deadlines,
 ) -> Result<String> {
+    accept_parsed_callback(listener, deadlines, |target| {
+        match parse_callback(target, expected_state) {
+            Ok(code) => Ok(Some(code)),
+            Err(Error::LegacyServer) => Err(Error::LegacyServer),
+            Err(_) => Ok(None),
+        }
+    })
+}
+
+/// Open one browser consent and wait for an authenticated callback. A parser can ignore
+/// unrelated requests or terminate the flow with an error after checking its state.
+pub(super) fn browser_callback<T>(
+    listener: &TcpListener,
+    url: &reqwest::Url,
+    parse: impl Fn(&str) -> Result<Option<T>>,
+) -> Result<T> {
+    browser_callback_with(
+        listener,
+        url,
+        Deadlines {
+            overall: CALLBACK_TIMEOUT,
+            per_read: READ_TIMEOUT,
+        },
+        parse,
+        spawn_opener,
+        |path| {
+            eprintln!(
+                "If the browser does not open, open this file manually.\n  {}",
+                path.display()
+            );
+        },
+    )
+}
+
+fn browser_callback_with<T>(
+    listener: &TcpListener,
+    url: &reqwest::Url,
+    deadlines: Deadlines,
+    parse: impl Fn(&str) -> Result<Option<T>>,
+    open: impl FnOnce(&std::path::Path) -> std::io::Result<()>,
+    announce: impl FnOnce(&std::path::Path),
+) -> Result<T> {
+    let path = write_redirect_file(url.as_str())
+        .map_err(|_| Error::Io("could not prepare the browser authorisation".into()))?;
+    // The launcher can report a successful spawn even when no browser opens the file.
+    let _ = open(&path);
+    announce(&path);
+    let result = accept_parsed_callback(listener, deadlines, parse);
+    let _ = std::fs::remove_file(path);
+    result
+}
+
+fn accept_parsed_callback<T>(
+    listener: &TcpListener,
+    deadlines: Deadlines,
+    parse: impl Fn(&str) -> Result<Option<T>>,
+) -> Result<T> {
     let Deadlines { overall, per_read } = deadlines;
     debug_assert!(
         overall > per_read,
@@ -209,49 +313,50 @@ fn accept_with_deadlines(
             }
             Err(e) => return Err(Error::Io(e.to_string())),
         };
-        // Accepted sockets inherit nonblocking mode on some platforms (macOS/BSD), which
-        // would fail the read below instantly instead of waiting for the peer; force blocking
-        // mode back so the read deadline governs on every platform. A peer that then sends
-        // nothing is dropped at the deadline and the listener goes back to waiting.
+        // Accepted sockets can inherit nonblocking mode on macOS and BSD.
         if stream.set_nonblocking(false).is_err()
-            || stream.set_read_timeout(Some(per_read)).is_err()
+            || stream.set_write_timeout(Some(per_read)).is_err()
         {
             continue;
         }
-        match read_callback_target(&stream).and_then(|t| parse_callback(&t, expected_state)) {
-            Ok(code) => {
-                reply(&mut stream, true);
-                return Ok(code);
-            }
-            // A correct-state legacy session means an outdated server, not a probe: fail
-            // fast with the actionable error instead of hanging until the deadline. This hands
-            // a state-knowing local attacker a login-cancel primitive, but that is nuisance
-            // only (retrying mints fresh state), and dribbling junk already delays the loop
-            // without knowing anything.
-            Err(Error::LegacyServer) => {
-                reply(&mut stream, false);
-                return Err(Error::LegacyServer);
-            }
-            // Wrong state, malformed or oversized: 400, keep waiting.
-            Err(_) => reply(&mut stream, false),
+        let read_deadline = deadline.min(Instant::now() + per_read);
+        let verdict =
+            read_callback_target(&stream, read_deadline).map_or(Ok(None), |target| parse(&target));
+        reply(&mut stream, matches!(verdict, Ok(Some(_))));
+        match verdict {
+            Ok(Some(value)) => return Ok(value),
+            Ok(None) => {}
+            Err(error) => return Err(error),
         }
     }
 }
 
-/// Read one request line from a loopback peer, bounded by [`MAX_REQUEST_LINE`], and return the
-/// request target. Anything that is not a short `GET /… HTTP/…` line is an error.
-fn read_callback_target(stream: &TcpStream) -> Result<String> {
+/// Read a short request line within a single absolute deadline, even if a peer dribbles bytes.
+fn read_callback_target(stream: &TcpStream, deadline: Instant) -> Result<String> {
     let mut reader = BufReader::new(stream);
-    let mut request_line = String::new();
-    reader
-        .by_ref()
-        .take((MAX_REQUEST_LINE + 1) as u64)
-        .read_line(&mut request_line)
-        .map_err(|e| Error::Io(e.to_string()))?;
-    if request_line.len() > MAX_REQUEST_LINE {
-        return Err(Error::Server("callback request too large".into()));
+    let mut line = Vec::new();
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(Error::Server("callback request timed out".into()));
+        }
+        stream
+            .set_read_timeout(Some(remaining))
+            .map_err(|e| Error::Io(e.to_string()))?;
+        let chunk = reader.fill_buf().map_err(|e| Error::Io(e.to_string()))?;
+        let newline = chunk.iter().position(|byte| *byte == b'\n');
+        let len = newline.map_or(chunk.len(), |index| index + 1);
+        if len == 0 || line.len() + len > MAX_REQUEST_LINE {
+            return Err(Error::Server("invalid callback request line".into()));
+        }
+        line.extend_from_slice(&chunk[..len]);
+        if newline.is_some() {
+            let line = std::str::from_utf8(&line)
+                .map_err(|_| Error::Server("invalid callback request encoding".into()))?;
+            return request_target(line).map(str::to_string);
+        }
+        reader.consume(len);
     }
-    request_target(&request_line).map(str::to_string)
 }
 
 /// Parse a callback request line (`GET /?code=…&state=… HTTP/1.1`), returning the target.
@@ -294,7 +399,7 @@ fn reply(stream: &mut TcpStream, ok: bool) {
 /// fallback URL still lets the user log in by hand.
 fn open_browser(url: &str) -> Option<std::path::PathBuf> {
     let path = write_redirect_file(url).ok()?;
-    spawn_opener(&path);
+    let _ = spawn_opener(&path);
     Some(path)
 }
 
@@ -306,25 +411,39 @@ fn write_redirect_file(url: &str) -> std::io::Result<std::path::PathBuf> {
         .collect();
     let path =
         std::env::temp_dir().join(format!("sotto-login-{}-{nonce}.html", std::process::id()));
+    create_redirect_file(&path, |file| {
+        // Escape for the double-quoted attribute; the query separators must survive verbatim.
+        let escaped = url.replace('&', "&amp;").replace('"', "&quot;");
+        write!(
+            file,
+            "<!doctype html><html><head><meta http-equiv=\"refresh\" content=\"0;url={escaped}\">\
+             </head><body><p>Sotto: authorise this login by opening \
+             <a href=\"{escaped}\">this link</a>.</p></body></html>"
+        )?;
+        file.sync_all()
+    })?;
+    Ok(path)
+}
+
+fn create_redirect_file(
+    path: &std::path::Path,
+    prepare: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     options.mode(0o600);
-    let mut file = options.open(&path)?;
-    // Escape for the double-quoted attribute; the query separators must survive verbatim.
-    let escaped = url.replace('&', "&amp;").replace('"', "&quot;");
-    write!(
-        file,
-        "<!doctype html><html><head><meta http-equiv=\"refresh\" content=\"0;url={escaped}\">\
-         </head><body><p>Sotto: authorise this login by opening \
-         <a href=\"{escaped}\">this link</a>.</p></body></html>"
-    )?;
-    file.sync_all()?;
-    Ok(path)
+    let mut file = options.open(path)?;
+    let result = prepare(&mut file);
+    drop(file);
+    if result.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    result
 }
 
 /// Best-effort opener spawn; failure is fine (the URL is printed too).
-fn spawn_opener(path: &std::path::Path) {
+fn spawn_opener(path: &std::path::Path) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
     let mut command = {
         let mut c = std::process::Command::new("open");
@@ -343,10 +462,11 @@ fn spawn_opener(path: &std::path::Path) {
         c.arg(path);
         c
     };
-    let _ = command
+    command
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .spawn();
+        .spawn()
+        .map(|_| ())
 }
 
 fn random_state() -> String {
@@ -360,6 +480,76 @@ fn random_state() -> String {
 mod tests {
     use super::*;
     use crate::keychain::MemoryKeychain;
+
+    struct LoginKeychain(Option<tempfile::NamedTempFile>, MemoryKeychain);
+
+    impl Keychain for LoginKeychain {
+        fn session_guard(&self, _: bool) -> Result<Option<std::fs::File>> {
+            panic!("remote login must not take the vault lock")
+        }
+        fn login_guard(&self) -> Result<Option<std::fs::File>> {
+            let slot = self
+                .0
+                .as_ref()
+                .ok_or_else(|| Error::Keychain("session lock unavailable".into()))?;
+            let file = slot.reopen()?;
+            file.lock()?;
+            Ok(Some(file))
+        }
+        fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
+            self.1.get(key)
+        }
+        fn set(&self, key: &str, value: &[u8]) -> Result<()> {
+            self.1.set(key, value)
+        }
+        fn delete(&self, key: &str) -> Result<()> {
+            self.1.delete(key)
+        }
+    }
+
+    #[test]
+    fn login_does_not_take_the_vault_session_lock() {
+        let kc = LoginKeychain(
+            Some(tempfile::NamedTempFile::new().unwrap()),
+            MemoryKeychain::default(),
+        );
+        let publication =
+            store_login(&kc, "https://issuer.example.test", "user", "fixture").unwrap();
+        drop(publication);
+        clear_session(&kc).unwrap();
+    }
+
+    #[test]
+    fn login_keeps_the_session_lock_until_config_is_published() {
+        let kc = LoginKeychain(
+            Some(tempfile::NamedTempFile::new().unwrap()),
+            MemoryKeychain::default(),
+        );
+        let next = kc.0.as_ref().unwrap().reopen().unwrap();
+        let publication =
+            store_login(&kc, "https://issuer.example.test", "user", "fixture").unwrap();
+        assert!(matches!(
+            next.try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
+        drop(publication);
+        next.try_lock().unwrap();
+    }
+
+    #[test]
+    fn login_requires_a_lock_but_logout_can_still_clear_the_session() {
+        let kc = LoginKeychain(None, MemoryKeychain::default());
+        let issuer = "https://issuer.example.test";
+        store_login(&kc.1, issuer, "user", "original").unwrap();
+        assert!(store_login(&kc, issuer, "user", "second").is_err());
+
+        assert_eq!(
+            bound_session(&kc, issuer, "user").unwrap().as_str(),
+            "original"
+        );
+        clear_session(&kc).unwrap();
+        assert!(current_session(&kc).unwrap().is_none());
+    }
 
     #[test]
     fn session_round_trips_in_keychain() {
@@ -463,6 +653,52 @@ mod tests {
         let mut resp = String::new();
         std::io::Read::read_to_string(&mut stream, &mut resp).expect("read reply");
         resp
+    }
+
+    #[test]
+    fn manual_browser_fallback_works_when_the_opener_does_not_open_a_browser() {
+        for starts in [false, true] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let url =
+                reqwest::Url::parse("https://sotto.test/authorize?state=fixture-state").unwrap();
+            let mut attempted = None;
+            let mut announced = None;
+            let code = browser_callback_with(
+                &listener,
+                &url,
+                Deadlines {
+                    overall: Duration::from_secs(2),
+                    per_read: Duration::from_millis(200),
+                },
+                |target| Ok((target == "/access/callback?code=fixture").then_some("fixture")),
+                |path| {
+                    attempted = Some(path.to_owned());
+                    if starts {
+                        Ok(())
+                    } else {
+                        Err(std::io::ErrorKind::NotFound.into())
+                    }
+                },
+                |path| {
+                    assert!(std::fs::read_to_string(path)
+                        .unwrap()
+                        .contains(url.as_str()));
+                    announced = Some(path.to_owned());
+                    let mut browser = TcpStream::connect(address).unwrap();
+                    browser
+                        .write_all(b"GET /access/callback?code=fixture HTTP/1.1\r\n\r\n")
+                        .unwrap();
+                },
+            );
+            assert_eq!(
+                announced.as_ref(),
+                attempted.as_ref(),
+                "manual path after opener attempt"
+            );
+            assert_eq!(code.unwrap(), "fixture");
+            assert!(!announced.unwrap().exists());
+        }
     }
 
     #[test]
@@ -589,6 +825,25 @@ mod tests {
             "unexpected error: {err}"
         );
         assert!(start.elapsed() < Duration::from_secs(10), "hung");
+    }
+
+    #[test]
+    fn removes_a_partially_prepared_redirect_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("consent.html");
+        let error = create_redirect_file(&path, |file| {
+            file.write_all(b"partial consent page")?;
+            Err(std::io::ErrorKind::WriteZero.into())
+        })
+        .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::WriteZero);
+        assert!(!path.exists());
+
+        std::fs::write(&path, "pre-existing file").unwrap();
+        let error = create_redirect_file(&path, |_| panic!("must not overwrite an existing file"))
+            .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "pre-existing file");
     }
 
     #[test]

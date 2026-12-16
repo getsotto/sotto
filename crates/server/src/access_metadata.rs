@@ -1,12 +1,12 @@
 //! Read-only workflow facts scoped to an active Access organisation connection.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware;
 use axum::response::Response;
 use axum::routing::get;
 use axum::{Extension, Json, Router};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
 use crate::access_connections::{active_credential, Issuer};
@@ -28,6 +28,10 @@ pub(crate) fn routes(cloud_pilot: bool) -> Router<AppState> {
         .route(
             "/orgs/{org_id}/environments/{env_id}/members/{user_id}/grant-status",
             get(grant_status),
+        )
+        .route(
+            "/orgs/{org_id}/environments/{env_id}/members/{user_id}/grant-deadline-status",
+            get(grant_deadline_status),
         );
     let routes = if cloud_pilot {
         routes.route(
@@ -179,6 +183,9 @@ struct Eligibility {
     review: bool,
     read_history: bool,
     withdraw_own: bool,
+    publish: bool,
+    relabel: bool,
+    unpublish: bool,
 }
 
 async fn eligibility(
@@ -191,9 +198,9 @@ async fn eligibility(
     let role = member_role(&mut tx, &org_id, &user_id)
         .await?
         .ok_or_else(|| Error::NotFound("organisation member not found".into()))?;
-    // The existing eligibility evaluator acquires its own database connections.
+    let view =
+        person_eligibility::load_view_for_policy_in_snapshot(&app, &mut tx, &user_id).await?;
     tx.commit().await?;
-    let view = person_eligibility::load_view_for_policy(&app, &user_id).await?;
     if view.state == EligibilityState::Unavailable {
         return Err(Error::NotConfigured(
             "Cloud eligibility is unavailable".into(),
@@ -201,11 +208,16 @@ async fn eligibility(
     }
     let allows =
         |action| cloud_action_policy::decide(action, view.state) == ShadowDecision::Allowed;
+    let manage_catalogue =
+        role.is_at_least(Role::Admin) && allows(ActionClass::AccessCatalogueManage);
     Ok(Json(Eligibility {
         submit: allows(ActionClass::AccessSubmit),
         review: role.is_at_least(Role::Admin) && allows(ActionClass::AccessReview),
         read_history: allows(ActionClass::AccessHistoryRead),
         withdraw_own: allows(ActionClass::AccessWithdrawOwn),
+        publish: manage_catalogue,
+        relabel: manage_catalogue,
+        unpublish: manage_catalogue,
     }))
 }
 
@@ -250,6 +262,108 @@ async fn grant_status(
     let grant = grant_facts(&mut tx, &org_id, &env_id, &user_id).await?;
     tx.commit().await?;
     Ok(Json(grant))
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct GrantDeadlineStatus {
+    status: String,
+    grant_generation: Option<i64>,
+    #[serde(skip)]
+    deadline_at: Option<String>,
+    #[serde(skip)]
+    deadline_revision: Option<i64>,
+}
+
+#[derive(Serialize)]
+struct GrantDeadlineResponse {
+    #[serde(flatten)]
+    status: GrantDeadlineStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deadline_at: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deadline_revision: Option<Option<i64>>,
+}
+
+#[derive(Deserialize)]
+struct DeadlineStatusQuery {
+    grant_generation: Option<i64>,
+    include_deadline: Option<bool>,
+    include_revision: Option<bool>,
+}
+
+async fn deadline_status_fact(
+    db: &mut PgConnection,
+    env_id: &str,
+    user_id: &str,
+    grant_generation: Option<i64>,
+) -> Result<GrantDeadlineStatus> {
+    Ok(sqlx::query_as(
+        "SELECT CASE
+           WHEN g.grant_generation IS NOT NULL AND active.deadline_at <= statement_timestamp() THEN 'overdue'
+           WHEN g.grant_generation IS NOT NULL AND active.deadline_at IS NOT NULL THEN 'scheduled'
+           WHEN g.grant_generation IS NOT NULL THEN 'permanent'
+           WHEN last.removal_confirmed_at IS NOT NULL THEN 'removed'
+           ELSE 'unavailable'
+         END AS status, COALESCE(g.grant_generation, last.grant_generation) AS grant_generation,
+         CASE WHEN recorded.deadline >= TIMESTAMPTZ '0001-01-01T00:00:00Z'
+                    AND recorded.deadline < TIMESTAMPTZ '10000-01-01T00:00:00Z'
+              THEN to_char(recorded.deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
+         END AS deadline_at, active.deadline_revision
+         FROM (VALUES (1)) AS subject(dummy)
+         LEFT JOIN environment_grants g ON g.env_id = $1 AND g.user_id = $2
+           AND ($3::bigint IS NULL OR g.grant_generation = $3)
+         LEFT JOIN assisted_grant_deadlines active ON (active.grant_generation, active.env_id, active.user_id) = (g.grant_generation, g.env_id, g.user_id)
+           AND active.removal_confirmed_at IS NULL
+         LEFT JOIN LATERAL (
+           SELECT grant_generation, removal_confirmed_at, deadline_at FROM assisted_grant_deadlines
+           WHERE env_id = $1 AND user_id = $2 AND ($3::bigint IS NULL OR grant_generation = $3)
+           ORDER BY grant_generation DESC LIMIT 1
+         ) last ON true
+         CROSS JOIN LATERAL (VALUES (
+             CASE WHEN g.grant_generation IS NOT NULL THEN active.deadline_at
+                  WHEN last.removal_confirmed_at IS NOT NULL THEN last.deadline_at END
+         )) recorded(deadline)",
+    )
+    .bind(env_id)
+    .bind(user_id)
+    .bind(grant_generation)
+    .fetch_one(db)
+    .await?)
+}
+
+async fn grant_deadline_status(
+    State(app): State<AppState>,
+    Extension(issuer): Issuer,
+    Path((org_id, env_id, user_id)): Path<(String, String, String)>,
+    Query(query): Query<DeadlineStatusQuery>,
+    headers: HeaderMap,
+) -> Result<Json<GrantDeadlineResponse>> {
+    let mut tx = authorised_snapshot(&app.pool, &issuer, &org_id, &headers).await?;
+    require_environment(&mut tx, &org_id, &env_id).await?;
+    if member_role(&mut tx, &org_id, &user_id).await?.is_none() {
+        return Err(Error::NotFound("member not found".into()));
+    }
+    let mut status =
+        deadline_status_fact(&mut tx, &env_id, &user_id, query.grant_generation).await?;
+    tx.commit().await?;
+    let deadline_at = if query.include_deadline == Some(true) {
+        if status.deadline_at.is_none()
+            && matches!(status.status.as_str(), "scheduled" | "overdue" | "removed")
+        {
+            // A legacy deadline outside the RFC 3339 UTC range cannot confirm an observation.
+            status.status = "unavailable".into();
+        }
+        Some(status.deadline_at.take())
+    } else {
+        None
+    };
+    let deadline_revision =
+        (query.include_revision == Some(true)).then_some(status.deadline_revision);
+    Ok(Json(GrantDeadlineResponse {
+        status,
+        deadline_at,
+        deadline_revision,
+    }))
 }
 
 #[cfg(test)]
@@ -350,6 +464,88 @@ mod tests {
                 .grant_present
         );
         fresh.commit().await.unwrap();
+
+        let mut deadline = pool.begin().await.unwrap();
+        assert_eq!(
+            deadline_status_fact(&mut deadline, &env_id, &requester, None)
+                .await
+                .unwrap()
+                .status,
+            "permanent"
+        );
+        sqlx::query(
+            "INSERT INTO assisted_grant_deadlines (grant_generation, env_id, user_id, deadline_at)
+             SELECT grant_generation, env_id, user_id, now() + interval '1 day'
+             FROM environment_grants WHERE env_id = $1 AND user_id = $2",
+        )
+        .bind(&env_id)
+        .bind(&requester)
+        .execute(&mut *deadline)
+        .await
+        .unwrap();
+        assert_eq!(
+            deadline_status_fact(&mut deadline, &env_id, &requester, None)
+                .await
+                .unwrap()
+                .status,
+            "scheduled"
+        );
+        sqlx::query("UPDATE assisted_grant_deadlines SET deadline_at = statement_timestamp() WHERE env_id = $1")
+            .bind(&env_id)
+            .execute(&mut *deadline)
+            .await
+            .unwrap();
+        assert_eq!(
+            deadline_status_fact(&mut deadline, &env_id, &requester, None)
+                .await
+                .unwrap()
+                .status,
+            "overdue"
+        );
+        sqlx::query("DELETE FROM environment_grants WHERE env_id = $1 AND user_id = $2")
+            .bind(&env_id)
+            .bind(&requester)
+            .execute(&mut *deadline)
+            .await
+            .unwrap();
+        assert_eq!(
+            deadline_status_fact(&mut deadline, &env_id, &requester, None)
+                .await
+                .unwrap()
+                .status,
+            "unavailable"
+        );
+        sqlx::query(
+            "UPDATE assisted_grant_deadlines SET removal_confirmed_at = now() WHERE env_id = $1",
+        )
+        .bind(&env_id)
+        .execute(&mut *deadline)
+        .await
+        .unwrap();
+        assert_eq!(
+            deadline_status_fact(&mut deadline, &env_id, &requester, None)
+                .await
+                .unwrap()
+                .status,
+            "removed"
+        );
+        sqlx::query(
+            "INSERT INTO environment_grants (env_id, user_id, enc_vault_key)
+             VALUES ($1, $2, decode('01', 'hex'))",
+        )
+        .bind(&env_id)
+        .bind(&requester)
+        .execute(&mut *deadline)
+        .await
+        .unwrap();
+        assert_eq!(
+            deadline_status_fact(&mut deadline, &env_id, &requester, None)
+                .await
+                .unwrap()
+                .status,
+            "permanent"
+        );
+        deadline.rollback().await.unwrap();
 
         sqlx::query("DELETE FROM organizations WHERE id = $1")
             .bind(&org_id)
