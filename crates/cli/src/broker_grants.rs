@@ -14,6 +14,8 @@ mod access;
 pub use access::AccessBinding;
 mod delegation;
 pub use delegation::Delegation;
+mod usage;
+pub use usage::{Metrics, ProviderUsage, UsageReport};
 #[cfg(test)]
 mod delegation_tests;
 
