@@ -5,7 +5,9 @@ every platform had run its tests and built. These cases run the real script agai
 workspace fixtures so the early failure and its path-bearing diagnostic stay covered locally.
 """
 
+import json
 import os
+import runpy
 import shutil
 import subprocess
 import tempfile
@@ -68,6 +70,44 @@ class ReleaseMetadataCheck(unittest.TestCase):
 
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("does not match workspace version", result.stderr)
+
+
+class ReleaseCandidateTests(unittest.TestCase):
+    def setUp(self):
+        self.candidate = runpy.run_path(str(ROOT / "scripts/release-candidate"))["candidate"]
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (self.root / "Cargo.toml").write_text(CARGO_TOML)
+        (self.root / "COMPATIBILITY.md").write_text("[Notes](release-notes/0.12.0.md)")
+        (self.root / "web").mkdir()
+        self.package = self.root / "web/package.json"
+        self.package.write_text(json.dumps({"version": "0.12.0"}))
+        self.lock = self.root / "web/package-lock.json"
+        self.lock.write_text(json.dumps({
+            "version": "0.12.0", "packages": {"": {"version": "0.12.0"}},
+        }))
+
+    def test_candidate_and_matching_tag_use_the_same_version(self):
+        for tag in (None, "", "v0.12.0"):
+            self.assertEqual(self.candidate(self.root, tag), "v0.12.0")
+        with self.assertRaisesRegex(ValueError, "tag"):
+            self.candidate(self.root, "v0.11.0")
+
+    def test_rejects_stale_web_versions(self):
+        for path in (self.package, self.lock):
+            original = json.loads(path.read_text())
+            for key in original:
+                stale = json.loads(path.read_text())
+                entry = stale if key == "version" else stale["packages"][""]
+                entry["version"] = "0.11.0"
+                path.write_text(json.dumps(stale))
+                with self.assertRaisesRegex(ValueError, "web"):
+                    self.candidate(self.root, None)
+                path.write_text(json.dumps(original))
+
+    def test_requires_current_compatibility_reference(self):
+        (self.root / "COMPATIBILITY.md").write_text("[Old](release-notes/0.11.0.md)")
+        with self.assertRaisesRegex(ValueError, "COMPATIBILITY"):
+            self.candidate(self.root, None)
 
 
 if __name__ == "__main__":
