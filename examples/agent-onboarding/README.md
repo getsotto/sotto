@@ -1,0 +1,134 @@
+# Disposable Sotto agent project
+
+This example uses Python 3 and the Sotto CLI with `task` and `mcp` support. The task
+checks for one synthetic value in `dev` and communicates only through its exit code.
+It uses the Python standard library and makes no network requests.
+
+## Create an isolated project and store
+
+**Use a separate OS user or a disposable VM with its own OS credential store.**
+Run both the terminal and the MCP host there. `SOTTO_DATA_DIR` isolates the files
+and task approvals. Sotto uses the same `sotto` service and credential names across
+data directories in the same OS credential store. Initialising or locking the demo
+under your usual OS user can overwrite its Sotto key or clear its cached session.
+
+On Linux, use a session with an unlocked Secret Service credential store. If you
+use the published Sotto 0.12.0 Linux ARM64 binary, use a distribution with glibc
+2.39 or newer, such as Debian 13. Check that `sotto --version` works before setting
+up the project.
+
+Run one of these blocks from the Sotto repository root in a disposable terminal.
+The temporary project and data directory are siblings so the host can open the project alone.
+
+On macOS or Linux:
+
+```sh
+demo="$(mktemp -d)"
+mkdir "$demo/project" "$demo/data"
+cp examples/agent-onboarding/sotto.tasks.toml examples/agent-onboarding/check_fixture.py "$demo/project/"
+cd "$demo/project"
+unset SOTTO_PASSWORD SOTTO_TOKEN SOTTO_SECRET_KEY
+export SOTTO_DATA_DIR="$demo/data"
+printf 'Project: %s\nData: %s\n' "$PWD" "$SOTTO_DATA_DIR"
+command -v sotto python3
+```
+
+On Windows PowerShell:
+
+```powershell
+$demo = Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+$project = Join-Path $demo 'project'
+$data = Join-Path $demo 'data'
+New-Item -ItemType Directory -Path $demo, $project, $data | Out-Null
+Copy-Item -Path 'examples/agent-onboarding/sotto.tasks.toml', 'examples/agent-onboarding/check_fixture.py' -Destination $project
+Set-Location -LiteralPath $project
+Remove-Item Env:SOTTO_PASSWORD, Env:SOTTO_TOKEN, Env:SOTTO_SECRET_KEY -ErrorAction SilentlyContinue
+$env:SOTTO_DATA_DIR = $data
+"Project: $project"
+"Data: $data"
+Get-Command sotto, python
+```
+
+On Windows, change `executable` in the copied task file to `"python"` if that is how
+your Python 3 installation is named. Check the version and resolved path before approving.
+Use an absolute interpreter path in the declaration if the host and terminal have different
+`PATH` values. In TOML, a single-quoted path preserves Windows backslashes.
+
+## Initialise and discover
+
+```sh
+sotto init --name agent-onboarding --env dev
+sotto unlock
+sotto set SOTTO_ONBOARDING_FIXTURE --env dev
+sotto task validate
+sotto task ls
+```
+
+Before initialising, check that the data path printed by the setup block points to
+the temporary directory you just created.
+Choose a disposable master password and enter `synthetic-onboarding` at the hidden
+`set` prompt. Keep the disposable identity and its Emergency Kit local. Use only
+synthetic data for this exercise.
+
+Follow the [host setup](../../AGENT-WORKFLOWS.md#connect-an-mcp-host) with the temporary
+project and data paths. Ask the agent to list the Sotto tasks. Expect `check-fixture`
+in `dev`. Discovery works after `sotto lock` as well. If you request a run before
+approval, Sotto should refuse it.
+
+## Approve, verify and clean up
+
+Read the copied task declaration and Python file. Review the resolved interpreter,
+arguments, directory, environment and timeout shown at the local approval prompt.
+
+```sh
+sotto task approve check-fixture --env dev
+sotto unlock
+sotto task run check-fixture --env dev
+```
+
+Ask the agent to run the declared `check-fixture` task in `dev` through Sotto. Expect
+a generated success result with exit code zero. The value is absent from the result.
+Revoke the approval while the vault is still unlocked.
+
+```sh
+sotto task revoke check-fixture --env dev
+```
+
+Ask the agent to list the tasks and try `check-fixture` in `dev` once more. Expect
+discovery to still list the task and execution to be refused because it lacks
+a current approval. Then run `sotto lock` in the terminal.
+
+Stop the host session and remove its disposable Sotto server entry if stored outside
+the project. Close the disposable terminal and delete the temporary parent directory
+you created, including its project and local data. If you saved the disposable Emergency
+Kit elsewhere, remove that copy too.
+
+Finish by discarding the disposable VM or OS user and its dedicated credential store
+when you no longer need it. Deleting the temporary files leaves OS credentials behind.
+
+## Automated rehearsal without a vault
+
+From the repository root, build the CLI and run the rehearsal with Python 3.11 or
+later.
+
+```sh
+cargo build --locked -p sotto-cli --bin sotto
+python3 scripts/agent-rehearsal.py target/debug/sotto
+```
+
+On Windows use `python scripts/agent-rehearsal.py target/debug/sotto.exe` after
+the build.
+
+The script copies `rehearsal.sotto.toml` as `sotto.toml` and uses the example task
+declaration in a temporary project. It substitutes the current Python interpreter
+and a launch probe that writes a marker inside that project if it runs. The
+temporary data directory starts empty. Doctor and host setup discover the project,
+and `task check` reports `approval_required`. The rehearsal parses the three
+host outputs and launches the binary from the generated Codex configuration. It
+performs the MCP handshake, discovers the task and checks that execution returns
+`approval_required` without creating the marker. It uses no installed agent host,
+vault credentials or OS credential store. The temporary project and data are
+removed on exit.
+
+GitHub Actions runs the rehearsal on Linux and Windows for pull requests and
+adds macOS for pushes to `main` and manual runs.
