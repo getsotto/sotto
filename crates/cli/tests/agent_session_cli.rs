@@ -246,3 +246,121 @@ fn session_creation_rejects_invalid_ttl_and_unknown_tasks() {
     }
     assert!(!data.join("store.db").exists());
 }
+
+fn delegate(project: &Path, data: &Path, parent: &str) -> Output {
+    cli(
+        project,
+        data,
+        &[
+            "session",
+            "delegate",
+            parent,
+            "--name",
+            "worker",
+            "--tasks",
+            "test",
+            "--env",
+            "dev",
+            "--ttl",
+            "5m",
+            "--max-runs",
+            "2",
+            "--json",
+        ],
+    )
+}
+
+#[test]
+fn delegation_rejects_stale_revoked_and_out_of_scope_parents() {
+    let (temp, project, data) = project_fixture();
+    let parent = create_session(&project, &data);
+    let id = parent["id"].as_str().unwrap();
+    assert!(parent.get("parent_id").is_none());
+
+    let other = temp.path().join("other-checkout");
+    fs::create_dir_all(&other).unwrap();
+    write_project_config(&other);
+    write_task_manifest(&other, "test", "--version");
+    assert!(!delegate(&other, &data, id).status.success());
+
+    write_task_manifest(&project, "test", "--help");
+    assert!(!delegate(&project, &data, id).status.success());
+    assert_eq!(
+        json_output(cli(&project, &data, &["session", "ls", "--json"])),
+        json!([parent])
+    );
+
+    write_task_manifest(&project, "test", "--version");
+    let child = json_output(delegate(&project, &data, id));
+    assert_eq!(child["parent_id"], id);
+    assert_eq!(child["name"], "worker");
+    assert_eq!(child["tasks"], json!(["test"]));
+    assert_eq!(child["environment"], "dev");
+    assert_eq!(child["max_runs"], 2);
+    assert_eq!(child["runs"], 0);
+    assert!(child["expires_at_ms"].as_u64().unwrap() < parent["expires_at_ms"].as_u64().unwrap());
+    let child_id = child["id"].as_str().unwrap();
+    assert!(!delegate(&project, &data, child_id).status.success());
+
+    for (session_id, is_child) in [(id, false), (child_id, true)] {
+        let output = cli(&project, &data, &["session", "inspect", session_id]);
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .contains(&format!("parent {id}")),
+            is_child
+        );
+    }
+
+    let denied = task_check(&project, &data, child_id);
+    assert!(!denied.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&denied.stdout).unwrap()["reason"],
+        "approval_required"
+    );
+    assert!(!data.join("store.db").exists());
+
+    assert!(cli(&project, &data, &["session", "revoke", id])
+        .status
+        .success());
+    assert!(!delegate(&project, &data, id).status.success());
+    let denied = task_check(&project, &data, child_id);
+    assert!(!denied.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&denied.stdout).unwrap()["reason"],
+        "agent_session_denied"
+    );
+}
+
+#[test]
+fn delegation_requires_explicit_scope_and_budget() {
+    let (_temp, project, data) = project_fixture();
+    let parent = create_session(&project, &data);
+    let id = parent["id"].as_str().unwrap();
+    let options = [
+        ["--name", "worker"],
+        ["--tasks", "test"],
+        ["--env", "dev"],
+        ["--max-runs", "2"],
+    ];
+    for omitted in 0..options.len() {
+        let mut args = vec!["session", "delegate", id, "--json"];
+        for (index, option) in options.iter().enumerate() {
+            if index != omitted {
+                args.extend(option);
+            }
+        }
+        let output = cli(&project, &data, &args);
+        assert!(
+            !output.status.success(),
+            "accepted missing {}",
+            options[omitted][0]
+        );
+        assert!(output.stdout.is_empty());
+    }
+    let mut args = vec!["session", "delegate", id, "--json"];
+    args.extend(options.into_iter().flatten());
+    let child = json_output(cli(&project, &data, &args));
+    assert_eq!(child["expires_at_ms"], parent["expires_at_ms"]);
+}
