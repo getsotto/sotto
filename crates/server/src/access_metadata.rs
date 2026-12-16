@@ -270,6 +270,8 @@ struct GrantDeadlineStatus {
     grant_generation: Option<i64>,
     #[serde(skip)]
     deadline_at: Option<String>,
+    #[serde(skip)]
+    deadline_revision: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -278,12 +280,15 @@ struct GrantDeadlineResponse {
     status: GrantDeadlineStatus,
     #[serde(skip_serializing_if = "Option::is_none")]
     deadline_at: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deadline_revision: Option<Option<i64>>,
 }
 
 #[derive(Deserialize)]
 struct DeadlineStatusQuery {
     grant_generation: Option<i64>,
     include_deadline: Option<bool>,
+    include_revision: Option<bool>,
 }
 
 async fn deadline_status_fact(
@@ -303,7 +308,7 @@ async fn deadline_status_fact(
          CASE WHEN recorded.deadline >= TIMESTAMPTZ '0001-01-01T00:00:00Z'
                     AND recorded.deadline < TIMESTAMPTZ '10000-01-01T00:00:00Z'
               THEN to_char(recorded.deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
-         END AS deadline_at
+         END AS deadline_at, active.deadline_revision
          FROM (VALUES (1)) AS subject(dummy)
          LEFT JOIN environment_grants g ON g.env_id = $1 AND g.user_id = $2
            AND ($3::bigint IS NULL OR g.grant_generation = $3)
@@ -352,9 +357,12 @@ async fn grant_deadline_status(
     } else {
         None
     };
+    let deadline_revision =
+        (query.include_revision == Some(true)).then_some(status.deadline_revision);
     Ok(Json(GrantDeadlineResponse {
         status,
         deadline_at,
+        deadline_revision,
     }))
 }
 

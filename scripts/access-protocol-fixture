@@ -1066,6 +1066,9 @@ def check_workflow_metadata(client, db, org, other_org, owner, owner_id, member_
         VALUES (:'generation', :'env', :'member', '2099-01-01T10:00:00+02:00');
     """, generation=str(generation), env=environment, member=member_id)
     assert get(legacy_receipt) == {"status": "scheduled", "grant_generation": generation}
+    assert get(legacy_receipt + "&include_revision=true") == {
+        "status": "scheduled", "grant_generation": generation, "deadline_revision": 0,
+    }
     assert get(receipt_path) == {"status": "scheduled", "grant_generation": generation,
                                  "deadline_at": "2099-01-01T08:00:00.000000Z"}
     db("""
