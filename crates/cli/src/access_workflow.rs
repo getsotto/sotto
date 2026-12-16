@@ -337,6 +337,17 @@ pub(super) fn run(args: &AccessArgs) -> Result<()> {
             action, &http, origin, &args.org, &browser, preview, args.json,
         );
     }
+    if let AccessCommand::Delegate(options) = &args.command {
+        let (token, subject) = issuer.authorize_member()?;
+        let context = actions::ReadContext {
+            http: &http,
+            origin,
+            browser: &browser,
+            org: &args.org,
+            token: &token,
+        };
+        return delegate::run(options, &context, args.json, server, subject);
+    }
     let token = issuer.authorize()?;
     let scope = format!("/api/workflow/v1/orgs/{}", args.org);
     match &args.command {
@@ -394,16 +405,7 @@ pub(super) fn run(args: &AccessArgs) -> Result<()> {
             });
             Ok(())
         }
-        AccessCommand::Delegate(options) => {
-            let context = actions::ReadContext {
-                http: &http,
-                origin,
-                browser: &browser,
-                org: &args.org,
-                token: &token,
-            };
-            delegate::run(options, &context, args.json)
-        }
+        AccessCommand::Delegate(_) => unreachable!("delegation uses a subject-bound read"),
         AccessCommand::Show { id } => {
             let url = endpoint(origin, &format!("/api/workflow/v1/requests/{id}"));
             let history: History = read(&http, url, &token, &browser)?;

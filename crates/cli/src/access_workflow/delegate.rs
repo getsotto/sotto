@@ -37,7 +37,13 @@ fn eligible(item: &OwnRequest, id: Uuid, environment: &str) -> bool {
     item.id == id && item.environment == environment && item.state == "Fulfilled"
 }
 
-pub(super) fn run(args: &DelegateArgs, ctx: &ReadContext<'_>, structured: bool) -> Result<()> {
+pub(super) fn run(
+    args: &DelegateArgs,
+    ctx: &ReadContext<'_>,
+    structured: bool,
+    issuer: String,
+    subject: String,
+) -> Result<()> {
     let (config, root) = Config::discover(&std::env::current_dir()?)?;
     if config.org_id.as_deref() != Some(ctx.org) {
         return Err(Error::Input(
@@ -98,7 +104,13 @@ pub(super) fn run(args: &DelegateArgs, ctx: &ReadContext<'_>, structured: bool) 
         "{} seconds · {} requests · {} output tokens per request · {} total",
         args.ttl, args.max_requests, args.max_output_tokens, args.total_output_tokens
     );
-    eprintln!("The delegate shares the parent budget. Later Access changes do not revoke this local permission.");
+    let access = sotto_cli::broker_grants::AccessBinding {
+        issuer,
+        subject,
+        organisation: ctx.org.to_owned(),
+        environment: env.id,
+    };
+    eprintln!("The delegate shares the parent budget. Each request requires a live grant check with the same Sotto login.");
     if prompt_result(
         Confirm::new("Create this local delegation?")
             .with_default(false)
@@ -107,11 +119,24 @@ pub(super) fn run(args: &DelegateArgs, ctx: &ReadContext<'_>, structured: bool) 
     {
         return Ok(());
     }
+    let keychain = sotto_cli::keychain::OsKeychain::new(crate::KEYCHAIN_SERVICE);
+    let client = super::client_builder()
+        .no_proxy()
+        .https_only(true)
+        .retry(reqwest::retry::never())
+        .build()
+        .map_err(|_| Error::Unavailable("cannot initialise the grant check".into()))?;
+    if access.current(&client, &data, &config, &keychain) != Some(true) {
+        return Err(Error::Input(
+            "cannot confirm a current environment grant with this login and issuer".into(),
+        ));
+    }
     let child = store.broker_delegate(
         project,
         &key,
         &grant.id,
         Delegation {
+            access,
             request_id: args.request,
             model: args.model.clone(),
             ttl_seconds: args.ttl,
