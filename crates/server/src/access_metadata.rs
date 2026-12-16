@@ -1,10 +1,11 @@
 //! Read-only workflow facts scoped to an active Access organisation connection.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware;
 use axum::response::Response;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
@@ -34,10 +35,15 @@ pub(crate) fn routes(cloud_pilot: bool) -> Router<AppState> {
             get(grant_deadline_status),
         );
     let routes = if cloud_pilot {
-        routes.route(
-            "/orgs/{org_id}/members/{user_id}/eligibility",
-            get(eligibility),
-        )
+        routes
+            .route(
+                "/orgs/{org_id}/members/{user_id}/eligibility",
+                get(eligibility),
+            )
+            .route(
+                "/orgs/{org_id}/environments/{env_id}/members/{user_id}/reviewer-threshold",
+                post(reviewer_threshold).layer(DefaultBodyLimit::max(8192)),
+            )
     } else {
         routes
     };
@@ -199,7 +205,7 @@ async fn eligibility(
         .await?
         .ok_or_else(|| Error::NotFound("organisation member not found".into()))?;
     let view =
-        person_eligibility::load_view_for_policy_in_snapshot(&app, &mut tx, &user_id).await?;
+        person_eligibility::load_view_for_policy_in_snapshot(&app, &mut tx, &user_id, None).await?;
     tx.commit().await?;
     if view.state == EligibilityState::Unavailable {
         return Err(Error::NotConfigured(
@@ -219,6 +225,146 @@ async fn eligibility(
         relabel: manage_catalogue,
         unpublish: manage_catalogue,
     }))
+}
+
+const MAX_REVIEWER_EVALUATIONS: usize = 50;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReviewerThresholdRequest {
+    threshold: usize,
+    #[serde(default, deserialize_with = "candidate_ids_if_present")]
+    candidate_ids: Option<Vec<String>>,
+}
+
+fn candidate_ids_if_present<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<Vec<String>>, D::Error> {
+    Vec::deserialize(deserializer).map(Some)
+}
+
+impl ReviewerThresholdRequest {
+    fn validate(&self) -> Result<()> {
+        if !(1..=10).contains(&self.threshold) {
+            return Err(Error::BadRequest(
+                "threshold must be between 1 and 10".into(),
+            ));
+        }
+        if self.candidate_ids.as_ref().is_some_and(|ids| {
+            ids.len() > MAX_REVIEWER_EVALUATIONS
+                || ids.iter().any(|id| id.is_empty() || id.contains('\0'))
+        }) {
+            return Err(Error::BadRequest(
+                "candidate_ids must contain at most 50 valid IDs".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ReviewerThresholdStatus {
+    Sufficient,
+    Insufficient,
+    TemporarilyUnknown,
+}
+
+impl ReviewerThresholdStatus {
+    fn assess(threshold: usize, eligible: usize, possible: usize) -> Self {
+        if eligible >= threshold {
+            Self::Sufficient
+        } else if eligible + possible < threshold {
+            Self::Insufficient
+        } else {
+            Self::TemporarilyUnknown
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct ReviewerThresholdResponse {
+    status: ReviewerThresholdStatus,
+}
+
+async fn reviewer_threshold(
+    State(app): State<AppState>,
+    Extension(issuer): Issuer,
+    Path((org_id, env_id, user_id)): Path<(String, String, String)>,
+    headers: HeaderMap,
+    body: std::result::Result<Json<ReviewerThresholdRequest>, JsonRejection>,
+) -> Result<Json<ReviewerThresholdResponse>> {
+    let mut tx = authorised_snapshot(&app.pool, &issuer, &org_id, &headers).await?;
+    let Json(request) =
+        body.map_err(|_| Error::BadRequest("invalid reviewer threshold request".into()))?;
+    request.validate()?;
+    let status =
+        reviewer_threshold_in_snapshot(&app, &mut tx, &org_id, &env_id, &user_id, request).await?;
+    tx.commit().await?;
+    Ok(Json(ReviewerThresholdResponse { status }))
+}
+
+async fn reviewer_threshold_in_snapshot(
+    app: &AppState,
+    tx: &mut Transaction<'_, Postgres>,
+    org_id: &str,
+    env_id: &str,
+    user_id: &str,
+    request: ReviewerThresholdRequest,
+) -> Result<ReviewerThresholdStatus> {
+    require_environment(tx, org_id, env_id).await?;
+    if member_role(tx, org_id, user_id).await?.is_none() {
+        return Err(Error::NotFound("member not found".into()));
+    }
+
+    // At most a threshold's worth of extra IDs is needed to bound the possible result.
+    let candidates: Vec<String> = sqlx::query_scalar(
+        "SELECT user_id FROM organization_memberships
+         WHERE org_id = $1 AND user_id <> $2 AND role IN ('admin', 'owner')
+           AND ($3::text[] IS NULL OR user_id = ANY($3))
+         ORDER BY user_id LIMIT $4",
+    )
+    .bind(org_id)
+    .bind(user_id)
+    .bind(request.candidate_ids.as_deref())
+    .bind((MAX_REVIEWER_EVALUATIONS + request.threshold) as i64)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    let mut eligible = 0;
+    let mut possible = candidates.len();
+    let mut status = ReviewerThresholdStatus::assess(request.threshold, eligible, possible);
+    if status != ReviewerThresholdStatus::TemporarilyUnknown {
+        return Ok(status);
+    }
+
+    let snapshot_time =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM transaction_timestamp()))::bigint")
+            .fetch_one(&mut **tx)
+            .await?;
+
+    for candidate in candidates.iter().take(MAX_REVIEWER_EVALUATIONS) {
+        if status != ReviewerThresholdStatus::TemporarilyUnknown {
+            break;
+        }
+        let view = person_eligibility::load_view_for_policy_in_snapshot(
+            app,
+            tx,
+            candidate,
+            Some(snapshot_time),
+        )
+        .await?;
+        if view.state != EligibilityState::Unavailable {
+            possible -= 1;
+            if cloud_action_policy::decide(ActionClass::AccessReview, view.state)
+                == ShadowDecision::Allowed
+            {
+                eligible += 1;
+            }
+        }
+        status = ReviewerThresholdStatus::assess(request.threshold, eligible, possible);
+    }
+    Ok(status)
 }
 
 async fn ownership(
@@ -370,6 +516,44 @@ async fn grant_deadline_status(
 mod tests {
     use super::*;
     use uuid::Uuid;
+
+    #[test]
+    fn reviewer_threshold_validates_candidate_lists() {
+        let parse = |value: serde_json::Value| {
+            serde_json::from_value::<ReviewerThresholdRequest>(value).unwrap()
+        };
+        let unrestricted = parse(serde_json::json!({"threshold": 1}));
+        assert!(unrestricted.validate().is_ok());
+        assert_eq!(unrestricted.candidate_ids, None);
+        let empty = parse(serde_json::json!({"threshold": 10, "candidate_ids": []}));
+        assert!(empty.validate().is_ok());
+        assert_eq!(empty.candidate_ids, Some(vec![]));
+        for value in [
+            serde_json::json!({"threshold": 0}),
+            serde_json::json!({"threshold": 11}),
+            serde_json::json!({"threshold": 1, "candidate_ids": vec!["id"; 51]}),
+        ] {
+            assert!(parse(value).validate().is_err());
+        }
+        assert!(serde_json::from_value::<ReviewerThresholdRequest>(
+            serde_json::json!({"threshold": 1, "candidate_ids": null})
+        )
+        .is_err());
+        assert!(serde_json::from_value::<ReviewerThresholdRequest>(
+            serde_json::json!({"threshold": 1, "candidateIds": []})
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn reviewer_threshold_only_reports_uncertainty_when_it_can_change_the_result() {
+        use ReviewerThresholdStatus::*;
+
+        assert_eq!(ReviewerThresholdStatus::assess(1, 0, 0), Insufficient);
+        assert_eq!(ReviewerThresholdStatus::assess(3, 1, 1), Insufficient);
+        assert_eq!(ReviewerThresholdStatus::assess(3, 1, 2), TemporarilyUnknown);
+        assert_eq!(ReviewerThresholdStatus::assess(3, 3, 2), Sufficient);
+    }
 
     #[tokio::test]
     async fn readiness_keeps_its_snapshot_when_grants_and_roles_change() {

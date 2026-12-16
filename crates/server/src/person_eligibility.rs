@@ -219,6 +219,7 @@ async fn load_view_in_transaction(
     user_id: &str,
     require_current_authority: bool,
     internal_intervals: Vec<crate::cloud_coverage::ConfirmedPaidInterval>,
+    snapshot_time: Option<i64>,
 ) -> Result<(EligibilityView, Option<i64>)> {
     let account_initialized: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND public_key IS NOT NULL)",
@@ -247,7 +248,7 @@ async fn load_view_in_transaction(
                 personal_billing::PersonalBillingError::Database(error) => Error::Db(error),
                 other => Error::Internal(other.to_string()),
             })?;
-    let now = epoch_now();
+    let now = snapshot_time.unwrap_or_else(epoch_now);
     let loaded_coverage = if require_current_authority {
         match crate::cloud_coverage_authority::load_current_in_transaction(tx, user_id, now).await {
             Ok(crate::cloud_coverage_authority::AuthorityState::Current { loaded, .. }) => {
@@ -329,6 +330,7 @@ pub(crate) async fn load_view_with_authority_requirement(
         user_id,
         require_current_authority || state.cloud_coverage_authority_enforcement_enabled,
         internal_intervals,
+        None,
     )
     .await?;
     tx.commit().await?;
@@ -369,8 +371,15 @@ pub async fn load_view_for_policy_write(
     // ignored, which can only deny a write that it would have allowed.
     let internal_intervals =
         crate::internal_coverage::lock_paid_intervals(&mut **tx, user_id).await?;
-    let (view, revision) =
-        load_view_in_transaction(state, tx, user_id, require_authority, internal_intervals).await?;
+    let (view, revision) = load_view_in_transaction(
+        state,
+        tx,
+        user_id,
+        require_authority,
+        internal_intervals,
+        None,
+    )
+    .await?;
     if revision.is_some() && !(locked_projection && locked_authority) {
         // A first publication can appear after a missing row check. Retry with its locks.
         return Err(Error::NotConfigured(
@@ -396,13 +405,21 @@ pub(crate) async fn load_view_for_policy_in_snapshot(
     state: &AppState,
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: &str,
+    snapshot_time: Option<i64>,
 ) -> Result<EligibilityView> {
     let require_authority = state.cloud_coverage_authority_enforcement_enabled
         || state.cloud_coverage_authority_shadow_enabled;
     let internal_intervals = crate::internal_coverage::paid_intervals(&mut **tx, user_id).await?;
-    load_view_in_transaction(state, tx, user_id, require_authority, internal_intervals)
-        .await
-        .map(|(view, _)| view)
+    load_view_in_transaction(
+        state,
+        tx,
+        user_id,
+        require_authority,
+        internal_intervals,
+        snapshot_time,
+    )
+    .await
+    .map(|(view, _)| view)
 }
 
 async fn get_eligibility(

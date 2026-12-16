@@ -32,3 +32,8 @@ jobs:
           python-version: '3.12'
       - run: cargo build --locked -p sotto-cli --bin sotto
       - run: python scripts/agent-rehearsal.py target/debug/sotto${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Rehearse delegated MCP over loopback SSH
+        if: runner.os == 'Linux'
+        run: |
+          python -m unittest discover -s deploy/agent-worker
+          python deploy/agent-worker/rehearse.py target/debug/sotto
