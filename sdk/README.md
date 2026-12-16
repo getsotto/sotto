@@ -25,6 +25,31 @@ def evaluate(replies, requests):
 
 The caller closes the streams. Run blocking calls outside the event loop in async applications.
 
+### LangChain Core
+
+Install the wheel with its optional `[langchain]` extra, for example
+`python -m pip install "./sotto_broker-0.1.0-py3-none-any.whl[langchain]"`.
+The adapter accepts plain text. Convert a template’s prompt value explicitly.
+
+```python
+from langchain_core.prompts import PromptTemplate
+from langchain_core.runnables import RunnableLambda
+from sotto_broker import Broker
+from sotto_broker.langchain import broker_runnable
+
+def evaluate(replies, requests):
+    broker = Broker(replies, requests, "gpt-4.1-mini")
+    prompt = PromptTemplate.from_template("Name the capital of {country}.")
+    text = RunnableLambda(lambda value: value.to_string())
+    chain = prompt | text | broker_runnable(broker, max_output_tokens=128)
+    return chain.invoke({"country": "Portugal"})
+```
+
+Use `await chain.ainvoke(...)` in async code. Keep one call in flight per
+broker, including during cancellation. For batches set `max_concurrency` to
+one. The runnable propagates `BrokerError` without retrying. Keep external
+tracing disabled when prompts and replies must remain private.
+
 ## TypeScript
 
 Install the npm tarball in your application. The package exports ESM and TypeScript declarations.

@@ -31,6 +31,15 @@ case "$mode" in
     (cd "$stage/consumer" && "$stage/venv/bin/python" -I -m unittest discover && \
       "$stage/venv/bin/python" -I python_consumer.py)
     "$stage/venv/bin/python" -I -m unittest discover -s "$sdk/qualification"
+    # Exercise the optional extra only after the standalone wheel has passed.
+    # LangChain Core 1.9 requires Python 3.11 or later.
+    wheel=("$packages"/sotto_broker-*.whl)
+    cat > "$stage/langchain-constraints.txt" <<'EOF'
+langchain-core==1.7.7; python_version < "3.11"
+langchain-core==1.9.5; python_version >= "3.11"
+EOF
+    "$stage/venv/bin/python" -m pip install -c "$stage/langchain-constraints.txt" "${wheel[0]}[langchain]"
+    "$stage/venv/bin/python" -I "$stage/consumer/langchain_consumer.py"
     (cd "$stage/sdk-node" && npm test)
     (
       cd "$stage/consumer"
