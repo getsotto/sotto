@@ -154,7 +154,8 @@ jobs:
         working-directory: .
         run: |
           PYTHONPATH=sdk/python python3 -B -m unittest discover -s sdk/python/tests
-          web/node_modules/.bin/tsc -p sdk/typescript
+          npm ci --prefix sdk/typescript --ignore-scripts
+          npm run check --prefix sdk/typescript
           node --experimental-strip-types --test sdk/typescript/index.test.ts
       - name: Dependency audit (shipped deps)
         run: npm audit --omit=dev --audit-level=high
