@@ -1,0 +1,53 @@
+name: Verify published 0.14.0 installers
+on:
+  push:
+    branches: [verify-published-014]
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            sha: "a9cae594d29b406587af29abefd267db08892b63c4fc8f44f3d1107b627708a9"
+          - os: ubuntu-latest
+            sha: "ba92b43b60926b8a76241b3e11a5216d631ac88682017dac2cb72e9b9fc9b39b"
+          - os: ubuntu-24.04-arm
+            sha: "46d9031997fd0cf9f08097051ed5013a1069102350b9b483e7b6ec822b9b2a44"
+          - os: windows-latest
+            sha: "0405a32c12f3f040aa513a57c0f2cea36981ee1151546ddcc6cd6184f0655170"
+    runs-on: ${{ matrix.os }}
+    env:
+      SOTTO_VERSION: v0.14.0
+      VERIFIED_SHA: ${{ matrix.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export SOTTO_INSTALL_DIR="$RUNNER_TEMP/sotto-install"
+          sh ./install.sh
+          exe="$SOTTO_INSTALL_DIR/sotto"
+          test "$(shasum -a 256 "$exe" | cut -d' ' -f1)" = "$VERIFIED_SHA"
+          test "$("$exe" --version)" = "sotto 0.14.0"
+          "$exe" mcp --help | grep worker-file
+          python3 scripts/agent-rehearsal.py "$exe"
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:SOTTO_INSTALL_DIR = Join-Path $env:RUNNER_TEMP 'sotto-release'
+          pwsh -NoProfile -File ./install.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = Join-Path $env:SOTTO_INSTALL_DIR 'sotto.exe'
+          if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne $env:VERIFIED_SHA) { throw 'Binary differs from verified release' }
+          if ((& $exe --version) -ne 'sotto 0.14.0') { throw 'Wrong CLI version' }
+          & $exe mcp --help
+          python scripts/agent-rehearsal.py $exe
