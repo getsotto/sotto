@@ -1,0 +1,21 @@
+name: PostgreSQL upgrade rehearsal
+on:
+  pull_request:
+    paths:
+      - "crates/server/migrations/**"
+      - "scripts/rehearse-upgrade"
+      - ".github/workflows/upgrade-rehearsal.yml"
+      - "release-notes/**"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Upgrade and restore synthetic grants
+        run: PATH="/usr/lib/postgresql/16/bin:$PATH" scripts/rehearse-upgrade
