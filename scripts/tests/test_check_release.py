@@ -112,6 +112,17 @@ class ReleaseCandidateTests(unittest.TestCase):
                     self.candidate(self.root, None)
                 path.write_text(json.dumps(original))
 
+    def test_invalid_package_shape_reports_the_manifest(self):
+        for value in (None, [], {}, {"version": None}):
+            self.package.write_text(json.dumps(value))
+            with self.assertRaisesRegex(ValueError, "web/package.json"):
+                self.candidate(self.root, None)
+
+    def test_missing_lock_root_reports_the_lockfile(self):
+        self.lock.write_text(json.dumps({"version": "0.12.0", "packages": []}))
+        with self.assertRaisesRegex(ValueError, "web/package-lock.json"):
+            self.candidate(self.root, None)
+
     def test_requires_current_compatibility_reference(self):
         (self.root / "COMPATIBILITY.md").write_text("[Old](release-notes/0.11.0.md)")
         with self.assertRaisesRegex(ValueError, "COMPATIBILITY"):

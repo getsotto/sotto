@@ -9,6 +9,18 @@ import sys
 import tomllib
 
 
+def check_web_version(root, path, version):
+    try:
+        manifest = json.loads((root / path).read_text())
+        versions = [manifest["version"]]
+        if path == "web/package-lock.json":
+            versions.append(manifest["packages"][""]["version"])
+    except (KeyError, TypeError, json.JSONDecodeError) as error:
+        raise ValueError(f"invalid version metadata in {path}") from error
+    if any(value != version for value in versions):
+        raise ValueError(f"{path} does not match workspace version")
+
+
 def candidate(root, tag):
     manifest = tomllib.loads((root / "Cargo.toml").read_text())
     version = manifest["workspace"]["package"]["version"]
@@ -16,10 +28,8 @@ def candidate(root, tag):
         raise ValueError("expected a stable X.Y.Z workspace version")
     if tag and tag != f"v{version}":
         raise ValueError("release tag does not match workspace version")
-    package = json.loads((root / "web/package.json").read_text())
-    lock = json.loads((root / "web/package-lock.json").read_text())
-    if any(entry["version"] != version for entry in (package, lock, lock["packages"][""])):
-        raise ValueError("web package or lockfile does not match workspace version")
+    for path in ("web/package.json", "web/package-lock.json"):
+        check_web_version(root, path, version)
     if f"(release-notes/{version}.md)" not in (root / "COMPATIBILITY.md").read_text():
         raise ValueError("link the release notes from COMPATIBILITY.md")
     return f"v{version}"
