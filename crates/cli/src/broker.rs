@@ -81,8 +81,9 @@ pub fn serve(
         if same_context(config, root, data_dir) != Some(true) {
             return json!({"error":"denied"});
         }
-        broker.handle(
+        broker.handle_checked(
             line,
+            |binding| binding.current(&client, data_dir, config, keychain),
             |grant| {
                 lookup(
                     store.as_ref()?,
@@ -138,6 +139,7 @@ fn same_context(config: &Config, root: &str, data_dir: &std::path::Path) -> Opti
     let (current, path) = Config::discover(&std::env::current_dir().ok()?).ok()?;
     Some(
         current.project_id == config.project_id
+            && current.org_id == config.org_id
             && crate::agent_approvals::project_root_key(&path.canonicalize().ok()?) == root
             && paths::data_dir().ok()?.canonicalize().ok()? == data_dir,
     )
@@ -177,13 +179,24 @@ fn frames(
 }
 
 impl Broker<'_> {
+    #[cfg(test)]
     fn handle(
         &self,
         line: &[u8],
         unlock: impl FnOnce(&Grant) -> Option<Zeroizing<Vec<u8>>>,
         send: impl FnOnce(Request) -> Option<Value>,
     ) -> Value {
-        match self.dispatch(line, unlock, send) {
+        self.handle_checked(line, |_| None, unlock, send)
+    }
+
+    fn handle_checked(
+        &self,
+        line: &[u8],
+        check: impl FnOnce(&crate::broker_grants::AccessBinding) -> Option<bool>,
+        unlock: impl FnOnce(&Grant) -> Option<Zeroizing<Vec<u8>>>,
+        send: impl FnOnce(Request) -> Option<Value>,
+    ) -> Value {
+        match self.dispatch(line, check, unlock, send) {
             Ok(text) => json!({"text":text}),
             Err(code) => json!({"error":code}),
         }
@@ -192,6 +205,7 @@ impl Broker<'_> {
     fn dispatch(
         &self,
         line: &[u8],
+        check: impl FnOnce(&crate::broker_grants::AccessBinding) -> Option<bool>,
         unlock: impl FnOnce(&Grant) -> Option<Zeroizing<Vec<u8>>>,
         send: impl FnOnce(Request) -> Option<Value>,
     ) -> std::result::Result<String, &'static str> {
@@ -209,6 +223,22 @@ impl Broker<'_> {
                 p.max_output_tokens,
             )
             .map_err(|_| "denied")?;
+        if grant.parent_id.is_some() {
+            let binding = self
+                .approvals
+                .broker_binding(self.id)
+                .map_err(|_| "denied")?;
+            match check(&binding) {
+                Some(true) => {}
+                Some(false) => {
+                    self.approvals
+                        .broker_revoke(self.project, Some(self.root), self.id)
+                        .map_err(|_| "unavailable")?;
+                    return Err("denied");
+                }
+                None => return Err("unavailable"),
+            }
+        }
         let anthropic = match grant.provider.as_str() {
             "openai" => false,
             "anthropic" => true,

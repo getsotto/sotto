@@ -1,5 +1,6 @@
 {
   "name": "@sotto/broker",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -14,6 +15,9 @@
     "check": "tsc --noEmit"
   },
   "types": "./dist/index.d.ts",
+  "devDependencies": {
+    "typescript": "5.9.3"
+  },
   "files": [
     "dist"
   ]

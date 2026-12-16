@@ -41,6 +41,46 @@ struct Deadlines {
     per_read: Duration,
 }
 
+// Keep the existing session format for sync clients. Bind its exact bytes to the
+// login identity for brokers. Partial writes and racing logins fail closed.
+const KC_LOGIN_BINDING: &str = "server-session-binding";
+
+fn login_binding(server: &str, subject: &str, token: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    let origin = super::workflow_auth::https_origin(server);
+    let issuer = origin.as_ref().map_or(server, |url| url.as_str());
+    for field in [issuer, subject, token] {
+        hash.update((field.len() as u64).to_be_bytes());
+        hash.update(field.as_bytes());
+    }
+    hash.finalize().into()
+}
+
+/// Keep the returned session guard until the matching login config has been saved.
+pub fn store_login(
+    keychain: &dyn Keychain,
+    server: &str,
+    subject: &str,
+    token: &str,
+) -> Result<Option<std::fs::File>> {
+    let guard = keychain.login_guard()?;
+    keychain.set(KC_LOGIN_BINDING, &login_binding(server, subject, token))?;
+    store_session(keychain, token)?;
+    Ok(guard)
+}
+
+pub(crate) fn bound_session(
+    keychain: &dyn Keychain,
+    server: &str,
+    subject: &str,
+) -> Option<zeroize::Zeroizing<String>> {
+    let token = zeroize::Zeroizing::new(current_session(keychain).ok()??);
+    let binding = keychain.get(KC_LOGIN_BINDING).ok()??;
+    let expected = login_binding(server, subject, &token);
+    bool::from(binding.as_slice().ct_eq(&expected)).then_some(token)
+}
+
 pub fn store_session(keychain: &dyn Keychain, token: &str) -> Result<()> {
     keychain.set(KC_SERVER_SESSION, token.as_bytes())
 }
@@ -57,7 +97,14 @@ pub fn current_session(keychain: &dyn Keychain) -> Result<Option<String>> {
 }
 
 pub fn clear_session(keychain: &dyn Keychain) -> Result<()> {
-    keychain.delete(KC_SERVER_SESSION)
+    // A broken lock directory must never prevent removal of the bearer.
+    // Without the guard, leave the non-secret digest alone in case a login is in flight.
+    let guard = keychain.login_guard();
+    keychain.delete(KC_SERVER_SESSION)?;
+    if guard.is_ok() {
+        keychain.delete(KC_LOGIN_BINDING)?;
+    }
+    Ok(())
 }
 
 /// Build the server's GitHub-login URL with our loopback redirect + CSRF state, asking for the
@@ -433,6 +480,76 @@ fn random_state() -> String {
 mod tests {
     use super::*;
     use crate::keychain::MemoryKeychain;
+
+    struct LoginKeychain(Option<tempfile::NamedTempFile>, MemoryKeychain);
+
+    impl Keychain for LoginKeychain {
+        fn session_guard(&self, _: bool) -> Result<Option<std::fs::File>> {
+            panic!("remote login must not take the vault lock")
+        }
+        fn login_guard(&self) -> Result<Option<std::fs::File>> {
+            let slot = self
+                .0
+                .as_ref()
+                .ok_or_else(|| Error::Keychain("session lock unavailable".into()))?;
+            let file = slot.reopen()?;
+            file.lock()?;
+            Ok(Some(file))
+        }
+        fn get(&self, key: &str) -> Result<Option<Vec<u8>>> {
+            self.1.get(key)
+        }
+        fn set(&self, key: &str, value: &[u8]) -> Result<()> {
+            self.1.set(key, value)
+        }
+        fn delete(&self, key: &str) -> Result<()> {
+            self.1.delete(key)
+        }
+    }
+
+    #[test]
+    fn login_does_not_take_the_vault_session_lock() {
+        let kc = LoginKeychain(
+            Some(tempfile::NamedTempFile::new().unwrap()),
+            MemoryKeychain::default(),
+        );
+        let publication =
+            store_login(&kc, "https://issuer.example.test", "user", "fixture").unwrap();
+        drop(publication);
+        clear_session(&kc).unwrap();
+    }
+
+    #[test]
+    fn login_keeps_the_session_lock_until_config_is_published() {
+        let kc = LoginKeychain(
+            Some(tempfile::NamedTempFile::new().unwrap()),
+            MemoryKeychain::default(),
+        );
+        let next = kc.0.as_ref().unwrap().reopen().unwrap();
+        let publication =
+            store_login(&kc, "https://issuer.example.test", "user", "fixture").unwrap();
+        assert!(matches!(
+            next.try_lock(),
+            Err(std::fs::TryLockError::WouldBlock)
+        ));
+        drop(publication);
+        next.try_lock().unwrap();
+    }
+
+    #[test]
+    fn login_requires_a_lock_but_logout_can_still_clear_the_session() {
+        let kc = LoginKeychain(None, MemoryKeychain::default());
+        let issuer = "https://issuer.example.test";
+        store_login(&kc.1, issuer, "user", "original").unwrap();
+        assert!(store_login(&kc, issuer, "user", "second").is_err());
+
+        assert_eq!(
+            bound_session(&kc, issuer, "user").unwrap().as_str(),
+            "original"
+        );
+        clear_session(&kc).unwrap();
+        assert!(current_session(&kc).unwrap().is_none());
+    }
 
     #[test]
     fn session_round_trips_in_keychain() {

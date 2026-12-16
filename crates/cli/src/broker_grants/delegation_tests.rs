@@ -28,6 +28,7 @@ fn delegation(
     total_output_tokens: u32,
 ) -> Delegation {
     Delegation {
+        access: AccessBinding::fixture(),
         request_id: Uuid::new_v4(),
         model: model.into(),
         ttl_seconds: 300,
@@ -248,4 +249,151 @@ fn concurrent_child_claims_cannot_share_last_parent_slot() {
         .find(|grant| grant.parent_id.is_none())
         .unwrap();
     assert_eq!((charged.requests, charged.reserved_output_tokens), (1, 1));
+}
+
+#[test]
+fn committed_child_and_parent_debits_survive_reopen_after_lost_reply() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = ApprovalStore::open(directory.path()).unwrap();
+    let parent = store.broker_create("project", "root", policy()).unwrap();
+    let request_id = Uuid::new_v4();
+    let child = store
+        .broker_delegate(
+            "project",
+            "root",
+            &parent.id,
+            Delegation {
+                request_id,
+                ..delegation("model-v1", 2, 4, 6)
+            },
+        )
+        .unwrap();
+
+    // The debit commits before its reply reaches the caller; discard it to simulate a lost reply.
+    drop(
+        store
+            .broker_claim("project", "root", &child.id, "model-v1", 3)
+            .unwrap(),
+    );
+    drop(store);
+
+    let reopened = ApprovalStore::open(directory.path()).unwrap();
+    let listed = reopened.broker_list("project", "root").unwrap();
+    let stored_parent = listed
+        .iter()
+        .find(|grant| grant.id == parent.id && grant.parent_id.is_none())
+        .unwrap();
+    let stored_child = listed.iter().find(|grant| grant.id == child.id).unwrap();
+
+    assert_eq!(
+        (stored_parent.requests, stored_parent.reserved_output_tokens),
+        (1, 3)
+    );
+    assert_eq!(
+        (stored_child.requests, stored_child.reserved_output_tokens),
+        (1, 3)
+    );
+    assert_eq!(stored_child.parent_id.as_deref(), Some(parent.id.as_str()));
+    let request_id = request_id.to_string();
+    assert_eq!(
+        stored_child.access_request_id.as_deref(),
+        Some(request_id.as_str())
+    );
+    assert_eq!(stored_child.models, ["model-v1"]);
+    assert_eq!(
+        reopened
+            .broker_check("project", "root", &child.id, "model-v1", 1)
+            .unwrap()
+            .id,
+        child.id
+    );
+    assert!(reopened
+        .broker_check("project", "root", &child.id, "model-v2", 1)
+        .is_err());
+}
+
+#[test]
+fn aborted_child_debit_rolls_back_parent_charge() {
+    let (_directory, store, parent) = setup();
+    let request_id = Uuid::new_v4();
+    let child = store
+        .broker_delegate(
+            "project",
+            "root",
+            &parent.id,
+            Delegation {
+                request_id,
+                ..delegation("model-v1", 2, 4, 6)
+            },
+        )
+        .unwrap();
+    store
+        .connection
+        .execute_batch(
+            "CREATE TEMP TRIGGER abort_child_debit
+             BEFORE UPDATE ON broker_online_delegations
+             BEGIN
+                 SELECT RAISE(ABORT, 'simulated child debit failure');
+             END;",
+        )
+        .unwrap();
+
+    assert!(store
+        .broker_claim("project", "root", &child.id, "model-v1", 3)
+        .is_err());
+
+    let listed = store.broker_list("project", "root").unwrap();
+    let stored_parent = listed
+        .iter()
+        .find(|grant| grant.id == parent.id && grant.parent_id.is_none())
+        .unwrap();
+    let stored_child = listed.iter().find(|grant| grant.id == child.id).unwrap();
+
+    assert_eq!(
+        (stored_parent.requests, stored_parent.reserved_output_tokens),
+        (0, 0)
+    );
+    assert_eq!(
+        (stored_child.requests, stored_child.reserved_output_tokens),
+        (0, 0)
+    );
+    assert_eq!(stored_child.parent_id.as_deref(), Some(parent.id.as_str()));
+    let request_id = request_id.to_string();
+    assert_eq!(
+        stored_child.access_request_id.as_deref(),
+        Some(request_id.as_str())
+    );
+    assert_eq!(stored_child.models, ["model-v1"]);
+    assert_eq!(
+        store
+            .broker_check("project", "root", &child.id, "model-v1", 1)
+            .unwrap()
+            .id,
+        child.id
+    );
+    assert!(store
+        .broker_check("project", "root", &child.id, "model-v2", 1)
+        .is_err());
+}
+
+#[test]
+fn online_children_are_invisible_to_legacy_brokers() {
+    let (_directory, store, parent) = setup();
+    let child = store
+        .broker_delegate(
+            "project",
+            "root",
+            &parent.id,
+            delegation("model-v1", 1, 2, 2),
+        )
+        .unwrap();
+    let visible: bool = store
+        .connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM broker_delegations WHERE id=?1)",
+            [child.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!visible);
 }
