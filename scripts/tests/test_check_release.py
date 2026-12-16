@@ -89,7 +89,8 @@ class ReleaseCandidateTests(unittest.TestCase):
     def test_rehearsal_covers_candidate_inputs(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
         paths = workflow.split("  pull_request:", 1)[1].split("  push:", 1)[0]
-        for source in ("Cargo.toml", "COMPATIBILITY.md", "web/package.json",
+        for source in ("Cargo.toml", "Cargo.lock", "crates/*/Cargo.toml",
+                       "COMPATIBILITY.md", "web/package.json",
                        "web/package-lock.json", "release-notes/**", "scripts/release-candidate",
                        "scripts/check-release"):
             self.assertIn(f'- "{source}"', paths)
