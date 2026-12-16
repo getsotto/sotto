@@ -17,6 +17,9 @@ on:
       - "scripts/release-candidate"
       - "scripts/tests/test_check_release.py"
       - "Cargo.toml"
+      - "COMPATIBILITY.md"
+      - "web/package.json"
+      - "web/package-lock.json"
   push:
     tags: ["v*"]
 
