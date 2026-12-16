@@ -63,3 +63,27 @@ With the Python wheel already installed in the active environment, run
 `python3 -m unittest discover -s sdk/qualification` from the checkout.
 The tests launch the smoke against mock pipes. They need no broker,
 credentials or network.
+
+## Rehearse recovery without staging access
+
+Use a disposable checkout. The following test supplies synthetic Access
+decisions and provider responses in memory. It needs no login, keychain
+entry, network connection or paid request once dependencies are available.
+
+```sh
+cargo test --locked -p sotto-cli --lib broker::tests::access_recovery_and_a_lost_reply_preserve_shared_reservations
+```
+
+The test starts with Access unavailable, restores it, loses the client
+reply after one successful dispatch and opens a fresh store connection.
+It verifies that both budgets retain the charge, that a queued second
+request was never sent and that a missing grant then revokes the child.
+
+For a live qualification, record the CLI version, platform, date and
+sanitised outcomes separately from fixture results. Use the Access procedure
+above first. With v0.14.0 or later, sign in again on each upgraded host.
+During an issuer outage, expect a blocked dispatch and unchanged reservations.
+After access is restored, use a fresh grant for the separately authorised
+provider check. An authenticated response confirming grant removal revokes
+the child on its next check. A timeout alone cannot confirm removal.
+Do not infer provider availability or production readiness from a fixture run.
