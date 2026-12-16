@@ -97,16 +97,21 @@ impl ApprovalStore {
                 GROUP BY provider ORDER BY provider COLLATE BINARY"
             ))?;
             let providers = statement.query_map(params![project, root, now_ms()?], |row| {
+                let counter = |index| {
+                    let value = row.get::<_, i64>(index)?;
+                    u64::try_from(value)
+                        .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(index, value))
+                };
                 Ok(ProviderUsage {
                     provider: row.get(0)?,
                     metrics: Metrics {
-                        grants: row.get(1)?,
-                        requests: row.get(2)?,
-                        reserved_output_tokens: row.get(3)?,
-                        delegated_requests: row.get(4)?,
-                        delegated_reserved_output_tokens: row.get(5)?,
-                        remaining_requests: row.get(6)?,
-                        remaining_output_tokens: row.get(7)?,
+                        grants: counter(1)?,
+                        requests: counter(2)?,
+                        reserved_output_tokens: counter(3)?,
+                        delegated_requests: counter(4)?,
+                        delegated_reserved_output_tokens: counter(5)?,
+                        remaining_requests: counter(6)?,
+                        remaining_output_tokens: counter(7)?,
                     },
                 })
             })?;
@@ -142,6 +147,28 @@ mod tests {
         assert_eq!(report.version, 1);
         assert_eq!(report.totals, Metrics::default());
         assert!(report.providers.is_empty());
+    }
+
+    #[test]
+    fn reservations_across_grants_can_exceed_a_32_bit_counter() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = ApprovalStore::open(directory.path()).unwrap();
+        super::super::initialise_schema(&store.connection).unwrap();
+        store
+            .connection
+            .execute_batch(
+                "WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<430)
+             INSERT INTO broker_grants
+             (id, project_id, project_root, provider, credential, environment, vault_binding,
+              expires_at_ms, max_requests, requests, max_output_tokens, total_output_tokens,
+              reserved_output_tokens)
+             SELECT n, 'project', '/checkout', 'openai', 'fixture', 'dev', 'fixture',
+                    0, 1000, 1000, 10000, 10000000, 10000000 FROM ids",
+            )
+            .unwrap();
+        let report = store.broker_usage("project", "/checkout").unwrap();
+        assert_eq!(report.totals.reserved_output_tokens, 4_300_000_000);
+        assert_eq!(report.providers[0].metrics, report.totals);
     }
 
     #[test]
