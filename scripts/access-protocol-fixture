@@ -11,6 +11,7 @@ from http.cookies import SimpleCookie
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import signal
 import socket
@@ -24,6 +25,7 @@ import uuid
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = "/auth/github/access-fixture"
 PRODUCTION_PREFIX = "/integrations/access/oidc"
+WORKFLOW_PREFIX = "/integrations/access/workflow/v1"
 CLIENT = "sotto-access-fixture"
 
 
@@ -149,8 +151,8 @@ class Client:
         self.directory = directory
         self.callback = callback
 
-    def request(self, path, status, method="GET", headers=None, body=None):
-        conn = http.client.HTTPSConnection("localhost", self.port, context=self.context, timeout=3)
+    def request(self, path, status, method="GET", headers=None, body=None, *, timeout=3, include_status=False):
+        conn = http.client.HTTPSConnection("localhost", self.port, context=self.context, timeout=timeout)
         try:
             conn.request(method, path, body=body, headers=headers or {})
             response = conn.getresponse()
@@ -158,20 +160,26 @@ class Client:
             expected = status if isinstance(status, tuple) else (status,)
             if response.status not in expected:
                 raise RuntimeError(f"{method} {path.partition('?')[0]} returned {response.status}, expected {status}")
+            if include_status:
+                return response.status, response.headers, content
             return response.headers, content
         finally:
             conn.close()
 
     def login(self, subject):
         query = urllib.parse.urlencode({"redirect_uri": self.origin + "/", "state": "fixture"})
-        headers, _ = self.request("/auth/github/login?" + query, 303)
+        _, cookie, user_id = self.browser_login("/auth/github/login?" + query, subject)
+        return cookie, user_id
+
+    def browser_login(self, path, subject):
+        headers, _ = self.request(path, 303)
         state = redirect_query(headers)["state"][0]
         callback = urllib.parse.urlencode({"state": state, "code": subject})
         headers, _ = self.request("/auth/github/callback?" + callback, 303)
         cookie = SimpleCookie(headers["Set-Cookie"])["sotto_session"].value
-        headers = {"Cookie": f"sotto_session={cookie}"}
-        _, content = self.request("/auth/me", 200, headers=headers)
-        return headers, json.loads(content)["user_id"]
+        session = {"Cookie": f"sotto_session={cookie}"}
+        _, content = self.request("/auth/me", 200, headers=session)
+        return headers, session, json.loads(content)["user_id"]
 
     def authorisation_path(self, verifier, nonce, callback=None):
         query = urllib.parse.urlencode({
@@ -347,13 +355,374 @@ def check(client, container, issuer_key_overlap):
     print("passed: Caddy routing, two mock identities, OIDC, signed requests and confirmation retry")
 
 
-def fixture_sql(container, statement, **variables):
+def fixture_sql(container, statement, *, timeout=None, **variables):
     command = ["docker", "exec", "-i", container, "psql", "-U", "postgres", "-d", "postgres",
                "-Atq", "-v", "ON_ERROR_STOP=1"]
     for name, value in variables.items():
         command += ["-v", f"{name}={value}"]
-    return output(*command, input=statement.encode()).decode().strip()
+    return output(*command, input=statement.encode(), timeout=timeout).decode().strip()
 
+
+def form_post(client, path, status, fields, headers=None, *, timeout=3):
+    return client.request(path, status, "POST", {
+        **(headers or {}), "Content-Type": "application/x-www-form-urlencoded",
+    }, urllib.parse.urlencode(fields), timeout=timeout)
+
+
+def check_workflow_disabled(client, issuer_configured):
+    for route in ("metadata", "authorize"):
+        client.request(f"{WORKFLOW_PREFIX}/{route}", 404)
+    for route in ("consent", "token", "introspect"):
+        client.request(f"{WORKFLOW_PREFIX}/{route}", 404, "POST")
+    form_post(client, WORKFLOW_PREFIX + "/revoke", 200 if issuer_configured else 404,
+              {"token": secrets.token_urlsafe(32)})
+
+
+def check_delegation_expires_while_locked(container, phase, selector, request):
+    command = ["docker", "exec", "-i", container, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
+               "-v", f"phase={phase}", "-v", f"selector={selector}", "-U", "postgres", "-d", "postgres"]
+    with ThreadPoolExecutor(max_workers=1) as workers, tempfile.TemporaryFile() as ready:
+        db = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=ready, text=True)
+        try:
+            db.stdin.write(r"""
+                SET statement_timeout = '8s';
+                SET idle_in_transaction_session_timeout = '8s';
+                UPDATE access_workflow_delegations SET expires_at = clock_timestamp() + interval '5 seconds'
+                WHERE phase = :'phase' AND (client_state = :'selector' OR challenge = :'selector')
+                RETURNING encode(secret_hash, 'hex') AS row_hash \gset
+                BEGIN;
+                SELECT secret_hash FROM access_workflow_delegations
+                WHERE secret_hash = decode(:'row_hash', 'hex') FOR UPDATE \gset
+                SELECT pg_backend_pid(), :'row_hash';
+            """)
+            db.stdin.flush()
+
+            def lock_ready():
+                if db.poll() is not None:
+                    raise RuntimeError(f"database lock holder exited with status {db.returncode}")
+                line = os.pread(ready.fileno(), 512, 0)
+                return line.decode().strip().split("|") if line.endswith(b"\n") else None
+
+            wait_for(f"{phase} row lock", lock_ready, timeout=4)
+            blocker, row_hash = lock_ready()
+            response = workers.submit(request)
+            wait_for(f"request to block before {phase} expiry", lambda: fixture_sql(container, """
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_stat_activity a CROSS JOIN access_workflow_delegations d
+                    WHERE :'blocker'::int = ANY(pg_blocking_pids(a.pid))
+                      AND d.secret_hash = decode(:'row_hash', 'hex') AND clock_timestamp() < d.expires_at
+                );
+            """, blocker=blocker, row_hash=row_hash, timeout=2) == "t", timeout=4)
+            # Keep the row unchanged and release the lock only after its committed deadline.
+            db.stdin.write("""
+                SELECT pg_sleep_until(expires_at + interval '10 milliseconds')
+                FROM access_workflow_delegations WHERE secret_hash = decode(:'row_hash', 'hex');
+                COMMIT;
+            """)
+            db.stdin.close()
+            assert db.wait(timeout=8) == 0
+            response.result(timeout=12)
+        finally:
+            try:
+                db.stdin.close()
+            finally:
+                if db.poll() is None:
+                    db.kill()
+                    db.wait(timeout=2)
+
+
+def check_workflow_subsecond_expiry(container, actor, introspect):
+    # Certify that the whole request fell after the advertised integer expiry and
+    # before the stored fractional deadline. Retry only when scheduling misses the window.
+    for _ in range(3):
+        expiry = fixture_sql(container, r"""
+            UPDATE access_workflow_delegations d
+            SET expires_at = date_trunc('second', clock_timestamp()) + interval '2.95 seconds'
+            FROM sessions s WHERE s.token_hash = d.session_hash AND s.user_id = :'actor' AND d.phase = 'token'
+            RETURNING floor(extract(epoch FROM d.expires_at))::bigint AS expiry \gset
+            SELECT pg_sleep_until(to_timestamp(:'expiry'::bigint));
+            SELECT :'expiry';
+        """, actor=actor)
+        assert expiry.isdecimal(), "expected one workflow token with a fractional expiry"
+        result = introspect()
+        still_before_deadline = fixture_sql(container, """
+            SELECT clock_timestamp() < d.expires_at
+            FROM access_workflow_delegations d JOIN sessions s ON s.token_hash = d.session_hash
+            WHERE s.user_id = :'actor' AND d.phase = 'token'
+              AND floor(extract(epoch FROM d.expires_at))::bigint = :'expiry'::bigint;
+        """, actor=actor, expiry=expiry)
+        if still_before_deadline == "t":
+            assert result == {"active": False}, "workflow token remained active at its advertised expiry"
+            return
+        assert still_before_deadline == "f", "expected the same token after introspection"
+    raise RuntimeError("introspection missed the subsecond expiry window on all attempts")
+
+
+def check_workflow_delegation(client, container, *, check_rate_limit=True, switch_action=None):
+    cli, scope = "sotto-access-cli", "workflow:read"
+    callback = f"http://127.0.0.1:{port()}/access/callback"
+    authorize, consent, token, inspect, revoke = (
+        f"{WORKFLOW_PREFIX}/{route}" for route in ("authorize", "consent", "token", "introspect", "revoke")
+    )
+    access_origin = "{0.scheme}://{0.netloc}".format(urllib.parse.urlsplit(client.callback))
+    _, metadata = client.request(WORKFLOW_PREFIX + "/metadata", 200)
+    read_metadata = {
+        "version": 1, "issuer": client.issuer, "audience": CLIENT, "client_id": cli, "scope": scope,
+        "access_origin": access_origin,
+        "authorization_endpoint": client.origin + authorize, "token_endpoint": client.origin + token,
+        "introspection_endpoint": client.origin + inspect, "revocation_endpoint": client.origin + revoke,
+    }
+
+    assert json.loads(metadata) == read_metadata
+
+    def challenge(verifier):
+        return b64url(hashlib.sha256(verifier.encode()).digest())
+
+    def authorisation(redirect_uri=callback, *, requested_scope=scope):
+        verifier, state = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        query = urllib.parse.urlencode({
+            "client_id": cli, "redirect_uri": redirect_uri, "response_type": "code", "scope": requested_scope,
+            "state": state, "code_challenge": challenge(verifier),
+            "code_challenge_method": "S256",
+        })
+        return authorize + "?" + query, verifier, state
+
+    def consent_nonce(path, session, *, action=False):
+        headers, page = client.request(path, 200, headers=session)
+        assert headers["Cache-Control"] == "no-store"
+        assert headers.get_all("Referrer-Policy") == ["same-origin"]
+        assert b'value="allow"' in page and b'value="cancel"' in page
+        assert (b"Allow workflow actions" in page) == action
+        assert (b"Allow workflow reads" in page) != action
+        match = re.search(rb'name="nonce" value="([A-Za-z0-9_-]{43})"', page)
+        assert match is not None, "consent form is missing its nonce"
+        return match[1].decode()
+
+    def decide(session, nonce, decision, status=303, *, origin=client.origin):
+        headers, _ = form_post(client, consent, status, {"nonce": nonce, "decision": decision},
+                               {**session, "Origin": origin})
+        if status == 303:
+            assert headers.get_all("Referrer-Policy") == ["no-referrer"]
+            assert headers["Location"].partition("?")[0] == callback
+            return redirect_query(headers)
+
+    def exchange(code, verifier, status=200, *, timeout=3, expected_scope=scope, expected_subject=None):
+        headers, body = form_post(client, token, status, {
+            "client_id": cli, "grant_type": "authorization_code", "redirect_uri": callback,
+            "code": code, "code_verifier": verifier,
+        }, timeout=timeout)
+        assert headers["Cache-Control"] == "no-store"
+        result = json.loads(body)
+        if status == 400:
+            assert result == {"error": "invalid_grant"}
+            return
+        assert result["token_type"] == "Bearer" and result["scope"] == expected_scope
+        assert result["access_origin"] == access_origin
+        assert expected_subject and result["sub"] == expected_subject
+        assert type(result["expires_in"]) is int and 0 < result["expires_in"] <= 900
+        return result["access_token"]
+
+    def approve(session, nonce, state):
+        result = decide(session, nonce, "allow")
+        assert set(result) == {"code", "state"} and result["state"] == [state]
+        return result["code"][0]
+
+    def issue(session, subject):
+        path, verifier, state = authorisation()
+        return exchange(approve(session, consent_nonce(path, session), state), verifier,
+                        expected_subject=subject)
+
+    def introspect(access_token):
+        return client.signed_post(inspect, {"token": access_token}, 200)
+
+    action_scope = "workflow:act"
+    action_path, _, _ = authorisation(requested_scope=action_scope)
+    client.request(action_path, 400)
+    if switch_action:
+        switch_action(True)
+        _, action_metadata = client.request(WORKFLOW_PREFIX + "/metadata", 200)
+        assert json.loads(action_metadata) == {**read_metadata, "action_scope": action_scope}
+
+        # A request can carry only one exact scope.
+        for invalid_scope in ("workflow:read workflow:act", "workflow:act workflow:read",
+                              "workflow:act workflow:act", "workflow:act ", "workflow:write"):
+            invalid_path, _, _ = authorisation(requested_scope=invalid_scope)
+            client.request(invalid_path, 400)
+
+        action_path, verifier, state = authorisation(requested_scope=action_scope)
+        headers, _ = client.request(action_path, 303)
+        login = urllib.parse.urlsplit(headers["Location"])
+        headers, action_session, action_actor = client.browser_login(
+            login.path + "?" + login.query, "fixture-workflow-action")
+        resume = urllib.parse.urlsplit(headers["Location"])
+        assert urllib.parse.parse_qs(resume.query) == urllib.parse.parse_qs(
+            urllib.parse.urlsplit(action_path).query)
+        action_token = exchange(
+            approve(action_session, consent_nonce(resume.path + "?" + resume.query,
+                                                  action_session, action=True), state),
+            verifier, expected_scope=action_scope, expected_subject=action_actor)
+        action_grant = introspect(action_token)
+        assert action_grant["active"] is True and action_grant["scope"] == action_scope
+
+        assert action_grant["sub"] == action_actor
+
+        preview_session, preview_actor = client.login("fixture-workflow-action-preview")
+        read_token = issue(preview_session, preview_actor)
+        read_grant = introspect(read_token)
+        assert read_grant["active"] is True and read_grant["scope"] == scope
+        assert read_grant["sub"] == preview_actor and read_grant["sub"] != action_grant["sub"]
+
+        pending_path, pending_verifier, pending_state = authorisation(requested_scope=action_scope)
+        pending_code = approve(action_session, consent_nonce(pending_path, action_session, action=True),
+                               pending_state)
+        unused_nonce = consent_nonce(pending_path, action_session, action=True)
+        switch_action(False)
+        _, disabled_metadata = client.request(WORKFLOW_PREFIX + "/metadata", 200)
+        assert json.loads(disabled_metadata) == read_metadata
+        client.request(action_path, 400)
+        decide(action_session, unused_nonce, "allow", 401)
+        exchange(pending_code, pending_verifier, 400)
+        assert introspect(action_token) == {"active": False}
+        assert introspect(read_token) == read_grant
+        form_post(client, revoke, 200, {"token": action_token})
+        print("passed: separate action scope, consenting subjects across accounts and flag-off isolation")
+
+    invalid_path, _, _ = authorisation("https://example.invalid/access/callback")
+    client.request(invalid_path, 400)
+    path, verifier, state = authorisation()
+    headers, _ = client.request(path, 303)
+    assert headers.get_all("Referrer-Policy") == ["no-referrer"]
+    login = urllib.parse.urlsplit(headers["Location"])
+    assert f"{login.scheme}://{login.netloc}" == client.origin and login.path == "/auth/github/login"
+    headers, session, actor = client.browser_login(login.path + "?" + login.query, "fixture-workflow")
+    resume = urllib.parse.urlsplit(headers["Location"])
+    assert f"{resume.scheme}://{resume.netloc}" == client.origin and resume.path == authorize
+    assert urllib.parse.parse_qs(resume.query) == urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+    nonce = consent_nonce(resume.path + "?" + resume.query, session)
+    other_session, same_actor = client.login("fixture-workflow")
+    assert same_actor == actor and other_session != session
+    decide(other_session, nonce, "allow", 401)
+    decide(session, nonce, "allow", 401, origin="https://example.invalid")
+    code = approve(session, nonce, state)
+    decide(session, nonce, "allow", 401)
+    exchange(code, secrets.token_urlsafe(32), 400)
+    access_token = exchange(code, verifier, expected_subject=actor)
+    exchange(code, verifier, 400)
+
+    path, _, state = authorisation()
+    cancelled = consent_nonce(path, session)
+    assert decide(session, cancelled, "cancel") == {"error": ["access_denied"], "state": [state]}
+    decide(session, cancelled, "allow", 401)
+
+    payload = {"token": access_token}
+    client.request(inspect, 401, "POST", {"Content-Type": "application/json"}, json.dumps(payload))
+    expiry = int(fixture_sql(container, """
+        SELECT floor(extract(epoch FROM d.expires_at))::bigint
+        FROM access_workflow_delegations d JOIN sessions s ON s.token_hash = d.session_hash
+        WHERE s.user_id = :'actor' AND d.phase = 'token';
+    """, actor=actor))
+    assert int(time.time()) < expiry <= int(time.time()) + 900
+    assert introspect(access_token) == {
+        "version": 1, "active": True, "iss": client.issuer, "sub": actor, "aud": CLIENT,
+        "client_id": cli, "scope": scope, "exp": expiry,
+    }
+    form_post(client, revoke, 200, payload)
+    assert introspect(access_token) == {"active": False}
+
+    access_token = issue(session, actor)
+    assert introspect(access_token)["active"] is True
+    change_registration = """
+        UPDATE access_workflow_delegations d
+        SET registration = set_byte(d.registration, 0, get_byte(d.registration, 0) # 1)
+        FROM sessions s WHERE s.token_hash = d.session_hash AND s.user_id = :'actor' AND d.phase = 'token'
+        RETURNING 1;
+    """
+    assert fixture_sql(container, change_registration, actor=actor) == "1"
+    assert introspect(access_token) == {"active": False}
+    form_post(client, revoke, 200, {"token": access_token})
+    # Restore the original registration if the row survived, exposing a scoped no-op.
+    fixture_sql(container, change_registration, actor=actor)
+    assert introspect(access_token) == {"active": False}, "revocation did not survive a registration change"
+
+    access_token = issue(session, actor)
+    assert introspect(access_token)["active"] is True
+    client.request("/auth/logout", 204, "POST", {**session, "Origin": client.origin})
+    client.request("/auth/me", 401, headers=session)
+    assert introspect(access_token) == {"active": False}
+
+    path, _, state = authorisation()
+    nonce = consent_nonce(path, other_session)
+    check_delegation_expires_while_locked(container, "consent", state, lambda: form_post(
+        client, consent, 401, {"nonce": nonce, "decision": "allow"},
+        {**other_session, "Origin": client.origin}, timeout=12,
+    ))
+
+    path, verifier, state = authorisation()
+    code = approve(other_session, consent_nonce(path, other_session), state)
+    check_delegation_expires_while_locked(container, "code", challenge(verifier),
+                                          lambda: exchange(code, verifier, 400, timeout=12))
+
+    path, verifier, state = authorisation()
+    code = approve(other_session, consent_nonce(path, other_session), state)
+    for _ in range(3):
+        # Set the exact issuing session's expiry. A negative observed after raw
+        # expiry would only exercise the ordinary expired-session rejection.
+        original = fixture_sql(container, """
+            WITH issuing_session AS (
+                SELECT s.token_hash, s.expires_at FROM sessions s
+                JOIN access_workflow_delegations d ON d.session_hash = s.token_hash
+                WHERE d.challenge = :'challenge' AND d.phase = 'code'
+            )
+            UPDATE sessions s SET expires_at = clock_timestamp() + interval '900 milliseconds'
+            FROM issuing_session i WHERE s.token_hash = i.token_hash
+            RETURNING encode(i.token_hash, 'hex'), i.expires_at;
+        """, challenge=challenge(verifier), timeout=3)
+        session_hash, original_expiry = original.split("|")
+        try:
+            exchange(code, verifier, 400)
+        finally:
+            restored = fixture_sql(container, """
+                WITH issuing_session AS MATERIALIZED (
+                    SELECT token_hash, clock_timestamp() < expires_at AS still_live
+                    FROM sessions WHERE token_hash = decode(:'session_hash', 'hex')
+                )
+                UPDATE sessions s SET expires_at = :'expiry'::timestamptz
+                FROM issuing_session i WHERE s.token_hash = i.token_hash
+                RETURNING i.still_live;
+            """, session_hash=session_hash, expiry=original_expiry, timeout=3)
+        assert restored in ("t", "f"), "expected to restore the issuing session expiry"
+        if restored == "t":
+            break
+    else:
+        raise RuntimeError("exchange missed the live subsecond session window on all attempts")
+    form_post(client, revoke, 200, {"token": exchange(code, verifier, expected_subject=actor)})
+
+    access_token = issue(other_session, actor)
+    assert introspect(access_token)["active"] is True
+    check_workflow_subsecond_expiry(container, actor, lambda: introspect(access_token))
+    expired = fixture_sql(container, """
+        UPDATE access_workflow_delegations d SET expires_at = now() - interval '1 second'
+        FROM sessions s WHERE s.token_hash = d.session_hash AND s.user_id = :'actor' AND d.phase = 'token'
+        RETURNING 1;
+    """, actor=actor)
+    assert expired == "1"
+    assert introspect(access_token) == {"active": False}
+    client.request("/auth/me", 200, headers=other_session)
+    print("passed: workflow login resume, consent, exchange, signed introspection, revocation, logout and expiry")
+
+    if check_rate_limit:
+        access_token = issue(other_session, actor)
+        assert introspect(access_token)["active"] is True
+        # Exhaust the shared edge budget last so the remaining fixture has no dependency on it.
+        for _ in range(121):
+            status, _, _ = client.request(PRODUCTION_PREFIX + "/authorize", (400, 429), include_status=True)
+            if status == 429:
+                break
+        else:
+            raise RuntimeError("shared Access authorisation rate limit was not reached")
+        form_post(client, revoke, 200, {"token": access_token})
+        assert introspect(access_token) == {"active": False}
+        print("passed: workflow revocation after exhausting the shared edge rate limit")
 
 
 def check_connections(client, container):
@@ -636,6 +1005,7 @@ def check_workflow_metadata(client, db, org, other_org, owner, owner_id, member_
     env_path = f"{org_path}/environments/{environment}"
     member_path = f"{org_path}/members/{member_id}"
     grant_path = f"{env_path}/members/{member_id}/grant-status"
+    deadline_path = f"{env_path}/members/{member_id}/grant-deadline-status"
     owner_readiness = f"{env_path}/members/{owner_id}/readiness"
     member_readiness = f"{env_path}/members/{member_id}/readiness"
 
@@ -656,7 +1026,7 @@ def check_workflow_metadata(client, db, org, other_org, owner, owner_id, member_
     assert get(env_path) == {"environment_belongs": True}
     assert get(f"{other_path}/environments/{foreign}", token=other_credential) == {"environment_belongs": True}
     assert get(f"{other_path}/members/{owner_id}", token=other_credential) == {"role": None}
-    for route in (member_path, env_path, owner_readiness, grant_path):
+    for route in (member_path, env_path, owner_readiness, grant_path, deadline_path):
         get(route, 401, other_credential, "unauthorized")
     missing = str(uuid.uuid4())
     for out_of_scope in (foreign, personal, missing):
@@ -665,6 +1035,10 @@ def check_workflow_metadata(client, db, org, other_org, owner, owner_id, member_
         get(f"{target}/members/{member_id}/readiness", 404, error="not_found")
         get(f"{target}/members/{member_id}/grant-status", 404, error="not_found")
 
+    assert get(deadline_path) == {"status": "unavailable", "grant_generation": None}
+    assert get(deadline_path + "?include_deadline=true") == {
+        "status": "unavailable", "grant_generation": None, "deadline_at": None,
+    }
     pending = {"member": True, "environment_belongs": True, "grant_present": False, "reviewer_available": True}
     # The other admin has no grant and can still review. The owner cannot review their own request.
     assert get(owner_readiness) == pending
@@ -680,8 +1054,34 @@ def check_workflow_metadata(client, db, org, other_org, owner, owner_id, member_
                    {**owner, "Content-Type": "application/json"}, grant)
     assert get(grant_path) == {"member": True, "grant_present": True}
     assert get(member_readiness) == {**pending, "grant_present": True}
-    db("DELETE FROM environment_grants WHERE env_id = :'env' AND user_id = :'member';",
-       env=environment, member=member_id)
+    permanent = get(deadline_path)
+    assert permanent["status"] == "permanent" and permanent["grant_generation"] > 0
+    assert "deadline_at" not in permanent
+    assert get(deadline_path + "?include_deadline=true") == {**permanent, "deadline_at": None}
+    generation = permanent["grant_generation"]
+    legacy_receipt = f"{deadline_path}?grant_generation={generation}"
+    receipt_path = legacy_receipt + "&include_deadline=true"
+    db("""
+        INSERT INTO assisted_grant_deadlines (grant_generation, env_id, user_id, deadline_at)
+        VALUES (:'generation', :'env', :'member', '2099-01-01T10:00:00+02:00');
+    """, generation=str(generation), env=environment, member=member_id)
+    assert get(legacy_receipt) == {"status": "scheduled", "grant_generation": generation}
+    assert get(legacy_receipt + "&include_revision=true") == {
+        "status": "scheduled", "grant_generation": generation, "deadline_revision": 0,
+    }
+    assert get(receipt_path) == {"status": "scheduled", "grant_generation": generation,
+                                 "deadline_at": "2099-01-01T08:00:00.000000Z"}
+    db("""
+        UPDATE assisted_grant_deadlines SET deadline_at = '2000-01-01T10:00:00+02:00'
+        WHERE grant_generation = :'generation';
+    """, generation=str(generation))
+    assert get(receipt_path) == {"status": "overdue", "grant_generation": generation,
+                                 "deadline_at": "2000-01-01T08:00:00.000000Z"}
+    db("""
+        DELETE FROM environment_grants WHERE env_id = :'env' AND user_id = :'member';
+        UPDATE assisted_grant_deadlines SET removal_confirmed_at = now()
+        WHERE grant_generation = :'generation';
+    """, env=environment, member=member_id, generation=str(generation))
     assert get(grant_path) == {"member": True, "grant_present": False}
 
     # A backend query failure must never be reported as confirmed absence.
@@ -693,12 +1093,28 @@ def check_workflow_metadata(client, db, org, other_org, owner, owner_id, member_
 
     client.request(f"/environments/{environment}/grants", 200, "POST",
                    {**owner, "Content-Type": "application/json"}, grant)
+    replacement = get(deadline_path)
+    assert replacement["status"] == "permanent" and replacement["grant_generation"] != generation
+    assert get(receipt_path) == {"status": "removed", "grant_generation": generation,
+                                 "deadline_at": "2000-01-01T08:00:00.000000Z"}
+    get(receipt_path, 401, other_credential, "unauthorized")
+    other_holder = f"{owner_readiness.rsplit('/', 1)[0]}/grant-deadline-status"
+    assert get(f"{other_holder}?grant_generation={generation}&include_deadline=true") == {
+        "status": "unavailable", "grant_generation": None, "deadline_at": None,
+    }
+    db("""
+        UPDATE assisted_grant_deadlines SET deadline_at = '10000-01-01T00:00:00Z'
+        WHERE grant_generation = :'generation';
+    """, generation=str(generation))
+    assert get(legacy_receipt) == {"status": "removed", "grant_generation": generation}
+    assert get(receipt_path) == {"status": "unavailable", "grant_generation": generation, "deadline_at": None}
     # A stale grant row still cannot establish access after membership is gone.
     db("DELETE FROM organization_memberships WHERE org_id = :'org' AND user_id = :'member';",
        org=org, member=member_id)
     assert get(member_path) == {"role": None}
     assert get(grant_path) == {"member": False, "grant_present": False}
     assert get(member_readiness) == {**pending, "member": False}
+    get(deadline_path, 404, error="not_found")
     print("passed: scoped membership, ownership, readiness and grant status through Caddy")
 
 
@@ -807,6 +1223,42 @@ def check_activation_waits_for_current_coverage(client, container, org, owner, a
     print("passed: Cloud activation honours coverage published while waiting for the organisation lock")
 
 
+def check_catalogue_eligibility_snapshot(container, query, org_id, admin_id):
+    # The credential read establishes the request's snapshot before it reaches the locked roster.
+    fixture_sql(container, """
+        UPDATE cloud_coverage_revision_facts
+        SET paid_until = extract(epoch FROM now() - interval '1 day')::bigint
+        WHERE beneficiary_id = :'admin';
+    """, admin=admin_id)
+    command = ["docker", "exec", "-i", container, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
+               "-v", f"org={org_id}", "-v", f"admin={admin_id}", "-U", "postgres", "-d", "postgres"]
+    with ThreadPoolExecutor(max_workers=1) as workers, subprocess.Popen(
+            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as db:
+        db.stdin.write("BEGIN; LOCK organization_memberships IN ACCESS EXCLUSIVE MODE; SELECT pg_backend_pid();\n")
+        db.stdin.flush()
+        blocker = db.stdout.readline().strip()
+        decision = workers.submit(query, admin_id, 200)
+        try:
+            wait_for("eligibility to reach the membership read", lambda: fixture_sql(container, """
+                SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                  WHERE :'blocker'::int = ANY(pg_blocking_pids(pid)));
+            """, blocker=blocker) == "t", timeout=5)
+            db.stdin.write("""
+                UPDATE organization_memberships SET role = 'member'
+                WHERE org_id = :'org' AND user_id = :'admin';
+                UPDATE cloud_coverage_revision_facts
+                SET paid_until = extract(epoch FROM now() + interval '1 day')::bigint
+                WHERE beneficiary_id = :'admin';
+                COMMIT;
+            """)
+        finally:
+            db.stdin.close()
+        assert db.wait(timeout=5) == 0
+        _, body = decision.result(timeout=5)
+        policy = json.loads(body)
+        assert not any(policy[action] for action in ("publish", "relabel", "unpublish")), policy
+
+
 def check_cloud_eligibility(client, container, restart_cloud):
     owner, owner_id = client.login("cloud-access-owner")
     admin, admin_id = client.login("cloud-access-admin")
@@ -898,11 +1350,12 @@ def check_cloud_eligibility(client, container, restart_cloud):
         response_headers, body = client.request(path, status, headers=headers)
         return response_headers, body
 
-    def decisions(person, submit, review, read_history, withdraw_own):
+    def decisions(person, submit, review, read_history, withdraw_own, manage_catalogue=False):
         headers, body = query(person, 200)
         assert headers["Cache-Control"] == "no-store"
         assert json.loads(body) == dict(submit=submit, review=review, read_history=read_history,
-                                        withdraw_own=withdraw_own)
+                                        withdraw_own=withdraw_own, publish=manage_catalogue,
+                                        relabel=manage_catalogue, unpublish=manage_catalogue)
 
     for headers in ({}, owner, {"Authorization": "Bearer sac_invalid"}):
         response_headers, _ = query(member_id, 401, headers)
@@ -911,19 +1364,78 @@ def check_cloud_eligibility(client, container, restart_cloud):
     query(outsider_id, 401, organisation=f"{root}/orgs/{other_org}")
     query(outsider_id, 404)
     decisions(member_id, True, False, True, True)
-    decisions(admin_id, True, True, True, True)
-    db("""UPDATE organization_memberships SET role = 'member'
-          WHERE org_id = :'org' AND user_id = :'admin';""", org=org_id, admin=admin_id)
+    decisions(owner_id, True, True, True, True, manage_catalogue=True)
+    decisions(admin_id, True, True, True, True, manage_catalogue=True)
+    environment = str(uuid.uuid4())
+    db("""
+        INSERT INTO projects (id, org_id, owner_id, enc_name)
+        VALUES (:'org', :'org', :'owner', decode('00', 'hex'));
+        INSERT INTO environments (id, project_id, enc_name)
+        VALUES (:'env', :'org', decode('00', 'hex'));
+    """, org=org_id, owner=owner_id, env=environment)
+    threshold_path = f"{org}/environments/{environment}/members/{member_id}/reviewer-threshold"
+
+    def threshold(expected, required, candidates=None, path=threshold_path, auth=credential, status=200):
+        payload = {"threshold": required}
+        if candidates is not None:
+            payload["candidate_ids"] = candidates
+        headers, body = client.request(path, status, "POST", {**auth, "Content-Type": "application/json"},
+                                       json.dumps(payload), timeout=10)
+        assert headers["Cache-Control"] == "no-store"
+        if status == 200:
+            assert json.loads(body) == {"status": expected}
+
+    threshold("sufficient", 2)
+    threshold("sufficient", 2, [owner_id, admin_id])
+    threshold("insufficient", 2, [owner_id, owner_id, member_id, outsider_id])
+    threshold("insufficient", 1, [])
+    threshold("insufficient", 2, path=threshold_path.replace(f"/members/{member_id}/", f"/members/{owner_id}/"))
+    threshold(None, 1, auth={}, status=401)
+    threshold(None, 1, path=threshold_path.replace(environment, str(uuid.uuid4())), status=404)
+    threshold(None, 0, status=400)
+    threshold(None, 1, [admin_id] * 51, status=400)
+    client.request(threshold_path, 400, "POST", {**credential, "Content-Type": "application/json"},
+                   json.dumps({"threshold": 1, "candidateIds": []}))
+    bounded_candidates = [f"00000000-threshold-fixture-{n:02}" for n in range(50)]
+    db("""
+        INSERT INTO users (id, oauth_provider, oauth_subject)
+        SELECT id, 'fixture', id FROM jsonb_array_elements_text(:'ids'::jsonb) AS candidate(id);
+        INSERT INTO organization_memberships (org_id, user_id, role)
+        SELECT :'org', id, 'admin' FROM jsonb_array_elements_text(:'ids'::jsonb) AS candidate(id);
+        INSERT INTO cloud_coverage_revisions
+          (beneficiary_id, revision, operation_id, evidence_reference, status, fact_count, unavailable_reason)
+        SELECT id, 1, 'fixture', 'fixture', 'unavailable', 0, 'needs_reconciliation'
+        FROM jsonb_array_elements_text(:'ids'::jsonb) AS candidate(id);
+        INSERT INTO cloud_coverage_heads (beneficiary_id, current_revision)
+        SELECT id, 1 FROM jsonb_array_elements_text(:'ids'::jsonb) AS candidate(id);
+    """, org=org_id, ids=json.dumps(bounded_candidates))
+    threshold("temporarily_unknown", 10, bounded_candidates)
+    threshold("temporarily_unknown", 2)
+    threshold("sufficient", 1, [owner_id, *bounded_candidates[:49]])
+    db("""
+        DELETE FROM organization_memberships
+        WHERE org_id = :'org' AND user_id IN (SELECT jsonb_array_elements_text(:'ids'::jsonb));
+    """, org=org_id, ids=json.dumps(bounded_candidates))
+    check_catalogue_eligibility_snapshot(container, query, org_id, admin_id)
+    threshold("insufficient", 2, [owner_id, admin_id])
     decisions(admin_id, True, False, True, True)
     db("""UPDATE organization_memberships SET role = 'admin'
           WHERE org_id = :'org' AND user_id = :'admin';""", org=org_id, admin=admin_id)
 
     db("""UPDATE cloud_coverage_revision_facts
-          SET paid_until = extract(epoch FROM now() - interval '1 day')::bigint
+          SET paid_until = extract(epoch FROM now() - interval '1 hour')::bigint,
+              failed_renewal_id = 'fixture-failed-renewal'
+          WHERE beneficiary_id = :'admin';""", admin=admin_id)
+    decisions(admin_id, True, True, True, True, manage_catalogue=True)
+
+    db("""UPDATE cloud_coverage_revision_facts
+          SET paid_until = extract(epoch FROM now() - interval '1 day')::bigint,
+              failed_renewal_id = NULL
           WHERE beneficiary_id IN (:'owner', :'admin', :'member');""",
        owner=owner_id, admin=admin_id, member=member_id)
     for person in (owner_id, admin_id, member_id):
         decisions(person, False, False, True, True)
+    threshold("insufficient", 1, [admin_id])
 
     db("""UPDATE cloud_coverage_revision_facts
           SET paid_until = extract(epoch FROM now() - interval '31 days')::bigint
@@ -938,6 +1450,11 @@ def check_cloud_eligibility(client, container, restart_cloud):
           """, member=member_id)
     unavailable, _ = query(member_id, 503)
     assert unavailable["Cache-Control"] == "no-store"
+    db("UPDATE organization_memberships SET role = 'admin' WHERE org_id = :'org' AND user_id = :'member';",
+       org=org_id, member=member_id)
+    owner_threshold = threshold_path.replace(f"/members/{member_id}/", f"/members/{owner_id}/")
+    threshold("temporarily_unknown", 1, [member_id], path=owner_threshold)
+    threshold("insufficient", 2, [member_id], path=owner_threshold)
     db("""DELETE FROM organization_memberships WHERE org_id = :'org' AND user_id = :'member';""",
        org=org_id, member=member_id)
     query(member_id, 404)
@@ -945,6 +1462,10 @@ def check_cloud_eligibility(client, container, restart_cloud):
     client.request(connection, 403, "DELETE", admin)
     decisions(owner_id, False, False, False, False)
     client.request(connection + "/rotate", 402, "POST", owner)
+    db("""UPDATE cloud_coverage_revision_facts
+          SET paid_until = extract(epoch FROM now() - interval '1 day')::bigint
+          WHERE beneficiary_id = :'owner';""", owner=owner_id)
+    decisions(owner_id, False, False, True, True)
     restart_cloud([])
     client.request(entry, 404, headers=admin)
     query(owner_id, 401)
@@ -969,6 +1490,9 @@ def main():
     parser.add_argument("--postgres-image", default="postgres:16", help="PostgreSQL image reference or digest")
     parser.add_argument("--issuer-key-overlap", action="store_true", help="publish a previous production issuer key")
     parser.add_argument("--connection-lifecycle", action="store_true", help="exercise owner-managed production connections")
+    parser.add_argument("--workflow-delegation", action="store_true", help="exercise opt-in Access CLI delegation")
+    parser.add_argument("--workflow-action-delegation", action="store_true",
+                        help="also check the separately enabled Access action scope")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="exercise the fixture through Caddy and exit")
     mode.add_argument("--check-cloud-eligibility", action="store_true",
@@ -981,6 +1505,10 @@ def main():
         parser.error("--connection-lifecycle requires --production-issuer --check")
     if args.check_cloud_eligibility and not args.production_issuer:
         parser.error("--check-cloud-eligibility requires --production-issuer")
+    if args.workflow_delegation and not (args.production_issuer and (args.check or args.check_cloud_eligibility)):
+        parser.error("--workflow-delegation requires --production-issuer and either --check or --check-cloud-eligibility")
+    if args.workflow_action_delegation and not (args.workflow_delegation and args.check):
+        parser.error("--workflow-action-delegation requires --workflow-delegation --check")
     if args.issuer_key_overlap and not args.production_issuer:
         parser.error("--issuer-key-overlap requires --production-issuer")
     if args.production_issuer and args.check_default:
@@ -1022,6 +1550,8 @@ def main():
             env["SOTTO_ACCESS_SETUP_CALLBACK_URL"] = urllib.parse.urljoin(args.callback, "/access/setup")
         if args.connection_lifecycle:
             env["SOTTO_ORGANISATION_DELETION_WORKER_ENABLED"] = "1"
+        if args.workflow_delegation and args.check:
+            env["SOTTO_ACCESS_WORKFLOW_DELEGATION"] = "1"
         config = edge_config(args.caddy, directory, env, edge_port)
         initial = args.check_upgrade or args.server
         server = start(stack, [str(initial.resolve())], env, directory / "server.log")
@@ -1060,10 +1590,16 @@ def main():
                 assert refused.returncode != 0 and b"SOTTO_CLOUD_ACCESS_PILOT=1" in refused.stderr
                 cloud["SOTTO_CLOUD_ACCESS_PILOT"] = "1"
                 cloud["SOTTO_CLOUD_ACCESS_PILOT_ORGS"] = ",".join(organisations)
+                if args.workflow_delegation:
+                    cloud["SOTTO_ACCESS_WORKFLOW_DELEGATION"] = "1"
                 server = start(stack, [str(args.server.resolve())], cloud, directory / "cloud-server.log")
                 wait_for("Cloud Sotto and Caddy", ready)
 
             check_cloud_eligibility(client, container, restart_cloud)
+            if args.workflow_delegation:
+                check_workflow_delegation(client, container)
+            else:
+                check_workflow_disabled(client, issuer_configured=True)
         elif args.check_default:
             client.request(PREFIX + "/.well-known/openid-configuration", 404)
             client.request(PREFIX + "/jwks", 404)
@@ -1074,9 +1610,32 @@ def main():
             for route in ("/.well-known/openid-configuration", "/jwks", "/authorize"):
                 client.request(PRODUCTION_PREFIX + route, 404)
             client.request(PRODUCTION_PREFIX + "/token", 404, "POST")
+            check_workflow_disabled(client, issuer_configured=False)
             print("passed: default Sotto build has no Access routes without configuration")
         elif args.check:
             check(client, container, args.issuer_key_overlap)
+            if args.workflow_delegation:
+                def switch_action(enabled):
+                    nonlocal server
+                    server.terminate()
+                    server.wait(timeout=10)
+                    action_env = {**env, "SOTTO_ACCESS_WORKFLOW_ACTION_DELEGATION": str(int(enabled))}
+                    server = start(stack, [str(args.server.resolve())], action_env,
+                                   directory / f"workflow-action-{int(enabled)}.log")
+                    wait_for("Sotto after switching workflow action delegation", ready)
+
+                if args.workflow_action_delegation:
+                    refused = subprocess.run(
+                        [str(args.server.resolve())], capture_output=True, timeout=10,
+                        env={**env, "SOTTO_ACCESS_WORKFLOW_DELEGATION": "0",
+                             "SOTTO_ACCESS_WORKFLOW_ACTION_DELEGATION": "1"})
+                    assert refused.returncode != 0
+                    assert b"SOTTO_ACCESS_WORKFLOW_ACTION_DELEGATION requires" in refused.stderr
+                check_workflow_delegation(
+                    client, container, check_rate_limit=not args.connection_lifecycle,
+                    switch_action=switch_action if args.workflow_action_delegation else None)
+            elif args.production_issuer:
+                check_workflow_disabled(client, issuer_configured=True)
             if args.connection_lifecycle:
                 dump = output("docker", "exec", container, "pg_dump", "-U", "postgres", "-Fc", "postgres")
                 purged_org, before_purge = check_connections(client, container)

@@ -8,8 +8,28 @@ import { loadWasm, share_open, share_passphrase_key } from "./wasm";
 type State =
   | { kind: "idle" }
   | { kind: "revealing" }
-  | { kind: "revealed"; secret: string }
+  | { kind: "revealed"; bytes: Uint8Array; secret: string | null }
   | { kind: "error"; message: string };
+
+// Returns null when the bytes are not valid UTF-8, so binary data is never shown or copied as text.
+function decodeUtf8(bytes: Uint8Array): string | null {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+function downloadBytes(bytes: Uint8Array) {
+  const url = URL.createObjectURL(
+    new Blob([new Uint8Array(bytes)], { type: "application/octet-stream" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "sotto-secret.bin";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
 
 export function RecipientPage({ token }: { token: string }) {
   // Changing tokens creates a fresh session with no cached payload.
@@ -93,7 +113,7 @@ function RecipientSession({ token }: { token: string }) {
       }
 
       const plaintext = share_open(aeadKey, share.encBlob);
-      setState({ kind: "revealed", secret: new TextDecoder().decode(plaintext) });
+      setState({ kind: "revealed", bytes: plaintext, secret: decodeUtf8(plaintext) });
     } catch (e) {
       if (!activeRef.current) {
         return;
@@ -127,7 +147,8 @@ function RecipientSession({ token }: { token: string }) {
     }
   }
 
-  if (state.kind === "revealed") {
+  if (state.kind === "revealed" && state.secret !== null) {
+    const secret = state.secret;
     return (
       <Shell>
         <h1 id="recipient-secret-heading" ref={revealedHeadingRef} tabIndex={-1}>
@@ -140,7 +161,7 @@ function RecipientSession({ token }: { token: string }) {
           aria-labelledby="recipient-secret-heading"
           className="secret-value"
           readOnly
-          value={state.secret}
+          value={secret}
           rows={4}
           spellCheck={false}
         />
@@ -148,7 +169,7 @@ function RecipientSession({ token }: { token: string }) {
           className="primary"
           type="button"
           disabled={copyStatus === "copying"}
-          onClick={() => void copySecret(state.secret)}
+          onClick={() => void copySecret(secret)}
         >
           {copyStatus === "copying" ? "Copying…" : "Copy secret"}
         </button>
@@ -156,6 +177,24 @@ function RecipientSession({ token }: { token: string }) {
         {copyStatus === "failed" && (
           <p role="alert">Copy failed. Select the secret above and copy it manually.</p>
         )}
+      </Shell>
+    );
+  }
+
+  if (state.kind === "revealed") {
+    return (
+      <Shell>
+        <h1 id="recipient-secret-heading" ref={revealedHeadingRef} tabIndex={-1}>
+          Shared secret
+        </h1>
+        <p className="muted">
+          This secret has now been viewed. It is binary data rather than UTF-8 text, so it cannot
+          be shown or copied as text. Save the original bytes instead - it may not be available
+          again.
+        </p>
+        <button className="primary" type="button" onClick={() => downloadBytes(state.bytes)}>
+          Download original bytes
+        </button>
       </Shell>
     );
   }

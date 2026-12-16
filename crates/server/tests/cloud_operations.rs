@@ -30,6 +30,7 @@ fn app_for(pool: PgPool, metrics_token: Option<&str>, repair_token: Option<&str>
             organisation_deletion_metrics_token: None,
             cloud_operations_metrics_token: metrics_token.map(str::to_owned),
             cloud_coverage_repair_token: repair_token.map(str::to_owned),
+            internal_coverage_operator_token: None,
             provider_refresh_ingest_enabled: false,
             provider_refresh_worker_enabled: false,
             provider_refresh_reconciliation_enabled: false,

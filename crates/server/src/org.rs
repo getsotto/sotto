@@ -28,8 +28,11 @@ use crate::error::{Error, Result};
 use crate::state::AppState;
 use crate::sync::{validate_id, MAX_ENC_NAME};
 
+mod agent_policy;
+
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/orgs/{org_id}/agent-policy", agent_policy::routes())
         .route("/orgs", get(list_orgs).post(create_org))
         // TODO: revisit DELETE /orgs/{org_id} with a billing-aware, auditable, recoverable design.
         .route("/orgs/{org_id}/members", get(list_members).post(add_member))

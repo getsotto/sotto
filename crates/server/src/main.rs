@@ -268,6 +268,7 @@ async fn run() -> Result<()> {
         organisation_deletion_metrics_token: config.organisation_deletion_metrics_token,
         cloud_operations_metrics_token: config.cloud_operations_metrics_token,
         cloud_coverage_repair_token: config.cloud_coverage_repair_token,
+        internal_coverage_operator_token: config.internal_coverage_operator_token,
         provider_refresh_ingest_enabled: config.provider_refresh_ingest_enabled,
         provider_refresh_worker_enabled: config.provider_refresh_worker_enabled,
         provider_refresh_reconciliation_enabled: config.provider_refresh_reconciliation_enabled,
