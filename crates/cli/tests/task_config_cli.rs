@@ -1244,7 +1244,25 @@ fn task_history_formats_utc_timestamp_without_changing_json_or_order() {
         sotto_cli::agent_history::record(&data, PROJECT_ID, &root, &outcome, duration_ms).unwrap();
     }
 
-    let history_db = rusqlite::Connection::open(data.join("task-history/history.db")).unwrap();
+    #[cfg(windows)]
+    let history_root = {
+        use sha2::{Digest, Sha256};
+
+        // Match the per-store partition used by agent_history::record on Windows.
+        let key = project_root_key(&data.canonicalize().unwrap());
+        let partition = format!("{:x}", Sha256::digest(key.as_bytes()));
+        std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+            .join("sotto")
+            .join("history-stores")
+            .join(partition)
+    };
+    #[cfg(not(windows))]
+    let history_root = &data;
+    let history_db = rusqlite::Connection::open_with_flags(
+        history_root.join("task-history/history.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+    )
+    .unwrap();
     history_db
         .execute(
             "UPDATE history SET finished_at_ms = CASE task_name
