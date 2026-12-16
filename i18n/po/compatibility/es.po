@@ -24,6 +24,10 @@ msgid "CLI release baseline"
 msgstr "Versión de referencia de la CLI"
 
 #: src/COMPATIBILITY.md
+msgid "Sotto v0.14.0 adds delegated task sessions and `sotto mcp --worker-file`. Upgrade every broker host before using Access-backed delegation. See the [upgrade instructions](release-notes/0.14.0.md)."
+msgstr "Sotto v0.14.0 incorpora sesiones de tareas delegadas y `sotto mcp --worker-file`. Actualiza todos los equipos que ejecutan el intermediario antes de usar la delegación mediante Access. Consulta las [instrucciones de actualización](release-notes/0.14.0.md)."
+
+#: src/COMPATIBILITY.md
 msgid "The latest published CLI at the time of Access qualification was [v0.11.1](https://github.com/getsotto/sotto/releases/tag/v0.11.1), published on 25 November 2026. It includes the local MCP commands introduced in [PR #624](https://github.com/getsotto/sotto/pull/624)."
 msgstr "Durante la validación de Access, la última versión publicada de la CLI era la [v0.11.1](https://github.com/getsotto/sotto/releases/tag/v0.11.1), del 25 de noviembre de 2026. Incluye los comandos de MCP local que se incorporaron en la [PR #624](https://github.com/getsotto/sotto/pull/624)."
 
