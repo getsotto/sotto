@@ -258,3 +258,25 @@ Pull requests with unsigned commits cannot be merged.
 - Sotto is pre-1.0 and has not had a third-party cryptographic audit. Honest guidance:
   useful for team development and staging secrets today; keep production crown jewels
   elsewhere until the audit. See [SECURITY.md](SECURITY.md) and [THREAT-MODEL.md](THREAT-MODEL.md).
+
+## Rehearse a release
+
+Update the workspace and web versions and their lockfiles. Add
+`release-notes/X.Y.Z.md` and link it from `COMPATIBILITY.md`. Run
+`scripts/release-candidate` with Python 3.11 or later, then pass the printed
+tag to `RELEASE_TAG=vX.Y.Z scripts/check-release`. Keep the consumer workflow
+pinned to a published CLI until the new archives are available.
+
+Release PRs run the same five test, build and packaging jobs as tags.
+Only a tag push can upload the archives, sign them and publish the release.
+Check the rehearsal and the PostgreSQL upgrade job before tagging the merged
+commit. The image workflow validates the tag independently. After publication,
+verify the [signed artefacts](SECURITY.md#verifying-releases), compare the
+server and web image manifests with their latest tags, then update
+`SOTTO_TEST_VERSION` in the action consumer workflow.
+
+With PostgreSQL 16 binaries on your PATH, run `scripts/rehearse-upgrade`
+as an unprivileged user. It creates a private socket-only cluster, seeds
+schema 82, applies later SQL migrations and restores a custom-format dump
+into a second database. It checks fixtures without using a deployed database.
+SQLx migration bookkeeping and the operational backup drill remain separate.
