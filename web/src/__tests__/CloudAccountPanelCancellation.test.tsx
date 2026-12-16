@@ -1,6 +1,6 @@
 import { act } from "react";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../api";
@@ -121,6 +121,7 @@ describe("CloudAccountPanel cancellation", () => {
 
     render(<CloudAccountPanel />);
     expect(await screen.findByText("Loading personal billing details…")).toHaveAttribute("role", "status");
+    await waitFor(() => expect(api.fetchPersonalLifecycle).toHaveBeenCalledOnce());
     expect(screen.getByRole("button", { name: "Open billing portal" })).toBeEnabled();
     expect(screen.getByRole("link", { name: "Back to vault" })).toHaveAttribute("href", "/app");
     await act(async () => rejectInitial(new Error("read unavailable")));
