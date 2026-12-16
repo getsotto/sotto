@@ -69,6 +69,19 @@ Provider minimums and supported options still apply. The full requested allowanc
 before sending, even on failure. These counters measure reservations. They cannot establish
 actual usage or a monetary cap.
 
+Run `sotto broker usage` to get a versioned JSON snapshot for this checkout.
+The `totals` object and each row in `providers` count root grants and their
+reservations, including expired and revoked grants retained in the local store.
+The `delegated_requests` and `delegated_reserved_output_tokens` fields show the
+part already charged to parents. Do not add them to the totals. Remaining
+allowances exclude revoked, expired and exhausted grants. Request and token
+limits are separate ceilings. Reaching either one stops dispatch.
+
+The report needs no provider connection or vault unlock. It omits grant IDs,
+entry names, environments, models, prompts and replies. It measures local
+reservations across the checkout, irrespective of the selected environment.
+It cannot tell you what a provider generated or charged.
+
 Run `sotto broker revoke <id>` to prevent further reservations. Revocation and expiry cannot
 cancel a request already reserved. Close the pipes when the evaluation ends.
 

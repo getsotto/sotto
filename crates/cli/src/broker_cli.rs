@@ -28,6 +28,8 @@ pub enum BrokerCommand {
         #[arg(long)]
         total_output_tokens: u32,
     },
+    /// Summarise local reservations and remaining limits by provider as JSON.
+    Usage,
     /// Show grant limits and reservations for this checkout as JSON.
     Ls,
     /// Prevent further dispatches, including from running brokers.
@@ -99,6 +101,9 @@ pub fn run(command: &BrokerCommand, env: Option<&str>) -> Result<()> {
                 },
             )?;
             println!("{}", serde_json::json!(grant));
+        }
+        BrokerCommand::Usage => {
+            println!("{}", serde_json::json!(store.broker_usage(project, &key)?));
         }
         BrokerCommand::Ls => println!("{}", serde_json::json!(store.broker_list(project, &key)?)),
         BrokerCommand::Revoke { id, moved } => {
