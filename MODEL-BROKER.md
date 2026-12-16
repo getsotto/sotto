@@ -145,6 +145,30 @@ unobserved. Closing an Access request alone does not remove a Sotto grant.
 Revoke locally to stop a child immediately, even when the server is offline.
 Direct broker grants continue to work offline.
 
+## Pause delegations across an organisation
+
+An owner or administrator can pause Access-backed broker delegations without
+removing anyone’s environment grant. Members can read the policy with
+`GET /orgs/{org_id}/agent-policy`. The initial response is
+`{"delegations_enabled":true,"revision":0}` for new and existing organisations.
+
+To pause, send `PUT` to the same route with `delegations_enabled` set to
+`false` and the revision you just read. To resume, send `true` with the latest
+revision. Each accepted write returns the next revision and records
+`org.agent_policy_changed` with the actor, setting and revision. If another
+administrator has already changed it, the server returns HTTP 409. Read the
+current policy and review it before deciding whether to retry.
+
+While paused, the server refuses the broker’s grant check with HTTP 403.
+This blocks new delegations and the next dispatch by an existing child.
+Resuming allows an unexpired child to run again if all other checks pass.
+A pause leaves direct grants, offline tasks and requests already authorised
+alone. Revoke a child separately if it must remain unusable after resumption.
+
+Upgrade every server replica before relying on this control. Use brokers
+that check the current grant at creation and dispatch (see [#1162](https://github.com/getsotto/sotto/pull/1162)).
+Older offline implementations cannot enforce this policy.
+
 ## Independent review checklist
 
 Use a disposable organisation, synthetic vault entries and a stub provider.
