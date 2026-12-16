@@ -37,6 +37,33 @@ pub struct TaskManifest {
     tasks: Vec<TaskDeclaration>,
 }
 
+/// The approval policy declared for a task.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ApprovalMode {
+    #[default]
+    Persistent,
+    Once,
+    Session,
+    AlwaysAsk,
+}
+
+impl ApprovalMode {
+    /// The spelling used in task manifests.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Persistent => "persistent",
+            Self::Once => "once",
+            Self::Session => "session",
+            Self::AlwaysAsk => "always-ask",
+        }
+    }
+
+    fn is_persistent(&self) -> bool {
+        matches!(self, Self::Persistent)
+    }
+}
+
 /// One fixed executable and argument vector that a developer may later approve.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TaskDeclaration {
@@ -49,6 +76,8 @@ pub struct TaskDeclaration {
     timeout_seconds: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     permissions: Option<TaskPermissions>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    result: Option<TaskResult>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -57,6 +86,21 @@ struct TaskPermissions {
     secrets: Vec<String>,
     #[serde(default)]
     inherit_environment: bool,
+    // Omit the default to preserve fingerprints for existing v2 declarations.
+    #[serde(default, skip_serializing_if = "ApprovalMode::is_persistent")]
+    approval: ApprovalMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TaskResult {
+    format: TaskResultFormat,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum TaskResultFormat {
+    TestSummary,
 }
 
 #[derive(Deserialize)]
@@ -81,6 +125,7 @@ struct RawTaskDeclaration {
     #[serde(default)]
     timeout_seconds: Option<u64>,
     permissions: Option<TaskPermissions>,
+    result: Option<TaskResult>,
 }
 
 impl From<RawTaskManifest> for TaskManifest {
@@ -103,6 +148,7 @@ impl From<RawTaskDeclaration> for TaskDeclaration {
             working_directory: raw.working_directory,
             timeout_seconds: raw.timeout_seconds,
             permissions: raw.permissions,
+            result: raw.result,
         }
     }
 }
@@ -171,6 +217,13 @@ impl TaskManifest {
         let mut task_names = HashSet::with_capacity(self.tasks.len());
         for (index, task) in self.tasks.iter().enumerate() {
             validate_task(task, index)?;
+            if self.version == LEGACY_TASKS_VERSION && task.result.is_some() {
+                return Err(task_error(
+                    index,
+                    "result",
+                    "is only supported in version 2",
+                ));
+            }
             match (self.version, &task.permissions) {
                 (LEGACY_TASKS_VERSION, Some(_)) => {
                     return Err(task_error(
@@ -245,6 +298,22 @@ impl TaskDeclaration {
         self.permissions
             .as_ref()
             .is_none_or(|permissions| permissions.inherit_environment)
+    }
+
+    /// The declared approval policy, which defaults to persistent.
+    pub fn approval_mode(&self) -> ApprovalMode {
+        self.permissions
+            .as_ref()
+            .map(|permissions| permissions.approval)
+            .unwrap_or_default()
+    }
+
+    /// Whether the task declares a test summary result.
+    pub fn test_summary(&self) -> bool {
+        matches!(
+            self.result.as_ref().map(|result| &result.format),
+            Some(TaskResultFormat::TestSummary)
+        )
     }
 
     /// Resolve a declared executable path against the project root, or mark a bare name for
@@ -607,10 +676,49 @@ environments = ["dev"]
         assert_eq!(manifest.tasks[0].environments, ["dev"]);
         assert_eq!(manifest.tasks[0].secret_names(), None);
         assert!(manifest.tasks[0].inherit_environment());
+        assert_eq!(manifest.tasks[0].approval_mode(), ApprovalMode::Persistent);
         assert_eq!(
             manifest.fingerprint_for("test").unwrap(),
             "6e83ab485a3e37665bd67eb95b78eae39a470c8d9af3c16006853197b12cbfd9"
         );
+    }
+
+    #[test]
+    fn test_summary_is_optional_in_v2_and_rejected_in_v1() {
+        let path = Path::new("tasks.toml");
+        let result = "\n[task.result]\nformat = \"test-summary\"";
+        let v1 = TaskManifest::parse(path, VALID).unwrap();
+        assert!(!v1.tasks()[0].test_summary());
+        let error = TaskManifest::parse(path, &format!("{VALID}{result}")).unwrap_err();
+        assert!(error.to_string().contains("is only supported in version 2"));
+
+        let v2 = v2_manifest(r#"secrets = ["API_KEY"]"#);
+        let plain = TaskManifest::parse(path, &v2).unwrap();
+        let summary = TaskManifest::parse(path, &format!("{v2}{result}")).unwrap();
+        assert!(!plain.tasks()[0].test_summary());
+        assert!(summary.tasks()[0].test_summary());
+        assert_eq!(
+            plain.fingerprint_for("test").unwrap(),
+            "e28f6c2727c72825fdfeeabf0e098ccde6b96b96571b1276a64e5b347e83a24f"
+        );
+        assert_ne!(
+            plain.fingerprint_for("test").unwrap(),
+            summary.fingerprint_for("test").unwrap()
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_result_keys_and_formats_and_requires_a_format() {
+        let path = Path::new("tasks.toml");
+        let v2 = v2_manifest("secrets = []");
+        for result in [
+            "",
+            r#"format = "json""#,
+            "format = true",
+            "format = \"test-summary\"\nextra = true",
+        ] {
+            assert!(TaskManifest::parse(path, &format!("{v2}\n[task.result]\n{result}")).is_err());
+        }
     }
 
     #[test]
@@ -672,7 +780,6 @@ inherit_environment = true"#,
             r#"secrets = ["PrivateCanary", 1]"#,
             "secrets = []\ninherit_environment = \"PrivateCanary\"",
             "secrets = []\nPrivateCanary = true",
-            "secrets = []\napproval = \"PrivateCanary\"",
         ] {
             let error = TaskManifest::parse(path, &v2_manifest(permissions)).unwrap_err();
             let message = error.to_string().to_ascii_lowercase();
@@ -686,6 +793,64 @@ inherit_environment = true"#,
         );
         let error = TaskManifest::parse(path, &approval).unwrap_err();
         assert!(!error.to_string().contains("PrivateCanary"));
+    }
+
+    #[test]
+    fn rejects_invalid_approval_modes_without_echoing_values() {
+        let path = Path::new("tasks.toml");
+        for value in [
+            r#""PrivateCanary""#,
+            r#""always_ask""#,
+            r#""Persistent""#,
+            "true",
+        ] {
+            let declaration = v2_manifest(&format!("secrets = []\napproval = {value}"));
+            let error = TaskManifest::parse(path, &declaration).unwrap_err();
+            let message = error.to_string();
+            assert!(message.contains("tasks.toml:"), "{message}");
+            assert!(!message.contains(value.trim_matches('"')), "{message}");
+        }
+    }
+
+    #[test]
+    fn persistent_approval_preserves_the_v2_fingerprint() {
+        let path = Path::new("tasks.toml");
+        const PHASE_3_FINGERPRINT: &str =
+            "e28f6c2727c72825fdfeeabf0e098ccde6b96b96571b1276a64e5b347e83a24f";
+        for permissions in [
+            r#"secrets = ["API_KEY"]"#,
+            "secrets = [\"API_KEY\"]\napproval = \"persistent\"",
+        ] {
+            let manifest = TaskManifest::parse(path, &v2_manifest(permissions)).unwrap();
+            assert_eq!(
+                manifest.tasks()[0].approval_mode(),
+                ApprovalMode::Persistent
+            );
+            assert_eq!(
+                manifest.fingerprint_for("test").unwrap(),
+                PHASE_3_FINGERPRINT
+            );
+        }
+    }
+
+    #[test]
+    fn non_persistent_approval_modes_have_distinct_fingerprints() {
+        let path = Path::new("tasks.toml");
+        let default = TaskManifest::parse(path, &v2_manifest("secrets = []")).unwrap();
+        let mut fingerprints = HashSet::from([default.fingerprint_for("test").unwrap()]);
+        for (spelling, mode) in [
+            ("once", ApprovalMode::Once),
+            ("session", ApprovalMode::Session),
+            ("always-ask", ApprovalMode::AlwaysAsk),
+        ] {
+            let declaration = v2_manifest(&format!("secrets = []\napproval = {spelling:?}"));
+            let manifest = TaskManifest::parse(path, &declaration).unwrap();
+            assert_eq!(manifest.tasks()[0].approval_mode(), mode);
+            assert_eq!(mode.as_str(), spelling);
+            assert_eq!(serde_json::to_value(mode).unwrap(), spelling);
+            assert!(fingerprints.insert(manifest.fingerprint_for("test").unwrap()));
+        }
+        assert_eq!(ApprovalMode::Persistent.as_str(), "persistent");
     }
 
     #[test]

@@ -66,7 +66,7 @@ pub struct SecretHistoryItem {
 /// Secret operations bound to a store and keychain.
 pub struct App<'a> {
     store: &'a Store,
-    keychain: &'a dyn Keychain,
+    pub(crate) keychain: &'a dyn Keychain,
 }
 
 impl<'a> App<'a> {

@@ -73,7 +73,11 @@ async function readBody<T>(read: () => Promise<T>): Promise<T> {
 
 async function request(path: string, init: RequestInit = CREDS): Promise<Response> {
   try {
-    return await fetch(path, init);
+    // Access has its own version in the URL.
+    if (path.startsWith("/integrations/access/")) return await fetch(path, init);
+    const headers = new Headers(init.headers);
+    headers.set("Sotto-API-Version", "1");
+    return await fetch(path, { ...init, headers });
   } catch (cause) {
     // An abort is the caller's own doing and already means something to them; only a genuine
     // network failure gets rewritten. Matched on the name alone: browsers reject with a
@@ -954,6 +958,42 @@ export async function fetchOrgs(): Promise<Org[]> {
   }));
 }
 
+export interface AgentPolicy {
+  delegationsEnabled: boolean;
+  revision: number;
+}
+
+async function parseAgentPolicy(resp: Response): Promise<AgentPolicy> {
+  const body: unknown = await readBody(() => resp.json());
+  if (
+    typeof body !== "object" || body === null ||
+    !("delegations_enabled" in body) || typeof body.delegations_enabled !== "boolean" ||
+    !("revision" in body) || typeof body.revision !== "number" ||
+    !Number.isSafeInteger(body.revision) || body.revision < 0
+  ) {
+    throw new Error("The server returned an invalid agent policy.");
+  }
+  return { delegationsEnabled: body.delegations_enabled, revision: body.revision };
+}
+
+export async function fetchAgentPolicy(orgId: string): Promise<AgentPolicy> {
+  const resp = await request(`/orgs/${encodeURIComponent(orgId)}/agent-policy`, CREDS);
+  if (!resp.ok) throw new Error(`Could not load the agent policy (${resp.status}).`);
+  return parseAgentPolicy(resp);
+}
+
+export async function updateAgentPolicy(orgId: string, policy: AgentPolicy): Promise<AgentPolicy | null> {
+  const resp = await request(`/orgs/${encodeURIComponent(orgId)}/agent-policy`, {
+    ...CREDS,
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ delegations_enabled: policy.delegationsEnabled, revision: policy.revision }),
+  });
+  if (resp.status === 409) return null;
+  if (!resp.ok) throw new Error(`Could not save the agent policy (${resp.status}).`);
+  return parseAgentPolicy(resp);
+}
+
 export type OrganisationDeletionState =
   | "requested"
   | "cancelling_billing"
@@ -1329,6 +1369,78 @@ export async function fetchGrantHolders(envId: string): Promise<string[]> {
   return rows.map((r) => r.user_id);
 }
 
+export interface GrantDeadlineRevision {
+  userId: string;
+  grantGeneration: number;
+  deadlineRevision: number;
+}
+
+export interface GrantDeadline {
+  userId: string;
+  grantGeneration: number;
+  deadlineRevision: number | null;
+  deadlineAt: string | null;
+  status: "permanent" | "scheduled" | "overdue";
+}
+
+function grantDeadlinesPath(envId: string): string {
+  return `/environments/${encodeURIComponent(envId)}/grant-deadlines`;
+}
+
+interface GrantDeadlineResponse {
+  user_id: string;
+  grant_generation: number;
+  deadline_revision: number | null;
+  deadline_at: string | null;
+  status: GrantDeadline["status"];
+}
+
+function parseGrantDeadline(row: GrantDeadlineResponse): GrantDeadline {
+  return {
+    userId: row.user_id,
+    grantGeneration: row.grant_generation,
+    deadlineRevision: row.deadline_revision,
+    deadlineAt: row.deadline_at,
+    status: row.status,
+  };
+}
+
+/// Older servers do not advertise assisted removal and retain the existing grant flow.
+export async function fetchGrantDeadlines(envId: string): Promise<GrantDeadline[] | null> {
+  const infoResponse = await request("/server/info");
+  if (infoResponse.status === 404) return null;
+  if (!infoResponse.ok) throw new Error(`Could not check server capabilities (${infoResponse.status}).`);
+  const info = await readBody(() => infoResponse.json()) as { capabilities?: unknown };
+  if (!Array.isArray(info.capabilities) || !info.capabilities.includes("assisted-removal-v1")) return null;
+
+  const response = await request(grantDeadlinesPath(envId), { ...CREDS, cache: "no-store" });
+  if (!response.ok) throw new Error(`Could not load removal deadlines (${response.status}).`);
+  const body = await readBody(() => response.json()) as { items: GrantDeadlineResponse[] };
+  return body.items.map(parseGrantDeadline);
+}
+
+export async function putGrantDeadline(
+  envId: string,
+  grant: GrantDeadline,
+  deadlineAt: string | null,
+): Promise<GrantDeadline> {
+  const response = await request(`${grantDeadlinesPath(envId)}/${encodeURIComponent(grant.userId)}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      grant_generation: grant.grantGeneration,
+      deadline_revision: grant.deadlineRevision,
+      deadline_at: deadlineAt,
+    }),
+    ...CREDS,
+  });
+  if (response.status === 409 || response.status === 412) {
+    throw new Error("The grant or removal deadline changed. Check the current deadline and try again.");
+  }
+  if (!response.ok) throw new Error(`Could not update the removal deadline (${response.status}).`);
+  return parseGrantDeadline(await readBody(() => response.json()) as GrantDeadlineResponse);
+}
+
 export interface MachineTokenInfo {
   tokenId: string;
   name: string;
@@ -1349,6 +1461,7 @@ export async function fetchMachineTokens(envId: string): Promise<MachineTokenInf
 
 export interface RotatePayload {
   baseRevision: number;
+  deadlineRevisions?: GrantDeadlineRevision[];
   grants: { userId: string; encVaultKey: Uint8Array }[];
   dataKeys: { secretId: string; encDataKey: Uint8Array }[];
   machineGrants: { tokenId: string; encVaultKey: Uint8Array }[];
@@ -1362,6 +1475,11 @@ export async function postRotate(envId: string, payload: RotatePayload): Promise
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       base_revision: payload.baseRevision,
+      deadline_revisions: payload.deadlineRevisions?.map((row) => ({
+        user_id: row.userId,
+        grant_generation: row.grantGeneration,
+        deadline_revision: row.deadlineRevision,
+      })),
       grants: payload.grants.map((g) => ({
         user_id: g.userId,
         enc_vault_key: bytesToStandardB64(g.encVaultKey),

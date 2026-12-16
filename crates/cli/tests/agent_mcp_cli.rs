@@ -42,12 +42,22 @@ async fn run_stdio_mcp(
     data_dir: &std::path::Path,
     input: &str,
 ) -> std::process::Output {
+    run_stdio_with_args(project, data_dir, input, &[]).await
+}
+
+async fn run_stdio_with_args(
+    project: &std::path::Path,
+    data_dir: &std::path::Path,
+    input: &str,
+    args: &[&str],
+) -> std::process::Output {
     let mut pending: BTreeSet<_> = input
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).unwrap()["id"].as_u64())
         .collect();
     let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_sotto"))
         .arg("mcp")
+        .args(args)
         .current_dir(project)
         .env("SOTTO_DATA_DIR", data_dir)
         .env("SOTTO_TOKEN", "parent-token-canary")
@@ -204,6 +214,16 @@ async fn stdio_mcp_lists_only_strict_task_tools_and_never_spawns_without_approva
             "tools/call",
             json!({"name":"run_task","arguments":{"task":"danger","environment":"dev","include_reason":false}}),
         ),
+        request(
+            9,
+            "tools/call",
+            json!({"name":"run_task","arguments":{"task":"danger","environment":"dev","session":"override"}}),
+        ),
+        request(
+            10,
+            "tools/call",
+            json!({"name":"list_tasks","arguments":{"session":"override"}}),
+        ),
     ];
     input.push(String::new());
     let output = run_stdio_mcp(&project, &data, &input.join("\n")).await;
@@ -293,6 +313,8 @@ async fn stdio_mcp_lists_only_strict_task_tools_and_never_spawns_without_approva
         .get("reason")
         .is_none());
     assert_eq!(by_id(5)["result"], by_id(8)["result"]);
+    assert_eq!(by_id(9)["error"]["code"], -32602);
+    assert_eq!(by_id(10)["error"]["code"], -32602);
     assert!(!marker.exists(), "an unapproved task must not spawn");
     assert!(!stdout.contains("parent-token-canary"));
     assert!(!stdout.contains("parent-password-canary"));
@@ -339,4 +361,130 @@ async fn mcp_list_tasks_accepts_v2_and_omits_permissions() {
     assert!(!tasks.to_string().contains("permissions"));
     assert!(!tasks.to_string().contains("SYNTHETIC_KEY"));
     assert!(!tasks.to_string().contains("inherit_environment"));
+}
+
+#[tokio::test]
+async fn mcp_always_ask_run_task_returns_approval_required_without_prompting() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    write_project(&project);
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        r#"version = 2
+
+[[task]]
+name = "test"
+description = "Review the fixture task"
+executable = "cargo"
+args = ["--version"]
+environments = ["dev"]
+
+[task.permissions]
+secrets = []
+approval = "always-ask"
+"#,
+    )
+    .unwrap();
+
+    let [initialise, initialised] = initialise_requests();
+    let input = [
+        initialise,
+        initialised,
+        request(
+            2,
+            "tools/call",
+            json!({
+                "name": "run_task",
+                "arguments": {"task": "test", "environment": "dev", "include_reason": true},
+            }),
+        ),
+        String::new(),
+    ]
+    .join("\n");
+    let output = run_stdio_mcp(&project, &data, &input).await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(!stderr.contains("Review this task"), "{stderr}");
+    assert!(!stderr.contains("Run this task now?"), "{stderr}");
+    let responses: Vec<Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let response = responses
+        .iter()
+        .find(|response| response["id"] == 2)
+        .unwrap();
+    let result = &response["result"];
+    assert_eq!(result["isError"], true, "{response}");
+    let payload = &result["structuredContent"];
+    assert_eq!(payload["task"], "test");
+    assert_eq!(payload["environment"], "dev");
+    assert_eq!(payload["status"], "error");
+    assert_eq!(payload["reason"], "approval_required");
+    assert_eq!(payload.get("exit_code"), Some(&Value::Null));
+    let summary = payload["summary"].as_str().unwrap();
+    assert!(summary.contains("confirmation on each run"), "{summary}");
+}
+
+#[tokio::test]
+async fn stdio_session_limits_discovery_and_refuses_revoked_startup() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("repo");
+    let data = temp.path().join("data");
+    write_project(&project);
+    let executable = std::env::current_exe().unwrap();
+    let mut manifest = String::from("version = 2\n");
+    for name in ["visible", "hidden"] {
+        manifest.push_str(&format!(
+            r#"
+[[task]]
+name = "{name}"
+description = "Fixture"
+executable = {executable:?}
+environments = ["dev", "prod"]
+[task.permissions]
+secrets = []
+"#
+        ));
+    }
+    fs::write(project.join("sotto.tasks.toml"), manifest).unwrap();
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_sotto"))
+            .current_dir(&project)
+            .env("SOTTO_DATA_DIR", &data)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let created = cli(&[
+        "session", "create", "--name", "ci", "--tasks", "visible", "--env", "dev", "--json",
+    ]);
+    assert!(created.status.success(), "{created:?}");
+    let session: Value = serde_json::from_slice(&created.stdout).unwrap();
+    let id = session["id"].as_str().unwrap();
+    let mut input = initialise_requests().to_vec();
+    input.push(request(
+        2,
+        "tools/call",
+        json!({"name":"list_tasks","arguments":{}}),
+    ));
+    input.push(String::new());
+    let result = run_stdio_with_args(&project, &data, &input.join("\n"), &["--session", id]).await;
+    assert!(result.status.success(), "{result:?}");
+    let listed = String::from_utf8(result.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|v| v["id"] == 2)
+        .unwrap();
+    assert_eq!(
+        listed["result"]["structuredContent"]["tasks"],
+        json!([{"name":"visible","description":"Fixture","environments":["dev"]}])
+    );
+    assert!(cli(&["session", "revoke", id]).status.success());
+    let refused = cli(&["mcp", "--session", id]);
+    assert!(!refused.status.success());
+    assert!(refused.stdout.is_empty());
 }
