@@ -28,6 +28,20 @@ pub enum SessionCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Delegate a subset of a session's tasks to a child session.
+    Delegate {
+        parent: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long, required = true, value_delimiter = ',')]
+        tasks: Vec<String>,
+        #[arg(long, default_value = "30m", value_parser = lifetime)]
+        ttl: u64,
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=10000))]
+        max_runs: u32,
+        #[arg(long)]
+        json: bool,
+    },
     /// List this checkout's sessions, including expired and revoked sessions.
     Ls {
         #[arg(long)]
@@ -63,8 +77,14 @@ pub(crate) fn lifetime(value: &str) -> std::result::Result<u64, String> {
 }
 
 fn show(session: &AgentSession) {
+    let parent = session.parent_id.as_ref().map_or_else(String::new, |id| {
+        format!(
+            "  parent {id} ({} shared attempts left)",
+            session.parent_remaining_runs.unwrap_or_default()
+        )
+    });
     println!(
-        "{}  {:?}  {:?}  {}/{} attempts used  expires {} ms since Unix epoch  {}  tasks {:?}",
+        "{}  {:?}  {:?}  {}/{} attempts used  expires {} ms since Unix epoch  {}  tasks {:?}{parent}",
         session.id,
         session.name,
         session.environment,
@@ -78,6 +98,44 @@ fn show(session: &AgentSession) {
         },
         session.tasks
     );
+}
+
+pub(super) fn session_spec(
+    root: &std::path::Path,
+    environment: &str,
+    name: &str,
+    tasks: &[String],
+    ttl: u64,
+    max_runs: u32,
+) -> Result<NewSession> {
+    let manifest = TaskManifest::load_from(root)?;
+    let mut selected = BTreeMap::new();
+    for name in tasks {
+        let task = manifest
+            .tasks()
+            .iter()
+            .find(|t| t.name() == name)
+            .ok_or_else(|| Error::Input(format!("unknown task {name:?}")))?;
+        if !task.environments().iter().any(|e| e == environment) {
+            return Err(Error::Input(format!(
+                "task {name:?} does not allow this environment"
+            )));
+        }
+        let fingerprint = approval_fingerprint(
+            &manifest.fingerprint_for(name)?,
+            &task.resolve_executable(root)?,
+        )?;
+        if selected.insert(name.clone(), fingerprint).is_some() {
+            return Err(Error::Input(format!("duplicate task {name:?}")));
+        }
+    }
+    Ok(NewSession {
+        name: name.to_owned(),
+        environment: environment.to_owned(),
+        tasks: selected,
+        ttl_seconds: ttl,
+        max_runs,
+    })
 }
 
 pub fn run(command: &SessionCommand, env: Option<&str>) -> Result<()> {
@@ -97,42 +155,37 @@ pub fn run(command: &SessionCommand, env: Option<&str>) -> Result<()> {
             let environment = env.filter(|s| !s.is_empty()).ok_or_else(|| {
                 Error::MissingArgument("session creation requires --env <ENVIRONMENT>".into())
             })?;
-            let manifest = TaskManifest::load_from(&root)?;
-            let mut selected = BTreeMap::new();
-            for name in tasks {
-                let task = manifest
-                    .tasks()
-                    .iter()
-                    .find(|t| t.name() == name)
-                    .ok_or_else(|| Error::Input(format!("unknown task {name:?}")))?;
-                if !task.environments().iter().any(|e| e == environment) {
-                    return Err(Error::Input(format!(
-                        "task {name:?} does not allow this environment"
-                    )));
-                }
-                let fingerprint = approval_fingerprint(
-                    &manifest.fingerprint_for(name)?,
-                    &task.resolve_executable(&root)?,
-                )?;
-                if selected.insert(name.clone(), fingerprint).is_some() {
-                    return Err(Error::Input(format!("duplicate task {name:?}")));
-                }
-            }
             let created = store.create_session(
                 project,
                 &key,
-                NewSession {
-                    name: name.clone(),
-                    environment: environment.to_owned(),
-                    tasks: selected,
-                    ttl_seconds: *ttl,
-                    max_runs: *max_runs,
-                },
+                session_spec(&root, environment, name, tasks, *ttl, *max_runs)?,
             )?;
             if *json {
                 println!("{}", super::to_json(&created)?);
             } else {
                 show(&created);
+            }
+        }
+        SessionCommand::Delegate {
+            parent,
+            name,
+            tasks,
+            ttl,
+            max_runs,
+            json,
+        } => {
+            let environment = env.filter(|s| !s.is_empty()).ok_or_else(|| {
+                Error::MissingArgument("session delegation requires --env <ENVIRONMENT>".into())
+            })?;
+            let spec = session_spec(&root, environment, name, tasks, *ttl, *max_runs)?;
+            let mut children = store.delegate_sessions(project, &key, parent, vec![spec])?;
+            let child = children
+                .pop()
+                .ok_or_else(|| Error::Input("session delegation returned no child".into()))?;
+            if *json {
+                println!("{}", super::to_json(&child)?);
+            } else {
+                show(&child);
             }
         }
         SessionCommand::Ls { json } => {
