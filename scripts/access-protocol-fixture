@@ -1380,7 +1380,7 @@ def check_cloud_eligibility(client, container, restart_cloud):
         if candidates is not None:
             payload["candidate_ids"] = candidates
         headers, body = client.request(path, status, "POST", {**auth, "Content-Type": "application/json"},
-                                       json.dumps(payload))
+                                       json.dumps(payload), timeout=10)
         assert headers["Cache-Control"] == "no-store"
         if status == 200:
             assert json.loads(body) == {"status": expected}
