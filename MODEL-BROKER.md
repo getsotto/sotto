@@ -88,6 +88,27 @@ reservations. Check and revoke restored grants before reconnecting evaluators, t
 issue fresh grants with the remaining allowance. The local counters cannot detect rollback
 of the approval database by the host.
 
+## Lower a running broker’s budget
+
+From the same checkout, use the root grant ID from `sotto broker ls`.
+For example, to reduce a grant to at most three requests and 512 reserved
+output tokens over its entire lifetime, run
+
+```sh
+sotto broker tighten ROOT_ID --max-requests 3 --total-output-tokens 512
+```
+
+You can omit either limit to keep its current value. Each supplied limit
+must be positive and cover previous reservations. At least one must decrease
+and neither may increase. If either value is invalid, neither changes.
+For example, after two requests reserving 300 tokens, the limits above leave
+one request and 212 tokens, subject to the existing per-request limit.
+
+The new limits apply to the next reservation across all brokers and children
+sharing that root. They leave in-flight work and past reservations unchanged.
+Use `sotto broker revoke` to stop a grant outright. Tightening requires no
+provider call and cannot enforce a monetary spending limit.
+
 ## Delegate after an Access request
 
 A trusted operator can link a narrower local grant to their own fulfilled Access
