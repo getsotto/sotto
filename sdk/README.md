@@ -28,7 +28,7 @@ The caller closes the streams. Run blocking calls outside the event loop in asyn
 ### LangChain Core
 
 Install the wheel with its optional `[langchain]` extra, for example
-`python -m pip install "./sotto_broker-0.1.0-py3-none-any.whl[langchain]"`.
+`python -m pip install "./sotto_broker-0.2.0-py3-none-any.whl[langchain]"`.
 The adapter accepts plain text. Convert a template’s prompt value explicitly.
 
 ```python
@@ -139,14 +139,14 @@ fields in `typescript/package-lock.json` together. Use a major bump for
 incompatible public API changes, a minor bump for compatible features and a
 patch bump for compatible fixes.
 
-Push a matching tag such as `sdk-v0.1.0`. After the compatibility matrix passes,
-download and extract the `broker-sdk-v0.1.0` artefact from the Broker SDKs
+Push a matching tag such as `sdk-v0.2.0`. After the compatibility matrix passes,
+download and extract the `broker-sdk-v0.2.0` artefact from the Broker SDKs
 workflow run. GitHub Actions retains it for up to 90 days, subject to repository
 retention settings. Distribution uses Actions artefacts exclusively.
 
 ```sh
-python3 -m pip install ./sotto_broker-0.1.0-py3-none-any.whl
-npm install ./sotto-broker-0.1.0.tgz
+python3 -m pip install ./sotto_broker-0.2.0-py3-none-any.whl
+npm install ./sotto-broker-0.2.0.tgz
 ```
 
 ## Optional staging qualification
