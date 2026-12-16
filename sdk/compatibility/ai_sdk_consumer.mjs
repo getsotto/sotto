@@ -57,6 +57,25 @@ for (const unsupported of [
 ]) {
   await assert.rejects(generateText({ ...settings, ...unsupported }), invalid);
 }
+// A rejected attachment must not trigger the framework's default downloader.
+const url = new URL('https://fixture.invalid/attachment');
+let planned = 0;
+for (const part of [
+  { type: 'image', image: url },
+  { type: 'file', data: url, mediaType: 'application/pdf' },
+]) {
+  await assert.rejects(generateText({
+    ...settings,
+    messages: [{ role: 'user', content: [part] }],
+    experimental_download: async assets => assets.map(asset => {
+      planned += 1;
+      assert.equal(asset.isUrlSupportedByModel, true);
+      return null;
+    }),
+  }), invalid);
+}
+assert.equal(planned, 2);
+
 const errors = [];
 const stream = streamText({
   ...settings,
