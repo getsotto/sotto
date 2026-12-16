@@ -1103,6 +1103,21 @@ environments = ["dev", "prod"]
                 .unwrap()
         };
         let active = create_session("active");
+        let worker = approvals
+            .delegate_sessions(
+                &config.project_id,
+                &root_key,
+                &active.id,
+                vec![NewSession {
+                    name: "worker".into(),
+                    environment: "dev".into(),
+                    tasks: BTreeMap::from([("allowed".into(), tasks["allowed"].clone())]),
+                    ttl_seconds: 300,
+                    max_runs: 1,
+                }],
+            )
+            .unwrap()
+            .remove(0);
         let revoked = create_session("revoked");
         approvals
             .revoke_session(&config.project_id, &root_key, &revoked.id)
@@ -1166,6 +1181,24 @@ environments = ["dev", "prod"]
         );
         let exhausted_list = client.call_tool(LIST_TASKS, json!({})).await;
         assert_eq!(exhausted_list["isError"], true, "{exhausted_list}");
+        client.close().await;
+        server_task.await.unwrap().unwrap();
+
+        // A worker still has its own slot, but the coordinator used the last shared one.
+        server.state.lock().unwrap().approvals = ApprovalStore::open(data.path())
+            .unwrap()
+            .with_agent_session(worker.id);
+        let (mut client, server_task) =
+            start_test_server(server.clone(), std::future::pending()).await;
+        let denied = client.call_tool(RUN_TASK, run_arguments.clone()).await;
+        assert_eq!(
+            denied["structuredContent"]["reason"],
+            "agent_session_denied"
+        );
+        assert_eq!(
+            client.call_tool(LIST_TASKS, json!({})).await["isError"],
+            true
+        );
         client.close().await;
         server_task.await.unwrap().unwrap();
 

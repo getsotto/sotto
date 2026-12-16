@@ -162,8 +162,25 @@ Expiry uses the host clock. Moving it backwards can make an expired ID usable
 again. Explicitly revoke the ID for a permanent stop.
 
 This is a local limit on participating callers. An unrestricted shell can
-omit the option or use other commands. There is no network sandbox or
-delegation mechanism. Names and session metadata are local plaintext.
+omit the option or use other commands. Sotto does not isolate the network. Names
+and session metadata are local plaintext.
+
+### Delegate to one worker
+
+A trusted coordinator can restrict a worker to some of the parent’s tasks.
+
+```sh
+sotto session delegate "$parent" --name reviewer --tasks lint --env dev --ttl 5m --max-runs 2 --json
+```
+
+Pass the returned worker ID to the worker’s pinned MCP server or to every
+`task check` and `task run` invocation. Never substitute the parent ID.
+A worker cannot delegate again. Its expiry is capped at the parent’s expiry.
+Each launch consumes one attempt from both budgets. Creating a worker
+reserves no attempts. Other workers and the coordinator can use the shared
+budget first. Revoking the parent stops new launches by every worker.
+Revoking one worker leaves the others intact. Inspect `parent_id` and
+`parent_remaining_runs` on worker records to see the shared limit.
 
 ### Pin a local MCP server
 
