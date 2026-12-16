@@ -58,3 +58,5 @@ Inspect `sotto session ls --json` on the execution host to check remaining
 attempts and revocation. For rollback, disable incoming connections, revoke
 the parent, drain running tasks and lock the vault before replacing the build.
 Never fall back to an unscoped MCP server.
+
+For a remote connection, follow the [OpenSSH worker deployment guide](agent-worker/README.md).
