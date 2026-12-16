@@ -321,6 +321,10 @@ paths:
           in: query
           description: Request the recorded deadline while keeping the default v1 response unchanged.
           schema: { type: boolean, default: false }
+        - name: include_revision
+          in: query
+          description: Request the revision of the current scheduled or overdue deadline.
+          schema: { type: boolean, default: false }
       security:
         - accessCredential: []
       responses:
@@ -339,6 +343,11 @@ paths:
                   grant_generation:
                     type: [integer, 'null']
                     description: Generation the status refers to. Match it against the tracked grant before treating removal as confirmed.
+                  deadline_revision:
+                    type: [integer, 'null']
+                    format: int64
+                    minimum: 0
+                    description: Present when requested. Null when there is no active deadline.
                   deadline_at:
                     type: [string, 'null']
                     format: date-time
