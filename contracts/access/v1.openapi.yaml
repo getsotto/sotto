@@ -283,6 +283,54 @@ paths:
         '401': { $ref: '#/components/responses/MetadataUnauthorised' }
         '404': { $ref: '#/components/responses/MetadataOutOfScope' }
         default: { $ref: '#/components/responses/MetadataFailure' }
+  /orgs/{org_id}/environments/{env_id}/members/{user_id}/reviewer-threshold:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+      - $ref: '#/components/parameters/Environment'
+      - $ref: '#/components/parameters/User'
+    post:
+      operationId: checkAccessReviewerThreshold
+      description: >
+        Read-only Cloud pilot check. A successful response signals support. The requester never
+        counts. Current role and review coverage are evaluated in one organisation snapshot at a shared evaluation time.
+        Supply exactly the recorded voter IDs to recheck a decision at finalisation.
+      security:
+        - accessCredential: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [threshold]
+              properties:
+                threshold: { type: integer, minimum: 1, maximum: 10 }
+                candidate_ids:
+                  type: array
+                  maxItems: 50
+                  description: Restrict the check to these IDs, deduplicated. Omit to consider current owners and admins. An empty list selects nobody.
+                  items: { type: string }
+      responses:
+        '200':
+          description: >
+            Aggregate eligibility. Temporarily unknown means unresolved eligibility could
+            affect the result, including when the bounded candidate scan cannot decide.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status: { type: string, enum: [sufficient, insufficient, temporarily_unknown] }
+        '400': { $ref: '#/components/responses/MetadataFailure' }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        '404': { $ref: '#/components/responses/MetadataOutOfScope' }
+        default: { $ref: '#/components/responses/MetadataFailure' }
   /orgs/{org_id}/environments/{env_id}/members/{user_id}/grant-status:
     parameters:
       - $ref: '#/components/parameters/Organisation'
