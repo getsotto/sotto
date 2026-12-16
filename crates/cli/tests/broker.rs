@@ -284,3 +284,28 @@ fn accepts_named_vault_entries_without_exporting_environment_variables() {
         "evaluation-key"
     );
 }
+
+#[test]
+fn tightening_preserves_the_other_limit_and_rejects_increases() {
+    let (_temp, project, data) = project_fixture();
+    let grant = create_grant(&project, &data);
+    let id = grant["id"].as_str().unwrap();
+    let tighten = |limits: &[&str]| {
+        let mut args = vec!["broker", "tighten", id];
+        args.extend_from_slice(limits);
+        broker(&project, &data, &args)
+    };
+    assert!(!tighten(&[]).status.success());
+    assert!(tighten(&["--total-output-tokens", "80"]).status.success());
+    let list = || json_output(broker(&project, &data, &["broker", "ls"]));
+    assert_eq!(list()[0]["max_requests"], 2);
+    assert!(
+        !tighten(&["--max-requests", "1", "--total-output-tokens", "81"])
+            .status
+            .success()
+    );
+    assert_eq!(list()[0]["max_requests"], 2);
+    assert!(tighten(&["--max-requests", "1"]).status.success());
+    assert_eq!(list()[0]["max_requests"], 1);
+    assert_eq!(list()[0]["total_output_tokens"], 80);
+}

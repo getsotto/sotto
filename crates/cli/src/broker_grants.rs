@@ -12,6 +12,7 @@ use crate::error::{Error, Result};
 
 mod access;
 pub use access::AccessBinding;
+mod budget;
 mod delegation;
 pub use delegation::Delegation;
 #[cfg(test)]
