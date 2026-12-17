@@ -13,7 +13,7 @@ use uuid::Uuid;
 pub enum AgentCommand {
     /// Print local MCP configuration for the current Sotto project.
     #[command(
-        after_help = "Run from a Sotto project or one of its subdirectories. Review the output before applying it. This command leaves the vault and host configuration untouched.\n\nFor Codex, merge the entry into the project’s .codex/config.toml.\nFor Claude Code, review and run the printed command in a POSIX-compatible shell.\nFor VS Code, open the discovered project root as a local, single-folder workspace and merge the entry into .vscode/mcp.json."
+        after_help = "Run from a Sotto project or one of its subdirectories. Review the output before applying it. This command leaves the vault and host configuration untouched.\n\nFor Codex, merge the entry into the project’s .codex/config.toml.\nFor Claude Code, review and run the printed command in a POSIX-compatible shell.\nFor VS Code, open the discovered project root as a local, single-folder workspace and merge the entry into .vscode/mcp.json.\nFor Gemini CLI, merge the entry into .gemini/settings.json.\nFor claude-project, review the entry before adding it to .mcp.json in the project root.\nFor stdio, launch the JSON command with the literal args, cwd and optional env. Do not use a shell."
     )]
     Setup {
         host: Host,
@@ -37,6 +37,9 @@ pub enum Host {
     Claude,
     #[value(name = "vscode")]
     VsCode,
+    Gemini,
+    ClaudeProject,
+    Stdio,
 }
 
 pub fn run(command: &AgentCommand) -> Result<()> {
@@ -138,26 +141,60 @@ fn render(
     data: Option<&str>,
     args: &[&str],
 ) -> Result<String> {
-    match host {
+    let mut server = json!({ "command": executable, "args": args });
+    if let Some(data) = data {
+        server["env"] = json!({ (DATA_DIR_ENV): data });
+    }
+    let paths = std::iter::once(executable)
+        .chain(data)
+        .chain(args.iter().copied());
+    // Shell quoting protects registration, but the host may still expand stored values.
+    if matches!(host, Host::Claude | Host::ClaudeProject | Host::VsCode)
+        && paths.clone().any(|path| path.contains("${"))
+    {
+        let name = if matches!(host, Host::VsCode) {
+            "VS Code"
+        } else {
+            "Claude Code"
+        };
+        return Err(Error::Input(format!(
+            "{name} may expand variable references in MCP paths"
+        )));
+    }
+    let json = match host {
         Host::Codex => {
-            let mut server = json!({ "command": executable, "args": args, "cwd": root });
-            if let Some(data) = data {
-                server["env"] = json!({ (DATA_DIR_ENV): data });
-            }
-            toml::to_string(&json!({ "mcp_servers": { "sotto": server } }))
-                .map_err(|error| Error::Io(format!("serialising Codex configuration: {error}")))
+            server["cwd"] = json!(root);
+            return toml::to_string(&json!({ "mcp_servers": { "sotto": server } }))
+                .map_err(|error| Error::Io(format!("serialising Codex configuration: {error}")));
         }
-        Host::Claude => {
-            // Shell quoting only protects the registration command, not host expansion.
-            if std::iter::once(executable)
-                .chain(data)
-                .chain(args.iter().copied())
-                .any(|value| value.contains("${"))
+        Host::Gemini => {
+            // Gemini expands bare and braced variables, plus percent syntax on Windows.
+            if paths
+                .chain([root])
+                .any(|path| path.contains('$') || (cfg!(windows) && path.contains('%')))
             {
                 return Err(Error::Input(
-                    "Claude Code may expand variable references in MCP paths".into(),
+                    "Gemini CLI may expand variable references in MCP paths".into(),
                 ));
             }
+            server["cwd"] = json!(root);
+            json!({ "mcpServers": { "sotto": server } })
+        }
+        Host::ClaudeProject | Host::VsCode => {
+            let vscode = matches!(host, Host::VsCode);
+            server["type"] = json!("stdio");
+            if vscode {
+                server["cwd"] = json!("${workspaceFolder}");
+                json!({ "servers": { "sotto": server } })
+            } else {
+                json!({ "mcpServers": { "sotto": server } })
+            }
+        }
+        Host::Stdio => {
+            server["cwd"] = json!(root);
+            server
+        }
+        Host::Claude => {
             let env = data.map_or_else(String::new, |data| {
                 format!(" --env {}", shell_quote(&format!("{DATA_DIR_ENV}={data}")))
             });
@@ -169,37 +206,15 @@ fn render(
                 })
                 .collect::<Vec<_>>()
                 .join(" ");
-            Ok(format!(
+            return Ok(format!(
                 "cd {} && claude mcp add --scope local --transport stdio sotto{env} -- {} {args}",
                 shell_quote(root),
                 shell_quote(executable),
-            ))
+            ));
         }
-        Host::VsCode => {
-            if executable.contains("${") || data.is_some_and(|path| path.contains("${")) {
-                return Err(Error::Input(
-                    "VS Code may expand variable references in executable and data directory paths"
-                        .into(),
-                ));
-            }
-            if args.iter().any(|arg| arg.contains("${")) {
-                return Err(Error::Input(
-                    "VS Code may expand variable references in MCP arguments".into(),
-                ));
-            }
-            let mut server = json!({
-                "type": "stdio",
-                "command": executable,
-                "args": args,
-                "cwd": "${workspaceFolder}",
-            });
-            if let Some(data) = data {
-                server["env"] = json!({ (DATA_DIR_ENV): data });
-            }
-            serde_json::to_string_pretty(&json!({ "servers": { "sotto": server } }))
-                .map_err(|error| Error::Io(format!("serialising VS Code configuration: {error}")))
-        }
-    }
+    };
+    serde_json::to_string_pretty(&json)
+        .map_err(|error| Error::Io(format!("serialising MCP configuration: {error}")))
 }
 
 fn shell_quote(value: &str) -> String {

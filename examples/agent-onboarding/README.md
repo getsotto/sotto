@@ -75,6 +75,31 @@ project and data paths. Ask the agent to list the Sotto tasks. Expect `check-fix
 in `dev`. Discovery works after `sotto lock` as well. If you request a run before
 approval, Sotto should refuse it.
 
+## Connect a delegated worker
+
+If you already have a delegated session, run one of these commands from the
+project. Replace the example UUID or external worker file with your assignment.
+Skip this section for the single-task walkthrough.
+
+```sh
+sotto agent setup gemini --session aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+sotto agent setup claude-project --worker-file /absolute/path/outside/project/worker
+sotto agent setup stdio --session aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+```
+
+Review the printed entry and merge it into the project's
+[Gemini CLI settings](https://geminicli.com/docs/tools/mcp-server/) in
+`.gemini/settings.json` or [Claude Code configuration](https://code.claude.com/docs/en/mcp)
+in `.mcp.json`. Start Claude Code from the project root. Keep machine-specific
+paths and assignments out of version control. Remove the entry when you finish.
+Setup neither edits these files nor approves any tasks.
+
+For a custom harness, parse the `stdio` output as JSON. Launch the trusted
+`command` with the literal `args` array in `cwd`, adding any supplied `env`
+values to the worker's restricted environment. Connect stdin and stdout to
+the MCP client without invoking a shell. The server checks the assignment
+at startup, so a revoked session cannot silently fall back to unrestricted access.
+
 ## Approve, verify and clean up
 
 Read the copied task declaration and Python file. Review the resolved interpreter,
@@ -123,10 +148,11 @@ The script copies `rehearsal.sotto.toml` as `sotto.toml` and uses the example ta
 declaration in a temporary project. It substitutes the current Python interpreter
 and a launch probe that writes a marker inside that project if it runs. The
 temporary data directory starts empty. Doctor and host setup discover the project,
-and `task check` reports `approval_required`. The rehearsal parses the three
-host outputs and launches the binary from the generated Codex configuration. It
-performs the MCP handshake, discovers the task and checks that execution returns
-`approval_required` without creating the marker. It uses no installed agent host,
+and `task check` reports `approval_required`. The rehearsal parses all six
+setup formats and checks discovery and approval denial through Codex's launch
+configuration. It then launches each configuration with a session ID and again
+with a worker file. Only the delegated task should appear. An unapproved run
+must leave the marker absent, and restarting after parent revocation must fail. It uses no installed agent host,
 vault credentials or OS credential store. The temporary project and data are
 removed on exit.
 
