@@ -5,11 +5,14 @@ import os
 from pathlib import Path
 import pwd
 import runpy
+import selectors
 import shlex
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = Path(__file__).resolve().parent
@@ -26,6 +29,60 @@ def serve_once(listener, config):
         # check_mcp independently requires every reply and a zero client exit.
         if daemon.returncode not in (0, 255):
             daemon.check_returncode()
+
+
+INITIALISE = (json.dumps({
+    "jsonrpc": "2.0", "id": 1, "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-11-25",
+        "capabilities": {},
+        "clientInfo": {"name": "sotto-worker-rehearsal", "version": "1"},
+    },
+}) + "\n").encode()
+
+
+def interrupt_client(argv, project, env):
+    timeout = local["TIMEOUT"]
+    with subprocess.Popen(
+        argv, cwd=project, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    ) as client, selectors.DefaultSelector() as ready:
+        try:
+            client.stdin.write(INITIALISE)
+            client.stdin.flush()
+            ready.register(client.stdout, selectors.EVENT_READ)
+            deadline = time.monotonic() + timeout
+            reply = bytearray()
+            while b"\n" not in reply:
+                remaining = deadline - time.monotonic()
+                local["require"](remaining > 0 and ready.select(remaining),
+                                 "MCP timed out before client interruption")
+                chunk = os.read(client.stdout.fileno(), 4096)
+                local["require"](chunk, "MCP closed stdout before client interruption")
+                reply.extend(chunk)
+            hello = json.loads(reply.split(b"\n", 1)[0])
+            local["require"](
+                hello.get("jsonrpc") == "2.0" and hello.get("id") == 1
+                and "tools" in hello.get("result", {}).get("capabilities", {}),
+                f"Unexpected handshake before interruption: {hello}",
+            )
+            client.kill()
+            local["require"](client.wait(timeout=timeout) == -signal.SIGKILL, "SSH client was not interrupted")
+        finally:
+            if client.poll() is None:
+                client.kill()
+                client.wait(timeout=timeout)
+
+
+def check_rejection(argv, project, env, status, diagnostic):
+    result = subprocess.run(
+        argv, cwd=project, env=env, input=INITIALISE, capture_output=True,
+        timeout=local["TIMEOUT"],
+    )
+    local["require"](
+        result.returncode == status and not result.stdout and diagnostic in result.stderr,
+        f"Expected {diagnostic!r} with exit {status} and empty stdout; "
+        f"got exit {result.returncode}, stdout={result.stdout!r}, stderr={result.stderr!r}",
+    )
 
 
 def rehearse(cli, root):
@@ -45,10 +102,17 @@ def rehearse(cli, root):
 
     parent = session("create", "--name", "team")
     assignment = root / "assignment"
-    assignment.write_text(session("delegate", parent, "--name", "worker", "--max-runs", "1") + "\n")
-    identity, host = root / "identity", root / "host"
-    for key in (identity, host):
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key], check=True)
+    def delegate(name):
+        return session("delegate", parent, "--name", name, "--max-runs", "1")
+
+    worker = delegate("worker")
+    assignment.write_text(worker + "\n")
+    identity, host, wrong_host = (root / name for name in ("identity", "host", "wrong_host"))
+    for key in (identity, host, wrong_host):
+        subprocess.run(
+            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key],
+            check=True, timeout=local["TIMEOUT"],
+        )
 
     user = pwd.getpwuid(os.getuid()).pw_name
     config = root / "sshd_config"
@@ -69,15 +133,38 @@ ForceCommand cd {shlex.quote(str(project))} && exec {command}
         listener.settimeout(15)
         port = listener.getsockname()[1]
         pins = root / "known_hosts"
-        pins.write_text(f"[127.0.0.1]:{port} " + host.with_suffix(".pub").read_text())
+        def pin(key):
+            pins.write_text(f"[127.0.0.1]:{port} " + key.with_suffix(".pub").read_text())
+
         launch = {"command": sys.executable, "env": {}, "args": [
             str(HERE / "connect.py"), f"{user}@127.0.0.1", "--port", str(port),
             "--identity", str(identity), "--known-hosts", str(pins),
         ]}
+        argv = [launch["command"], *launch["args"]]
         with ThreadPoolExecutor(max_workers=1) as pool:
-            server = pool.submit(serve_once, listener, config)
-            local["check_mcp"](launch, project, env)
-            server.result()
+            def attempt(check, *args):
+                server = pool.submit(serve_once, listener, config)
+                check(*args)
+                server.result()
+
+            pin(host)
+            attempt(interrupt_client, argv, project, env)
+            attempt(local["check_mcp"], launch, project, env)
+
+            replacement = delegate("replacement")
+            local["require"](replacement != worker, "Replacement worker reused the original ID")
+            local["run_cli"](cli, project, env, "session", "revoke", worker)
+            attempt(check_rejection, argv, project, env, 1, b"agent session is unavailable for this task")
+
+            pending = assignment.with_suffix(".new")
+            pending.write_text(replacement + "\n")
+            pending.replace(assignment)
+            attempt(local["check_mcp"], launch, project, env)
+
+            pin(wrong_host)
+            attempt(check_rejection, argv, project, env, 255, b"Host key verification failed")
+            pin(host)
+            attempt(local["check_mcp"], launch, project, env)
     local["require"](not (project / "spawned").exists(), "Unapproved task ran")
 
 
@@ -86,4 +173,4 @@ if __name__ == "__main__":
         sys.exit("Run as an unprivileged user on a disposable Linux runner")
     with tempfile.TemporaryDirectory(dir=Path.home()) as directory:
         rehearse(Path(sys.argv[1]).resolve(strict=True), Path(directory))
-    print("Remote MCP handshake, discovery and approval denial passed")
+    print("Remote MCP discovery, approval denial, reconnect, worker rotation, revocation and host pin checks passed")

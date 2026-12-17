@@ -466,6 +466,15 @@ enum TaskCommand {
     Show { name: String },
     /// Validate `sotto.tasks.toml` without opening the local secret store.
     Validate,
+    /// Check declared tasks against a required policy file.
+    Policy {
+        /// Policy file relative to the invocation directory (default: sotto.policy.toml at the project root).
+        #[arg(long, value_name = "PATH")]
+        policy: Option<PathBuf>,
+        /// Output the full policy report as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Approve one declared task for one environment after reviewing its full command.
     Approve { name: String },
     /// List local task approvals for this project.
@@ -738,7 +747,7 @@ fn run() -> Result<()> {
         return agent_setup::run(command);
     }
 
-    // Task declaration listing and validation need only the project config and task file. Handle
+    // Task declaration inspection and policy checks use project files only. Handle
     // them before opening local state or the keychain, so they cannot prompt or initialise secret data.
     if let Some(Command::Task { command }) = &cli.command {
         match command {
@@ -786,6 +795,9 @@ fn run() -> Result<()> {
                 let noun = if count == 1 { "task" } else { "tasks" };
                 println!("valid: {count} {noun}");
                 return Ok(());
+            }
+            TaskCommand::Policy { policy, json } => {
+                return check_task_policy(policy.as_deref(), *json);
             }
             _ => {}
         }
@@ -837,7 +849,10 @@ fn run() -> Result<()> {
                     )
                 })?;
             }
-            TaskCommand::Ls { .. } | TaskCommand::Show { .. } | TaskCommand::Validate => {}
+            TaskCommand::Ls { .. }
+            | TaskCommand::Show { .. }
+            | TaskCommand::Validate
+            | TaskCommand::Policy { .. } => {}
         }
     }
 
@@ -1095,6 +1110,7 @@ fn run() -> Result<()> {
             TaskCommand::Ls { .. }
             | TaskCommand::Show { .. }
             | TaskCommand::Validate
+            | TaskCommand::Policy { .. }
             | TaskCommand::Approve { .. }
             | TaskCommand::Approvals { .. }
             | TaskCommand::History { .. }
@@ -1421,6 +1437,43 @@ fn task_preflight_context(
         None => approvals,
     };
     Ok((environment, cwd, approvals))
+}
+
+fn check_task_policy(policy: Option<&Path>, json: bool) -> Result<()> {
+    use sotto_cli::agent_tasks::{TaskManifest, TASKS_FILE};
+
+    let cwd = std::env::current_dir()
+        .map_err(|_| Error::Io("could not determine the invocation directory".into()))?;
+    let (_, root) = Config::discover(&cwd)
+        .map_err(|_| Error::Input("could not discover a valid Sotto project".into()))?;
+    let manifest_path = root.join(TASKS_FILE);
+    let contents = std::fs::read_to_string(&manifest_path)
+        .map_err(|_| Error::Io("could not read sotto.tasks.toml".into()))?;
+    let manifest = TaskManifest::parse(&manifest_path, &contents)
+        .map_err(|_| Error::Input("invalid sotto.tasks.toml".into()))?;
+    let path = match policy {
+        Some(path) => cwd.join(path),
+        None => root.join(sotto_cli::agent_policy::POLICY_FILE),
+    };
+    let report = sotto_cli::agent_policy::check(&manifest, &path)?;
+
+    if json {
+        let output = to_json(&report)
+            .map_err(|_| Error::Io("could not serialise the task policy report".into()))?;
+        println!("{output}");
+    } else if report.passed {
+        println!("All declared tasks comply with the policy.");
+    } else {
+        for violation in &report.violations {
+            println!("Task {} violates {}", violation.task, violation.rule);
+        }
+    }
+
+    if report.passed {
+        Ok(())
+    } else {
+        Err(Error::Input("task policy check failed".into()))
+    }
 }
 
 fn check_task_cli(

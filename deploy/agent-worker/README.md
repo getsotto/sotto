@@ -68,3 +68,32 @@ Use the local interpreter and launcher paths. Omit `--port` for port 22. The ide
 2. During the overlap, roll back by restoring the previous sshd host key configuration and reloading. If the old pin has already been removed, distribute its independently verified public key before switching back. Restore an old key only while it remains trusted.
 3. For a compromised host key, remove its pin from clients immediately, replace the server key through the trusted provisioning channel and close affected sessions. Verify new connections against the replacement pin.
 4. To rotate a client identity, stage its new public key through external key management, switch the client identity and verify a fresh session before retiring the old key. During a planned overlap, rollback uses the previous trusted identity. For a compromised identity, remove its authorised key immediately and terminate affected sessions.
+
+## Rehearse recovery and measure performance
+
+On a disposable Linux host with OpenSSH client and server binaries, Python
+3.11 or later and an unprivileged user, build the CLI and run the rehearsal.
+
+```sh
+cargo build --locked -p sotto-cli --bin sotto
+python3 deploy/agent-worker/rehearse.py target/debug/sotto
+```
+
+The test uses temporary keys and a loopback socket. It interrupts the
+client after the handshake, reconnects, revokes the worker, rotates its
+assignment and checks host pin rejection and recovery. No task is approved.
+Linux runs this SSH check. Windows and macOS exercise the local worker
+assignment through MCP without hosting the Linux SSH fixture.
+
+Run the performance test separately on an idle machine.
+
+```sh
+cargo test --release --locked -p sotto-cli --test agent_benchmarks -- --ignored --nocapture
+```
+
+The JSON contains 20 process startup samples, elapsed time for 400 session
+checks across four workers, and throughput for 400 local broker reservations.
+The broker measurement excludes model inference and network time. Compare
+like hardware, profiles and storage. The first launch can be substantially
+slower. A manual run of the Agent workflow rehearsal saves JSON artefacts
+for each Linux architecture. Timing variation alone does not fail CI.
