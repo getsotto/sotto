@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","ubuntu-24.04-arm","windows-latest","macos-latest"]') }}
     # macOS runs on main and on demand so runner shortages cannot hold up PRs.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -32,3 +32,26 @@ jobs:
           python-version: '3.12'
       - run: cargo build --locked -p sotto-cli --bin sotto
       - run: python scripts/agent-rehearsal.py target/debug/sotto${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Check worker assignments and revocation
+        run: cargo test --locked -p sotto-cli --test agent_mcp_cli worker_file
+      - name: Rehearse delegated MCP over loopback SSH
+        if: runner.os == 'Linux'
+        run: |
+          python -m unittest discover -s deploy/agent-worker
+          python deploy/agent-worker/rehearse.py target/debug/sotto
+
+      - name: Measure agent performance on demand
+        if: github.event_name == 'workflow_dispatch' && runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --release --locked -p sotto-cli --test agent_benchmarks -- --ignored --show-output | tee "$RUNNER_TEMP/measurements"
+          grep '^{' "$RUNNER_TEMP/measurements" > "$RUNNER_TEMP/agent-benchmarks.json"
+          python -m json.tool "$RUNNER_TEMP/agent-benchmarks.json"
+      - name: Save benchmark results
+        if: github.event_name == 'workflow_dispatch' && runner.os == 'Linux'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: agent-benchmarks-${{ matrix.os }}
+          path: ${{ runner.temp }}/agent-benchmarks.json
+          if-no-files-found: error

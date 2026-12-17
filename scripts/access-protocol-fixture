@@ -1366,7 +1366,58 @@ def check_cloud_eligibility(client, container, restart_cloud):
     decisions(member_id, True, False, True, True)
     decisions(owner_id, True, True, True, True, manage_catalogue=True)
     decisions(admin_id, True, True, True, True, manage_catalogue=True)
+    environment = str(uuid.uuid4())
+    db("""
+        INSERT INTO projects (id, org_id, owner_id, enc_name)
+        VALUES (:'org', :'org', :'owner', decode('00', 'hex'));
+        INSERT INTO environments (id, project_id, enc_name)
+        VALUES (:'env', :'org', decode('00', 'hex'));
+    """, org=org_id, owner=owner_id, env=environment)
+    threshold_path = f"{org}/environments/{environment}/members/{member_id}/reviewer-threshold"
+
+    def threshold(expected, required, candidates=None, path=threshold_path, auth=credential, status=200):
+        payload = {"threshold": required}
+        if candidates is not None:
+            payload["candidate_ids"] = candidates
+        headers, body = client.request(path, status, "POST", {**auth, "Content-Type": "application/json"},
+                                       json.dumps(payload), timeout=10)
+        assert headers["Cache-Control"] == "no-store"
+        if status == 200:
+            assert json.loads(body) == {"status": expected}
+
+    threshold("sufficient", 2)
+    threshold("sufficient", 2, [owner_id, admin_id])
+    threshold("insufficient", 2, [owner_id, owner_id, member_id, outsider_id])
+    threshold("insufficient", 1, [])
+    threshold("insufficient", 2, path=threshold_path.replace(f"/members/{member_id}/", f"/members/{owner_id}/"))
+    threshold(None, 1, auth={}, status=401)
+    threshold(None, 1, path=threshold_path.replace(environment, str(uuid.uuid4())), status=404)
+    threshold(None, 0, status=400)
+    threshold(None, 1, [admin_id] * 51, status=400)
+    client.request(threshold_path, 400, "POST", {**credential, "Content-Type": "application/json"},
+                   json.dumps({"threshold": 1, "candidateIds": []}))
+    bounded_candidates = [f"00000000-threshold-fixture-{n:02}" for n in range(50)]
+    db("""
+        INSERT INTO users (id, oauth_provider, oauth_subject)
+        SELECT id, 'fixture', id FROM jsonb_array_elements_text(:'ids'::jsonb) AS candidate(id);
+        INSERT INTO organization_memberships (org_id, user_id, role)
+        SELECT :'org', id, 'admin' FROM jsonb_array_elements_text(:'ids'::jsonb) AS candidate(id);
+        INSERT INTO cloud_coverage_revisions
+          (beneficiary_id, revision, operation_id, evidence_reference, status, fact_count, unavailable_reason)
+        SELECT id, 1, 'fixture', 'fixture', 'unavailable', 0, 'needs_reconciliation'
+        FROM jsonb_array_elements_text(:'ids'::jsonb) AS candidate(id);
+        INSERT INTO cloud_coverage_heads (beneficiary_id, current_revision)
+        SELECT id, 1 FROM jsonb_array_elements_text(:'ids'::jsonb) AS candidate(id);
+    """, org=org_id, ids=json.dumps(bounded_candidates))
+    threshold("temporarily_unknown", 10, bounded_candidates)
+    threshold("temporarily_unknown", 2)
+    threshold("sufficient", 1, [owner_id, *bounded_candidates[:49]])
+    db("""
+        DELETE FROM organization_memberships
+        WHERE org_id = :'org' AND user_id IN (SELECT jsonb_array_elements_text(:'ids'::jsonb));
+    """, org=org_id, ids=json.dumps(bounded_candidates))
     check_catalogue_eligibility_snapshot(container, query, org_id, admin_id)
+    threshold("insufficient", 2, [owner_id, admin_id])
     decisions(admin_id, True, False, True, True)
     db("""UPDATE organization_memberships SET role = 'admin'
           WHERE org_id = :'org' AND user_id = :'admin';""", org=org_id, admin=admin_id)
@@ -1384,6 +1435,7 @@ def check_cloud_eligibility(client, container, restart_cloud):
        owner=owner_id, admin=admin_id, member=member_id)
     for person in (owner_id, admin_id, member_id):
         decisions(person, False, False, True, True)
+    threshold("insufficient", 1, [admin_id])
 
     db("""UPDATE cloud_coverage_revision_facts
           SET paid_until = extract(epoch FROM now() - interval '31 days')::bigint
@@ -1398,6 +1450,11 @@ def check_cloud_eligibility(client, container, restart_cloud):
           """, member=member_id)
     unavailable, _ = query(member_id, 503)
     assert unavailable["Cache-Control"] == "no-store"
+    db("UPDATE organization_memberships SET role = 'admin' WHERE org_id = :'org' AND user_id = :'member';",
+       org=org_id, member=member_id)
+    owner_threshold = threshold_path.replace(f"/members/{member_id}/", f"/members/{owner_id}/")
+    threshold("temporarily_unknown", 1, [member_id], path=owner_threshold)
+    threshold("insufficient", 2, [member_id], path=owner_threshold)
     db("""DELETE FROM organization_memberships WHERE org_id = :'org' AND user_id = :'member';""",
        org=org_id, member=member_id)
     query(member_id, 404)

@@ -182,6 +182,32 @@ budget first. Revoking the parent stops new launches by every worker.
 Revoking one worker leaves the others intact. Inspect `parent_id` and
 `parent_remaining_runs` on worker records to see the shared limit.
 
+### Provision a team in one transaction
+
+Given a parent covering both tasks in `dev`, a trusted launcher can create
+separate worker IDs before starting any agents.
+
+```sh
+sotto session split "$parent" --env dev --json <<'PLAN'
+[
+  {"name":"reviewer","tasks":["lint"],"ttl":"5m","max_runs":2},
+  {"name":"tester","tasks":["integration-tests"],"ttl":"10m","max_runs":3}
+]
+PLAN
+```
+
+Supply 1 to 32 uniquely named workers in a JSON array of at most 64 KiB.
+Each entry requires exactly the four fields shown. A rejected plan creates
+no workers. A successful response lists them in input order. If output is
+lost, inspect `sotto session ls --json` before retrying. Replaying a plan
+creates fresh IDs.
+
+Start a separate `sotto mcp --session WORKER_ID` for each worker from the
+same checkout. Give the worker access only to its own pinned server through
+the launcher. The command provisions sessions and leaves process management
+to the launcher. Individual limits can overlap because the parent’s remaining
+attempts are shared. Revoke the parent when the team finishes.
+
 ### Pin a local MCP server
 
 Start `sotto mcp --session <id>` from the checkout where the developer created

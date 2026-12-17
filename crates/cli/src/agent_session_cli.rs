@@ -9,6 +9,8 @@ use sotto_cli::agent_tasks::TaskManifest;
 use sotto_cli::config::Config;
 use sotto_cli::error::{Error, Result};
 
+mod plan;
+
 #[derive(Subcommand)]
 pub enum SessionCommand {
     /// Limit future launch attempts to a task set in this checkout and environment.
@@ -39,6 +41,13 @@ pub enum SessionCommand {
         ttl: u64,
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..=10000))]
         max_runs: u32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Read a JSON worker plan from stdin and create all sessions together.
+    Split {
+        parent: String,
+        /// Return the worker records in plan order.
         #[arg(long)]
         json: bool,
     },
@@ -186,6 +195,20 @@ pub fn run(command: &SessionCommand, env: Option<&str>) -> Result<()> {
                 println!("{}", super::to_json(&child)?);
             } else {
                 show(&child);
+            }
+        }
+        SessionCommand::Split { parent, json } => {
+            let environment = env.filter(|s| !s.is_empty()).ok_or_else(|| {
+                Error::MissingArgument("session split requires --env <ENVIRONMENT>".into())
+            })?;
+            let specs = plan::read_specs(&root, environment)?;
+            let workers = store.delegate_sessions(project, &key, parent, specs)?;
+            if *json {
+                println!("{}", super::to_json(&workers)?);
+            } else {
+                for worker in &workers {
+                    show(worker);
+                }
             }
         }
         SessionCommand::Ls { json } => {

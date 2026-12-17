@@ -17,6 +17,8 @@ CSP stay same-origin and no CORS is involved. The server stores only ciphertext 
 metadata - see [THREAT-MODEL.md](../THREAT-MODEL.md) - so the box hosts nothing that can decrypt
 your secrets; still, treat it as production infrastructure.
 
+For remote agent tasks, provision [managed MCP workers](MANAGED-WORKERS.md) on separate execution hosts.
+
 ## Prerequisites
 
 1. **A host** with Docker + Docker Compose, ports 80 and 443 reachable from the internet. Open
