@@ -11,6 +11,8 @@ data in a separate OS user or disposable VM before connecting a project with rea
 Sotto shares OS keychain credentials across data directories within the same credential store. The reusable
 [Sotto agent skill](skills/sotto-agent-tasks/SKILL.md) guides task discovery and execution.
 
+For text evaluations in an isolated sandbox, see the [local model broker](MODEL-BROKER.md).
+
 ## Security boundary
 
 Task approval is permission to run the current project code with plaintext secrets from one chosen
@@ -84,6 +86,8 @@ The JSON array is sorted by task name. Each item contains `name`, `description` 
 In version 2, set `approval` in `[task.permissions]`. The default `persistent` keeps the version 1 behaviour. With `once`, checks and failed secret preparation leave the approval intact. A single run claims it before launch, even if the child fails to start. With `session`, unlock before approving. Locking the vault or letting the session expire ends the session and invalidates its approvals. Running `sotto unlock` again during a valid session leaves its expiry and approvals unchanged. If you have a legacy session, run `sotto lock` and then `sotto unlock` before approving. Stored records can remain visible after expiry.
 
 With `always-ask`, run the task in an interactive terminal using `sotto task run` without `--json`. Review the command each time. This mode stores no approval and blocks MCP and non-interactive runs. The following approval example applies to the other modes.
+
+If an MCP request scoped by `sotto mcp --session <id>` needs interactive approval, use the same ID when handing off. Run `sotto task run <task> --env <environment> --session <id>` in an interactive terminal without `--json`. Never omit the ID. If the result is `approval_unavailable`, check the task approval and session before retrying with that same ID.
 
 Approval is a local, interactive action. Sotto displays the project identity, resolved executable,
 each argument, working directory, environment and timeout, then asks for confirmation. Read that

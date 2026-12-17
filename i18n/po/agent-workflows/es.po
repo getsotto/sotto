@@ -24,6 +24,10 @@ msgid "Try the [disposable reference project](examples/agent-onboarding/README.m
 msgstr ""
 
 #: src/AGENT-WORKFLOWS.md
+msgid "For text evaluations in an isolated sandbox, see the [local model broker](MODEL-BROKER.md)."
+msgstr "Para evaluar texto en un entorno aislado, consulta el [intermediario local de modelos](MODEL-BROKER.md)."
+
+#: src/AGENT-WORKFLOWS.md
 msgid "Security boundary"
 msgstr "Límites de seguridad"
 
@@ -82,6 +86,10 @@ msgstr "En la versión 2, configura `approval` en `[task.permissions]`. El valor
 #: src/AGENT-WORKFLOWS.md
 msgid "With `always-ask`, run the task in an interactive terminal using `sotto task run` without `--json`. Review the command each time. This mode stores no approval and blocks MCP and non-interactive runs. The following approval example applies to the other modes."
 msgstr "Con `always-ask`, ejecuta la tarea en una terminal interactiva con `sotto task run` sin `--json`. Revisa el comando cada vez. Este modo no guarda aprobaciones y bloquea MCP y las ejecuciones no interactivas. El ejemplo siguiente corresponde a los demás modos."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "If an MCP request scoped by `sotto mcp --session <id>` needs interactive approval, use the same ID when handing off. Run `sotto task run <task> --env <environment> --session <id>` in an interactive terminal without `--json`. Never omit the ID. If the result is `approval_unavailable`, check the task approval and session before retrying with that same ID."
+msgstr "Si una solicitud MCP está limitada por `sotto mcp --session <id>` y requiere aprobación interactiva, usa el mismo ID al transferirla. Ejecuta `sotto task run <task> --env <environment> --session <id>` en una terminal interactiva, sin `--json`. No omitas nunca el ID. Si el resultado es `approval_unavailable`, comprueba la aprobación de la tarea y la sesión antes de volver a intentarlo con ese mismo ID."
 
 #: src/AGENT-WORKFLOWS.md
 msgid "Approval is a local, interactive action. Sotto displays the project identity, resolved executable, each argument, working directory, environment and timeout, then asks for confirmation. Read that display and the trust warning before accepting:"

@@ -4,6 +4,8 @@
 
 Try the [disposable reference project](examples/agent-onboarding/README.md) with synthetic data in a separate OS user or disposable VM before connecting a project with real credentials. Sotto shares OS keychain credentials across data directories within the same credential store. The reusable [Sotto agent skill](skills/sotto-agent-tasks/SKILL.md) guides task discovery and execution.
 
+Informationen zur Textauswertung in einer isolierten Sandbox findest du unter [Lokaler Modellbroker](MODEL-BROKER.md).
+
 ## Sicherheitsgrenzen
 
 Mit der Freigabe einer Aufgabe erlaubst du dem aktuellen Projektcode, mit den Secrets einer bestimmten Sotto-Umgebung im Klartext zu arbeiten. Die Aufgabe kann diese Secrets lesen, versenden, ausgeben, umwandeln oder auf andere Weise offenlegen. Sotto führt Aufgaben ohne Sandbox aus. Gib eine Aufgabe nur frei, wenn du der Arbeitskopie des Projekts, ihrem Code und ihren Abhängigkeiten vertraust.
@@ -60,6 +62,8 @@ Das JSON-Array ist nach Aufgabennamen sortiert. Jeder Eintrag enthält `name`, `
 Lege in Version 2 `approval` unter `[task.permissions]` fest. Der Standard `persistent` behält das Verhalten von Version 1 bei. Bei `once` bleibt die Freigabe nach Prüfungen und bei fehlgeschlagener Vorbereitung der Secrets erhalten. Ein Lauf verbraucht sie vor dem Start, auch wenn der Kindprozess nicht startet. Entsperre bei `session` den Tresor vor der Freigabe. Wenn du den Tresor sperrst oder die Sitzung abläuft, endet die Sitzung und ihre Freigaben werden ungültig. Ein weiterer Aufruf von `sotto unlock` während einer gültigen Sitzung ändert weder ihre Ablaufzeit noch ihre Freigaben. Führe bei einer Sitzung im alten Format vor der Freigabe zuerst `sotto lock` und dann `sotto unlock` aus. Abgelaufene Einträge können sichtbar bleiben.
 
 Mit `always-ask` führst du die Aufgabe in einem interaktiven Terminal mit `sotto task run` ohne `--json` aus. Prüfe den Befehl jedes Mal. Dieser Modus speichert keine Freigabe und blockiert MCP und nicht interaktive Aufrufe. Das folgende Beispiel gilt für die übrigen Modi.
+
+Wenn für eine mit `sotto mcp --session <id>` eingeschränkte MCP-Anfrage eine interaktive Freigabe nötig ist, verwende bei der Übergabe dieselbe ID. Führe `sotto task run <task> --env <environment> --session <id>` in einem interaktiven Terminal ohne `--json` aus. Lass die ID niemals weg. Lautet das Ergebnis `approval_unavailable`, prüfe vor einem erneuten Versuch mit derselben ID die Aufgabenfreigabe und die Sitzung.
 
 Du erteilst die Freigabe lokal in einem interaktiven Terminal. Sotto zeigt die Projektidentität, den ermittelten Pfad zur ausführbaren Datei, alle Argumente, das Arbeitsverzeichnis, die Umgebung und die maximale Laufzeit an. Prüfe diese Angaben und lies den Sicherheitshinweis, bevor du die Freigabe bestätigst.
 

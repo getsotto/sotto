@@ -95,10 +95,34 @@ pub struct Approval {
 
 pub struct ApprovalStore {
     data_dir: PathBuf,
-    connection: Connection,
+    pub(crate) connection: Connection,
+    agent_session: Option<String>,
+}
+
+pub(crate) struct BusyTimeoutGuard<'a> {
+    connection: &'a Connection,
+    previous: Duration,
+}
+
+impl Drop for BusyTimeoutGuard<'_> {
+    fn drop(&mut self) {
+        let _ = self.connection.busy_timeout(self.previous);
+    }
 }
 
 impl ApprovalStore {
+    /// Preserve the caller's lock policy, including MCP's zero timeout, on every exit.
+    pub(crate) fn temporary_fail_fast(&self) -> Result<BusyTimeoutGuard<'_>> {
+        let millis: u32 = self
+            .connection
+            .query_row("PRAGMA busy_timeout", [], |row| row.get(0))?;
+        self.fail_fast()?;
+        Ok(BusyTimeoutGuard {
+            connection: &self.connection,
+            previous: Duration::from_millis(millis.into()),
+        })
+    }
+
     pub fn open(data_dir: &Path) -> Result<Self> {
         let directory = private_directory(data_dir, DIRECTORY)?;
         let path = directory.join(DATABASE);
@@ -119,8 +143,19 @@ impl ApprovalStore {
 
         Ok(Self {
             data_dir: data_dir.to_path_buf(),
+            agent_session: None,
             connection,
         })
+    }
+
+    /// Pin this caller to an additional execution limit. An ID never grants approval.
+    pub fn with_agent_session(mut self, id: String) -> Self {
+        self.agent_session = Some(id);
+        self
+    }
+
+    pub fn agent_session_id(&self) -> Option<&str> {
+        self.agent_session.as_deref()
     }
 
     pub fn data_dir(&self) -> &Path {
@@ -148,14 +183,17 @@ impl ApprovalStore {
             environment,
             fingerprint,
         )?;
-        upsert_approval(
-            &self.connection,
-            project_id,
-            project_root,
-            task_name,
-            environment,
-            fingerprint,
-        )
+        retry_approval_write(&self.connection, || {
+            upsert_approval(
+                &self.connection,
+                project_id,
+                project_root,
+                task_name,
+                environment,
+                fingerprint,
+            )
+        })?;
+        Ok(())
     }
 
     /// Store a session-bound fingerprint while holding the write lock across validation.
@@ -323,6 +361,25 @@ impl ApprovalStore {
     }
 }
 
+fn retry_approval_write(
+    connection: &Connection,
+    mut write: impl FnMut() -> rusqlite::Result<()>,
+) -> rusqlite::Result<()> {
+    match write() {
+        Err(error)
+            if is_database_lock_error(&error)
+                && connection.is_autocommit()
+                && matches!(
+                    connection.pragma_query_value(None, "busy_timeout", |row| row.get::<_, u32>(0)),
+                    Ok(1..)
+                ) =>
+        {
+            write()
+        }
+        result => result,
+    }
+}
+
 fn upsert_approval(
     connection: &Connection,
     project_id: &str,
@@ -330,7 +387,7 @@ fn upsert_approval(
     task_name: &str,
     environment: &str,
     fingerprint: &str,
-) -> Result<()> {
+) -> rusqlite::Result<()> {
     connection.execute(
         "INSERT INTO approvals (rowid, project_id, project_root, task_name, environment, fingerprint)
          VALUES (random(), ?1, ?2, ?3, ?4, ?5)
@@ -876,6 +933,61 @@ mod tests {
         fs::write(directory.join(DATABASE), b"not a sqlite database").unwrap();
 
         assert!(ApprovalStore::open(temp.path()).is_err());
+    }
+
+    #[test]
+    fn cli_approve_retries_after_a_writer_lock() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = ApprovalStore::open(temp.path()).unwrap();
+        let mut writer = ApprovalStore::open(temp.path()).unwrap();
+        let fingerprint = "d".repeat(64);
+
+        for (task, expected_calls) in [("task", 2), ("fail-fast", 1)] {
+            if expected_calls == 1 {
+                store.fail_fast().unwrap();
+            } else {
+                store
+                    .connection
+                    .busy_timeout(Duration::from_millis(5))
+                    .unwrap();
+            }
+
+            let mut lock = Some(
+                writer
+                    .connection
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .unwrap(),
+            );
+            let mut calls = 0;
+            let result = retry_approval_write(&store.connection, || {
+                calls += 1;
+                let result = upsert_approval(
+                    &store.connection,
+                    "project-a",
+                    "/repo/a",
+                    task,
+                    "dev",
+                    &fingerprint,
+                );
+                if let Some(lock) = lock.take() {
+                    assert!(result.as_ref().is_err_and(is_database_lock_error));
+                    lock.rollback().unwrap();
+                }
+                result
+            });
+
+            assert_eq!(calls, expected_calls);
+            if expected_calls == 1 {
+                assert!(is_database_lock_error(&result.unwrap_err()));
+            } else {
+                result.unwrap();
+            }
+        }
+
+        let approvals = store.list("project-a", "/repo/a").unwrap();
+        assert_eq!(approvals.len(), 1);
+        assert_eq!(approvals[0].task_name, "task");
+        assert_eq!(approvals[0].fingerprint, fingerprint);
     }
 
     #[test]

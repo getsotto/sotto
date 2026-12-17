@@ -140,22 +140,26 @@ until its organisations can be checked against Sotto. Keep Sotto recovery points
 cumulative sidecar through that window and follow the [organisation deletion runbook](ORGANISATION-DELETION-RUNBOOK.md#isolated-restore-rehearsal)
 before admitting traffic to restored services.
 
-## Delegate workflow reads to the Access CLI
+## Delegate workflow access to the Access CLI
 
 Set `SOTTO_ACCESS_WORKFLOW_DELEGATION=1` on an issuer with an existing Access registration to enable the experimental v1 issuer capability. It defaults to off. This capability serves the first-party `sotto access` CLI and uses the existing Access deployment client ID as its audience. The Access workflow API and the CLI commands have separate delivery steps.
+
+With read delegation enabled, set `SOTTO_ACCESS_WORKFLOW_ACTION_DELEGATION=1` to allow a separate `workflow:act` consent. This flag defaults to off. Access must also enable its workflow API and workflow actions for the registered deployment. The issuer enforces the requested scope throughout consent, token exchange and signed introspection. Access checks current organisation and request permissions for each action.
 
 All routes below are under `/integrations/access/workflow/v1` on the configured Sotto origin.
 
 | Endpoint | Contract |
 | --- | --- |
-| `GET /metadata` | Returns version 1, the Sotto issuer, registered audience, client ID `sotto-access-cli`, sole scope `workflow:read` and the endpoint URLs. A disabled capability returns 404. |
-| `GET /authorize` | Accepts `client_id`, `response_type=code`, `scope=workflow:read`, `redirect_uri`, `state`, `code_challenge` and `code_challenge_method=S256`. Use a fresh base64url-encoded 32-byte state and verifier. Redirects require `http://127.0.0.1:<port>/access/callback` with an explicit ephemeral port and no query or fragment. |
+| `GET /metadata` | Returns version 1, the Sotto issuer, registered audience, client ID `sotto-access-cli`, default scope `workflow:read`, the optional `action_scope` field when enabled, the endpoint URLs and `access_origin`, the HTTPS origin of the Access login callback in `SOTTO_ACCESS_CALLBACK_URL`. A disabled capability returns 404. |
+| `GET /authorize` | Accepts `client_id`, `response_type=code`, `scope=workflow:read` or the separately enabled `scope=workflow:act`, `redirect_uri`, `state`, `code_challenge` and `code_challenge_method=S256`. Use a fresh base64url-encoded 32-byte state and verifier. Redirects require `http://127.0.0.1:<port>/access/callback` with an explicit ephemeral port and no query or fragment. |
 | `POST /consent` | Browser form only. The signed-in person chooses Allow or Cancel. Its nonce is single use and bound to the browser session. Allow returns a single-use code and the original state. Cancel returns `error=access_denied` and the original state. |
-| `POST /token` | Form parameters are `client_id`, `grant_type=authorization_code`, `code`, the exact `redirect_uri` and `code_verifier`. Returns an opaque bearer token, `expires_in` and `scope`; invalid or reused codes return `invalid_grant`. |
+| `POST /token` | Form parameters are `client_id`, `grant_type=authorization_code`, `code`, the exact `redirect_uri` and `code_verifier`. Returns an opaque bearer token, `expires_in`, `scope`, the registered `access_origin` and `sub`, the consenting Sotto account ID. Clients compare the origin with discovery before sending the bearer. For a CLI action, the subject must match across read and action consent. Invalid or reused codes return `invalid_grant`. |
 | `POST /introspect` | The registered Access deployment sends a body-signed JSON request containing `token` using the existing deployment proof profile. Returns `active`, and for active tokens also `iss`, `sub`, `aud`, `client_id`, `scope`, `version` and expiry `exp` in Unix seconds. |
 | `POST /revoke` | Accepts a form containing the opaque `token`. CLI sign-out calls this endpoint and discards local credentials. The response is idempotent and revocation remains available while new delegations are disabled. |
 
 Consent expires after five minutes, the code after two minutes and the token after at most fifteen minutes. Sign-out of the consenting browser session invalidates its outstanding codes and tokens. A new session requires a new consent. Turning the feature off prevents both new authorisations and successful introspection. Tokens use their original expiry if the feature is re-enabled.
+
+Set `SOTTO_ACCESS_WORKFLOW_ACTION_DELEGATION=0` to pause action authorisation and action token introspection while leaving read delegation available. Migration 0082 records each delegation’s scope and treats existing rows as `workflow:read`. In a deployment where multiple issuers share a database, keep action issuance off until all issuers serving authorisation and introspection recognise migration 0082 and enforce the stored scope. Confirm introspection reaches only those builds before enabling actions or relying on the pause flag.
 
 For Compose, change the flag in `access-issuer.env` and recreate the server. From `deploy/`, run the following with the actual override filename. Caddy then resolves the recreated server.
 
@@ -164,8 +168,8 @@ docker compose -f docker-compose.prod.yml -f docker-compose.access-issuer.yml up
 docker compose -f docker-compose.prod.yml -f docker-compose.access-issuer.yml restart caddy
 ```
 
-Set the flag to `0` to pause delegation on the current build. Migration 0081 is applied at boot even when the flag is off. A binary that predates 0081 cannot start against the upgraded database. To recover without losing writes, roll forward with a build that recognises migration 0081 and keeps the feature paused. If the prior binary is required, stop writes, preserve the current database, and restore the verified pre-upgrade backup into a separate database. Reconcile writes made after that backup before switching traffic. [Restore verification](README.md#restore-verification)
+Set the flag to `0` to pause delegation on the current build. The delegation migrations are applied at boot even when both flags are off. After migration 0082, use a build that recognises it to roll forward without losing writes and keep the feature paused. If the prior binary is required, stop writes, preserve the current database, and restore the verified pre-upgrade backup into a separate database. Reconcile writes made after that backup before switching traffic. [Restore verification](README.md#restore-verification)
 
 Managed backups preserve the delegation table schema and omit its transient rows. When restoring another archive that includes migration 0081, clear `public.access_workflow_delegations` in the isolated recovery database before starting Sotto or reopening traffic. This invalidates CLI consent, codes and tokens from the archive so a revoked credential cannot become active again. CLI users authorise again after recovery.
 
-Access should introspect on each workflow API request and fail closed if the issuer is unavailable. It checks the audience, version and read scope, then applies current membership, Cloud eligibility and request relationship rules. A token carries identity, never an organisation role or permission to act on a request. Organisation credentials and the existing browser OIDC flow retain their separate contracts.
+Access should introspect on each workflow API request and fail closed if the issuer is unavailable. It checks the audience, version and exact scope for the operation. Read endpoints require `workflow:read` and action endpoints require `workflow:act`. Access then applies current membership, Cloud eligibility and request relationship rules. A token carries identity, never an organisation role or permission to act on a request. Organisation credentials and the existing browser OIDC flow retain their separate contracts.

@@ -81,6 +81,7 @@ pub enum TaskRunReason {
     EnvironmentNotAllowed,
     ExecutableUnavailable,
     ApprovalUnavailable,
+    AgentSessionDenied,
     RuntimeUnavailable,
     ApprovalRequired,
     InvalidTimeout,
@@ -99,6 +100,7 @@ impl TaskRunReason {
             Self::EnvironmentNotAllowed => "environment_not_allowed",
             Self::ExecutableUnavailable => "executable_unavailable",
             Self::RuntimeUnavailable => "runtime_unavailable",
+            Self::AgentSessionDenied => "agent_session_denied",
             Self::ApprovalUnavailable => "approval_unavailable",
             Self::ApprovalRequired => "approval_required",
             Self::InvalidTimeout => "invalid_timeout",
@@ -122,6 +124,14 @@ pub struct TaskRunFailure {
     pub reason: TaskRunReason,
     #[source]
     pub error: Error,
+}
+
+/// A store failure says nothing about whether an execution session is valid.
+pub(crate) fn session_failure(error: Error) -> TaskRunFailure {
+    match error {
+        Error::Store(_) | Error::Io(_) => TaskRunReason::ApprovalUnavailable.failure(error),
+        _ => TaskRunReason::AgentSessionDenied.failure(error),
+    }
 }
 
 /// Check metadata and approval without opening the vault or consuming a one-time grant.
@@ -250,6 +260,39 @@ pub fn run_with_confirmation(
     impl Future<Output = Result<TaskRunOutcome>> + Send + 'static,
     TaskRunFailure,
 > {
+    run_from(
+        app,
+        approvals,
+        start_path,
+        task_name,
+        environment,
+        cancellation,
+        RunOrigin::Cli(confirm),
+    )
+}
+
+pub(crate) enum RunOrigin {
+    Cli(Option<ConfirmTask>),
+    Mcp,
+}
+
+pub(crate) fn run_from(
+    app: &App<'_>,
+    approvals: &ApprovalStore,
+    start_path: &Path,
+    task_name: &str,
+    environment: &str,
+    cancellation: watch::Receiver<bool>,
+    origin: RunOrigin,
+) -> std::result::Result<
+    impl Future<Output = Result<TaskRunOutcome>> + Send + 'static,
+    TaskRunFailure,
+> {
+    let (source, confirm) = match origin {
+        RunOrigin::Cli(confirm) => ("cli", confirm),
+        RunOrigin::Mcp => ("mcp", None),
+    };
+    let session_id = approvals.agent_session_id().map(str::to_owned);
     let (config, task) = resolve_task(
         approvals,
         start_path,
@@ -287,6 +330,16 @@ pub fn run_with_confirmation(
     for (name, value) in &secrets {
         command.env(name, OsString::from(value.as_str()));
     }
+    // Prepare disposable state before charging a session or consuming a one-time grant.
+    let home = task
+        .ephemeral_home
+        .then(|| crate::agent_ephemeral::TaskHome::prepare(&mut command, approvals.data_dir()))
+        .transpose()
+        .map_err(|_| {
+            TaskRunReason::RuntimeUnavailable.failure(Error::Io(
+                "could not prepare temporary task directories".into(),
+            ))
+        })?;
     configure_process_group(&mut command);
 
     // A prepared future must not carry a previously checked grant past a lock or
@@ -294,6 +347,12 @@ pub fn run_with_confirmation(
     let started = {
         // Serialise the final check and spawn with local session changes. Never hold a
         // watch borrow during keychain access, as that would block the cancellation sender.
+        // A scoped launch also needs a SQLite write. Do not wait for a busy
+        // database while holding the platform-wide unlock guard.
+        let _timeout = (task.unlock_id.is_some() && approvals.agent_session_id().is_some())
+            .then(|| approvals.temporary_fail_fast())
+            .transpose()
+            .map_err(|error| TaskRunReason::ApprovalUnavailable.failure(error))?;
         let _guard = if let Some(id) = task.unlock_id {
             let guard = app
                 .keychain
@@ -310,27 +369,54 @@ pub fn run_with_confirmation(
         if cancelled {
             Err(TaskRunStatus::Cancelled)
         } else {
-            if let Some((root, fingerprint, grant_id)) = &task.once {
-                // Preflight and failed secret preparation must leave a one-time grant intact.
-                // Claim it atomically at the launch attempt, even if spawn subsequently fails.
-                if !approvals
-                    .consume(
+            // Charge the session and any one-time grant together at the launch
+            // attempt. A later spawn failure must not make either reusable.
+            let consume = || {
+                let Some((fingerprint, grant_id)) = &task.once else {
+                    return Ok(true);
+                };
+                approvals.consume(
+                    &config.project_id,
+                    &task.root_key,
+                    task_name,
+                    environment,
+                    fingerprint,
+                    *grant_id,
+                )
+            };
+            let authorised = if let Some(id) = approvals.agent_session_id() {
+                approvals
+                    .claim_session(
                         &config.project_id,
-                        root,
-                        task_name,
+                        &task.root_key,
+                        id,
                         environment,
-                        fingerprint,
-                        *grant_id,
+                        task_name,
+                        &task.declaration,
+                        || {
+                            if *cancellation.borrow() {
+                                return Ok(false);
+                            }
+                            consume()
+                        },
                     )
-                    .map_err(|error| TaskRunReason::ApprovalUnavailable.failure(error))?
-                {
-                    return Err(approval_required());
-                }
+                    .map_err(session_failure)?
+            } else {
+                consume().map_err(|error| TaskRunReason::ApprovalUnavailable.failure(error))?
+            };
+            if authorised {
+                command
+                    .spawn()
+                    .map(|process| RunningChild {
+                        process,
+                        _home: home,
+                    })
+                    .map_err(|_| TaskRunStatus::CouldNotStart)
+            } else if *cancellation.borrow() {
+                Err(TaskRunStatus::Cancelled)
+            } else {
+                return Err(approval_required());
             }
-            command
-                .spawn()
-                .map(|process| RunningChild { process })
-                .map_err(|_| TaskRunStatus::CouldNotStart)
         }
     };
     let data_dir = approvals.data_dir().to_owned();
@@ -353,6 +439,10 @@ pub fn run_with_confirmation(
                 &entry,
                 duration_ms,
                 finished_at,
+                Some(crate::agent_history::RunContext {
+                    source,
+                    session_id: session_id.as_deref(),
+                }),
             )
         })
         .await;
@@ -397,8 +487,10 @@ struct ResolvedTask {
     timeout: Duration,
     secret_names: Option<Vec<String>>,
     inherit_environment: bool,
+    ephemeral_home: bool,
     test_summary: bool,
-    once: Option<(String, String, i64)>,
+    declaration: String,
+    once: Option<(String, i64)>,
     unlock_id: Option<[u8; 16]>,
 }
 
@@ -464,6 +556,18 @@ fn resolve_task(
     let fingerprint = approval_fingerprint(&declaration_fingerprint, &executable)
         .map_err(|error| ApprovalUnavailable.failure(error))?;
     let root_key = project_root_key(&project_root);
+    if let Some(id) = approvals.agent_session_id() {
+        approvals
+            .check_session(
+                &config.project_id,
+                &root_key,
+                id,
+                environment,
+                task_name,
+                &fingerprint,
+            )
+            .map_err(session_failure)?;
+    }
     let mode = task.approval_mode();
     let mut once = None;
     let mut unlock_id = None;
@@ -480,12 +584,12 @@ fn resolve_task(
             return Err(ApprovalRequired.failure(Error::Input("task execution cancelled".into())));
         }
     } else {
-        let fingerprint = if mode == ApprovalMode::Session {
+        let approval_key = if mode == ApprovalMode::Session {
             let id = current_unlock(keychain)?;
             unlock_id = Some(id);
             session_fingerprint(&fingerprint, id)
         } else {
-            fingerprint
+            fingerprint.clone()
         };
         let grant_id = approvals
             .matching_grant(
@@ -493,12 +597,12 @@ fn resolve_task(
                 &root_key,
                 task_name,
                 environment,
-                &fingerprint,
+                &approval_key,
             )
             .map_err(|error| ApprovalUnavailable.failure(error))?
             .ok_or_else(approval_required)?;
         if mode == ApprovalMode::Once {
-            once = Some((root_key.clone(), fingerprint, grant_id));
+            once = Some((approval_key, grant_id));
         }
     }
 
@@ -515,6 +619,7 @@ fn resolve_task(
         config,
         ResolvedTask {
             root_key,
+            declaration: fingerprint,
             task_name: task.name().to_owned(),
             environment: environment.to_owned(),
             executable,
@@ -523,6 +628,7 @@ fn resolve_task(
             timeout: Duration::from_secs(requested_timeout),
             secret_names: task.secret_names().map(<[_]>::to_vec),
             inherit_environment: task.inherit_environment(),
+            ephemeral_home: task.ephemeral_home(),
             test_summary: task.test_summary(),
             once,
             unlock_id,
@@ -710,6 +816,8 @@ async fn monitor_child(
 /// paths await the child; this guard covers caller cancellation and runtime shutdown.
 struct RunningChild {
     process: Child,
+    // Drop only after the guard has stopped the process, including on cancellation.
+    _home: Option<crate::agent_ephemeral::TaskHome>,
 }
 
 impl Drop for RunningChild {
@@ -835,6 +943,27 @@ async fn terminate_child(child: &mut Child) {
     let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
 }
 
+#[cfg(all(test, unix))]
+pub(crate) async fn wait_for_history(
+    data: &Path,
+    project_id: &str,
+    root_key: &str,
+) -> Vec<crate::agent_history::HistoryEntry> {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match crate::agent_history::list(data, project_id, root_key, None, None, 10) {
+                Ok(rows) if rows.is_empty() => {}
+                Err(Error::Store(message)) if message == "database is locked" => {}
+                result => break result,
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("task history was not committed within five seconds")
+    .unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -846,6 +975,9 @@ mod tests {
     use crate::vault::Vault;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+
+    #[cfg(unix)]
+    mod ephemeral_tests;
 
     struct DropMarker(Arc<AtomicBool>);
 
@@ -1003,9 +1135,9 @@ mod tests {
             .unwrap();
         assert_eq!(result.status, TaskRunStatus::Failed);
         let root_key = project_root_key(&root.path().canonicalize().unwrap());
-        let rows =
-            crate::agent_history::list(data.path(), &config.project_id, &root_key, None, None, 10)
-                .unwrap();
+        let rows = wait_for_history(data.path(), &config.project_id, &root_key).await;
+        assert_eq!(rows[0].source.as_deref(), Some("cli"));
+        assert_eq!(rows[0].session_id, None);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].exit_code, Some(7));
         assert_eq!(rows[0].status, "failed");
@@ -1177,6 +1309,85 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn execution_budget_is_additional_to_approval_and_debited_only_at_launch() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let (store, keychain, config, approvals) = fixture(root.path(), data.path());
+        let app = App::new(&store, &keychain);
+        let (_cancel, rx) = watch::channel(false);
+        write_scoped_task(
+            root.path(),
+            "exit 7",
+            r#"secrets = ["NEEDED"]
+ephemeral_home = true
+approval = "once""#,
+        );
+        let path = root.path().canonicalize().unwrap();
+        let key = project_root_key(&path);
+        let manifest = TaskManifest::load_from(&path).unwrap();
+        let exe = manifest.tasks()[0].resolve_executable(&path).unwrap();
+        let hash =
+            approval_fingerprint(&manifest.fingerprint_for("verify").unwrap(), &exe).unwrap();
+        let spec = crate::agent_sessions::NewSession {
+            name: "test".into(),
+            tasks: [("verify".into(), hash)].into(),
+            environment: "dev".into(),
+            ttl_seconds: 300,
+            max_runs: 1,
+        };
+        let session = approvals
+            .create_session(&config.project_id, &key, spec)
+            .unwrap();
+        let approvals = approvals.with_agent_session(session.id.clone());
+        let runs = || {
+            approvals
+                .inspect_session(&config.project_id, &key, &session.id)
+                .unwrap()
+                .runs
+        };
+        let run = || run_approved_task_typed(&app, &approvals, &path, "verify", "dev", rx.clone());
+        assert_eq!(run().err().unwrap().reason, TaskRunReason::ApprovalRequired);
+        approve(&path, &config, &approvals);
+        preflight(&approvals, &path, "verify", "dev").unwrap();
+        assert_eq!(
+            run().err().unwrap().reason,
+            TaskRunReason::SecretPreparationFailed
+        );
+        app.set(&config, "NEEDED", b"fixture").unwrap();
+        let homes = data.path().join("task-homes");
+        std::fs::write(&homes, "unavailable").unwrap();
+        assert_eq!(
+            run().err().unwrap().reason,
+            TaskRunReason::RuntimeUnavailable
+        );
+        assert_eq!(runs(), 0);
+        preflight(&approvals, &path, "verify", "dev").unwrap();
+        std::fs::remove_file(&homes).unwrap();
+
+        let (_stop, stopped) = watch::channel(true);
+        assert_eq!(
+            run_approved_task(&app, &approvals, &path, "verify", "dev", stopped)
+                .unwrap()
+                .await
+                .unwrap()
+                .status,
+            TaskRunStatus::Cancelled
+        );
+        assert_eq!(runs(), 0);
+        assert_eq!(run().unwrap().await.unwrap().status, TaskRunStatus::Failed);
+        assert_eq!(runs(), 1);
+        let unscoped = ApprovalStore::open(data.path()).unwrap();
+        assert!(preflight(&unscoped, &path, "verify", "dev").is_err());
+        approve(&path, &config, &approvals);
+        assert_eq!(
+            run().err().unwrap().reason,
+            TaskRunReason::AgentSessionDenied
+        );
+        preflight(&unscoped, &path, "verify", "dev").unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn once_is_claimed_after_preparation_and_before_launch() {
         let root = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
@@ -1201,6 +1412,82 @@ mod tests {
         assert_eq!(run().err().unwrap().reason, TaskRunReason::ApprovalRequired);
         assert_eq!(first.await.unwrap().status, TaskRunStatus::Failed);
         assert_eq!(run().err().unwrap().reason, TaskRunReason::ApprovalRequired);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn scoped_unlock_does_not_wait_for_a_busy_writer_or_charge_the_budget() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let (store, keychain, config, approvals) = fixture(root.path(), data.path());
+        let app = App::new(&store, &keychain);
+        let (_cancel, rx) = watch::channel(false);
+        write_scoped_task(
+            root.path(),
+            "exit 0",
+            r#"secrets = []
+approval = "session""#,
+        );
+        let project = root.path().canonicalize().unwrap();
+        let key = project_root_key(&project);
+        let manifest = TaskManifest::load_from(&project).unwrap();
+        let executable = manifest.tasks()[0].resolve_executable(&project).unwrap();
+        let hash = approval_fingerprint(&manifest.fingerprint_for("verify").unwrap(), &executable)
+            .unwrap();
+        approvals
+            .approve(
+                &config.project_id,
+                &key,
+                "verify",
+                "dev",
+                &session_fingerprint(&hash, session::unlock_id(&keychain).unwrap()),
+            )
+            .unwrap();
+        let session = approvals
+            .create_session(
+                &config.project_id,
+                &key,
+                crate::agent_sessions::NewSession {
+                    name: "test".into(),
+                    tasks: [("verify".into(), hash)].into(),
+                    environment: "dev".into(),
+                    ttl_seconds: 300,
+                    max_runs: 1,
+                },
+            )
+            .unwrap();
+        let approvals = approvals.with_agent_session(session.id.clone());
+        let writer = ApprovalStore::open(data.path()).unwrap();
+        writer.connection.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let busy_timeout = || {
+            approvals
+                .connection
+                .query_row("PRAGMA busy_timeout", [], |row| row.get::<_, u32>(0))
+                .unwrap()
+        };
+        let original = busy_timeout();
+        let started = std::time::Instant::now();
+        let failure =
+            run_approved_task_typed(&app, &approvals, &project, "verify", "dev", rx.clone())
+                .err()
+                .unwrap();
+        assert_eq!(failure.reason, TaskRunReason::ApprovalUnavailable);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(busy_timeout(), original);
+        writer.connection.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(
+            approvals
+                .inspect_session(&config.project_id, &key, &session.id)
+                .unwrap()
+                .runs,
+            0
+        );
+        let result = run_approved_task(&app, &approvals, &project, "verify", "dev", rx)
+            .unwrap()
+            .await
+            .unwrap();
+        assert_eq!(result.status, TaskRunStatus::Completed);
+        assert_eq!(busy_timeout(), original);
     }
 
     #[cfg(unix)]
@@ -1419,8 +1706,9 @@ mod tests {
         let (store, keychain, config, approvals) = fixture(root.path(), data.path());
         let marker = root.path().join("finished");
         let pid_file = root.path().join("pid");
-        let script = format!("(sleep 2; touch {marker:?}) & echo $$ > {pid_file:?}; wait");
-        write_task(root.path(), &script, Some(5));
+        let script =
+            format!("(/bin/sleep 2; /usr/bin/touch {marker:?}) & echo $$ > {pid_file:?}; wait");
+        write_scoped_task(root.path(), &script, "secrets = []\nephemeral_home = true");
         approve(root.path(), &config, &approvals);
         let app = App::new(&store, &keychain);
         let (_cancel, receiver) = watch::channel(false);
@@ -1447,12 +1735,15 @@ mod tests {
             .expect("child should report its PID");
             (run, child_pid)
         });
+        let homes = data.path().join("task-homes");
+        assert_eq!(std::fs::read_dir(&homes).unwrap().count(), 1);
         if shutdown_runtime {
             drop(runtime);
         } else {
             drop(run);
         }
 
+        assert_eq!(std::fs::read_dir(homes).unwrap().count(), 0);
         // The other owner stays alive here without polling.
         std::thread::sleep(Duration::from_millis(2200));
         assert!(

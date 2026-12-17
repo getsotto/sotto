@@ -4,6 +4,8 @@ Sotto permet à un agent de programmation local d’accéder aux tâches déclar
 
 Try the [disposable reference project](examples/agent-onboarding/README.md) with synthetic data in a separate OS user or disposable VM before connecting a project with real credentials. Sotto shares OS keychain credentials across data directories within the same credential store. The reusable [Sotto agent skill](skills/sotto-agent-tasks/SKILL.md) guides task discovery and execution.
 
+Pour évaluer du texte dans un environnement isolé, consultez le [courtier de modèles local](MODEL-BROKER.md).
+
 ## Limites de sécurité
 
 Approuver une tâche, c’est autoriser le code actuel du projet à s’exécuter avec les secrets en clair d’un environnement Sotto précis. La tâche peut lire ces secrets, les transmettre, les afficher, les transformer ou les divulguer par d’autres moyens. Sotto n’isole pas les tâches dans un bac à sable. N’approuvez une tâche que si vous faites confiance à la copie de travail du projet, à son code et à ses dépendances.
@@ -60,6 +62,8 @@ Le tableau JSON est trié par nom de tâche. Chaque élément contient `name`, `
 Dans la version 2, définissez `approval` dans `[task.permissions]`. La valeur par défaut `persistent` conserve le comportement de la version 1. Avec `once`, les vérifications et les échecs de préparation des secrets préservent l’approbation. Une seule exécution la consomme avant le lancement, même si le processus ne démarre pas. Avec `session`, déverrouillez le coffre avant d’approuver. Le verrouillage du coffre ou l’expiration de la session met fin à celle-ci et invalide ses approbations. Relancer `sotto unlock` pendant une session valide ne modifie ni son échéance ni ses approbations. Si votre session utilise l’ancien format, exécutez `sotto lock` puis `sotto unlock` avant d’approuver. Les entrées expirées peuvent rester visibles.
 
 Avec `always-ask`, exécutez la tâche dans un terminal interactif avec `sotto task run` sans `--json`. Vérifiez la commande à chaque fois. Ce mode ne conserve aucune approbation et bloque MCP et les exécutions non interactives. L’exemple suivant concerne les autres modes.
+
+Si une requête MCP est limitée par `sotto mcp --session <id>` et nécessite une approbation interactive, utilisez le même ID pour le relais. Exécutez `sotto task run <task> --env <environment> --session <id>` dans un terminal interactif, sans `--json`. N’omettez jamais l’ID. Si le résultat est `approval_unavailable`, vérifiez l’approbation de la tâche et la session avant de réessayer avec ce même ID.
 
 L’approbation se fait localement, dans un terminal interactif. Sotto affiche l’identité du projet, le chemin de l’exécutable, chaque argument, le répertoire de travail, l’environnement et la durée maximale d’exécution, puis vous demande confirmation. Vérifiez ces informations et lisez l’avertissement de sécurité avant d’accepter.
 

@@ -28,6 +28,7 @@ mod access_proof;
 pub mod access_protocol_fixture;
 mod access_status;
 pub mod account;
+mod api_version;
 pub mod audit;
 pub mod auth;
 pub mod billing;
@@ -248,5 +249,6 @@ pub fn app(state: AppState) -> Router {
             state.clone(),
             cloud_action_policy::shadow,
         ))
+        .route_layer(middleware::from_fn(api_version::negotiate))
         .with_state(state)
 }

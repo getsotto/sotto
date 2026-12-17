@@ -15,6 +15,7 @@ pub mod machine;
 pub mod share;
 pub mod sync;
 pub mod team;
+pub mod workflow_auth;
 
 pub use api::SyncApi;
 pub use http::HttpClient;

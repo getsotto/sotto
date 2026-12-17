@@ -90,7 +90,11 @@ async fn reports_mode_without_database_or_credentials() {
         assert_eq!(value["entitlement_model"], "organisation_tiers_v1");
         assert_eq!(value["payer_transfers_available"], false);
         assert_eq!(value["payer_transfer_setup_available"], false);
-        assert_eq!(value.as_object().unwrap().len(), 4);
+        assert_eq!(
+            value["capabilities"],
+            serde_json::json!(["assisted-removal-v1"])
+        );
+        assert_eq!(value.as_object().unwrap().len(), 5);
     }
 }
 
@@ -148,5 +152,102 @@ async fn payer_transfer_capabilities_require_their_complete_control_set() {
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["payer_transfers_available"], expected_transfers);
         assert_eq!(value["payer_transfer_setup_available"], expected_setup);
+    }
+}
+
+#[tokio::test]
+async fn explicit_v1_matches_the_legacy_default() {
+    let router = app(DeploymentMode::SelfHosted, false, false, false);
+    let mut bodies = Vec::new();
+    for version in [None, Some("1")] {
+        let mut request = Request::builder().uri("/server/info");
+        if let Some(version) = version {
+            request = request.header("Sotto-API-Version", version);
+        }
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["sotto-api-version"], "1");
+        assert_eq!(response.headers()["vary"], "sotto-api-version");
+        bodies.push(
+            axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        );
+    }
+    assert_eq!(bodies[0], bodies[1]);
+}
+
+#[tokio::test]
+async fn invalid_versions_are_rejected_before_authentication() {
+    let router = app(DeploymentMode::SelfHosted, false, false, false);
+    for values in [
+        vec!["2"],
+        vec![""],
+        vec!["1, 1"],
+        vec!["1", "1"],
+        vec!["1", "2"],
+    ] {
+        let mut request = Request::builder().method("POST").uri("/shares");
+        for value in values {
+            request = request.header("sotto-api-version", value);
+        }
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(response.headers()["x-sotto-error-code"], "bad_request");
+        assert_eq!(response.headers()["sotto-api-version"], "1");
+    }
+}
+
+#[tokio::test]
+async fn health_checks_ignore_api_versions() {
+    let response = app(DeploymentMode::SelfHosted, false, false, false)
+        .oneshot(
+            Request::builder()
+                .uri("/health")
+                .header("sotto-api-version", "2")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(!response.headers().contains_key("sotto-api-version"));
+}
+
+#[tokio::test]
+async fn only_personal_refund_requests_negotiate_the_api_version() {
+    let router = app(DeploymentMode::Cloud, false, false, false);
+    for (path, versioned) in [
+        ("/billing/refunds/example/review", false),
+        ("/billing/refunds/example/resolve", false),
+        ("/billing/refunds/example/process", false),
+        ("/billing/personal/refunds", true),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(path)
+                    .header("sotto-api-version", "2")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_ne!(response.status(), StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(
+            response.headers().contains_key("sotto-api-version"),
+            versioned,
+            "{path}"
+        );
     }
 }

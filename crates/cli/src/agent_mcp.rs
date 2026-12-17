@@ -14,10 +14,11 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader
 use tokio::sync::{watch, Mutex as AsyncMutex};
 use tokio::task::JoinSet;
 
-use crate::agent_approvals::ApprovalStore;
-use crate::agent_runner::{run_approved_task_typed, TaskRunOutcome, TaskRunStatus};
+use crate::agent_approvals::{approval_fingerprint, project_root_key, ApprovalStore};
+use crate::agent_runner::{run_from, RunOrigin, TaskRunOutcome, TaskRunStatus};
 use crate::agent_tasks::TaskManifest;
 use crate::commands::App;
+use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::keychain::Keychain;
 use crate::store::Store;
@@ -116,7 +117,23 @@ impl SottoMcpServer {
             .state
             .lock()
             .map_err(|_| Error::Input("Sotto MCP state is unavailable".into()))?;
-        let manifest = TaskManifest::load_from(&state.project_root)?;
+        let scope = if let Some(id) = state.approvals.agent_session_id() {
+            let (config, root) = Config::discover(&state.project_root)?;
+            let root = root
+                .canonicalize()
+                .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
+            let root_key = project_root_key(&root);
+            let session = state
+                .approvals
+                .active_session(&config.project_id, &root_key, id)?;
+            Some((config, root, root_key, id, session))
+        } else {
+            None
+        };
+        let manifest_root = scope
+            .as_ref()
+            .map_or(&state.project_root, |(_, root, _, _, _)| root);
+        let manifest = TaskManifest::load_from(manifest_root)?;
         #[derive(Serialize)]
         struct ListedTask<'a> {
             name: &'a str,
@@ -126,12 +143,44 @@ impl SottoMcpServer {
         let tasks = manifest
             .tasks()
             .iter()
-            .map(|task| ListedTask {
-                name: task.name(),
-                description: task.description(),
-                environments: task.environments(),
+            .filter_map(|task| {
+                let environments = if let Some((config, root, root_key, id, session)) = &scope {
+                    if !session.tasks.iter().any(|name| name == task.name())
+                        || !task.environments().contains(&session.environment)
+                    {
+                        return None;
+                    }
+                    let executable = task.resolve_executable(root).ok()?;
+                    let declaration = manifest.fingerprint_for(task.name()).ok()?;
+                    let fingerprint = approval_fingerprint(&declaration, &executable).ok()?;
+                    state
+                        .approvals
+                        .check_session(
+                            &config.project_id,
+                            root_key,
+                            id,
+                            &session.environment,
+                            task.name(),
+                            &fingerprint,
+                        )
+                        .ok()?;
+                    std::slice::from_ref(&session.environment)
+                } else {
+                    task.environments()
+                };
+                Some(ListedTask {
+                    name: task.name(),
+                    description: task.description(),
+                    environments,
+                })
             })
             .collect::<Vec<_>>();
+        // Recheck liveness after hashing executables, which can take time.
+        if let Some((config, _, root_key, id, _)) = &scope {
+            state
+                .approvals
+                .active_session(&config.project_id, root_key, id)?;
+        }
         Ok(json!({ "tasks": tasks }))
     }
 
@@ -153,14 +202,43 @@ impl SottoMcpServer {
             .approvals
             .fail_fast()
             .map_err(|error| (safe_error_message(&error), "approval_unavailable"))?;
+        // Reject unrelated names before the runner resolves executables or returns
+        // diagnostics about tasks outside the pinned scope.
+        if let Some(id) = state.approvals.agent_session_id() {
+            let denied = || {
+                (
+                    String::from("Execution session unavailable for this request"),
+                    "agent_session_denied",
+                )
+            };
+            let unavailable = || {
+                (
+                    String::from("Sotto project unavailable"),
+                    "project_unavailable",
+                )
+            };
+            let (config, root) =
+                Config::discover(&state.project_root).map_err(|_| unavailable())?;
+            let key = project_root_key(&root.canonicalize().map_err(|_| unavailable())?);
+            let session = state
+                .approvals
+                .active_session(&config.project_id, &key, id)
+                .map_err(crate::agent_runner::session_failure)
+                .map_err(|failure| (safe_error_message(&failure.error), failure.reason.as_str()))?;
+            if session.environment != environment || !session.tasks.iter().any(|name| name == task)
+            {
+                return Err(denied());
+            }
+        }
         let app = App::new(&state.store, state.keychain.as_ref());
-        run_approved_task_typed(
+        run_from(
             &app,
             &state.approvals,
             &state.project_root,
             task,
             environment,
             cancellation,
+            RunOrigin::Mcp,
         )
         .map_err(|failure| (safe_error_message(&failure.error), failure.reason.as_str()))
     }
@@ -645,8 +723,6 @@ fn run_error(task: &str, environment: &str, message: String, reason: Option<&str
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent_approvals::{approval_fingerprint, project_root_key};
-    use crate::agent_tasks::TaskManifest;
     use crate::keychain::MemoryKeychain;
     use crate::session;
     use crate::vault::Vault;
@@ -938,6 +1014,233 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn pinned_mcp_lists_and_runs_only_live_session_tasks() {
+        use std::collections::BTreeMap;
+
+        use crate::agent_sessions::NewSession;
+
+        let project_dir = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let root = project_dir.path().canonicalize().unwrap();
+        let root_key = project_root_key(&root);
+        let store = Store::open_in_memory().unwrap();
+        let keychain = MemoryKeychain::default();
+        session::init(
+            &store,
+            &keychain,
+            b"test password",
+            Duration::from_secs(3600),
+        )
+        .unwrap();
+        let master = session::current_master_key(&keychain).unwrap().unwrap();
+        let keypair = session::account_keypair(&store, &master).unwrap();
+        let project = Vault::create_project(&store, &keypair, "MCP scope test").unwrap();
+        let config = Config {
+            project_id: project.id,
+            project: "MCP scope test".into(),
+            environment: "dev".into(),
+            org_id: None,
+        };
+        config.save_to(&root).unwrap();
+        App::new(&store, &keychain)
+            .set(&config, "MCP_CANARY", b"fixture")
+            .unwrap();
+
+        let manifest_path = root.join("sotto.tasks.toml");
+        let mut declaration = String::from("version = 1\n");
+        for (name, description) in [
+            ("allowed", "Allowed task"),
+            ("outside", "Outside task"),
+            ("changed", "Original declaration"),
+        ] {
+            declaration.push_str(&format!(
+                r#"
+[[task]]
+name = "{name}"
+description = "{description}"
+executable = "/bin/sh"
+args = ["-c", "exit 0"]
+environments = ["dev", "prod"]
+"#
+            ));
+            if name == "outside" {
+                declaration.push_str("timeout_seconds = 601\n");
+            }
+        }
+        std::fs::write(&manifest_path, &declaration).unwrap();
+        let manifest = TaskManifest::load_from(&root).unwrap();
+        let approvals = ApprovalStore::open(data.path()).unwrap();
+        let mut tasks = BTreeMap::new();
+        for task in manifest.tasks() {
+            let executable = task.resolve_executable(&root).unwrap();
+            let fingerprint =
+                approval_fingerprint(&manifest.fingerprint_for(task.name()).unwrap(), &executable)
+                    .unwrap();
+            if task.name() != "changed" {
+                approvals
+                    .approve(
+                        &config.project_id,
+                        &root_key,
+                        task.name(),
+                        "dev",
+                        &fingerprint,
+                    )
+                    .unwrap();
+            }
+            if task.name() != "outside" {
+                tasks.insert(task.name().to_owned(), fingerprint);
+            }
+        }
+        let create_session = |name: &str| {
+            approvals
+                .create_session(
+                    &config.project_id,
+                    &root_key,
+                    NewSession {
+                        name: name.into(),
+                        environment: "dev".into(),
+                        tasks: tasks.clone(),
+                        ttl_seconds: 3600,
+                        max_runs: 1,
+                    },
+                )
+                .unwrap()
+        };
+        let active = create_session("active");
+        let worker = approvals
+            .delegate_sessions(
+                &config.project_id,
+                &root_key,
+                &active.id,
+                vec![NewSession {
+                    name: "worker".into(),
+                    environment: "dev".into(),
+                    tasks: BTreeMap::from([("allowed".into(), tasks["allowed"].clone())]),
+                    ttl_seconds: 300,
+                    max_runs: 1,
+                }],
+            )
+            .unwrap()
+            .remove(0);
+        let revoked = create_session("revoked");
+        approvals
+            .revoke_session(&config.project_id, &root_key, &revoked.id)
+            .unwrap();
+        std::fs::write(
+            &manifest_path,
+            declaration.replace("Original declaration", "Changed declaration"),
+        )
+        .unwrap();
+
+        let pinned = ApprovalStore::open(data.path())
+            .unwrap()
+            .with_agent_session(active.id.clone());
+        let server = SottoMcpServer::new(root, store, keychain, pinned);
+        let (mut client, server_task) =
+            start_test_server(server.clone(), std::future::pending()).await;
+        let listed = client.call_tool(LIST_TASKS, json!({})).await;
+        assert_eq!(listed["isError"], false, "{listed}");
+        assert_eq!(
+            listed["structuredContent"]["tasks"],
+            json!([{"name":"allowed", "description":"Allowed task", "environments":["dev"]}])
+        );
+
+        let outside = client
+            .call_tool(RUN_TASK, json!({"task":"outside", "environment":"dev"}))
+            .await;
+        assert_eq!(outside["isError"], true, "{outside}");
+        let wrong_environment = client
+            .call_tool(RUN_TASK, json!({"task":"allowed", "environment":"prod"}))
+            .await;
+        assert_eq!(wrong_environment["isError"], true, "{wrong_environment}");
+
+        let run_arguments = json!({"task":"allowed", "environment":"dev", "include_reason":true});
+        let policy = project_dir.path().join("sotto.policy.toml");
+        std::fs::write(&policy, "version = 1\nmax_timeout_seconds = 600").unwrap();
+        let blocked_list = client.call_tool(LIST_TASKS, json!({})).await;
+        let blocked_run = client.call_tool(RUN_TASK, run_arguments.clone()).await;
+        assert_eq!(
+            blocked_run["structuredContent"]["reason"],
+            "manifest_unavailable"
+        );
+        for response in [blocked_list, blocked_run] {
+            assert_eq!(response["isError"], true, "{response}");
+            assert!(!response.to_string().contains("outside"), "{response}");
+            assert!(
+                !response.to_string().contains("max_timeout_seconds"),
+                "{response}"
+            );
+        }
+        std::fs::write(&policy, "version = 1\nmax_timeout_seconds = 601").unwrap();
+
+        let config_path = project_dir.path().join("sotto.toml");
+        let saved = std::fs::read(&config_path).unwrap();
+        std::fs::write(&config_path, "broken-project-marker = [").unwrap();
+        let unavailable = client.call_tool(RUN_TASK, run_arguments.clone()).await;
+        std::fs::write(&config_path, saved).unwrap();
+        assert_eq!(
+            unavailable["structuredContent"]["reason"],
+            "project_unavailable"
+        );
+        assert!(!unavailable.to_string().contains("broken-project-marker"));
+        approvals
+            .connection
+            .execute_batch("BEGIN IMMEDIATE")
+            .unwrap();
+        let busy = client.call_tool(RUN_TASK, run_arguments.clone()).await;
+        approvals.connection.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(busy["structuredContent"]["reason"], "approval_unavailable");
+        let completed = client.call_tool(RUN_TASK, run_arguments.clone()).await;
+        assert_eq!(
+            completed["structuredContent"]["status"], "completed",
+            "{completed}"
+        );
+        let history =
+            crate::agent_runner::wait_for_history(data.path(), &config.project_id, &root_key).await;
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].source.as_deref(), Some("mcp"));
+        assert_eq!(history[0].session_id.as_deref(), Some(active.id.as_str()));
+        let exhausted_run = client.call_tool(RUN_TASK, run_arguments.clone()).await;
+        assert_eq!(exhausted_run["isError"], true, "{exhausted_run}");
+        assert_eq!(
+            exhausted_run["structuredContent"]["reason"],
+            "agent_session_denied"
+        );
+        let exhausted_list = client.call_tool(LIST_TASKS, json!({})).await;
+        assert_eq!(exhausted_list["isError"], true, "{exhausted_list}");
+        client.close().await;
+        server_task.await.unwrap().unwrap();
+
+        // A worker still has its own slot, but the coordinator used the last shared one.
+        server.state.lock().unwrap().approvals = ApprovalStore::open(data.path())
+            .unwrap()
+            .with_agent_session(worker.id);
+        let (mut client, server_task) =
+            start_test_server(server.clone(), std::future::pending()).await;
+        let denied = client.call_tool(RUN_TASK, run_arguments.clone()).await;
+        assert_eq!(
+            denied["structuredContent"]["reason"],
+            "agent_session_denied"
+        );
+        assert_eq!(
+            client.call_tool(LIST_TASKS, json!({})).await["isError"],
+            true
+        );
+        client.close().await;
+        server_task.await.unwrap().unwrap();
+
+        server.state.lock().unwrap().approvals = approvals.with_agent_session(revoked.id);
+        let (mut client, server_task) = start_test_server(server, std::future::pending()).await;
+        let revoked_run = client.call_tool(RUN_TASK, run_arguments).await;
+        assert_eq!(revoked_run["isError"], true, "{revoked_run}");
+        let revoked_list = client.call_tool(LIST_TASKS, json!({})).await;
+        assert_eq!(revoked_list["isError"], true, "{revoked_list}");
+        client.close().await;
+        server_task.await.unwrap().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn approved_mcp_run_injects_canary_and_returns_no_child_output() {
         let root = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
@@ -1024,6 +1327,32 @@ secrets = []
         let (mut client, server_task) = start_test_server(server, std::future::pending()).await;
         let listed = client.request("tools/list", json!({})).await;
         assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 2);
+
+        let policy_path = root.path().join("sotto.policy.toml");
+        std::fs::write(&policy_path, "version = 1\nallowed_environments = []\n").unwrap();
+        let listed = client.call_tool(LIST_TASKS, json!({})).await;
+        assert_eq!(listed["isError"], true, "{listed}");
+
+        let denied = client
+            .call_tool(
+                RUN_TASK,
+                json!({"task":"verify", "environment":"dev", "include_reason":true}),
+            )
+            .await;
+        assert_eq!(denied["isError"], true, "{denied}");
+        assert_eq!(
+            denied["structuredContent"]["reason"], "manifest_unavailable",
+            "{denied}"
+        );
+        assert!(!marker.exists(), "the denied task should not execute");
+
+        std::fs::write(
+            &policy_path,
+            "version = 1\nallowed_environments = [\"dev\"]\n",
+        )
+        .unwrap();
+        let listed = client.call_tool(LIST_TASKS, json!({})).await;
+        assert_eq!(listed["isError"], false, "{listed}");
 
         let result = client
             .call_tool(RUN_TASK, json!({"task":"verify", "environment":"dev"}))

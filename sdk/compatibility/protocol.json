@@ -1,0 +1,25 @@
+{
+  "model": "model-1",
+  "exchanges": [
+    {
+      "request": {"model":"model-1","input":"café\n","max_output_tokens":32768},
+      "reply": "{\"text\":\"Olá\"}\n",
+      "text": "Olá"
+    },
+    {
+      "request": {"model":"model-1","input":"restricted","max_output_tokens":1},
+      "reply": "{\"error\":\"denied\"}\n",
+      "error": "denied"
+    },
+    {
+      "request": {"model":"model-1","input":"next","max_output_tokens":1},
+      "reply": "{\"text\":\"\"}\n",
+      "text": ""
+    },
+    {
+      "request": {"model":"model-1","input":"invalid reply","max_output_tokens":1},
+      "reply": "{\"text\":42}\n",
+      "error": "protocol_error"
+    }
+  ]
+}

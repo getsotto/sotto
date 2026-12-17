@@ -230,5 +230,53 @@ secrets = ["SOTTO_TASK_JSON_FIXTURE"]
                 }),
             );
         }
+        if enabled {
+            // Exercise the real keychain path with a shared one-launch budget.
+            let invoke = |args: &[&str]| {
+                Command::new(env!("CARGO_BIN_EXE_sotto"))
+                    .args(args)
+                    .current_dir(&project)
+                    .env("SOTTO_DATA_DIR", &data)
+                    .env_remove("PARENT_CANARY")
+                    .env_remove("SOTTO_TASK_JSON_FIXTURE")
+                    .output()
+                    .unwrap()
+            };
+            let created = invoke(&[
+                "session",
+                "create",
+                "--name",
+                "fixture",
+                "--tasks",
+                TASK,
+                "--env",
+                "dev",
+                "--max-runs",
+                "1",
+                "--json",
+            ]);
+            assert!(created.status.success(), "{created:?}");
+            let record: Value = serde_json::from_slice(&created.stdout).unwrap();
+            let args = [
+                "task",
+                "run",
+                TASK,
+                "--session",
+                record["id"].as_str().unwrap(),
+                "--env",
+                "dev",
+                "--json",
+            ];
+            fs::write(project.join("fixture-exit-code"), format!("0{newline}")).unwrap();
+            assert!(invoke(&args).status.success());
+            fs::remove_file(&marker).unwrap();
+            let denied = invoke(&args);
+            assert!(!denied.status.success());
+            assert_eq!(
+                serde_json::from_slice::<Value>(&denied.stdout).unwrap()["reason"],
+                "agent_session_denied"
+            );
+            assert!(!marker.exists());
+        }
     }
 }
