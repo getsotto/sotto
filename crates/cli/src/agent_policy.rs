@@ -41,8 +41,29 @@ pub struct Violation {
 
 /// Reads the required policy file and checks every task in manifest order.
 pub fn check(manifest: &TaskManifest, path: &Path) -> Result<PolicyReport> {
-    let metadata = fs::symlink_metadata(path)
-        .map_err(|_| Error::Config("could not inspect required policy file".into()))?;
+    check_if_present(manifest, path)?
+        .ok_or_else(|| Error::Config("missing required policy file".into()))
+}
+
+/// Only an absent policy opts a checkout out. A malformed or inaccessible file blocks use.
+pub(crate) fn enforce_project(manifest: &TaskManifest, root: &Path) -> Result<()> {
+    if let Some(report) = check_if_present(manifest, &root.join(POLICY_FILE))? {
+        if let Some(first) = report.violations.first() {
+            return Err(Error::Config(format!(
+                "task {} violates {} in {POLICY_FILE}. Run `sotto task policy` for all violations",
+                first.task, first.rule
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn check_if_present(manifest: &TaskManifest, path: &Path) -> Result<Option<PolicyReport>> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(Error::Config("could not inspect policy file".into())),
+    };
     if !metadata.is_file() {
         return Err(Error::Config("policy must be a regular file".into()));
     }
@@ -122,11 +143,11 @@ pub fn check(manifest: &TaskManifest, path: &Path) -> Result<PolicyReport> {
         }
     }
 
-    Ok(PolicyReport {
+    Ok(Some(PolicyReport {
         version: VERSION,
         passed: violations.is_empty(),
         violations,
-    })
+    }))
 }
 
 #[cfg(test)]

@@ -1301,6 +1301,32 @@ secrets = []
         let listed = client.request("tools/list", json!({})).await;
         assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 2);
 
+        let policy_path = root.path().join("sotto.policy.toml");
+        std::fs::write(&policy_path, "version = 1\nallowed_environments = []\n").unwrap();
+        let listed = client.call_tool(LIST_TASKS, json!({})).await;
+        assert_eq!(listed["isError"], true, "{listed}");
+
+        let denied = client
+            .call_tool(
+                RUN_TASK,
+                json!({"task":"verify", "environment":"dev", "include_reason":true}),
+            )
+            .await;
+        assert_eq!(denied["isError"], true, "{denied}");
+        assert_eq!(
+            denied["structuredContent"]["reason"], "manifest_unavailable",
+            "{denied}"
+        );
+        assert!(!marker.exists(), "the denied task should not execute");
+
+        std::fs::write(
+            &policy_path,
+            "version = 1\nallowed_environments = [\"dev\"]\n",
+        )
+        .unwrap();
+        let listed = client.call_tool(LIST_TASKS, json!({})).await;
+        assert_eq!(listed["isError"], false, "{listed}");
+
         let result = client
             .call_tool(RUN_TASK, json!({"task":"verify", "environment":"dev"}))
             .await;

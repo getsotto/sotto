@@ -169,7 +169,7 @@ impl TaskManifest {
         &self.tasks
     }
 
-    /// Load and validate `sotto.tasks.toml` from a known Sotto project root.
+    /// Load the task manifest and enforce any policy in the same project root.
     pub fn load_from(project_root: &Path) -> Result<Self> {
         let path = project_root.join(TASKS_FILE);
         let text = std::fs::read_to_string(&path).map_err(|error| match error.kind() {
@@ -180,11 +180,8 @@ impl TaskManifest {
             _ => Error::Io(format!("reading {}: {error}", path.display())),
         })?;
 
-        let manifest = parse_manifest(&path, &text)?;
-        manifest.validate().map_err(|error| match error {
-            Error::Config(message) => Error::Config(format!("{}: {message}", path.display())),
-            other => other,
-        })?;
+        let manifest = Self::parse(&path, &text)?;
+        crate::agent_policy::enforce_project(&manifest, project_root)?;
         Ok(manifest)
     }
 

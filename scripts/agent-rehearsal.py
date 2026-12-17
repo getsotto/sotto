@@ -257,6 +257,9 @@ def rehearse(cli):
                 for rule in ("allowed_secrets", "allow_inherit_environment")
             ],
         }, f"Unexpected legacy policy result: {report}")
+        blocked = run_cli(cli, nested, env, "task", "validate", status=1)
+        require(not blocked, "Policy rejection must not report a valid manifest")
+        run_cli(cli, project, env, "mcp", status=1)
         check_scoped_setups(cli, project, env, manifest, root / "worker assignment")
         require(not marker.exists(), "The unapproved task executed")
     print(

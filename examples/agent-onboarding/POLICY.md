@@ -55,3 +55,22 @@ report, for example when a task exceeds the timeout limit.
 Invalid input leaves stdout empty and prints a diagnostic on stderr.
 Check the exit status even when saving the report. Passing a policy check
 grants no approval and cannot constrain what an approved program does.
+
+## Enforce a project policy locally
+
+Place `sotto.policy.toml` beside `sotto.tasks.toml` to apply the rules whenever
+Sotto loads the manifest. A violation in any task blocks the whole manifest,
+including task discovery, approval, validation, new execution sessions and MCP
+startup. Run `sotto task policy --json` to see every violation. A policy selected
+with `--policy` affects that check alone.
+
+An open MCP server reads the current policy on task discovery and before
+launch. A blocked launch reports `manifest_unavailable` when the caller
+requests a reason. Correcting a policy restores access to otherwise valid
+approvals. Existing approvals and sessions can still be revoked while the
+policy is invalid. Changing policy does not stop a process already running.
+
+Projects without this file retain their existing behaviour. Removing the
+file disables local policy enforcement. Use a protected CI baseline to catch
+changes that relax the project's rules. Local policy does not replace
+organisation controls on remote delegation.

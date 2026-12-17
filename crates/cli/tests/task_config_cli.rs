@@ -55,6 +55,35 @@ approval = "{mode}"
 }
 
 #[test]
+fn project_policy_blocks_the_manifest_but_preserves_revocation() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("data");
+    write_v2_approval_task(&project, "persistent");
+    let policy = project.join("sotto.policy.toml");
+    let validate = || task_cli(&project, &data, &["validate"]);
+    assert!(validate().status.success());
+    fs::write(&policy, "version = 1\nallowed_approvals = ['once']").unwrap();
+    let blocked = validate();
+    assert!(!blocked.status.success());
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("allowed_approvals"));
+    assert!(!task_cli(&project, &data, &["ls", "--json"])
+        .status
+        .success());
+    assert!(!data.exists());
+
+    fs::write(&policy, "invalid = sensitive-canary").unwrap();
+    let malformed = validate();
+    assert!(!malformed.status.success());
+    assert!(!String::from_utf8_lossy(&malformed.stderr).contains("sensitive-canary"));
+    let revoke = task_cli(&project, &data, &["revoke", "test", "--env", "dev"]);
+    assert!(revoke.status.success(), "{revoke:?}");
+
+    fs::write(&policy, "version = 1\nallowed_approvals = ['persistent']").unwrap();
+    assert!(validate().status.success());
+}
+
+#[test]
 fn task_ls_json_lists_sorted_declarations_from_the_nearest_project_without_local_state() {
     let temp = tempdir().unwrap();
     let project = temp.path().join("project");
