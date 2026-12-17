@@ -500,6 +500,12 @@ or resolved executable can make an old approval unusable."#)]
         /// Number of records to return (1 to 1000).
         #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=1000))]
         limit: u32,
+        /// Restrict results to CLI or MCP runs.
+        #[arg(long, value_parser = ["cli", "mcp"])]
+        source: Option<String>,
+        /// Restrict results to one canonical session UUID.
+        #[arg(long, value_parser = parse_history_session)]
+        session: Option<String>,
         /// Output an array of metadata records.
         #[arg(long)]
         json: bool,
@@ -817,8 +823,23 @@ fn run() -> Result<()> {
             TaskCommand::Approvals { json } => {
                 return list_task_approvals(cli.env.as_deref(), *json)
             }
-            TaskCommand::History { name, limit, json } => {
-                return task_history(name.as_deref(), cli.env.as_deref(), *limit as usize, *json);
+            TaskCommand::History {
+                name,
+                limit,
+                source,
+                session,
+                json,
+            } => {
+                return task_history(
+                    name.as_deref(),
+                    cli.env.as_deref(),
+                    *limit as usize,
+                    *json,
+                    sotto_cli::agent_history::HistoryFilter {
+                        source: source.as_deref(),
+                        session_id: session.as_deref(),
+                    },
+                );
             }
             TaskCommand::Revoke { name } => {
                 let environment = cli.env.as_deref().ok_or_else(|| {
@@ -1841,37 +1862,49 @@ fn list_task_approvals(environment: Option<&str>, json: bool) -> Result<()> {
     Ok(())
 }
 
+fn parse_history_session(session: &str) -> std::result::Result<String, &'static str> {
+    if uuid::Uuid::parse_str(session).is_ok_and(|id| id.to_string() == session) {
+        Ok(session.to_owned())
+    } else {
+        Err("session must be a canonical UUID")
+    }
+}
+
 fn task_history(
     name: Option<&str>,
     environment: Option<&str>,
     limit: usize,
     json: bool,
+    filter: sotto_cli::agent_history::HistoryFilter<'_>,
 ) -> Result<()> {
     let (config, root) = Config::discover(&std::env::current_dir()?)?;
     let root = root.canonicalize()?;
     let data = sotto_cli::paths::data_dir()?;
     ensure_approval_data_dir_outside_project(&data, &root)?;
-    let rows = sotto_cli::agent_history::list(
+    let rows = sotto_cli::agent_history::list_filtered(
         &data,
         &config.project_id,
         &sotto_cli::agent_approvals::project_root_key(&root),
         name,
         environment,
         limit,
+        filter,
     )?;
     if json {
         println!("{}", to_json(&rows)?);
     } else {
         for row in rows {
             println!(
-                "{}  {:?}  {:?}  {:?}  {} ms  exit {}",
+                "{}  {:?}  {:?}  {:?}  {} ms  exit {}  source {:?}  session {:?}",
                 row.finished_at_ms,
                 row.task_name,
                 row.environment,
                 row.status,
                 row.duration_ms,
                 row.exit_code
-                    .map_or_else(|| "-".to_owned(), |code| code.to_string())
+                    .map_or_else(|| "-".to_owned(), |code| code.to_string()),
+                row.source.as_deref().unwrap_or("unknown"),
+                row.session_id.as_deref().unwrap_or("unknown"),
             );
         }
     }

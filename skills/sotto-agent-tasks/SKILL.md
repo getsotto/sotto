@@ -116,6 +116,12 @@ in milliseconds, duration, task, environment, status and exit code. The local da
 directory retains up to 1,000 outcomes across projects. Both CLI and MCP runs
 contribute. History excludes child output, arguments and secret values.
 
+Use `--source cli` or `--source mcp` to narrow results by caller. Add
+`--session <id>` to match one exact execution session, including a delegated
+worker's own ID. Filters apply before the limit. The JSON fields `source`
+and `session_id` are null for older records. New unpinned runs have a source
+and a null session ID. Keep this local metadata private.
+
 On Windows, history uses the local user profile under `LOCALAPPDATA`, partitioned
 by the canonical store path. It relies on the profile’s access controls. Removing
 a custom store does not remove its profile history.
