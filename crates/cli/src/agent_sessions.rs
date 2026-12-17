@@ -16,9 +16,16 @@ pub use audit::SessionEvent;
 mod audit_tests;
 mod fleet;
 pub use fleet::{FleetCounts, FleetSession, SessionFleet};
+mod revocation;
 #[cfg(test)]
 mod worker_tests;
 mod workers;
+
+#[derive(Debug, Serialize)]
+pub struct RevocationTarget {
+    pub session_id: String,
+    pub already_revoked: bool,
+}
 
 pub struct NewSession {
     pub name: String,
@@ -192,55 +199,6 @@ impl ApprovalStore {
             return Err(unavailable());
         }
         Ok(session)
-    }
-
-    pub fn revoke_session(&self, project: &str, root: &str, id: &str) -> Result<()> {
-        let tx = Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
-        initialise_schema(&tx)?;
-        // The scopes view includes inherited revocation. Read the direct flag so an
-        // explicit worker revocation is still recorded after its parent is revoked.
-        let (worker, revoked): (bool, bool) = tx
-            .query_row(
-                "SELECT 0, revoked FROM agent_sessions
-                 WHERE project_id = ?1 AND project_root = ?2 AND id = ?3
-                 UNION ALL
-                 SELECT 1, w.revoked FROM agent_workers w
-                 JOIN agent_sessions p ON p.id = w.parent_id
-                 WHERE p.project_id = ?1 AND p.project_root = ?2 AND w.id = ?3",
-                params![project, root, id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?
-            .ok_or_else(unavailable)?;
-        if revoked {
-            return Ok(());
-        }
-        let statement = if worker {
-            "UPDATE agent_workers SET revoked = 1 WHERE id = ?1"
-        } else {
-            "UPDATE agent_sessions SET revoked = 1 WHERE id = ?1"
-        };
-        tx.execute(statement, [id])?;
-        // SQLite can roll back a whole transaction on a failed insert (e.g. SQLITE_FULL).
-        // Commit the revocation before attempting any best-effort journal write.
-        tx.commit()?;
-        let recorded = self
-            .connection
-            .unchecked_transaction()
-            .map_err(Error::from)
-            .and_then(|journal| {
-                audit::record(&journal, id, "revoked", None)?;
-                journal.commit()?;
-                Ok(())
-            });
-        if recorded.is_err() {
-            use std::io::Write;
-            let _ = writeln!(
-                std::io::stderr(),
-                "warning: session revoked without an audit entry"
-            );
-        }
-        Ok(())
     }
 
     pub fn check_session(
@@ -585,6 +543,70 @@ mod tests {
                 .unwrap()
                 .len(),
             1
+        );
+    }
+
+    #[test]
+    fn batch_revocation_rolls_back_on_second_update_error() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = ApprovalStore::open(directory.path()).unwrap();
+        let ids = [create(&store).id, create(&store).id];
+        store
+            .connection
+            .execute_batch(
+                "CREATE TRIGGER reject_second_revocation BEFORE UPDATE OF revoked ON agent_sessions
+                 WHEN EXISTS (SELECT 1 FROM agent_sessions WHERE revoked = 1)
+                 BEGIN SELECT RAISE(ABORT, 'second update rejected'); END;",
+            )
+            .unwrap();
+
+        let error = store
+            .revoke_many("project", "root", "dev", &ids, true)
+            .unwrap_err();
+        assert!(error.to_string().contains("second update rejected"));
+        let preview = store
+            .revoke_many("project", "root", "dev", &ids, false)
+            .unwrap();
+        assert!(preview.iter().all(|target| !target.already_revoked));
+        assert_eq!(
+            store
+                .session_audit("project", "root", None, 10)
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+
+    #[test]
+    fn batch_revocation_survives_audit_transaction_rollback() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = ApprovalStore::open(directory.path()).unwrap();
+        let ids = [create(&store).id, create(&store).id];
+        store
+            .connection
+            .execute_batch(
+                "CREATE TRIGGER reject_event BEFORE INSERT ON agent_session_events
+                 BEGIN SELECT RAISE(ROLLBACK, 'audit unavailable'); END;",
+            )
+            .unwrap();
+
+        let applied = store
+            .revoke_many("project", "root", "dev", &ids, true)
+            .unwrap();
+        for (target, id) in applied.iter().zip(&ids) {
+            assert_eq!(&target.session_id, id);
+            assert!(!target.already_revoked);
+        }
+        let repeated = store
+            .revoke_many("project", "root", "dev", &ids, true)
+            .unwrap();
+        assert!(repeated.iter().all(|target| target.already_revoked));
+        assert_eq!(
+            store
+                .session_audit("project", "root", None, 10)
+                .unwrap()
+                .len(),
+            2
         );
     }
 
