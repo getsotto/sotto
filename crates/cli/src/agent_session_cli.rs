@@ -100,6 +100,17 @@ pub enum SessionCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Preview revocation of selected sessions in one explicit environment.
+    RevokeMany {
+        /// One to 100 distinct parent or worker UUIDs. Revoking a parent also blocks its workers.
+        #[arg(required = true, num_args = 1..=100, value_parser = canonical_session_id)]
+        ids: Vec<String>,
+        /// Commit all revocations together after validating the selection.
+        #[arg(long)]
+        apply: bool,
+        #[arg(long)]
+        json: bool,
+    },
     /// Prevent new launches without interrupting running tasks.
     Revoke { id: String },
 }
@@ -341,6 +352,38 @@ pub fn run(command: &SessionCommand, env: Option<&str>) -> Result<()> {
                         print!("  task {task:?} (launch budget charged)");
                     }
                     println!();
+                }
+            }
+        }
+        SessionCommand::RevokeMany { ids, apply, json } => {
+            let environment = env.filter(|s| !s.trim().is_empty()).ok_or_else(|| {
+                Error::MissingArgument("session revoke-many requires --env <ENVIRONMENT>".into())
+            })?;
+            let targets = store.revoke_many(project, &key, environment, ids, *apply)?;
+            if *json {
+                println!(
+                    "{}",
+                    super::to_json(&serde_json::json!({
+                        "version": 1,
+                        "environment": environment,
+                        "applied": apply,
+                        "targets": targets,
+                    }))?
+                );
+            } else {
+                if !apply {
+                    println!("Preview only. Repeat with --apply to revoke these sessions.");
+                }
+                println!("Environment {environment:?}. Revoking a parent also blocks its workers.");
+                for target in targets {
+                    let action = if target.already_revoked {
+                        "already revoked"
+                    } else if *apply {
+                        "revoked"
+                    } else {
+                        "would revoke"
+                    };
+                    println!("{}  {action}", target.session_id);
                 }
             }
         }

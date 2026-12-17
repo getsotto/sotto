@@ -189,6 +189,40 @@ clients do not write events. A missing event cannot prove that a task never
 ran. If recording fails, creation, delegation and claims roll back. Revocation
 takes priority and can succeed with a warning if the event cannot be saved.
 
+## Revoke a group of sessions
+
+On the runner that owns the sessions, check the project and environment with
+`sotto session ls --json`. Review the parent IDs first. Revoking a parent
+blocks all its workers, including workers created since your last check.
+Select individual workers to leave their siblings running.
+
+Replace these example IDs with one to 100 distinct lowercase session UUIDs
+from the same checkout and environment. Preview the exact selection first.
+
+```sh
+first=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+second=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+sotto session revoke-many "$first" "$second" --env dev --json
+```
+
+Check the environment and target IDs before applying. The preview reserves
+nothing. The command checks every ID again and rejects the whole batch if
+any target is unavailable or outside that scope.
+
+```sh
+sotto session revoke-many "$first" "$second" --env dev --apply --json
+sotto session status "$first" --json
+sotto session status "$second" --json
+```
+
+The version 1 response reports `applied` and lists targets in input order.
+Each `already_revoked` flag describes direct revocation before the operation.
+A worker blocked by a parent can still have a false flag. Repeating the same
+selection is safe. Only new direct revocations generate audit events, and
+an audit failure does not undo revocation. Check status after an interrupted
+command. This operation prevents future launches. It leaves running processes
+and task approvals alone. Repeat separately on other runners as needed.
+
 ## Automated rehearsal without a vault
 
 From the repository root, build the CLI and run the rehearsal with Python 3.11 or
