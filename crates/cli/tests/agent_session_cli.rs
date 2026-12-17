@@ -798,3 +798,105 @@ fn sequence_keeps_results_when_revocation_fails() {
         "active"
     );
 }
+
+fn revoke_many(project: &Path, data: &Path, ids: &[&str], options: &[&str]) -> Output {
+    let mut args = vec!["session", "revoke-many"];
+    args.extend_from_slice(ids);
+    args.extend_from_slice(options);
+    cli(project, data, &args)
+}
+
+fn revoked_audit_ids(project: &Path, data: &Path) -> Vec<String> {
+    let audit = json_output(cli(project, data, &["session", "audit", "--json"]));
+    let mut ids = audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["kind"] == "revoked")
+        .map(|entry| entry["session_id"].as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    ids.sort();
+    ids
+}
+
+#[test]
+fn revoke_many_previews_and_applies_in_input_order_with_idempotent_audit() {
+    let (_temp, project, data) = project_fixture();
+    let parent = create_session(&project, &data);
+    let id = parent["id"].as_str().unwrap();
+    let worker = json_output(delegate(&project, &data, id));
+    let child = worker["id"].as_str().unwrap();
+    let ids = [child, id];
+    let mut expected = json!({
+        "version": 1, "environment": "dev", "applied": false,
+        "targets": [
+            {"session_id": child, "already_revoked": false},
+            {"session_id": id, "already_revoked": false}
+        ]
+    });
+    let preview = json_output(revoke_many(
+        &project,
+        &data,
+        &ids,
+        &["--env", "dev", "--json"],
+    ));
+    assert_eq!(preview, expected);
+    assert!(revoked_audit_ids(&project, &data).is_empty());
+    let apply = || {
+        json_output(revoke_many(
+            &project,
+            &data,
+            &ids,
+            &["--env", "dev", "--json", "--apply"],
+        ))
+    };
+    expected["applied"] = json!(true);
+    assert_eq!(apply(), expected);
+    for target in expected["targets"].as_array_mut().unwrap() {
+        target["already_revoked"] = json!(true);
+    }
+    assert_eq!(apply(), expected);
+    let mut events = ids;
+    events.sort();
+    assert_eq!(revoked_audit_ids(&project, &data), events);
+    assert!(!data.join("store.db").exists());
+}
+
+#[test]
+fn revoke_many_rejects_invalid_and_mixed_scope_batches_before_writes() {
+    let (_temp, project, data) = project_fixture();
+    let first = create_session(&project, &data);
+    let id = first["id"].as_str().unwrap();
+    let apply = ["--env", "dev", "--apply"];
+    for invalid in [
+        revoke_many(&project, &data, &[id], &["--apply"]),
+        revoke_many(&project, &data, &[id, id], &apply),
+        revoke_many(&project, &data, &[], &apply),
+        revoke_many(
+            &project,
+            &data,
+            &[id, "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"],
+            &apply,
+        ),
+    ] {
+        assert!(!invalid.status.success(), "{invalid:?}");
+    }
+    let db = rusqlite::Connection::open(data.join("task-approvals/approvals.db")).unwrap();
+    for field in ["environment", "project_id", "project_root"] {
+        let other = create_session(&project, &data);
+        let other_id = other["id"].as_str().unwrap();
+        db.execute(
+            &format!("UPDATE agent_sessions SET {field} = 'other' WHERE id = ?1"),
+            [other_id],
+        )
+        .unwrap();
+        let refused = revoke_many(&project, &data, &[id, other_id], &apply);
+        assert!(!refused.status.success(), "{field}: {refused:?}");
+    }
+    assert_eq!(
+        session_status(&project, &data, id, &["--json"])["state"],
+        "active"
+    );
+    assert!(revoked_audit_ids(&project, &data).is_empty());
+    assert!(!data.join("store.db").exists());
+}
