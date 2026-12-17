@@ -193,6 +193,18 @@ class ReleaseAssuranceCliTests(unittest.TestCase):
         next(job for job in codec["jobs"] if job["name"] == ignored)["conclusion"] = "success"
         self.assert_blocked(evidence)
 
+    def test_inactive_jobs_may_be_omitted_but_never_duplicated(self):
+        evidence = make_evidence()
+        codec = run_for(evidence, "codec")
+        inactive = MANIFEST["groups"]["codec"]["ignored_jobs"]
+        skipped = next(job for job in codec["jobs"] if job["name"] in inactive)
+        codec["jobs"].append(deepcopy(skipped))
+        self.assert_blocked(evidence)
+
+        codec["jobs"] = [job for job in codec["jobs"] if job["name"] not in inactive]
+        result = self.run_cli(evidence)
+        self.assertEqual(result.returncode, 0, result.stdout)
+
     def test_exactly_one_successful_completion_job_is_required(self):
         completion = MANIFEST["groups"]["ci"]["completion"]
         for change in ("missing", "duplicate", "failed"):

@@ -98,17 +98,19 @@ def check_run(entry, expected_sha, now, manifest, validator, groups_seen, ids_se
     jobs = entry["jobs"]
     require(type(jobs) is list, "invalid_shape")
     group_config = manifest["groups"][group]
-    completion_count = 0
+    names = set()
     for job in jobs:
         shape(job, "name", "conclusion")
         name, conclusion = job["name"], job["conclusion"]
         require(isinstance(name, str) and name and isinstance(conclusion, str), "invalid_shape")
+        # Check before the shared validator filters out inactive profile jobs.
+        require(name not in names, "duplicate_job")
+        names.add(name)
         if name == group_config["completion"]:
-            completion_count += 1
             require(conclusion == "success", "invalid_completion")
         if name in group_config.get("ignored_jobs", []):
             require(conclusion == "skipped", "active_ignored_job")
-    require(completion_count == 1, "invalid_completion")
+    require(group_config["completion"] in names, "invalid_completion")
     try:
         validator["validate_run"](
             manifest, group, run, jobs, expected_sha=expected_sha, tested_sha=entry["tested_sha"]
