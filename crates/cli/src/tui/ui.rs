@@ -399,7 +399,7 @@ fn draw_help_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
         ]),
         Line::from(vec![
             Span::styled("  PgUp / PgDn ", styles.bold_accent()),
-            Span::styled("Jump 10 items up / down", styles.text()),
+            Span::styled("Move one page up / down", styles.text()),
         ]),
         Line::from(vec![
             Span::styled("  /           ", styles.bold_accent()),
@@ -1485,6 +1485,42 @@ mod tests {
             text.push('\n');
         }
         text
+    }
+
+    #[test]
+    fn page_keys_use_the_drawn_secret_list_height() {
+        let (store, keychain, config) = unlocked();
+        let theme = Theme::default();
+        let app = App::new(&store, &keychain);
+        for index in 0..21 {
+            app.set(&config, &format!("MATCH_{index:02}"), b"val")
+                .unwrap();
+        }
+        app.set(&config, "OTHER", b"val").unwrap();
+        let mut tui = TuiApp::new(&app, &store, config, &theme).unwrap();
+
+        let mut short = Terminal::new(TestBackend::new(80, 14)).unwrap();
+        short.draw(|f| draw(f, &tui)).unwrap();
+        let short_rows = usize::from(tui.secret_list_view.get().area.height);
+        handle_key_event(&mut tui, key(KeyCode::PageDown)).unwrap();
+        assert_eq!(tui.selected_filtered_index, short_rows);
+        handle_key_event(&mut tui, key(KeyCode::PageUp)).unwrap();
+        assert_eq!(tui.selected_filtered_index, 0);
+
+        handle_key_event(&mut tui, key(KeyCode::Char('/'))).unwrap();
+        tui.search_query = "MATCH".into();
+        tui.apply_filter();
+        let mut tall = Terminal::new(TestBackend::new(80, 22)).unwrap();
+        tall.draw(|f| draw(f, &tui)).unwrap();
+        let tall_rows = usize::from(tui.secret_list_view.get().area.height);
+        assert!(tall_rows > short_rows);
+        handle_key_event(&mut tui, key(KeyCode::PageDown)).unwrap();
+        assert_eq!(tui.selected_filtered_index, tall_rows);
+        assert_eq!(tui.search_query, "MATCH");
+        for _ in 0..3 {
+            handle_key_event(&mut tui, key(KeyCode::PageDown)).unwrap();
+        }
+        assert_eq!(tui.selected_secret().unwrap().name, "MATCH_20");
     }
 
     #[test]
