@@ -1083,7 +1083,9 @@ pub async fn approve_purge(
             .subject_user_id
             .as_deref()
             .ok_or(RetentionError::Held("retention owner is missing"))?;
-        let now: i64 = sqlx::query_scalar("SELECT extract(epoch FROM now())::bigint")
+        // Sample the clock after the owner lock. now() is the transaction start, which can precede
+        // a grant that committed while this transaction waited for its locks.
+        let now: i64 = sqlx::query_scalar("SELECT extract(epoch FROM clock_timestamp())::bigint")
             .fetch_one(&mut *tx)
             .await?;
         let authority = match crate::cloud_coverage_authority::load_current_in_transaction(
@@ -1120,6 +1122,7 @@ pub async fn approve_purge(
             coverage_revision,
             notice_available,
             owner_exists,
+            now,
         )
         .await?
         {
@@ -1582,26 +1585,27 @@ async fn run_once_with_scope(
     if matches!(mode, RetentionMode::DryRun | RetentionMode::Purge)
         && lease.scope_kind == ScopeKind::Personal.as_str()
     {
+        // Sample the clock after the owner lock. now() is the transaction start, which can precede
+        // a grant that committed while this transaction waited for its locks.
+        let now_epoch: i64 =
+            sqlx::query_scalar("SELECT extract(epoch FROM clock_timestamp())::bigint")
+                .fetch_one(&mut *tx)
+                .await?;
         let authority_snapshot = match lease.subject_user_id.as_deref() {
-            Some(subject) => {
-                let now_epoch: i64 = sqlx::query_scalar("SELECT extract(epoch FROM now())::bigint")
-                    .fetch_one(&mut *tx)
-                    .await?;
-                Some(
-                    match crate::cloud_coverage_authority::load_current_in_transaction(
-                        &mut tx, subject, now_epoch,
-                    )
-                    .await
-                    {
-                        Ok(state) => state,
-                        Err(crate::cloud_coverage_authority::AuthorityError::Database(error))
-                        | Err(crate::cloud_coverage_authority::AuthorityError::Store(
-                            StoreError::Database(error),
-                        )) => return Err(RetentionError::Database(error)),
-                        Err(_) => crate::cloud_coverage_authority::AuthorityState::Stale,
-                    },
+            Some(subject) => Some(
+                match crate::cloud_coverage_authority::load_current_in_transaction(
+                    &mut tx, subject, now_epoch,
                 )
-            }
+                .await
+                {
+                    Ok(state) => state,
+                    Err(crate::cloud_coverage_authority::AuthorityError::Database(error))
+                    | Err(crate::cloud_coverage_authority::AuthorityError::Store(
+                        StoreError::Database(error),
+                    )) => return Err(RetentionError::Database(error)),
+                    Err(_) => crate::cloud_coverage_authority::AuthorityState::Stale,
+                },
+            ),
             None => None,
         };
         if let Some(reason) = validate_dry_run_evidence(
@@ -1611,6 +1615,7 @@ async fn run_once_with_scope(
             locked_coverage_revision,
             notice_available,
             owner_exists,
+            now_epoch,
         )
         .await?
         {
@@ -2481,6 +2486,7 @@ async fn validate_dry_run_evidence(
     locked_coverage_revision: Option<i64>,
     notice_available: bool,
     owner_exists: bool,
+    now_epoch: i64,
 ) -> RetentionResult<Option<&'static str>> {
     if lease.scope_kind != ScopeKind::Personal.as_str() {
         return Ok(Some("unsupported_scope"));
@@ -2497,7 +2503,7 @@ async fn validate_dry_run_evidence(
     let Some(authority_snapshot) = authority_snapshot else {
         return Ok(Some("coverage_unavailable"));
     };
-    let coverage = match authority_snapshot {
+    let mut coverage = match authority_snapshot {
         crate::cloud_coverage_authority::AuthorityState::Current { loaded, .. } => loaded,
         crate::cloud_coverage_authority::AuthorityState::Missing
         | crate::cloud_coverage_authority::AuthorityState::Stale => {
@@ -2508,9 +2514,13 @@ async fn validate_dry_run_evidence(
     {
         return Ok(Some("coverage_revision_changed"));
     }
-    let now_epoch: i64 = sqlx::query_scalar("SELECT extract(epoch from now())::bigint")
-        .fetch_one(&mut **tx)
-        .await?;
+    // Internal grants postpone expiry without changing the provider revision. Callers hold the
+    // owner row FOR UPDATE, which blocks a new grant until this transaction ends, and sample
+    // now_epoch after taking that lock.
+    coverage
+        .coverage
+        .paid_intervals
+        .extend(crate::internal_coverage::paid_intervals(&mut **tx, subject).await?);
     let decision = match cloud_coverage::evaluate(&coverage.coverage, now_epoch) {
         Ok(decision) => decision,
         Err(_) => return Ok(Some("coverage_unavailable")),
@@ -2697,7 +2707,9 @@ async fn validate_shared_dry_run(
     if !reachable {
         return Ok(Some("no_verified_owner_contact"));
     }
-    let now: i64 = sqlx::query_scalar("SELECT extract(epoch FROM now())::bigint")
+    // Callers lock every owner and admin first. Sample the clock afterwards, because now() is the
+    // transaction start and can precede a grant that committed while the locks were awaited.
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch FROM clock_timestamp())::bigint")
         .fetch_one(&mut **tx)
         .await?;
     let mut latest_loss = None;
@@ -2751,19 +2763,42 @@ pub(crate) async fn shared_admin_eligibility(
     .bind(user_id)
     .fetch_optional(&mut **tx)
     .await?;
+    // Callers hold every owner and admin row FOR UPDATE, which blocks a new grant meanwhile.
+    let grants = crate::internal_coverage::paid_intervals(&mut **tx, user_id).await?;
     let coverage = match crate::cloud_coverage_authority::load_current_in_transaction(
         tx, user_id, now,
     )
     .await
     {
-        Ok(crate::cloud_coverage_authority::AuthorityState::Current { loaded, .. }) => {
+        Ok(crate::cloud_coverage_authority::AuthorityState::Current { mut loaded, .. }) => {
+            loaded.coverage.paid_intervals.extend(grants);
             match crate::cloud_coverage::evaluate(&loaded.coverage, now) {
                 Ok(decision) => crate::person_eligibility::CoverageInput::Decision(decision),
                 Err(_) => crate::person_eligibility::CoverageInput::Unavailable,
             }
         }
-        Ok(crate::cloud_coverage_authority::AuthorityState::Missing) => {
+        Ok(crate::cloud_coverage_authority::AuthorityState::Missing) if grants.is_empty() => {
             crate::person_eligibility::CoverageInput::Missing
+        }
+        Ok(crate::cloud_coverage_authority::AuthorityState::Missing) => {
+            // Without a provider revision, an active grant proves the admin is still eligible,
+            // but an ended grant cannot prove when eligibility was lost. Keep that case unproven.
+            let internal_only = crate::cloud_coverage::PersonCoverage {
+                beneficiary_id: user_id.into(),
+                paid_intervals: grants,
+            };
+            match crate::cloud_coverage::evaluate(&internal_only, now) {
+                Ok(decision)
+                    if matches!(
+                        decision.state,
+                        CoverageState::Paid | CoverageState::RenewalRecovery
+                    ) =>
+                {
+                    crate::person_eligibility::CoverageInput::Decision(decision)
+                }
+                Ok(_) => crate::person_eligibility::CoverageInput::Missing,
+                Err(_) => crate::person_eligibility::CoverageInput::Unavailable,
+            }
         }
         Ok(crate::cloud_coverage_authority::AuthorityState::Stale) => {
             crate::person_eligibility::CoverageInput::Unavailable

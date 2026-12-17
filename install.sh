@@ -103,15 +103,21 @@ if [ -d "$HOME/.zfunc" ] && [ -f "$comp_src/sotto.zsh" ]; then
     installed_comps="$installed_comps zsh"
 fi
 
-if [ -d "$HOME/.config/fish/completions" ] && [ -f "$comp_src/sotto.fish" ]; then
-    cp "$comp_src/sotto.fish" "$HOME/.config/fish/completions/sotto.fish"
+case "${XDG_CONFIG_HOME:-}" in
+/*) fish_comp_dir="$XDG_CONFIG_HOME/fish/completions" ;;
+*) fish_comp_dir="$HOME/.config/fish/completions" ;;
+esac
+
+if [ -d "$fish_comp_dir" ] && [ -f "$comp_src/sotto.fish" ]; then
+    cp "$comp_src/sotto.fish" "$fish_comp_dir/sotto.fish"
     installed_comps="$installed_comps fish"
 fi
 
 if [ -n "$installed_comps" ]; then
     say "installed shell completions for:$installed_comps"
 else
-    say "shell completions: sotto completions bash|zsh|fish (also bundled in the release tarball)"
+    say "shell completions: run 'sotto completions bash' to print the script to standard output."
+    say "Use zsh or fish in place of bash for those shells."
 fi
 
 say "get started: sotto init"

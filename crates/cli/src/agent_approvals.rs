@@ -52,6 +52,15 @@ pub fn approval_fingerprint(declaration_fingerprint: &str, executable: &Path) ->
     Ok(format!("{:x}", digest.finalize()))
 }
 
+/// Bind a task approval to one unlock without storing key material in the approval database.
+pub fn session_fingerprint(fingerprint: &str, id: [u8; 16]) -> String {
+    let mut digest = Sha256::new();
+    digest.update(b"sotto-task-session-v1\0");
+    digest.update(fingerprint.as_bytes());
+    digest.update(id);
+    format!("{:x}", digest.finalize())
+}
+
 fn filesystem_path_key(path: &Path) -> String {
     #[cfg(unix)]
     let bytes = {
@@ -85,12 +94,37 @@ pub struct Approval {
 }
 
 pub struct ApprovalStore {
-    connection: Connection,
+    data_dir: PathBuf,
+    pub(crate) connection: Connection,
+    agent_session: Option<String>,
+}
+
+pub(crate) struct BusyTimeoutGuard<'a> {
+    connection: &'a Connection,
+    previous: Duration,
+}
+
+impl Drop for BusyTimeoutGuard<'_> {
+    fn drop(&mut self) {
+        let _ = self.connection.busy_timeout(self.previous);
+    }
 }
 
 impl ApprovalStore {
+    /// Preserve the caller's lock policy, including MCP's zero timeout, on every exit.
+    pub(crate) fn temporary_fail_fast(&self) -> Result<BusyTimeoutGuard<'_>> {
+        let millis: u32 = self
+            .connection
+            .query_row("PRAGMA busy_timeout", [], |row| row.get(0))?;
+        self.fail_fast()?;
+        Ok(BusyTimeoutGuard {
+            connection: &self.connection,
+            previous: Duration::from_millis(millis.into()),
+        })
+    }
+
     pub fn open(data_dir: &Path) -> Result<Self> {
-        let directory = private_directory(data_dir)?;
+        let directory = private_directory(data_dir, DIRECTORY)?;
         let path = directory.join(DATABASE);
         ensure_database_file(&path)?;
         verify_private_file(&path)?;
@@ -107,7 +141,31 @@ impl ApprovalStore {
             }
         }
 
-        Ok(Self { connection })
+        Ok(Self {
+            data_dir: data_dir.to_path_buf(),
+            agent_session: None,
+            connection,
+        })
+    }
+
+    /// Pin this caller to an additional execution limit. An ID never grants approval.
+    pub fn with_agent_session(mut self, id: String) -> Self {
+        self.agent_session = Some(id);
+        self
+    }
+
+    pub fn agent_session_id(&self) -> Option<&str> {
+        self.agent_session.as_deref()
+    }
+
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    /// Disable SQLite lock retries on this connection.
+    pub fn fail_fast(&self) -> Result<()> {
+        self.connection.busy_timeout(Duration::ZERO)?;
+        Ok(())
     }
 
     pub fn approve(
@@ -118,23 +176,56 @@ impl ApprovalStore {
         environment: &str,
         fingerprint: &str,
     ) -> Result<()> {
-        validate_scope(project_id, project_root, task_name, environment)?;
-        if !valid_fingerprint(fingerprint) {
-            return Err(Error::Input("invalid task approval fingerprint".into()));
-        }
-        self.connection.execute(
-            "INSERT INTO approvals (project_id, project_root, task_name, environment, fingerprint)
-             VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT (project_id, project_root, task_name, environment)
-             DO UPDATE SET fingerprint = excluded.fingerprint, created_at = unixepoch()",
-            params![
+        validate_approval(
+            project_id,
+            project_root,
+            task_name,
+            environment,
+            fingerprint,
+        )?;
+        retry_approval_write(&self.connection, || {
+            upsert_approval(
+                &self.connection,
                 project_id,
                 project_root,
                 task_name,
                 environment,
-                fingerprint
-            ],
+                fingerprint,
+            )
+        })?;
+        Ok(())
+    }
+
+    /// Store a session-bound fingerprint while holding the write lock across validation.
+    pub fn approve_session(
+        &mut self,
+        project_id: &str,
+        project_root: &str,
+        task_name: &str,
+        environment: &str,
+        fingerprint: &str,
+        check: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        validate_approval(
+            project_id,
+            project_root,
+            task_name,
+            environment,
+            fingerprint,
         )?;
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check()?;
+        upsert_approval(
+            &transaction,
+            project_id,
+            project_root,
+            task_name,
+            environment,
+            fingerprint,
+        )?;
+        transaction.commit()?;
         Ok(())
     }
 
@@ -146,20 +237,82 @@ impl ApprovalStore {
         environment: &str,
         fingerprint: &str,
     ) -> Result<bool> {
-        validate_scope(project_id, project_root, task_name, environment)?;
-        if !valid_fingerprint(fingerprint) {
-            return Err(Error::Input("invalid task approval fingerprint".into()));
-        }
-        let stored: Option<String> = self
+        Ok(self
+            .matching_grant(
+                project_id,
+                project_root,
+                task_name,
+                environment,
+                fingerprint,
+            )?
+            .is_some())
+    }
+
+    /// Each issuance gets a fresh rowid, including reapproval of an unchanged task.
+    pub fn matching_grant(
+        &self,
+        project_id: &str,
+        project_root: &str,
+        task_name: &str,
+        environment: &str,
+        fingerprint: &str,
+    ) -> Result<Option<i64>> {
+        validate_approval(
+            project_id,
+            project_root,
+            task_name,
+            environment,
+            fingerprint,
+        )?;
+        Ok(self
             .connection
             .query_row(
-                "SELECT fingerprint FROM approvals
-                 WHERE project_id = ?1 AND project_root = ?2 AND task_name = ?3 AND environment = ?4",
-                params![project_id, project_root, task_name, environment],
+                "SELECT rowid FROM approvals
+                 WHERE project_id = ?1 AND project_root = ?2 AND task_name = ?3 AND environment = ?4
+                   AND fingerprint = ?5",
+                params![
+                    project_id,
+                    project_root,
+                    task_name,
+                    environment,
+                    fingerprint
+                ],
                 |row| row.get(0),
             )
-            .optional()?;
-        Ok(stored.as_deref() == Some(fingerprint))
+            .optional()?)
+    }
+
+    /// Remove only the grant previously observed for this scope and fingerprint.
+    pub fn consume(
+        &self,
+        project_id: &str,
+        project_root: &str,
+        task_name: &str,
+        environment: &str,
+        fingerprint: &str,
+        grant_id: i64,
+    ) -> Result<bool> {
+        validate_approval(
+            project_id,
+            project_root,
+            task_name,
+            environment,
+            fingerprint,
+        )?;
+        let deleted = self.connection.execute(
+            "DELETE FROM approvals
+             WHERE project_id = ?1 AND project_root = ?2 AND task_name = ?3 AND environment = ?4
+               AND fingerprint = ?5 AND rowid = ?6",
+            params![
+                project_id,
+                project_root,
+                task_name,
+                environment,
+                fingerprint,
+                grant_id
+            ],
+        )?;
+        Ok(deleted != 0)
     }
 
     pub fn list(&self, project_id: &str, project_root: &str) -> Result<Vec<Approval>> {
@@ -206,6 +359,64 @@ impl ApprovalStore {
         )?;
         Ok(deleted != 0)
     }
+}
+
+fn retry_approval_write(
+    connection: &Connection,
+    mut write: impl FnMut() -> rusqlite::Result<()>,
+) -> rusqlite::Result<()> {
+    match write() {
+        Err(error)
+            if is_database_lock_error(&error)
+                && connection.is_autocommit()
+                && matches!(
+                    connection.pragma_query_value(None, "busy_timeout", |row| row.get::<_, u32>(0)),
+                    Ok(1..)
+                ) =>
+        {
+            write()
+        }
+        result => result,
+    }
+}
+
+fn upsert_approval(
+    connection: &Connection,
+    project_id: &str,
+    project_root: &str,
+    task_name: &str,
+    environment: &str,
+    fingerprint: &str,
+) -> rusqlite::Result<()> {
+    connection.execute(
+        "INSERT INTO approvals (rowid, project_id, project_root, task_name, environment, fingerprint)
+         VALUES (random(), ?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (project_id, project_root, task_name, environment)
+         DO UPDATE SET rowid = excluded.rowid, fingerprint = excluded.fingerprint,
+                       created_at = unixepoch()",
+        params![
+            project_id,
+            project_root,
+            task_name,
+            environment,
+            fingerprint
+        ],
+    )?;
+    Ok(())
+}
+
+fn validate_approval(
+    project_id: &str,
+    project_root: &str,
+    task_name: &str,
+    environment: &str,
+    fingerprint: &str,
+) -> Result<()> {
+    validate_scope(project_id, project_root, task_name, environment)?;
+    if !valid_fingerprint(fingerprint) {
+        return Err(Error::Input("invalid task approval fingerprint".into()));
+    }
+    Ok(())
 }
 
 fn initialise_schema_with_retry(
@@ -287,10 +498,10 @@ fn valid_fingerprint(fingerprint: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-fn private_directory(data_dir: &Path) -> Result<PathBuf> {
+pub(crate) fn private_directory(data_dir: &Path, name: &str) -> Result<PathBuf> {
     fs::create_dir_all(data_dir)
         .map_err(|error| Error::Io(format!("creating {}: {error}", data_dir.display())))?;
-    let directory = data_dir.join(DIRECTORY);
+    let directory = data_dir.join(name);
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
@@ -325,7 +536,7 @@ fn private_directory(data_dir: &Path) -> Result<PathBuf> {
         .map_err(|error| Error::Io(format!("reading {}: {error}", directory.display())))?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
         return Err(Error::Io(format!(
-            "{} must be a real directory for task approvals",
+            "{} must be a real directory",
             directory.display()
         )));
     }
@@ -343,7 +554,7 @@ fn private_directory(data_dir: &Path) -> Result<PathBuf> {
     Ok(directory)
 }
 
-fn ensure_database_file(path: &Path) -> Result<()> {
+pub(crate) fn ensure_database_file(path: &Path) -> Result<()> {
     let mut options = OpenOptions::new();
     options.read(true).write(true).create_new(true);
     #[cfg(unix)]
@@ -362,12 +573,12 @@ fn ensure_database_file(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn verify_private_file(path: &Path) -> Result<()> {
+pub(crate) fn verify_private_file(path: &Path) -> Result<()> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|error| Error::Io(format!("reading {}: {error}", path.display())))?;
     if metadata.file_type().is_symlink() || !metadata.is_file() {
         return Err(Error::Io(format!(
-            "{} must be a regular file for task approvals",
+            "{} must be a regular file",
             path.display()
         )));
     }
@@ -402,6 +613,10 @@ mod tests {
         assert!(approvals
             .is_approved("project-a", "/repo/a", "test", "dev", &fingerprint)
             .unwrap());
+        let grant_id = approvals
+            .matching_grant("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap()
+            .unwrap();
         for key in [
             ("project-b", "/repo/a", "test", "dev", fingerprint.as_str()),
             ("project-a", "/repo/b", "test", "dev", fingerprint.as_str()),
@@ -424,7 +639,208 @@ mod tests {
             assert!(!approvals
                 .is_approved(key.0, key.1, key.2, key.3, key.4)
                 .unwrap());
+            assert!(!approvals
+                .consume(key.0, key.1, key.2, key.3, key.4, grant_id)
+                .unwrap());
         }
+        assert!(approvals
+            .consume(
+                "project-a",
+                "/repo/a",
+                "test",
+                "dev",
+                &fingerprint,
+                grant_id
+            )
+            .unwrap());
+        assert!(!approvals
+            .consume(
+                "project-a",
+                "/repo/a",
+                "test",
+                "dev",
+                &fingerprint,
+                grant_id
+            )
+            .unwrap());
+    }
+
+    #[test]
+    fn stale_claim_cannot_consume_an_identical_reapproval() {
+        let temp = tempfile::tempdir().unwrap();
+        let writer = ApprovalStore::open(temp.path()).unwrap();
+        let claimant = ApprovalStore::open(temp.path()).unwrap();
+        let fingerprint = "a".repeat(64);
+        writer
+            .approve("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap();
+        let grant_id = claimant
+            .matching_grant("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap()
+            .unwrap();
+
+        assert!(writer
+            .revoke("project-a", "/repo/a", "test", "dev")
+            .unwrap());
+        writer
+            .approve("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap();
+
+        assert!(!claimant
+            .consume(
+                "project-a",
+                "/repo/a",
+                "test",
+                "dev",
+                &fingerprint,
+                grant_id
+            )
+            .unwrap());
+        assert!(writer
+            .is_approved("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap());
+    }
+
+    #[test]
+    fn concurrent_connections_consume_an_approval_only_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let fingerprint = "a".repeat(64);
+        let first = ApprovalStore::open(temp.path()).unwrap();
+        let second = ApprovalStore::open(temp.path()).unwrap();
+        first
+            .approve("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap();
+
+        let grant_id = first
+            .matching_grant("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap()
+            .unwrap();
+
+        let barrier = std::sync::Barrier::new(2);
+        let consume = |store: ApprovalStore| {
+            barrier.wait();
+            store
+                .consume(
+                    "project-a",
+                    "/repo/a",
+                    "test",
+                    "dev",
+                    &fingerprint,
+                    grant_id,
+                )
+                .unwrap()
+        };
+        let (first_result, second_result) = std::thread::scope(|scope| {
+            let worker = scope.spawn(|| consume(first));
+            let second_result = consume(second);
+            (worker.join().unwrap(), second_result)
+        });
+
+        assert_ne!(first_result, second_result);
+    }
+
+    #[test]
+    fn fail_fast_consume_returns_busy_and_preserves_the_grant() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut writer = ApprovalStore::open(temp.path()).unwrap();
+        let claimant = ApprovalStore::open(temp.path()).unwrap();
+        let fingerprint = "a".repeat(64);
+        writer
+            .approve("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap();
+        let grant_id = claimant
+            .matching_grant("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap()
+            .unwrap();
+        claimant.fail_fast().unwrap();
+        let timeout: i64 = claimant
+            .connection
+            .pragma_query_value(None, "busy_timeout", |row| row.get(0))
+            .unwrap();
+        assert_eq!(timeout, 0);
+
+        let transaction = writer
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+        let result = claimant.consume(
+            "project-a",
+            "/repo/a",
+            "test",
+            "dev",
+            &fingerprint,
+            grant_id,
+        );
+        assert!(result.is_err());
+        transaction.rollback().unwrap();
+
+        assert!(claimant
+            .consume(
+                "project-a",
+                "/repo/a",
+                "test",
+                "dev",
+                &fingerprint,
+                grant_id
+            )
+            .unwrap());
+    }
+
+    #[test]
+    fn stale_session_writer_cannot_replace_a_newer_grant() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut stale = ApprovalStore::open(temp.path()).unwrap();
+        let mut current = ApprovalStore::open(temp.path()).unwrap();
+        let stale_fingerprint = "a".repeat(64);
+        let current_fingerprint = "b".repeat(64);
+        current
+            .approve_session(
+                "project-a",
+                "/repo/a",
+                "test",
+                "dev",
+                &current_fingerprint,
+                || Ok(()),
+            )
+            .unwrap();
+
+        let result = stale.approve_session(
+            "project-a",
+            "/repo/a",
+            "test",
+            "dev",
+            &stale_fingerprint,
+            || Err(Error::Input("unlock changed".into())),
+        );
+
+        assert!(matches!(result, Err(Error::Input(message)) if message == "unlock changed"));
+        assert!(current
+            .is_approved("project-a", "/repo/a", "test", "dev", &current_fingerprint)
+            .unwrap());
+    }
+
+    #[test]
+    fn session_validator_runs_with_the_write_transaction_held() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut approvals = ApprovalStore::open(temp.path()).unwrap();
+        let mut other = ApprovalStore::open(temp.path()).unwrap();
+        other.connection.busy_timeout(Duration::ZERO).unwrap();
+        let fingerprint = "a".repeat(64);
+
+        approvals
+            .approve_session("project-a", "/repo/a", "test", "dev", &fingerprint, || {
+                let error = other
+                    .connection
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .unwrap_err();
+                assert!(is_database_lock_error(&error), "{error}");
+                Ok(())
+            })
+            .unwrap();
+
+        assert!(other
+            .is_approved("project-a", "/repo/a", "test", "dev", &fingerprint)
+            .unwrap());
     }
 
     #[test]
@@ -438,6 +854,12 @@ mod tests {
             .is_err());
         assert!(approvals
             .is_approved("project-a", "/repo/a", "test", "", &fingerprint)
+            .is_err());
+        assert!(approvals
+            .consume("project-a", "/repo/a", "test", "", &fingerprint, 0)
+            .is_err());
+        assert!(approvals
+            .consume("project-a", "/repo/a", "test", "dev", "invalid", 0)
             .is_err());
         assert!(approvals
             .revoke("project-a", "/repo/a", "test", "")
@@ -511,6 +933,61 @@ mod tests {
         fs::write(directory.join(DATABASE), b"not a sqlite database").unwrap();
 
         assert!(ApprovalStore::open(temp.path()).is_err());
+    }
+
+    #[test]
+    fn cli_approve_retries_after_a_writer_lock() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = ApprovalStore::open(temp.path()).unwrap();
+        let mut writer = ApprovalStore::open(temp.path()).unwrap();
+        let fingerprint = "d".repeat(64);
+
+        for (task, expected_calls) in [("task", 2), ("fail-fast", 1)] {
+            if expected_calls == 1 {
+                store.fail_fast().unwrap();
+            } else {
+                store
+                    .connection
+                    .busy_timeout(Duration::from_millis(5))
+                    .unwrap();
+            }
+
+            let mut lock = Some(
+                writer
+                    .connection
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .unwrap(),
+            );
+            let mut calls = 0;
+            let result = retry_approval_write(&store.connection, || {
+                calls += 1;
+                let result = upsert_approval(
+                    &store.connection,
+                    "project-a",
+                    "/repo/a",
+                    task,
+                    "dev",
+                    &fingerprint,
+                );
+                if let Some(lock) = lock.take() {
+                    assert!(result.as_ref().is_err_and(is_database_lock_error));
+                    lock.rollback().unwrap();
+                }
+                result
+            });
+
+            assert_eq!(calls, expected_calls);
+            if expected_calls == 1 {
+                assert!(is_database_lock_error(&result.unwrap_err()));
+            } else {
+                result.unwrap();
+            }
+        }
+
+        let approvals = store.list("project-a", "/repo/a").unwrap();
+        assert_eq!(approvals.len(), 1);
+        assert_eq!(approvals[0].task_name, "task");
+        assert_eq!(approvals[0].fingerprint, fingerprint);
     }
 
     #[test]
