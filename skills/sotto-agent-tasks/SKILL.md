@@ -211,7 +211,9 @@ attempts are shared. Revoke the parent when the team finishes.
 ### Pin a local MCP server
 
 Generate a pinned configuration in the trusted checkout. Use the same
-data directory as the session creator. Choose one of these examples.
+data directory as the session creator. When a request names a session ID,
+use `--session` with that exact ID and start a fresh connection. Reserve
+`--worker-file` for launchers that choose the assignment at startup.
 
 ```sh
 sotto agent setup codex --session "$worker"

@@ -188,6 +188,16 @@ fn render(
             server
         }
         Host::Claude => {
+            // Shell quoting only protects the registration command, not host expansion.
+            if std::iter::once(executable)
+                .chain(data)
+                .chain(args.iter().copied())
+                .any(|value| value.contains("${"))
+            {
+                return Err(Error::Input(
+                    "Claude Code may expand variable references in MCP paths".into(),
+                ));
+            }
             let env = data.map_or_else(String::new, |data| {
                 format!(" --env {}", shell_quote(&format!("{DATA_DIR_ENV}={data}")))
             });
