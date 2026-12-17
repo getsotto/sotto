@@ -24,6 +24,7 @@ struct Policy {
     allowed_approvals: Option<Vec<ApprovalMode>>,
     allow_inherit_environment: Option<bool>,
     max_timeout_seconds: Option<u64>,
+    require_ephemeral_home: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -80,6 +81,7 @@ fn check_if_present(manifest: &TaskManifest, path: &Path) -> Result<Option<Polic
         && policy.allowed_approvals.is_none()
         && policy.allow_inherit_environment.is_none()
         && policy.max_timeout_seconds.is_none()
+        && policy.require_ephemeral_home.is_none()
     {
         return Err(Error::Config(
             "policy must specify at least one rule".into(),
@@ -131,6 +133,10 @@ fn check_if_present(manifest: &TaskManifest, path: &Path) -> Result<Option<Polic
                         > max
                 }),
             ),
+            (
+                "require_ephemeral_home",
+                policy.require_ephemeral_home == Some(true) && !task.ephemeral_home(),
+            ),
         ];
         for (rule, violated) in checks {
             if violated {
@@ -179,12 +185,13 @@ environments = ["dev", "test"]
     }
 
     #[test]
-    fn reports_all_legacy_violations_in_task_and_rule_order() {
+    fn reports_violations_in_task_and_rule_order() {
         let tasks = format!("{TASK}{}", TASK.replace("lint\"", "build\""));
         let report = check_source(
             &manifest(1, &tasks),
             "version = 1\nallowed_environments = []\nallowed_secrets = ['API_KEY']\n\
-             allowed_approvals = ['once']\nallow_inherit_environment = false\nmax_timeout_seconds = 599",
+             allowed_approvals = ['once']\nallow_inherit_environment = false\nmax_timeout_seconds = 599\n\
+             require_ephemeral_home = true",
         )
         .unwrap();
         let violations = ["lint", "build"]
@@ -196,6 +203,7 @@ environments = ["dev", "test"]
                     "allowed_approvals",
                     "allow_inherit_environment",
                     "max_timeout_seconds",
+                    "require_ephemeral_home",
                 ]
                 .map(|rule| json!({"task": task, "rule": rule}))
             })
@@ -239,6 +247,32 @@ environments = ["dev", "test"]
     }
 
     #[test]
+    fn requires_ephemeral_home_only_when_enabled() {
+        let v2 = format!("{TASK}\n[task.permissions]\nsecrets = []");
+        for (tasks, ephemeral_home) in [
+            (manifest(1, TASK), false),
+            (manifest(2, &v2), false),
+            (manifest(2, &format!("{v2}\nephemeral_home = false")), false),
+            (manifest(2, &format!("{v2}\nephemeral_home = true")), true),
+        ] {
+            for required in [false, true] {
+                let report = check_source(
+                    &tasks,
+                    &format!("version = 1\nrequire_ephemeral_home = {required}"),
+                )
+                .unwrap();
+                assert_eq!(report.passed, !required || ephemeral_home);
+                let violations = if report.passed {
+                    json!([])
+                } else {
+                    json!([{"task": "lint", "rule": "require_ephemeral_home"}])
+                };
+                assert_eq!(serde_json::to_value(report.violations).unwrap(), violations);
+            }
+        }
+    }
+
+    #[test]
     fn rejects_directory() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join(POLICY_FILE);
@@ -272,6 +306,7 @@ environments = ["dev", "test"]
             "version = 1\nallowed_secrets = 'private-input'",
             "version = 1\nallowed_approvals = ['private-input']",
             "version = 1\nallow_inherit_environment = 'private-input'",
+            "version = 1\nrequire_ephemeral_home = 'private-input'",
             "version = 1\nmax_timeout_seconds = 0",
             "version = 1\nmax_timeout_seconds = 3601",
         ] {

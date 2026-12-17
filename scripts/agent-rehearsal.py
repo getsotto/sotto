@@ -180,7 +180,7 @@ def check_mcp(config, project, env):
 
 def check_scoped_setups(cli, project, env, manifest, assignment):
     # Give the parent two tasks and the worker only one, so unscoped discovery fails.
-    task = manifest.split("\n", 1)[1] + "\n[task.permissions]\nsecrets = []\n"
+    task = manifest.split("\n", 1)[1] + "\n[task.permissions]\nsecrets = []\nephemeral_home = true\n"
     other_task = "other-fixture"
     (project / "sotto.tasks.toml").write_text(
         "version = 2\n" + task + task.replace(f'name = "{TASK}"', f'name = "{other_task}"'),
@@ -264,7 +264,7 @@ def rehearse(cli):
             "version": 1, "passed": False,
             "violations": [
                 {"task": TASK, "rule": rule}
-                for rule in ("allowed_secrets", "allow_inherit_environment")
+                for rule in ("allowed_secrets", "allow_inherit_environment", "require_ephemeral_home")
             ],
         }, f"Unexpected legacy policy result: {report}")
         blocked = run_cli(cli, nested, env, "task", "validate", status=1)
