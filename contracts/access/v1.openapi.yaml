@@ -408,6 +408,80 @@ paths:
         '404': { $ref: '#/components/responses/MetadataOutOfScope' }
         default: { $ref: '#/components/responses/MetadataFailure' }
 
+
+  /orgs/{org_id}/environments/{env_id}/grant-inventory:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+      - $ref: '#/components/parameters/Environment'
+    put:
+      operationId: enableAccessGrantInventory
+      description: An eligible organisation owner opts this environment in for the current Access connection.
+      security: [{ sottoSession: [] }, { sessionCookie: [] }]
+      responses:
+        '204': { description: Grant inventory enabled for this environment. }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        '404': { $ref: '#/components/responses/MetadataOutOfScope' }
+        default: { $ref: '#/components/responses/MetadataFailure' }
+    delete:
+      operationId: disableAccessGrantInventory
+      description: A current organisation owner revokes inventory consent and invalidates outstanding pages.
+      security: [{ sottoSession: [] }, { sessionCookie: [] }]
+      responses:
+        '204': { description: Grant inventory disabled for this environment. }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        '404': { $ref: '#/components/responses/MetadataOutOfScope' }
+        default: { $ref: '#/components/responses/MetadataFailure' }
+    get:
+      operationId: readAccessGrantInventory
+      description: >
+        Read one page for an opted-in environment. Every page checks the signed-in actor, current role
+        and eligibility, active connection and environment consent. The client must discard partial
+        results if a continuation fails or expires. The inventory excludes keys and names.
+      security: [{ sottoSession: [] }, { sessionCookie: [] }]
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: snapshot
+          in: query
+          description: Snapshot identity returned by the first page.
+          schema: { type: string, format: uuid }
+        - name: after
+          in: query
+          description: Continuation returned by the preceding page.
+          schema: { type: string }
+      responses:
+        '200':
+          description: One page of the inventory. No continuation indicates completion.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [snapshot, items, next]
+                properties:
+                  snapshot: { type: string, format: uuid }
+                  next: { type: [string, 'null'] }
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [environment_id, recipient_id, grant_generation, grant_revision]
+                      properties:
+                        environment_id: { type: string }
+                        recipient_id: { type: string }
+                        grant_generation: { type: integer, format: int64 }
+                        grant_revision: { type: integer, format: int64 }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        '404': { $ref: '#/components/responses/MetadataOutOfScope' }
+        '409':
+          description: The inventory changed, expired, exceeds 10,000 grants or cannot be continued.
+        default: { $ref: '#/components/responses/MetadataFailure' }
+
 components:
   securitySchemes:
     sottoSession:
