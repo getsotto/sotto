@@ -99,10 +99,15 @@ fn draw_left_pane(f: &mut Frame, app: &TuiApp, area: Rect) {
     };
 
     let search_content = if app.search_mode {
+        let prefix = Span::styled("/ ", styles.accent());
+        let cursor = Span::styled("▏", styles.accent());
+        let available =
+            usize::from(left_chunks[0].width).saturating_sub(2 + prefix.width() + cursor.width());
+        let query_tail = secret_input_tail(&app.search_query, available);
         Line::from(vec![
-            Span::styled("/ ", styles.accent()),
-            Span::styled(&app.search_query, styles.text()),
-            Span::styled("▏", styles.accent()),
+            prefix,
+            Span::styled(query_tail, styles.text()),
+            cursor,
         ])
     } else if app.search_query.is_empty() {
         Line::from(vec![Span::styled(
@@ -1799,6 +1804,42 @@ mod tests {
             content.contains("Cancel"),
             "Cancel hint must remain visible"
         );
+    }
+
+    #[test]
+    fn search_field_keeps_the_edited_suffix_and_cursor_visible() {
+        let (store, keychain, config) = unlocked();
+        let theme = Theme::default();
+        let app = App::new(&store, &keychain);
+        let mut tui = TuiApp::new(&app, &store, config, &theme).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        // Read the drawn frame before the test backend reuses cells under wide glyphs.
+        let render = |terminal: &mut Terminal<TestBackend>, tui: &TuiApp<'_>| {
+            terminal
+                .draw(|f| draw(f, tui))
+                .unwrap()
+                .buffer
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>()
+        };
+
+        handle_key_event(&mut tui, key(KeyCode::Char('/'))).unwrap();
+        let query = "PRODUCTION_DATABASE_PRIMARY_REGION_東京";
+        for ch in query.chars() {
+            handle_key_event(&mut tui, key(KeyCode::Char(ch))).unwrap();
+        }
+        assert!(render(&mut terminal, &tui).contains("京 ▏"));
+
+        handle_key_event(&mut tui, key(KeyCode::Char('2'))).unwrap();
+        let screen = render(&mut terminal, &tui);
+        assert!(screen.contains("京 2▏"), "{screen}");
+        assert_eq!(tui.search_query, format!("{query}2"));
+
+        handle_key_event(&mut tui, key(KeyCode::Backspace)).unwrap();
+        assert!(render(&mut terminal, &tui).contains("京 ▏"));
+        assert_eq!(tui.search_query, query);
     }
 
     #[test]
