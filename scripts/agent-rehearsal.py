@@ -243,6 +243,23 @@ def check_session_audit(cli, project, env, parent, worker):
     )
 
 
+def check_batch_revocation(cli, project, env):
+    ids = [
+        json.loads(run_cli(
+            cli, project, env, "session", "create", "--name", name,
+            "--tasks", TASK, "--env", "dev", "--json",
+        ))["id"]
+        for name in ("first", "second")
+    ]
+    args = ("session", "revoke-many", *ids, "--env", "dev", "--json")
+    for flags, expected in (((), "active"), (("--apply",), "revoked")):
+        report = json.loads(run_cli(cli, project, env, *args, *flags))
+        require(report["applied"] == bool(flags), f"Unexpected revocation result: {report}")
+        for session in ids:
+            state = json.loads(run_cli(cli, project, env, "session", "status", session, "--json"))
+            require(state["state"] == expected, f"Unexpected session after revocation command: {state}")
+
+
 def rehearse(cli):
     example = Path(__file__).resolve().parents[1] / "examples/agent-onboarding"
     with tempfile.TemporaryDirectory(prefix="sotto-agent-") as directory:
@@ -291,6 +308,7 @@ def rehearse(cli):
         # A missing best-effort event must not skip the enforcement checks above.
         print("Passed revoked worker startup refusal and non-execution checks", flush=True)
         check_session_audit(cli, project, env, parent, worker)
+        check_batch_revocation(cli, project, env)
         sequence = json.loads(run_cli(
             cli, project, env, "session", "run", "--name", "denied", "--tasks", TASK,
             "--env", "dev", "--json", status=1,
