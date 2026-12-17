@@ -1,5 +1,5 @@
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use clap::{Subcommand, ValueEnum};
 use serde_json::json;
@@ -7,6 +7,7 @@ use sotto_cli::agent_tasks::TaskManifest;
 use sotto_cli::config::Config;
 use sotto_cli::error::{Error, Result};
 use sotto_cli::paths::{data_dir_override, DATA_DIR_ENV};
+use uuid::Uuid;
 
 #[derive(Subcommand)]
 pub enum AgentCommand {
@@ -14,7 +15,15 @@ pub enum AgentCommand {
     #[command(
         after_help = "Run from a Sotto project or one of its subdirectories. Review the output before applying it. This command leaves the vault and host configuration untouched.\n\nFor Codex, merge the entry into the project’s .codex/config.toml.\nFor Claude Code, review and run the printed command in a POSIX-compatible shell.\nFor VS Code, open the discovered project root as a local, single-folder workspace and merge the entry into .vscode/mcp.json."
     )]
-    Setup { host: Host },
+    Setup {
+        host: Host,
+        /// Pin the host to a canonical session UUID.
+        #[arg(long, value_name = "UUID", conflicts_with = "worker_file")]
+        session: Option<String>,
+        /// Read the worker UUID from this absolute path at MCP startup.
+        #[arg(long, value_name = "ABSOLUTE_PATH")]
+        worker_file: Option<PathBuf>,
+    },
     /// Check the local Sotto project and task manifest.
     #[command(
         after_help = "Checks project discovery and sotto.tasks.toml from the current directory or a subdirectory. Reports whether the manifest is valid. Host configuration, vault state and task execution are outside this check."
@@ -39,7 +48,11 @@ pub fn run(command: &AgentCommand) -> Result<()> {
         error => error,
     })?;
     match command {
-        AgentCommand::Setup { host } => print_setup(*host, &root),
+        AgentCommand::Setup {
+            host,
+            session,
+            worker_file,
+        } => print_setup(*host, &root, session.as_deref(), worker_file.as_deref()),
         AgentCommand::Doctor => doctor(&root),
     }
 }
@@ -55,7 +68,25 @@ fn doctor(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn print_setup(host: Host, root: &Path) -> Result<()> {
+fn print_setup(
+    host: Host,
+    root: &Path,
+    session: Option<&str>,
+    worker_file: Option<&Path>,
+) -> Result<()> {
+    let mut args = vec!["mcp"];
+    if let Some(session) = session {
+        if !Uuid::parse_str(session).is_ok_and(|id| id.to_string() == session) {
+            return Err(Error::Input("Session must be a canonical UUID".into()));
+        }
+        args.extend(["--session", session]);
+    } else if let Some(path) = worker_file {
+        let canonical_root = std::fs::canonicalize(root)
+            .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
+        crate::mcp_worker_file::read_id(path, &canonical_root)?;
+        args.extend(["--worker-file", path_text(path)?]);
+    }
+
     let executable = std::env::current_exe()
         .map_err(|error| Error::Io(format!("resolving Sotto executable: {error}")))?;
     // Relative overrides are interpreted from the invoking directory, before the host changes cwd.
@@ -86,6 +117,7 @@ fn print_setup(host: Host, root: &Path) -> Result<()> {
         path_text(&executable)?,
         root,
         data.as_deref().map(path_text).transpose()?,
+        &args,
     )?;
     if matches!(host, Host::VsCode) {
         eprintln!("Open {root:?} as a local, single-folder workspace in VS Code.");
@@ -99,10 +131,16 @@ fn path_text(path: &Path) -> Result<&str> {
         .ok_or_else(|| Error::Input("host configuration requires UTF-8 paths".into()))
 }
 
-fn render(host: Host, executable: &str, root: &str, data: Option<&str>) -> Result<String> {
+fn render(
+    host: Host,
+    executable: &str,
+    root: &str,
+    data: Option<&str>,
+    args: &[&str],
+) -> Result<String> {
     match host {
         Host::Codex => {
-            let mut server = json!({ "command": executable, "args": ["mcp"], "cwd": root });
+            let mut server = json!({ "command": executable, "args": args, "cwd": root });
             if let Some(data) = data {
                 server["env"] = json!({ (DATA_DIR_ENV): data });
             }
@@ -113,8 +151,16 @@ fn render(host: Host, executable: &str, root: &str, data: Option<&str>) -> Resul
             let env = data.map_or_else(String::new, |data| {
                 format!(" --env {}", shell_quote(&format!("{DATA_DIR_ENV}={data}")))
             });
+            let args = args
+                .iter()
+                .map(|&arg| match arg {
+                    "mcp" | "--session" | "--worker-file" => arg.to_owned(),
+                    _ => shell_quote(arg),
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
             Ok(format!(
-                "cd {} && claude mcp add --scope local --transport stdio sotto{env} -- {} mcp",
+                "cd {} && claude mcp add --scope local --transport stdio sotto{env} -- {} {args}",
                 shell_quote(root),
                 shell_quote(executable),
             ))
@@ -126,10 +172,15 @@ fn render(host: Host, executable: &str, root: &str, data: Option<&str>) -> Resul
                         .into(),
                 ));
             }
+            if args.iter().any(|arg| arg.contains("${")) {
+                return Err(Error::Input(
+                    "VS Code may expand variable references in MCP arguments".into(),
+                ));
+            }
             let mut server = json!({
                 "type": "stdio",
                 "command": executable,
-                "args": ["mcp"],
+                "args": args,
                 "cwd": "${workspaceFolder}",
             });
             if let Some(data) = data {
