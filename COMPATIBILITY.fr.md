@@ -4,6 +4,8 @@ Cette page indique la version de la CLI, les versions requises par les intégrat
 
 ## Version de référence de la CLI
 
+Sotto v0.14.0 introduit les sessions de tâches déléguées et `sotto mcp --worker-file`. Mettez à jour tous les hôtes du courtier avant d’utiliser la délégation via Access. Consultez les [instructions de mise à jour](release-notes/0.14.0.md).
+
 Lors de la qualification d’Access, la dernière version publiée de la CLI était la [v0.11.1](https://github.com/getsotto/sotto/releases/tag/v0.11.1), sortie le 25 novembre 2026. Elle inclut les commandes MCP locales introduites dans la [PR nº 624](https://github.com/getsotto/sotto/pull/624).
 
 Le processus de publication produit des paquets pour macOS sur Apple Silicon et Intel, Linux sur x86_64 et ARM64, et Windows sur x86_64. Le [workflow de publication de la CLI](.github/workflows/release.yml) définit la matrice de compilation et de test. La compilation pour une plateforme ne suffit pas à vérifier toutes les interactions avec l’utilisateur ou avec le trousseau de clés du système.

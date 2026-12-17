@@ -55,6 +55,38 @@ approval = "{mode}"
 }
 
 #[test]
+fn project_policy_blocks_the_manifest_but_preserves_revocation() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("data");
+    write_v2_approval_task(&project, "persistent");
+    let policy = project.join("sotto.policy.toml");
+    let validate = || task_cli(&project, &data, &["validate"]);
+    assert!(validate().status.success());
+    fs::write(&policy, "version = 1\nallowed_approvals = ['once']").unwrap();
+    let blocked = validate();
+    assert!(!blocked.status.success());
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("sotto task policy"));
+    let report = task_cli(&project, &data, &["policy", "--json"]);
+    assert!(!report.status.success());
+    assert!(String::from_utf8_lossy(&report.stdout).contains("allowed_approvals"));
+    assert!(!task_cli(&project, &data, &["ls", "--json"])
+        .status
+        .success());
+    assert!(!data.exists());
+
+    fs::write(&policy, "invalid = sensitive-canary").unwrap();
+    let malformed = validate();
+    assert!(!malformed.status.success());
+    assert!(!String::from_utf8_lossy(&malformed.stderr).contains("sensitive-canary"));
+    let revoke = task_cli(&project, &data, &["revoke", "test", "--env", "dev"]);
+    assert!(revoke.status.success(), "{revoke:?}");
+
+    fs::write(&policy, "version = 1\nallowed_approvals = ['persistent']").unwrap();
+    assert!(validate().status.success());
+}
+
+#[test]
 fn task_ls_json_lists_sorted_declarations_from_the_nearest_project_without_local_state() {
     let temp = tempdir().unwrap();
     let project = temp.path().join("project");
@@ -976,6 +1008,13 @@ mod interactive_approval_tests {
         let data = temp.path().join("sotto-data");
         write_v2_approval_task(&project, "always-ask");
 
+        let path = project.join("sotto.tasks.toml");
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(path, format!("{text}\nephemeral_home = true\n")).unwrap();
+        let shown = task_cli(&project, &data, &["show", "test"]);
+        assert!(shown.status.success(), "{shown:?}");
+        assert!(String::from_utf8_lossy(&shown.stdout).contains("Ephemeral home: fresh"));
+
         let declined = task_on_pty(&project, &data, "run", b"n\n");
         let stderr = String::from_utf8_lossy(&declined.stderr);
         assert_eq!(declined.status.code(), Some(1), "{stderr}");
@@ -985,6 +1024,7 @@ mod interactive_approval_tests {
         for expected in [
             "Review this task",
             "Approval mode: always-ask",
+            "Ephemeral home: fresh",
             "Selected secret names: []",
         ] {
             assert!(stdout.contains(expected), "{stdout}");
@@ -1215,6 +1255,22 @@ fn task_history_filters_before_limiting_without_opening_the_vault() {
     assert_eq!(rows[0]["task_name"], "test");
     assert_eq!(rows[0]["environment"], "dev");
     assert_eq!(rows[0]["duration_ms"], 23);
+    assert_eq!(rows[0].get("source"), Some(&Value::Null));
+    assert_eq!(rows[0].get("session_id"), Some(&Value::Null));
+    for (flag, valid, invalid) in [
+        ("--source", "mcp", "unknown"),
+        ("--session", PROJECT_ID, "not-a-session"),
+    ] {
+        let filtered = task_cli(&project, &data, &["history", flag, valid, "--json"]);
+        assert!(filtered.status.success(), "{filtered:?}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&filtered.stdout).unwrap(),
+            json!([])
+        );
+        assert!(!task_cli(&project, &data, &["history", flag, invalid])
+            .status
+            .success());
+    }
     assert!(!data.join("store.db").exists());
     for limit in ["0", "1001"] {
         assert!(!task_cli(&project, &data, &["history", "--limit", limit])

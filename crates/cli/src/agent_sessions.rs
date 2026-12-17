@@ -10,6 +10,14 @@ use uuid::Uuid;
 use crate::agent_approvals::ApprovalStore;
 use crate::error::{Error, Result};
 
+mod audit;
+pub use audit::SessionEvent;
+#[cfg(test)]
+mod audit_tests;
+#[cfg(test)]
+mod worker_tests;
+mod workers;
+
 pub struct NewSession {
     pub name: String,
     pub environment: String,
@@ -21,6 +29,10 @@ pub struct NewSession {
 #[derive(Debug, Serialize)]
 pub struct AgentSession {
     pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_remaining_runs: Option<u32>,
     pub name: String,
     pub environment: String,
     pub tasks: Vec<String>,
@@ -30,6 +42,51 @@ pub struct AgentSession {
     pub revoked: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionState {
+    Revoked,
+    Expired,
+    Exhausted,
+    Active,
+}
+
+impl SessionState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Revoked => "revoked",
+            Self::Expired => "expired",
+            Self::Exhausted => "exhausted",
+            Self::Active => "active",
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct SessionStatus {
+    pub session_id: String,
+    pub parent_id: Option<String>,
+    pub state: SessionState,
+    pub remaining_runs: u32,
+    pub expires_at_ms: i64,
+}
+
+impl AgentSession {
+    fn lifecycle(&self, now: i64) -> (SessionState, u32) {
+        let own_remaining = self.max_runs.saturating_sub(self.runs);
+        let remaining = own_remaining.min(self.parent_remaining_runs.unwrap_or(own_remaining));
+        if self.revoked {
+            (SessionState::Revoked, 0)
+        } else if self.expires_at_ms <= now {
+            (SessionState::Expired, 0)
+        } else if remaining == 0 {
+            (SessionState::Exhausted, 0)
+        } else {
+            (SessionState::Active, remaining)
+        }
+    }
+}
+
 impl ApprovalStore {
     pub fn create_session(
         &self,
@@ -37,33 +94,14 @@ impl ApprovalStore {
         root: &str,
         spec: NewSession,
     ) -> Result<AgentSession> {
-        if project.is_empty()
-            || root.is_empty()
-            || spec.environment.is_empty()
-            || !(1..=64).contains(&spec.name.len())
-            || !spec
-                .name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
-            || !(1..=86_400).contains(&spec.ttl_seconds)
-            || !(1..=10_000).contains(&spec.max_runs)
-            || !(1..=128).contains(&spec.tasks.len())
-            || spec.tasks.iter().any(|(task, fingerprint)| {
-                task.is_empty()
-                    || fingerprint.len() != 64
-                    || !fingerprint
-                        .bytes()
-                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-            })
-        {
-            return Err(Error::Input("invalid agent session specification".into()));
-        }
-
+        validate_spec(project, root, &spec)?;
         let transaction =
             Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
         initialise_schema(&transaction)?;
         let session = AgentSession {
             id: Uuid::new_v4().to_string(),
+            parent_id: None,
+            parent_remaining_runs: None,
             name: spec.name,
             environment: spec.environment,
             tasks: spec.tasks.keys().cloned().collect(),
@@ -93,6 +131,7 @@ impl ApprovalStore {
                 params![session.id, task, fingerprint],
             )?;
         }
+        audit::record(&transaction, &session.id, "created", None)?;
         transaction.commit()?;
         Ok(session)
     }
@@ -100,8 +139,8 @@ impl ApprovalStore {
     pub fn sessions(&self, project: &str, root: &str) -> Result<Vec<AgentSession>> {
         initialise_schema(&self.connection)?;
         let mut statement = self.connection.prepare(
-            "SELECT id, name, environment, expires_at_ms, max_runs, runs, revoked
-             FROM agent_sessions WHERE project_id = ?1 AND project_root = ?2
+            "SELECT id, name, environment, expires_at_ms, max_runs, runs, revoked, parent_id, parent_remaining_runs
+             FROM agent_session_scopes WHERE project_id = ?1 AND project_root = ?2
              ORDER BY name, id",
         )?;
         let mut sessions = statement
@@ -114,40 +153,90 @@ impl ApprovalStore {
     }
 
     pub fn inspect_session(&self, project: &str, root: &str, id: &str) -> Result<AgentSession> {
+        let mut session = self.session_metadata(project, root, id)?;
+        self.load_session_tasks(&mut session)?;
+        Ok(session)
+    }
+
+    pub fn session_status(&self, project: &str, root: &str, id: &str) -> Result<SessionStatus> {
+        let session = self.session_metadata(project, root, id)?;
+        let (state, remaining_runs) = session.lifecycle(now_ms()?);
+        Ok(SessionStatus {
+            session_id: session.id,
+            parent_id: session.parent_id,
+            state,
+            remaining_runs,
+            expires_at_ms: session.expires_at_ms,
+        })
+    }
+
+    fn session_metadata(&self, project: &str, root: &str, id: &str) -> Result<AgentSession> {
         initialise_schema(&self.connection)?;
-        let mut session = self
-            .connection
+        self.connection
             .query_row(
-                "SELECT id, name, environment, expires_at_ms, max_runs, runs, revoked
-             FROM agent_sessions WHERE project_id = ?1 AND project_root = ?2 AND id = ?3",
+                "SELECT id, name, environment, expires_at_ms, max_runs, runs, revoked, parent_id, parent_remaining_runs
+             FROM agent_session_scopes WHERE project_id = ?1 AND project_root = ?2 AND id = ?3",
                 params![project, root, id],
                 read_session,
             )
             .optional()?
-            .ok_or_else(unavailable)?;
-        self.load_session_tasks(&mut session)?;
-        Ok(session)
+            .ok_or_else(unavailable)
     }
 
     /// Return live scope for a pinned MCP server. Inspection remains available after expiry.
     pub fn active_session(&self, project: &str, root: &str, id: &str) -> Result<AgentSession> {
         let session = self.inspect_session(project, root, id)?;
-        if session.revoked || session.runs >= session.max_runs || session.expires_at_ms <= now_ms()?
-        {
+        if session.lifecycle(now_ms()?).0 != SessionState::Active {
             return Err(unavailable());
         }
         Ok(session)
     }
 
     pub fn revoke_session(&self, project: &str, root: &str, id: &str) -> Result<()> {
-        initialise_schema(&self.connection)?;
-        let updated = self.connection.execute(
-            "UPDATE agent_sessions SET revoked = 1
-             WHERE project_id = ?1 AND project_root = ?2 AND id = ?3",
-            params![project, root, id],
-        )?;
-        if updated == 0 {
-            return Err(unavailable());
+        let tx = Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
+        initialise_schema(&tx)?;
+        // The scopes view includes inherited revocation. Read the direct flag so an
+        // explicit worker revocation is still recorded after its parent is revoked.
+        let (worker, revoked): (bool, bool) = tx
+            .query_row(
+                "SELECT 0, revoked FROM agent_sessions
+                 WHERE project_id = ?1 AND project_root = ?2 AND id = ?3
+                 UNION ALL
+                 SELECT 1, w.revoked FROM agent_workers w
+                 JOIN agent_sessions p ON p.id = w.parent_id
+                 WHERE p.project_id = ?1 AND p.project_root = ?2 AND w.id = ?3",
+                params![project, root, id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(unavailable)?;
+        if revoked {
+            return Ok(());
+        }
+        let statement = if worker {
+            "UPDATE agent_workers SET revoked = 1 WHERE id = ?1"
+        } else {
+            "UPDATE agent_sessions SET revoked = 1 WHERE id = ?1"
+        };
+        tx.execute(statement, [id])?;
+        // SQLite can roll back a whole transaction on a failed insert (e.g. SQLITE_FULL).
+        // Commit the revocation before attempting any best-effort journal write.
+        tx.commit()?;
+        let recorded = self
+            .connection
+            .unchecked_transaction()
+            .map_err(Error::from)
+            .and_then(|journal| {
+                audit::record(&journal, id, "revoked", None)?;
+                journal.commit()?;
+                Ok(())
+            });
+        if recorded.is_err() {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr(),
+                "warning: session revoked without an audit entry"
+            );
         }
         Ok(())
     }
@@ -171,6 +260,7 @@ impl ApprovalStore {
             task,
             fingerprint,
         )
+        .map(|_| ())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -188,7 +278,7 @@ impl ApprovalStore {
         let transaction =
             Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
         initialise_schema(&transaction)?;
-        check_active(
+        let parent = check_active(
             &transaction,
             project,
             root,
@@ -199,25 +289,58 @@ impl ApprovalStore {
         )?;
         transaction.execute(
             "UPDATE agent_sessions SET runs = runs + 1 WHERE id = ?1",
-            [id],
+            [parent.as_deref().unwrap_or(id)],
         )?;
+        if parent.is_some() {
+            transaction.execute(
+                "UPDATE agent_workers SET runs = runs + 1 WHERE id = ?1",
+                [id],
+            )?;
+        }
         if !consume()? {
             transaction.rollback()?;
             return Ok(false);
         }
+        audit::record(&transaction, id, "claimed", Some(task))?;
         transaction.commit()?;
         Ok(true)
     }
 
     fn load_session_tasks(&self, session: &mut AgentSession) -> Result<()> {
         let mut statement = self.connection.prepare(
-            "SELECT task_name FROM agent_session_tasks WHERE session_id = ?1 ORDER BY task_name",
+            "SELECT task_name FROM agent_scope_tasks WHERE session_id = ?1 ORDER BY task_name",
         )?;
         session.tasks = statement
             .query_map([&session.id], |row| row.get(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(())
     }
+}
+
+fn validate_spec(project: &str, root: &str, spec: &NewSession) -> Result<()> {
+    if project.is_empty()
+        || root.is_empty()
+        || spec.environment.is_empty()
+        || !(1..=64).contains(&spec.name.len())
+        || !spec
+            .name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        || !(1..=86_400).contains(&spec.ttl_seconds)
+        || !(1..=10_000).contains(&spec.max_runs)
+        || !(1..=128).contains(&spec.tasks.len())
+        || spec.tasks.iter().any(|(task, fingerprint)| {
+            task.is_empty()
+                || fingerprint.len() != 64
+                || !fingerprint
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+    {
+        return Err(Error::Input("invalid agent session specification".into()));
+    }
+
+    Ok(())
 }
 
 fn initialise_schema(connection: &Connection) -> Result<()> {
@@ -238,7 +361,38 @@ fn initialise_schema(connection: &Connection) -> Result<()> {
             task_name TEXT NOT NULL,
             fingerprint TEXT NOT NULL,
             PRIMARY KEY (session_id, task_name)
-        );",
+        );
+        -- Older CLIs must never see a worker as an independent root.
+        CREATE TABLE IF NOT EXISTS agent_workers (
+            id TEXT PRIMARY KEY NOT NULL,
+            parent_id TEXT NOT NULL REFERENCES agent_sessions(id),
+            name TEXT NOT NULL,
+            expires_at_ms INTEGER NOT NULL,
+            max_runs INTEGER NOT NULL,
+            runs INTEGER NOT NULL DEFAULT 0,
+            revoked INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS agent_workers_parent ON agent_workers(parent_id);
+        CREATE TABLE IF NOT EXISTS agent_worker_tasks (
+            worker_id TEXT NOT NULL REFERENCES agent_workers(id),
+            task_name TEXT NOT NULL,
+            PRIMARY KEY (worker_id, task_name)
+        );
+        CREATE VIEW IF NOT EXISTS agent_session_scopes AS
+            SELECT id, project_id, project_root, name, environment, expires_at_ms,
+                   max_runs, runs, revoked, NULL AS parent_id, NULL AS parent_remaining_runs
+            FROM agent_sessions
+            UNION ALL
+            SELECT w.id, p.project_id, p.project_root, w.name, p.environment,
+                   MIN(w.expires_at_ms, p.expires_at_ms), w.max_runs, w.runs,
+                   w.revoked OR p.revoked, p.id, p.max_runs - p.runs
+            FROM agent_workers w JOIN agent_sessions p ON p.id = w.parent_id;
+        CREATE VIEW IF NOT EXISTS agent_scope_tasks AS
+            SELECT session_id, task_name, fingerprint FROM agent_session_tasks
+            UNION ALL
+            SELECT w.id, t.task_name, t.fingerprint FROM agent_workers w
+            JOIN agent_worker_tasks wt ON wt.worker_id = w.id
+            JOIN agent_session_tasks t ON t.session_id = w.parent_id AND t.task_name = wt.task_name;",
     )?;
     Ok(())
 }
@@ -253,6 +407,8 @@ fn read_session(row: &Row<'_>) -> rusqlite::Result<AgentSession> {
         max_runs: row.get(4)?,
         runs: row.get(5)?,
         revoked: row.get(6)?,
+        parent_id: row.get(7)?,
+        parent_remaining_runs: row.get(8)?,
     })
 }
 
@@ -264,15 +420,16 @@ fn check_active(
     environment: &str,
     task: &str,
     fingerprint: &str,
-) -> Result<()> {
+) -> Result<Option<String>> {
     let found = connection.query_row(
-        "SELECT 1 FROM agent_sessions AS session
-         JOIN agent_session_tasks AS task ON task.session_id = session.id
+        "SELECT session.parent_id FROM agent_session_scopes AS session
+         JOIN agent_scope_tasks AS task ON task.session_id = session.id
          WHERE session.project_id = ?1 AND session.project_root = ?2 AND session.id = ?3
            AND session.environment = ?4 AND task.task_name = ?5 AND task.fingerprint = ?6
+           AND (session.parent_id IS NULL OR session.parent_remaining_runs > 0)
            AND session.revoked = 0 AND session.expires_at_ms > ?7 AND session.runs < session.max_runs",
         params![project, root, id, environment, task, fingerprint, now_ms()?],
-        |_| Ok(()),
+        |row| row.get(0),
     ).optional()?;
     found.ok_or_else(unavailable)
 }
@@ -310,6 +467,41 @@ mod tests {
                 },
             )
             .unwrap()
+    }
+
+    #[test]
+    fn lifecycle_precedence_at_expiry_and_run_limits() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = ApprovalStore::open(directory.path()).unwrap();
+        let mut session = create(&store);
+        let expires = session.expires_at_ms;
+
+        assert_eq!(session.lifecycle(expires - 1), (SessionState::Active, 1));
+        assert_eq!(session.lifecycle(expires), (SessionState::Expired, 0));
+
+        session.runs = session.max_runs;
+        assert_eq!(session.lifecycle(expires - 1), (SessionState::Exhausted, 0));
+        assert_eq!(session.lifecycle(expires), (SessionState::Expired, 0));
+
+        session.revoked = true;
+        assert_eq!(session.lifecycle(expires), (SessionState::Revoked, 0));
+    }
+
+    #[test]
+    fn lifecycle_caps_remaining_runs_at_parent_budget() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = ApprovalStore::open(directory.path()).unwrap();
+        let mut session = create(&store);
+        session.max_runs = 5;
+        session.runs = 1;
+        let now = session.expires_at_ms - 1;
+
+        session.parent_remaining_runs = Some(3);
+        assert_eq!(session.lifecycle(now), (SessionState::Active, 3));
+        session.parent_remaining_runs = Some(5);
+        assert_eq!(session.lifecycle(now), (SessionState::Active, 4));
+        session.parent_remaining_runs = Some(0);
+        assert_eq!(session.lifecycle(now), (SessionState::Exhausted, 0));
     }
 
     #[test]
@@ -351,6 +543,47 @@ mod tests {
             store.check_session("project", "root", id, "dev", "build", FINGERPRINT),
             Err(Error::Input(_))
         ));
+    }
+
+    #[test]
+    fn unavailable_journal_prevents_charging_but_allows_revocation() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = ApprovalStore::open(directory.path()).unwrap();
+        let session = create(&store);
+        store
+            .connection
+            .execute_batch(
+                "CREATE TRIGGER reject_event BEFORE INSERT ON agent_session_events
+             BEGIN SELECT RAISE(ABORT, 'fixture'); END;",
+            )
+            .unwrap();
+
+        assert!(store
+            .claim_session(
+                "project",
+                "root",
+                &session.id,
+                "dev",
+                "build",
+                FINGERPRINT,
+                || Ok(true)
+            )
+            .is_err());
+        store
+            .revoke_session("project", "root", &session.id)
+            .unwrap();
+        let inspected = store
+            .inspect_session("project", "root", &session.id)
+            .unwrap();
+        assert_eq!(inspected.runs, 0);
+        assert!(inspected.revoked);
+        assert_eq!(
+            store
+                .session_audit("project", "root", None, 10)
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]
