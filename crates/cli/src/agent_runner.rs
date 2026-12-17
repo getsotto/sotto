@@ -1319,6 +1319,7 @@ mod tests {
             root.path(),
             "exit 7",
             r#"secrets = ["NEEDED"]
+ephemeral_home = true
 approval = "once""#,
         );
         let path = root.path().canonicalize().unwrap();
@@ -1353,6 +1354,16 @@ approval = "once""#,
             TaskRunReason::SecretPreparationFailed
         );
         app.set(&config, "NEEDED", b"fixture").unwrap();
+        let homes = data.path().join("task-homes");
+        std::fs::write(&homes, "unavailable").unwrap();
+        assert_eq!(
+            run().err().unwrap().reason,
+            TaskRunReason::RuntimeUnavailable
+        );
+        assert_eq!(runs(), 0);
+        preflight(&approvals, &path, "verify", "dev").unwrap();
+        std::fs::remove_file(&homes).unwrap();
+
         let (_stop, stopped) = watch::channel(true);
         assert_eq!(
             run_approved_task(&app, &approvals, &path, "verify", "dev", stopped)
@@ -1695,8 +1706,9 @@ approval = "session""#,
         let (store, keychain, config, approvals) = fixture(root.path(), data.path());
         let marker = root.path().join("finished");
         let pid_file = root.path().join("pid");
-        let script = format!("(sleep 2; touch {marker:?}) & echo $$ > {pid_file:?}; wait");
-        write_task(root.path(), &script, Some(5));
+        let script =
+            format!("(/bin/sleep 2; /usr/bin/touch {marker:?}) & echo $$ > {pid_file:?}; wait");
+        write_scoped_task(root.path(), &script, "secrets = []\nephemeral_home = true");
         approve(root.path(), &config, &approvals);
         let app = App::new(&store, &keychain);
         let (_cancel, receiver) = watch::channel(false);
@@ -1723,12 +1735,15 @@ approval = "session""#,
             .expect("child should report its PID");
             (run, child_pid)
         });
+        let homes = data.path().join("task-homes");
+        assert_eq!(std::fs::read_dir(&homes).unwrap().count(), 1);
         if shutdown_runtime {
             drop(runtime);
         } else {
             drop(run);
         }
 
+        assert_eq!(std::fs::read_dir(homes).unwrap().count(), 0);
         // The other owner stays alive here without polling.
         std::thread::sleep(Duration::from_millis(2200));
         assert!(
