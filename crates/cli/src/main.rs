@@ -3512,9 +3512,9 @@ mod tests {
 
     use super::{
         display_secret, env_diff_summary, env_list_json, history_json, history_line, import_dotenv,
-        local_version, login_config, machine_token_list_json, org_members_json, render_env_diff_rows,
-        set_confirmation, Cli, CloudCommand, Command, EnvCommand, OrgCommand, SharesCommand,
-        ThemeCommand, TokenCommand,
+        local_version, login_config, machine_token_list_json, org_members_json,
+        render_env_diff_rows, set_confirmation, Cli, CloudCommand, Command, EnvCommand, OrgCommand,
+        SharesCommand, ThemeCommand, TokenCommand,
     };
     use super::{exec_or_replace, run_with_entries, Error};
 
