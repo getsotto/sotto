@@ -10,9 +10,22 @@ use uuid::Uuid;
 use crate::agent_approvals::ApprovalStore;
 use crate::error::{Error, Result};
 
+mod audit;
+pub use audit::SessionEvent;
+#[cfg(test)]
+mod audit_tests;
+mod fleet;
+pub use fleet::{FleetCounts, FleetSession, SessionFleet};
+mod revocation;
 #[cfg(test)]
 mod worker_tests;
 mod workers;
+
+#[derive(Debug, Serialize)]
+pub struct RevocationTarget {
+    pub session_id: String,
+    pub already_revoked: bool,
+}
 
 pub struct NewSession {
     pub name: String,
@@ -36,6 +49,51 @@ pub struct AgentSession {
     pub max_runs: u32,
     pub runs: u32,
     pub revoked: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionState {
+    Revoked,
+    Expired,
+    Exhausted,
+    Active,
+}
+
+impl SessionState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Revoked => "revoked",
+            Self::Expired => "expired",
+            Self::Exhausted => "exhausted",
+            Self::Active => "active",
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct SessionStatus {
+    pub session_id: String,
+    pub parent_id: Option<String>,
+    pub state: SessionState,
+    pub remaining_runs: u32,
+    pub expires_at_ms: i64,
+}
+
+impl AgentSession {
+    fn lifecycle(&self, now: i64) -> (SessionState, u32) {
+        let own_remaining = self.max_runs.saturating_sub(self.runs);
+        let remaining = own_remaining.min(self.parent_remaining_runs.unwrap_or(own_remaining));
+        if self.revoked {
+            (SessionState::Revoked, 0)
+        } else if self.expires_at_ms <= now {
+            (SessionState::Expired, 0)
+        } else if remaining == 0 {
+            (SessionState::Exhausted, 0)
+        } else {
+            (SessionState::Active, remaining)
+        }
+    }
 }
 
 impl ApprovalStore {
@@ -82,6 +140,7 @@ impl ApprovalStore {
                 params![session.id, task, fingerprint],
             )?;
         }
+        audit::record(&transaction, &session.id, "created", None)?;
         transaction.commit()?;
         Ok(session)
     }
@@ -103,9 +162,26 @@ impl ApprovalStore {
     }
 
     pub fn inspect_session(&self, project: &str, root: &str, id: &str) -> Result<AgentSession> {
+        let mut session = self.session_metadata(project, root, id)?;
+        self.load_session_tasks(&mut session)?;
+        Ok(session)
+    }
+
+    pub fn session_status(&self, project: &str, root: &str, id: &str) -> Result<SessionStatus> {
+        let session = self.session_metadata(project, root, id)?;
+        let (state, remaining_runs) = session.lifecycle(now_ms()?);
+        Ok(SessionStatus {
+            session_id: session.id,
+            parent_id: session.parent_id,
+            state,
+            remaining_runs,
+            expires_at_ms: session.expires_at_ms,
+        })
+    }
+
+    fn session_metadata(&self, project: &str, root: &str, id: &str) -> Result<AgentSession> {
         initialise_schema(&self.connection)?;
-        let mut session = self
-            .connection
+        self.connection
             .query_row(
                 "SELECT id, name, environment, expires_at_ms, max_runs, runs, revoked, parent_id, parent_remaining_runs
              FROM agent_session_scopes WHERE project_id = ?1 AND project_root = ?2 AND id = ?3",
@@ -113,41 +189,16 @@ impl ApprovalStore {
                 read_session,
             )
             .optional()?
-            .ok_or_else(unavailable)?;
-        self.load_session_tasks(&mut session)?;
-        Ok(session)
+            .ok_or_else(unavailable)
     }
 
     /// Return live scope for a pinned MCP server. Inspection remains available after expiry.
     pub fn active_session(&self, project: &str, root: &str, id: &str) -> Result<AgentSession> {
         let session = self.inspect_session(project, root, id)?;
-        if session.parent_remaining_runs == Some(0)
-            || session.revoked
-            || session.runs >= session.max_runs
-            || session.expires_at_ms <= now_ms()?
-        {
+        if session.lifecycle(now_ms()?).0 != SessionState::Active {
             return Err(unavailable());
         }
         Ok(session)
-    }
-
-    pub fn revoke_session(&self, project: &str, root: &str, id: &str) -> Result<()> {
-        initialise_schema(&self.connection)?;
-        let updated = self.connection.execute(
-            "UPDATE agent_sessions SET revoked = 1
-             WHERE project_id = ?1 AND project_root = ?2 AND id = ?3",
-            params![project, root, id],
-        )?;
-        if updated == 0
-            && self.connection.execute(
-                "UPDATE agent_workers SET revoked = 1 WHERE id = ?3 AND parent_id IN
-             (SELECT id FROM agent_sessions WHERE project_id = ?1 AND project_root = ?2)",
-                params![project, root, id],
-            )? == 0
-        {
-            return Err(unavailable());
-        }
-        Ok(())
     }
 
     pub fn check_session(
@@ -210,6 +261,7 @@ impl ApprovalStore {
             transaction.rollback()?;
             return Ok(false);
         }
+        audit::record(&transaction, id, "claimed", Some(task))?;
         transaction.commit()?;
         Ok(true)
     }
@@ -378,6 +430,41 @@ mod tests {
     }
 
     #[test]
+    fn lifecycle_precedence_at_expiry_and_run_limits() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = ApprovalStore::open(directory.path()).unwrap();
+        let mut session = create(&store);
+        let expires = session.expires_at_ms;
+
+        assert_eq!(session.lifecycle(expires - 1), (SessionState::Active, 1));
+        assert_eq!(session.lifecycle(expires), (SessionState::Expired, 0));
+
+        session.runs = session.max_runs;
+        assert_eq!(session.lifecycle(expires - 1), (SessionState::Exhausted, 0));
+        assert_eq!(session.lifecycle(expires), (SessionState::Expired, 0));
+
+        session.revoked = true;
+        assert_eq!(session.lifecycle(expires), (SessionState::Revoked, 0));
+    }
+
+    #[test]
+    fn lifecycle_caps_remaining_runs_at_parent_budget() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = ApprovalStore::open(directory.path()).unwrap();
+        let mut session = create(&store);
+        session.max_runs = 5;
+        session.runs = 1;
+        let now = session.expires_at_ms - 1;
+
+        session.parent_remaining_runs = Some(3);
+        assert_eq!(session.lifecycle(now), (SessionState::Active, 3));
+        session.parent_remaining_runs = Some(5);
+        assert_eq!(session.lifecycle(now), (SessionState::Active, 4));
+        session.parent_remaining_runs = Some(0);
+        assert_eq!(session.lifecycle(now), (SessionState::Exhausted, 0));
+    }
+
+    #[test]
     fn exact_scope_and_revocation() {
         let directory = tempfile::tempdir().unwrap();
         let store = ApprovalStore::open(directory.path()).unwrap();
@@ -416,6 +503,111 @@ mod tests {
             store.check_session("project", "root", id, "dev", "build", FINGERPRINT),
             Err(Error::Input(_))
         ));
+    }
+
+    #[test]
+    fn unavailable_journal_prevents_charging_but_allows_revocation() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = ApprovalStore::open(directory.path()).unwrap();
+        let session = create(&store);
+        store
+            .connection
+            .execute_batch(
+                "CREATE TRIGGER reject_event BEFORE INSERT ON agent_session_events
+             BEGIN SELECT RAISE(ABORT, 'fixture'); END;",
+            )
+            .unwrap();
+
+        assert!(store
+            .claim_session(
+                "project",
+                "root",
+                &session.id,
+                "dev",
+                "build",
+                FINGERPRINT,
+                || Ok(true)
+            )
+            .is_err());
+        store
+            .revoke_session("project", "root", &session.id)
+            .unwrap();
+        let inspected = store
+            .inspect_session("project", "root", &session.id)
+            .unwrap();
+        assert_eq!(inspected.runs, 0);
+        assert!(inspected.revoked);
+        assert_eq!(
+            store
+                .session_audit("project", "root", None, 10)
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn batch_revocation_rolls_back_on_second_update_error() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = ApprovalStore::open(directory.path()).unwrap();
+        let ids = [create(&store).id, create(&store).id];
+        store
+            .connection
+            .execute_batch(
+                "CREATE TRIGGER reject_second_revocation BEFORE UPDATE OF revoked ON agent_sessions
+                 WHEN EXISTS (SELECT 1 FROM agent_sessions WHERE revoked = 1)
+                 BEGIN SELECT RAISE(ABORT, 'second update rejected'); END;",
+            )
+            .unwrap();
+
+        let error = store
+            .revoke_many("project", "root", "dev", &ids, true)
+            .unwrap_err();
+        assert!(error.to_string().contains("second update rejected"));
+        let preview = store
+            .revoke_many("project", "root", "dev", &ids, false)
+            .unwrap();
+        assert!(preview.iter().all(|target| !target.already_revoked));
+        assert_eq!(
+            store
+                .session_audit("project", "root", None, 10)
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+
+    #[test]
+    fn batch_revocation_survives_audit_transaction_rollback() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = ApprovalStore::open(directory.path()).unwrap();
+        let ids = [create(&store).id, create(&store).id];
+        store
+            .connection
+            .execute_batch(
+                "CREATE TRIGGER reject_event BEFORE INSERT ON agent_session_events
+                 BEGIN SELECT RAISE(ROLLBACK, 'audit unavailable'); END;",
+            )
+            .unwrap();
+
+        let applied = store
+            .revoke_many("project", "root", "dev", &ids, true)
+            .unwrap();
+        for (target, id) in applied.iter().zip(&ids) {
+            assert_eq!(&target.session_id, id);
+            assert!(!target.already_revoked);
+        }
+        let repeated = store
+            .revoke_many("project", "root", "dev", &ids, true)
+            .unwrap();
+        assert!(repeated.iter().all(|target| target.already_revoked));
+        assert_eq!(
+            store
+                .session_audit("project", "root", None, 10)
+                .unwrap()
+                .len(),
+            2
+        );
     }
 
     #[test]

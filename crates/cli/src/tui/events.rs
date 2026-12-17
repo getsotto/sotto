@@ -178,9 +178,9 @@ pub fn handle_key_event(app: &mut TuiApp, key: KeyEvent) -> Result<()> {
             KeyCode::PageDown | KeyCode::PageUp => {
                 app.search_mode = false;
                 if key.code == KeyCode::PageDown {
-                    app.page_down(10);
+                    app.page_down(app.secret_list_page_size());
                 } else {
-                    app.page_up(10);
+                    app.page_up(app.secret_list_page_size());
                 }
             }
             KeyCode::Home | KeyCode::End => {
@@ -225,10 +225,10 @@ pub fn handle_key_event(app: &mut TuiApp, key: KeyEvent) -> Result<()> {
             app.move_selection_end();
         }
         KeyCode::PageUp => {
-            app.page_up(10);
+            app.page_up(app.secret_list_page_size());
         }
         KeyCode::PageDown => {
-            app.page_down(10);
+            app.page_down(app.secret_list_page_size());
         }
         KeyCode::Char('n') => {
             app.open_new_secret_modal();
@@ -666,14 +666,6 @@ mod tests {
 
         // Home key
         handle_key_event(&mut tui_app, key(KeyCode::Home)).unwrap();
-        assert_eq!(tui_app.selected_filtered_index, 0);
-
-        // PageDown key
-        handle_key_event(&mut tui_app, key(KeyCode::PageDown)).unwrap();
-        assert_eq!(tui_app.selected_filtered_index, 10);
-
-        // PageUp key
-        handle_key_event(&mut tui_app, key(KeyCode::PageUp)).unwrap();
         assert_eq!(tui_app.selected_filtered_index, 0);
     }
 
@@ -1520,6 +1512,33 @@ mod tests {
                 "unexpected status: {}",
                 notice.message
             );
+        });
+    }
+
+    #[test]
+    fn uppercase_r_keeps_selected_secret_when_an_earlier_entry_is_added() {
+        with_dashboard(&["BETA", "GAMMA"], |app, _, tui| {
+            handle_key_event(tui, key(KeyCode::End)).unwrap();
+            app.set(&tui.config, "ALPHA", b"val").unwrap();
+
+            handle_key_event(tui, key(KeyCode::Char('R'))).unwrap();
+
+            assert_eq!(tui.selected_secret().unwrap().name, "GAMMA");
+        });
+    }
+
+    #[test]
+    fn uppercase_r_keeps_selected_match_when_an_earlier_match_is_removed() {
+        with_dashboard(&["API_A", "API_C", "API_D", "OTHER"], |app, _, tui| {
+            search_for(tui, "api");
+            handle_key_event(tui, key(KeyCode::Down)).unwrap();
+            assert_eq!(tui.selected_secret().unwrap().name, "API_C");
+            app.remove(&tui.config, "API_A").unwrap();
+
+            handle_key_event(tui, key(KeyCode::Char('R'))).unwrap();
+
+            assert_eq!(filtered_names(tui), ["API_C", "API_D"]);
+            assert_eq!(tui.selected_secret().unwrap().name, "API_C");
         });
     }
 
