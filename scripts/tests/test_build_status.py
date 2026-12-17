@@ -539,6 +539,8 @@ class Rendering(unittest.TestCase):
         self.assertIn("Major outage", out)
         self.assertNotIn("All systems clear", out)
         self.assertIn("No incidents recorded", out)
+        self.assertIn('<div class="empty-icon-wrap neutral"', out)
+        self.assertIn('<line x1="5" y1="12" x2="19" y2="12"></line>', out)
 
     def test_an_empty_log_does_not_clear_an_unknown_status(self):
         model = page.build({"generated_at": "x", "components": [component("unconfigured")]},
@@ -546,6 +548,9 @@ class Rendering(unittest.TestCase):
         out = page.render(model, dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc))
         self.assertIn("Status unknown", out)
         self.assertNotIn("All systems clear", out)
+        self.assertIn("No incidents recorded", out)
+        self.assertIn('<div class="empty-icon-wrap neutral"', out)
+        self.assertIn('<line x1="5" y1="12" x2="19" y2="12"></line>', out)
 
     def test_an_empty_log_still_clears_an_operational_service(self):
         out = page.render(page.build(self.summary(), [], TODAY),
