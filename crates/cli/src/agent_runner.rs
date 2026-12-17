@@ -260,6 +260,39 @@ pub fn run_with_confirmation(
     impl Future<Output = Result<TaskRunOutcome>> + Send + 'static,
     TaskRunFailure,
 > {
+    run_from(
+        app,
+        approvals,
+        start_path,
+        task_name,
+        environment,
+        cancellation,
+        RunOrigin::Cli(confirm),
+    )
+}
+
+pub(crate) enum RunOrigin {
+    Cli(Option<ConfirmTask>),
+    Mcp,
+}
+
+pub(crate) fn run_from(
+    app: &App<'_>,
+    approvals: &ApprovalStore,
+    start_path: &Path,
+    task_name: &str,
+    environment: &str,
+    cancellation: watch::Receiver<bool>,
+    origin: RunOrigin,
+) -> std::result::Result<
+    impl Future<Output = Result<TaskRunOutcome>> + Send + 'static,
+    TaskRunFailure,
+> {
+    let (source, confirm) = match origin {
+        RunOrigin::Cli(confirm) => ("cli", confirm),
+        RunOrigin::Mcp => ("mcp", None),
+    };
+    let session_id = approvals.agent_session_id().map(str::to_owned);
     let (config, task) = resolve_task(
         approvals,
         start_path,
@@ -393,6 +426,10 @@ pub fn run_with_confirmation(
                 &entry,
                 duration_ms,
                 finished_at,
+                Some(crate::agent_history::RunContext {
+                    source,
+                    session_id: session_id.as_deref(),
+                }),
             )
         })
         .await;
@@ -889,6 +926,27 @@ async fn terminate_child(child: &mut Child) {
     let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
 }
 
+#[cfg(all(test, unix))]
+pub(crate) async fn wait_for_history(
+    data: &Path,
+    project_id: &str,
+    root_key: &str,
+) -> Vec<crate::agent_history::HistoryEntry> {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match crate::agent_history::list(data, project_id, root_key, None, None, 10) {
+                Ok(rows) if rows.is_empty() => {}
+                Err(Error::Store(message)) if message == "database is locked" => {}
+                result => break result,
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("task history was not committed within five seconds")
+    .unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1057,26 +1115,9 @@ mod tests {
             .unwrap();
         assert_eq!(result.status, TaskRunStatus::Failed);
         let root_key = project_root_key(&root.path().canonicalize().unwrap());
-        let rows = tokio::time::timeout(Duration::from_secs(5), async {
-            loop {
-                match crate::agent_history::list(
-                    data.path(),
-                    &config.project_id,
-                    &root_key,
-                    None,
-                    None,
-                    10,
-                ) {
-                    Ok(rows) if rows.is_empty() => {}
-                    Err(Error::Store(message)) if message == "database is locked" => {}
-                    result => break result,
-                }
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
-        })
-        .await
-        .expect("task history was not committed within five seconds")
-        .unwrap();
+        let rows = wait_for_history(data.path(), &config.project_id, &root_key).await;
+        assert_eq!(rows[0].source.as_deref(), Some("cli"));
+        assert_eq!(rows[0].session_id, None);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].exit_code, Some(7));
         assert_eq!(rows[0].status, "failed");

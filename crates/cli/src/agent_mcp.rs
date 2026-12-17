@@ -15,7 +15,7 @@ use tokio::sync::{watch, Mutex as AsyncMutex};
 use tokio::task::JoinSet;
 
 use crate::agent_approvals::{approval_fingerprint, project_root_key, ApprovalStore};
-use crate::agent_runner::{run_approved_task_typed, TaskRunOutcome, TaskRunStatus};
+use crate::agent_runner::{run_from, RunOrigin, TaskRunOutcome, TaskRunStatus};
 use crate::agent_tasks::TaskManifest;
 use crate::commands::App;
 use crate::config::Config;
@@ -231,13 +231,14 @@ impl SottoMcpServer {
             }
         }
         let app = App::new(&state.store, state.keychain.as_ref());
-        run_approved_task_typed(
+        run_from(
             &app,
             &state.approvals,
             &state.project_root,
             task,
             environment,
             cancellation,
+            RunOrigin::Mcp,
         )
         .map_err(|failure| (safe_error_message(&failure.error), failure.reason.as_str()))
     }
@@ -1133,7 +1134,7 @@ environments = ["dev", "prod"]
 
         let pinned = ApprovalStore::open(data.path())
             .unwrap()
-            .with_agent_session(active.id);
+            .with_agent_session(active.id.clone());
         let server = SottoMcpServer::new(root, store, keychain, pinned);
         let (mut client, server_task) =
             start_test_server(server.clone(), std::future::pending()).await;
@@ -1194,6 +1195,11 @@ environments = ["dev", "prod"]
             completed["structuredContent"]["status"], "completed",
             "{completed}"
         );
+        let history =
+            crate::agent_runner::wait_for_history(data.path(), &config.project_id, &root_key).await;
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].source.as_deref(), Some("mcp"));
+        assert_eq!(history[0].session_id.as_deref(), Some(active.id.as_str()));
         let exhausted_run = client.call_tool(RUN_TASK, run_arguments.clone()).await;
         assert_eq!(exhausted_run["isError"], true, "{exhausted_run}");
         assert_eq!(

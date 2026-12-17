@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, TransactionBehavior};
 use serde::Serialize;
 
 use crate::agent_approvals::{ensure_database_file, private_directory, verify_private_file};
@@ -23,6 +23,19 @@ pub struct HistoryEntry {
     pub status: String,
     pub exit_code: Option<i32>,
     pub duration_ms: u64,
+    pub source: Option<String>,
+    pub session_id: Option<String>,
+}
+
+pub(crate) struct RunContext<'a> {
+    pub source: &'a str,
+    pub session_id: Option<&'a str>,
+}
+
+#[derive(Default)]
+pub struct HistoryFilter<'a> {
+    pub source: Option<&'a str>,
+    pub session_id: Option<&'a str>,
 }
 
 pub fn record(
@@ -39,6 +52,7 @@ pub fn record(
         outcome,
         duration_ms,
         SystemTime::now(),
+        None,
     )
 }
 
@@ -49,6 +63,7 @@ pub(crate) fn record_at(
     outcome: &TaskRunOutcome,
     duration_ms: u64,
     finished_at: SystemTime,
+    context: Option<RunContext<'_>>,
 ) -> Result<()> {
     let finished_at_ms = finished_at
         .duration_since(UNIX_EPOCH)
@@ -58,12 +73,15 @@ pub(crate) fn record_at(
         .map_err(|_| Error::Store("task completion time is out of range".into()))?;
     let duration_ms = i64::try_from(duration_ms)
         .map_err(|_| Error::Store("task duration is out of range".into()))?;
+    let (source, session_id) = context
+        .map(|context| (Some(context.source), context.session_id))
+        .unwrap_or_default();
     let mut connection = open(data_dir)?;
     let transaction = connection.transaction()?;
     transaction.execute(
         "INSERT INTO history
-            (project_id, project_root, finished_at_ms, task_name, environment, status, exit_code, duration_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            (project_id, project_root, finished_at_ms, task_name, environment, status, exit_code, duration_ms, source, session_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             project_id,
             root,
@@ -72,7 +90,9 @@ pub(crate) fn record_at(
             outcome.environment,
             outcome.status.as_str(),
             outcome.exit_code,
-            duration_ms
+            duration_ms,
+            source,
+            session_id,
         ],
     )?;
     transaction.execute(
@@ -93,17 +113,39 @@ pub fn list(
     environment: Option<&str>,
     limit: usize,
 ) -> Result<Vec<HistoryEntry>> {
+    list_filtered(
+        data_dir,
+        project_id,
+        root,
+        task,
+        environment,
+        limit,
+        HistoryFilter::default(),
+    )
+}
+
+pub fn list_filtered(
+    data_dir: &Path,
+    project_id: &str,
+    root: &str,
+    task: Option<&str>,
+    environment: Option<&str>,
+    limit: usize,
+    filter: HistoryFilter<'_>,
+) -> Result<Vec<HistoryEntry>> {
     if !data_dir.try_exists()? {
         return Ok(Vec::new());
     }
     let connection = open(data_dir)?;
     let mut statement = connection.prepare(
-        "SELECT id, finished_at_ms, task_name, environment, status, exit_code, duration_ms
+        "SELECT id, finished_at_ms, task_name, environment, status, exit_code, duration_ms, source, session_id
          FROM history
          WHERE project_id = ?1 AND project_root = ?2
            AND (?3 IS NULL OR task_name = ?3)
            AND (?4 IS NULL OR environment = ?4)
-         ORDER BY finished_at_ms DESC, id DESC LIMIT ?5",
+           AND (?5 IS NULL OR source = ?5)
+           AND (?6 IS NULL OR session_id = ?6)
+         ORDER BY finished_at_ms DESC, id DESC LIMIT ?7",
     )?;
     let rows = statement.query_map(
         params![
@@ -111,6 +153,8 @@ pub fn list(
             root,
             task,
             environment,
+            filter.source,
+            filter.session_id,
             limit.min(MAX_ENTRIES) as i64
         ],
         |row| {
@@ -126,6 +170,8 @@ pub fn list(
                     u64::try_from(duration)
                         .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(6, duration))?
                 },
+                source: row.get(7)?,
+                session_id: row.get(8)?,
             })
         },
     )?;
@@ -157,9 +203,29 @@ fn open(data_dir: &Path) -> Result<Connection> {
     ensure_database_file(&path)?;
     verify_private_file(&path)?;
 
-    let connection = Connection::open(path)?;
+    let mut connection = Connection::open(path)?;
     connection.busy_timeout(Duration::from_millis(250))?;
-    connection.execute_batch(
+    initialise_schema(&mut connection)?;
+    Ok(connection)
+}
+
+fn attribution_columns(connection: &Connection) -> Result<(bool, bool)> {
+    Ok(connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('history') WHERE name = 'source'),
+                EXISTS(SELECT 1 FROM pragma_table_info('history') WHERE name = 'session_id')",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?)
+}
+
+fn initialise_schema(connection: &mut Connection) -> Result<()> {
+    if attribution_columns(connection)? == (true, true) {
+        return Ok(());
+    }
+
+    // Recheck after taking the write lock in case another connection migrated first.
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    transaction.execute_batch(
         "CREATE TABLE IF NOT EXISTS history (
              id INTEGER PRIMARY KEY,
              project_id TEXT NOT NULL,
@@ -173,7 +239,15 @@ fn open(data_dir: &Path) -> Result<Connection> {
          );
          CREATE INDEX IF NOT EXISTS history_completion ON history(finished_at_ms, id);",
     )?;
-    Ok(connection)
+    let (has_source, has_session_id) = attribution_columns(&transaction)?;
+    if !has_source {
+        transaction.execute("ALTER TABLE history ADD COLUMN source TEXT", [])?;
+    }
+    if !has_session_id {
+        transaction.execute("ALTER TABLE history ADD COLUMN session_id TEXT", [])?;
+    }
+    transaction.commit()?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -190,6 +264,95 @@ mod tests {
             test_summary: None,
             exit_code: Some(0),
         }
+    }
+
+    #[test]
+    fn legacy_schema_migrates_and_keeps_attribution_null() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(
+            "CREATE TABLE history (
+                id INTEGER PRIMARY KEY,
+                project_id TEXT NOT NULL,
+                project_root TEXT NOT NULL,
+                finished_at_ms INTEGER NOT NULL,
+                task_name TEXT NOT NULL,
+                environment TEXT NOT NULL,
+                status TEXT NOT NULL,
+                exit_code INTEGER,
+                duration_ms INTEGER NOT NULL
+            );
+            INSERT INTO history VALUES (1, 'project', 'root', 10, 'build', 'dev', 'completed', 0, 1);",
+        ).unwrap();
+
+        initialise_schema(&mut connection).unwrap();
+        initialise_schema(&mut connection).unwrap();
+        let row: (String, Option<String>, Option<String>) = connection
+            .query_row(
+                "SELECT task_name, source, session_id FROM history WHERE id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("build".into(), None, None));
+    }
+
+    #[test]
+    fn attribution_filters_are_exact_and_apply_before_limiting() {
+        let data = tempfile::tempdir().unwrap();
+        for (time, source, session_id) in [
+            (10, "mcp", Some("session")),
+            (20, "cli", Some("session")),
+            (30, "mcp", Some("Session")),
+            (40, "mcp", None),
+        ] {
+            record_at(
+                data.path(),
+                "project",
+                "root",
+                &outcome("build", "dev"),
+                1,
+                UNIX_EPOCH + Duration::from_millis(time),
+                Some(RunContext { source, session_id }),
+            )
+            .unwrap();
+        }
+        record(data.path(), "project", "root", &outcome("build", "dev"), 1).unwrap();
+
+        for (source, session_id, expected) in [
+            (Some("mcp"), Some("session"), 10),
+            (None, Some("session"), 20),
+            (Some("mcp"), None, 40),
+        ] {
+            let rows = list_filtered(
+                data.path(),
+                "project",
+                "root",
+                Some("build"),
+                Some("dev"),
+                1,
+                HistoryFilter { source, session_id },
+            )
+            .unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].finished_at_ms, expected);
+            assert_eq!(
+                rows[0].source.as_deref(),
+                Some(if expected == 20 { "cli" } else { "mcp" })
+            );
+            assert_eq!(
+                rows[0].session_id.as_deref(),
+                if expected == 40 {
+                    None
+                } else {
+                    Some("session")
+                }
+            );
+        }
+        let rows = list(data.path(), "project", "root", None, None, 1).unwrap();
+        assert_eq!(
+            (rows[0].source.as_deref(), rows[0].session_id.as_deref()),
+            (None, None)
+        );
     }
 
     #[test]
@@ -213,6 +376,7 @@ mod tests {
                 &outcome(name, "dev"),
                 1,
                 UNIX_EPOCH + Duration::from_millis(time),
+                None,
             )
             .unwrap();
         }
