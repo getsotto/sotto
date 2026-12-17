@@ -1516,6 +1516,33 @@ mod tests {
     }
 
     #[test]
+    fn uppercase_r_keeps_selected_secret_when_an_earlier_entry_is_added() {
+        with_dashboard(&["BETA", "GAMMA"], |app, _, tui| {
+            handle_key_event(tui, key(KeyCode::End)).unwrap();
+            app.set(&tui.config, "ALPHA", b"val").unwrap();
+
+            handle_key_event(tui, key(KeyCode::Char('R'))).unwrap();
+
+            assert_eq!(tui.selected_secret().unwrap().name, "GAMMA");
+        });
+    }
+
+    #[test]
+    fn uppercase_r_keeps_selected_match_when_an_earlier_match_is_removed() {
+        with_dashboard(&["API_A", "API_C", "API_D", "OTHER"], |app, _, tui| {
+            search_for(tui, "api");
+            handle_key_event(tui, key(KeyCode::Down)).unwrap();
+            assert_eq!(tui.selected_secret().unwrap().name, "API_C");
+            app.remove(&tui.config, "API_A").unwrap();
+
+            handle_key_event(tui, key(KeyCode::Char('R'))).unwrap();
+
+            assert_eq!(filtered_names(tui), ["API_C", "API_D"]);
+            assert_eq!(tui.selected_secret().unwrap().name, "API_C");
+        });
+    }
+
+    #[test]
     fn uppercase_r_keeps_filter_and_clamps_when_matching_entries_disappear() {
         with_dashboard(&["API_KEY", "DATABASE_URL", "DATA_DIR"], |app, _, tui| {
             search_for(tui, "api");
