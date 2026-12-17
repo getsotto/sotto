@@ -330,6 +330,16 @@ pub(crate) fn run_from(
     for (name, value) in &secrets {
         command.env(name, OsString::from(value.as_str()));
     }
+    // Prepare disposable state before charging a session or consuming a one-time grant.
+    let home = task
+        .ephemeral_home
+        .then(|| crate::agent_ephemeral::TaskHome::prepare(&mut command, approvals.data_dir()))
+        .transpose()
+        .map_err(|_| {
+            TaskRunReason::RuntimeUnavailable.failure(Error::Io(
+                "could not prepare temporary task directories".into(),
+            ))
+        })?;
     configure_process_group(&mut command);
 
     // A prepared future must not carry a previously checked grant past a lock or
@@ -397,7 +407,10 @@ pub(crate) fn run_from(
             if authorised {
                 command
                     .spawn()
-                    .map(|process| RunningChild { process })
+                    .map(|process| RunningChild {
+                        process,
+                        _home: home,
+                    })
                     .map_err(|_| TaskRunStatus::CouldNotStart)
             } else if *cancellation.borrow() {
                 Err(TaskRunStatus::Cancelled)
@@ -474,6 +487,7 @@ struct ResolvedTask {
     timeout: Duration,
     secret_names: Option<Vec<String>>,
     inherit_environment: bool,
+    ephemeral_home: bool,
     test_summary: bool,
     declaration: String,
     once: Option<(String, i64)>,
@@ -614,6 +628,7 @@ fn resolve_task(
             timeout: Duration::from_secs(requested_timeout),
             secret_names: task.secret_names().map(<[_]>::to_vec),
             inherit_environment: task.inherit_environment(),
+            ephemeral_home: task.ephemeral_home(),
             test_summary: task.test_summary(),
             once,
             unlock_id,
@@ -801,6 +816,8 @@ async fn monitor_child(
 /// paths await the child; this guard covers caller cancellation and runtime shutdown.
 struct RunningChild {
     process: Child,
+    // Drop only after the guard has stopped the process, including on cancellation.
+    _home: Option<crate::agent_ephemeral::TaskHome>,
 }
 
 impl Drop for RunningChild {
@@ -958,6 +975,9 @@ mod tests {
     use crate::vault::Vault;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+
+    #[cfg(unix)]
+    mod ephemeral_tests;
 
     struct DropMarker(Arc<AtomicBool>);
 

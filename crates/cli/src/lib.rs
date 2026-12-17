@@ -14,6 +14,7 @@
 
 pub mod account;
 pub mod agent_approvals;
+mod agent_ephemeral;
 pub mod agent_history;
 pub mod agent_mcp;
 pub mod agent_policy;
