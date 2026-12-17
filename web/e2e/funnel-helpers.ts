@@ -78,6 +78,6 @@ export async function loginAndUnlock(page: import("@playwright/test").Page) {
 
 export async function selectOwnerOrganisation(page: import("@playwright/test").Page) {
   await expect(page.getByRole("heading", { name: "Organisations" })).toBeVisible();
-  await page.getByRole("button", { name: /E2E Org/ }).click();
+  await page.getByRole("button", { name: "E2E Org owner", exact: true }).click();
   await expect(page.getByRole("heading", { name: /^Members of/ })).toBeVisible();
 }
