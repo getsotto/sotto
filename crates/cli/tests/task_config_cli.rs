@@ -66,7 +66,10 @@ fn project_policy_blocks_the_manifest_but_preserves_revocation() {
     fs::write(&policy, "version = 1\nallowed_approvals = ['once']").unwrap();
     let blocked = validate();
     assert!(!blocked.status.success());
-    assert!(String::from_utf8_lossy(&blocked.stderr).contains("allowed_approvals"));
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("sotto task policy"));
+    let report = task_cli(&project, &data, &["policy", "--json"]);
+    assert!(!report.status.success());
+    assert!(String::from_utf8_lossy(&report.stdout).contains("allowed_approvals"));
     assert!(!task_cli(&project, &data, &["ls", "--json"])
         .status
         .success());

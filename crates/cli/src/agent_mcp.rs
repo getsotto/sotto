@@ -1062,6 +1062,9 @@ args = ["-c", "exit 0"]
 environments = ["dev", "prod"]
 "#
             ));
+            if name == "outside" {
+                declaration.push_str("timeout_seconds = 601\n");
+            }
         }
         std::fs::write(&manifest_path, &declaration).unwrap();
         let manifest = TaskManifest::load_from(&root).unwrap();
@@ -1151,6 +1154,24 @@ environments = ["dev", "prod"]
         assert_eq!(wrong_environment["isError"], true, "{wrong_environment}");
 
         let run_arguments = json!({"task":"allowed", "environment":"dev", "include_reason":true});
+        let policy = project_dir.path().join("sotto.policy.toml");
+        std::fs::write(&policy, "version = 1\nmax_timeout_seconds = 600").unwrap();
+        let blocked_list = client.call_tool(LIST_TASKS, json!({})).await;
+        let blocked_run = client.call_tool(RUN_TASK, run_arguments.clone()).await;
+        assert_eq!(
+            blocked_run["structuredContent"]["reason"],
+            "manifest_unavailable"
+        );
+        for response in [blocked_list, blocked_run] {
+            assert_eq!(response["isError"], true, "{response}");
+            assert!(!response.to_string().contains("outside"), "{response}");
+            assert!(
+                !response.to_string().contains("max_timeout_seconds"),
+                "{response}"
+            );
+        }
+        std::fs::write(&policy, "version = 1\nmax_timeout_seconds = 601").unwrap();
+
         let config_path = project_dir.path().join("sotto.toml");
         let saved = std::fs::read(&config_path).unwrap();
         std::fs::write(&config_path, "broken-project-marker = [").unwrap();

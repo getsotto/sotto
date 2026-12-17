@@ -47,13 +47,12 @@ pub fn check(manifest: &TaskManifest, path: &Path) -> Result<PolicyReport> {
 
 /// Only an absent policy opts a checkout out. A malformed or inaccessible file blocks use.
 pub(crate) fn enforce_project(manifest: &TaskManifest, root: &Path) -> Result<()> {
-    if let Some(report) = check_if_present(manifest, &root.join(POLICY_FILE))? {
-        if let Some(first) = report.violations.first() {
-            return Err(Error::Config(format!(
-                "task {} violates {} in {POLICY_FILE}. Run `sotto task policy` for all violations",
-                first.task, first.rule
-            )));
-        }
+    // This diagnostic can reach MCP clients scoped to a subset of the tasks.
+    if check_if_present(manifest, &root.join(POLICY_FILE))?.is_some_and(|report| !report.passed) {
+        return Err(Error::Config(
+            "task manifest violates project policy. Run `sotto task policy` locally for details"
+                .into(),
+        ));
     }
     Ok(())
 }
