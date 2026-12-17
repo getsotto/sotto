@@ -10,6 +10,7 @@ import {
   me,
   postRotate,
   putGrantDeadline,
+  quotePayerTransfer,
   ServerUnreachableError,
   updateAgentPolicy,
 } from "../api";
@@ -94,6 +95,39 @@ describe("payer transfer listing", () => {
       "/billing/transfers?limit=50&before=transfer%3Anewer",
       expect.objectContaining({ credentials: "include" }),
     );
+  });
+});
+
+describe("payer quote timing", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const input = { beneficiaryId: "member", counterpartyUserId: "admin", destinationKind: "sponsor" as const };
+
+  it.each([0, 500, 12_000])("includes the whole request delay of %i ms in quote expiry", async (delay) => {
+    let now = 100;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => {
+      now += delay;
+      return Response.json({ quote_expires_at_epoch: 1010, server_now_epoch: 1000 });
+    }));
+
+    const quote = await quotePayerTransfer(input);
+    expect(quote).toHaveProperty("quoteExpiresAtMonotonic", 9_100);
+    expect(quote.quoteExpiresAtEpoch).toBe(1010);
+  });
+
+  it("keeps older servers without a timestamp working", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ quote_expires_at_epoch: 1010 })));
+    const quote = await quotePayerTransfer(input);
+    expect(quote).not.toHaveProperty("quoteExpiresAtMonotonic");
+    expect(quote.quoteExpiresAtEpoch).toBe(1010);
+  });
+
+  it.each([null, "invalid"])("does not trust an invalid server timestamp %j", async (serverNow) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+      quote_expires_at_epoch: 1010, server_now_epoch: serverNow,
+    })));
+    expect(await quotePayerTransfer(input)).toHaveProperty("quoteExpiresAtMonotonic", NaN);
   });
 });
 

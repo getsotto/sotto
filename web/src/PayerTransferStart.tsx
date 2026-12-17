@@ -30,9 +30,15 @@ function money(pence: number): string {
   return new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format(pence / 100);
 }
 
+function quoteTimeRemaining(quote: PayerTransferQuote): number {
+  return quote.quoteExpiresAtMonotonic === undefined
+    ? quote.quoteExpiresAtEpoch * 1000 - Date.now()
+    : quote.quoteExpiresAtMonotonic - performance.now();
+}
+
 function quoteHasExpired(quote: PayerTransferQuote): boolean {
-  const expiresAt = quote.quoteExpiresAtEpoch * 1000;
-  return !Number.isFinite(expiresAt) || expiresAt <= Date.now();
+  const remaining = quoteTimeRemaining(quote);
+  return !Number.isFinite(remaining) || remaining <= 0;
 }
 
 function useQuoteExpiry(quote: PayerTransferQuote | null): boolean {
@@ -41,7 +47,7 @@ function useQuoteExpiry(quote: PayerTransferQuote | null): boolean {
     if (quote === null) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const check = () => {
-      const remaining = quote.quoteExpiresAtEpoch * 1000 - Date.now();
+      const remaining = quoteTimeRemaining(quote);
       if (!Number.isFinite(remaining) || remaining <= 0) setExpiredQuote(quote);
       else timer = setTimeout(check, Math.min(remaining, 2_147_483_647));
     };

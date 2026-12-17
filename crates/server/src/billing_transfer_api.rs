@@ -293,6 +293,7 @@ struct TransferQuoteView {
     quote_id: String,
     quote_version: i64,
     quote_expires_at_epoch: i64,
+    server_now_epoch: i64,
     beneficiary_id: String,
     source_kind: String,
     source_organization_id: Option<String>,
@@ -354,7 +355,7 @@ async fn quote_transfer(
     let mut tx = state.pool.begin().await?;
     let request =
         billing_transfers::build_transfer_request(&mut tx, &user.user_id, &draft, now).await?;
-    let view = quote_view(&request);
+    let view = quote_view(&request, now);
     tx.rollback().await?;
     Ok(Json(view))
 }
@@ -563,11 +564,12 @@ fn transfer_draft(
     })
 }
 
-fn quote_view(request: &TransferRequest) -> TransferQuoteView {
+fn quote_view(request: &TransferRequest, now: i64) -> TransferQuoteView {
     TransferQuoteView {
         quote_id: quote_id(request),
         quote_version: request.quote_version,
         quote_expires_at_epoch: request.quote_expires_at_epoch,
+        server_now_epoch: now,
         beneficiary_id: request.beneficiary_id.clone(),
         source_kind: request.source_kind.as_str().into(),
         source_organization_id: request.source_organization_id.clone(),
@@ -731,8 +733,8 @@ fn current_epoch() -> Result<i64> {
 #[cfg(test)]
 mod tests {
     use super::{
-        quote_id, quote_id_from_intent, transfer_quote_fingerprint, transfer_setup_return_urls,
-        validate_idempotency_key, validate_quote_id,
+        quote_id, quote_id_from_intent, quote_view, transfer_quote_fingerprint,
+        transfer_setup_return_urls, validate_idempotency_key, validate_quote_id,
     };
     use crate::billing_catalogue::BillingOffer;
     use crate::billing_transfers::{TransferIntent, TransferPayer, TransferRequest, TransferState};
@@ -754,6 +756,17 @@ mod tests {
             effective_until: None,
             idempotency_key: "request".into(),
         }
+    }
+
+    #[test]
+    fn quote_view_reports_server_time_without_changing_the_quote_terms() {
+        let request = request();
+        let view = serde_json::to_value(quote_view(&request, 1_900)).unwrap();
+        let later_view = serde_json::to_value(quote_view(&request, 1_901)).unwrap();
+        assert_eq!(view["server_now_epoch"], 1_900);
+        assert_eq!(view["quote_expires_at_epoch"], request.quote_expires_at_epoch);
+        assert_eq!(view["quote_id"], later_view["quote_id"]);
+        assert_eq!(view["quote_version"], later_view["quote_version"]);
     }
 
     #[test]

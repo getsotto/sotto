@@ -206,6 +206,8 @@ export interface PayerTransferQuote {
   quoteId: string;
   quoteVersion: number;
   quoteExpiresAtEpoch: number;
+  // Client-only deadline from performance.now(), when the server supplies its time.
+  quoteExpiresAtMonotonic?: number;
   beneficiaryId: string;
   counterpartyUserId: string;
   sourceKind: "personal" | "sponsor";
@@ -311,10 +313,12 @@ export async function quotePayerTransfer(input: {
   destinationKind: "personal" | "sponsor";
   destinationOrganizationId?: string;
 }): Promise<PayerTransferQuote> {
+  const requestStartedAt = performance.now();
   const body = await postJson<{
     quote_id: string;
     quote_version: number;
     quote_expires_at_epoch: number;
+    server_now_epoch?: number;
     beneficiary_id: string;
     source_kind: "personal" | "sponsor";
     source_organization_id: string | null;
@@ -337,6 +341,12 @@ export async function quotePayerTransfer(input: {
     quoteId: body.quote_id,
     quoteVersion: body.quote_version,
     quoteExpiresAtEpoch: body.quote_expires_at_epoch,
+    ...(body.server_now_epoch === undefined ? {} : {
+      // Include the request delay and the server timestamp's one-second rounding allowance.
+      quoteExpiresAtMonotonic: Number.isFinite(body.server_now_epoch)
+        ? requestStartedAt + (body.quote_expires_at_epoch - body.server_now_epoch - 1) * 1000
+        : NaN,
+    }),
     beneficiaryId: body.beneficiary_id,
     counterpartyUserId: input.counterpartyUserId,
     sourceKind: body.source_kind,
