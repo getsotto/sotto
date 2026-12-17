@@ -324,6 +324,11 @@ impl<'a> TuiApp<'a> {
         }
     }
 
+    /// Number of secret rows in the most recently drawn viewport.
+    pub fn secret_list_page_size(&self) -> usize {
+        usize::from(self.secret_list_view.get().area.height).max(1)
+    }
+
     /// Move cursor selection up by a page step.
     pub fn page_up(&mut self, step: usize) {
         if self.selected_filtered_index > 0 {
