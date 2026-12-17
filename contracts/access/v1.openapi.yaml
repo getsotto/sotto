@@ -409,6 +409,44 @@ paths:
         default: { $ref: '#/components/responses/MetadataFailure' }
 
 
+  /orgs/{org_id}/environments/{env_id}/members/{user_id}/grant-inventory-observation:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+      - $ref: '#/components/parameters/Environment'
+      - $ref: '#/components/parameters/User'
+    get:
+      operationId: observeAccessGrantInventory
+      description: >
+        Observe the grant row for one recipient. Requires Cloud pilot admission,
+        the active Access credential for the path organisation and inventory
+        consent for the exact environment and active connection attempt.
+        A missing grant row returns absent, including for a removed member.
+        A remaining grant row returns present regardless of membership.
+      security: [{ accessCredential: [] }]
+      responses:
+        '200':
+          description: The recipient's grant observation.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, grant_generation, grant_revision]
+                oneOf:
+                  - properties:
+                      status: { const: present }
+                      grant_generation: { type: integer, format: int64 }
+                      grant_revision: { type: integer, format: int64 }
+                  - properties:
+                      status: { const: absent }
+                      grant_generation: { type: 'null' }
+                      grant_revision: { type: 'null' }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        '403': { description: Cloud admission or environment inventory consent is required. }
+        '404': { $ref: '#/components/responses/MetadataOutOfScope' }
+        default: { $ref: '#/components/responses/MetadataFailure' }
   /orgs/{org_id}/environments/{env_id}/grant-inventory:
     parameters:
       - $ref: '#/components/parameters/Organisation'
@@ -436,7 +474,7 @@ paths:
       description: >
         An eligible owner authorises inventory for this opted-in environment and campaign.
         Browser requests must originate from Sotto. The opaque token expires after ten minutes
-        and can be used only with the active Access credential on this inventory route.
+        and can be used only with the active Access credential to read inventory pages.
       security: [{ sottoSession: [] }, { sessionCookie: [] }]
       requestBody:
         required: true

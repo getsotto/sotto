@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::access_connections::{active_credential, require_same_origin, Issuer};
 use crate::access_issuer::AccessIssuer;
+use crate::access_metadata::authorised_snapshot;
 use crate::auth::AuthUser;
 use crate::cloud_action_policy::{decide, ActionClass, ShadowDecision};
 use crate::error::{Error, Result};
@@ -26,12 +27,68 @@ pub(crate) fn routes() -> Router<AppState> {
             "/orgs/{org_id}/environments/{env_id}/grant-inventory",
             get(page).post(authorise).put(enable).delete(revoke),
         )
+        .route(
+            "/orgs/{org_id}/environments/{env_id}/members/{user_id}/grant-inventory-observation",
+            get(observe).layer(middleware::map_response(async |mut response: Response| {
+                if response.status() == StatusCode::UNAUTHORIZED {
+                    response
+                        .headers_mut()
+                        .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+                }
+                response
+            })),
+        )
         .layer(middleware::map_response(async |mut response: Response| {
             response
                 .headers_mut()
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             response
         }))
+}
+
+#[derive(Serialize)]
+struct Observation {
+    status: &'static str,
+    grant_generation: Option<i64>,
+    grant_revision: Option<i64>,
+}
+
+async fn observe(
+    State(app): State<AppState>,
+    Extension(issuer): Issuer,
+    Path((org_id, env_id, user_id)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<Observation>> {
+    let mut tx = authorised_snapshot(&app.pool, &issuer, &org_id, &headers).await?;
+    let attempt = active_attempt(&mut tx, &issuer, &org_id)
+        .await?
+        .ok_or(Error::Unauthorized)?;
+    require_environment(&mut tx, &org_id, &env_id).await?;
+
+    let (grant_generation, grant_revision): (Option<i64>, Option<i64>) = sqlx::query_as(
+        "SELECT g.grant_generation, g.inventory_revision
+         FROM access_grant_inventory_consents i
+         LEFT JOIN environment_grants g ON g.env_id = i.environment_id AND g.user_id = $4
+         WHERE i.org_id = $1 AND i.environment_id = $2 AND i.active_attempt_id = $3",
+    )
+    .bind(&org_id)
+    .bind(&env_id)
+    .bind(&attempt)
+    .bind(&user_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| Error::Forbidden("grant inventory consent required".into()))?;
+
+    tx.commit().await?;
+    Ok(Json(Observation {
+        status: if grant_generation.is_some() {
+            "present"
+        } else {
+            "absent"
+        },
+        grant_generation,
+        grant_revision,
+    }))
 }
 
 async fn require_environment(db: &mut PgConnection, org_id: &str, env_id: &str) -> Result<()> {
