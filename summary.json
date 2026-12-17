@@ -1,7 +1,7 @@
 {
   "components": [
     {
-      "checked_at": "2026-12-17T15:26:53Z",
+      "checked_at": "2026-12-17T19:54:39Z",
       "days": [
         {
           "date": "2026-09-19",
@@ -450,8 +450,8 @@
         },
         {
           "date": "2026-12-17",
-          "ok": 3,
-          "total": 3
+          "ok": 4,
+          "total": 4
         }
       ],
       "description": "Serving requests and reaching its database",
@@ -461,7 +461,7 @@
       "state": "ok"
     },
     {
-      "checked_at": "2026-12-17T15:26:53Z",
+      "checked_at": "2026-12-17T19:54:39Z",
       "days": [
         {
           "date": "2026-09-19",
@@ -910,8 +910,8 @@
         },
         {
           "date": "2026-12-17",
-          "ok": 3,
-          "total": 3
+          "ok": 4,
+          "total": 4
         }
       ],
       "description": "The application shell loads",
@@ -921,7 +921,7 @@
       "state": "ok"
     },
     {
-      "checked_at": "2026-12-17T15:26:53Z",
+      "checked_at": "2026-12-17T19:54:39Z",
       "days": [
         {
           "date": "2026-09-19",
@@ -1370,8 +1370,8 @@
         },
         {
           "date": "2026-12-17",
-          "ok": 3,
-          "total": 3
+          "ok": 4,
+          "total": 4
         }
       ],
       "description": "The GitHub sign-in flow starts",
@@ -1381,7 +1381,7 @@
       "state": "ok"
     },
     {
-      "checked_at": "2026-12-17T15:26:53Z",
+      "checked_at": "2026-12-17T19:54:39Z",
       "days": [
         {
           "date": "2026-09-19",
@@ -1830,8 +1830,8 @@
         },
         {
           "date": "2026-12-17",
-          "ok": 3,
-          "total": 3
+          "ok": 4,
+          "total": 4
         }
       ],
       "description": "Subscription webhooks are accepted and authenticated",
@@ -1841,7 +1841,7 @@
       "state": "ok"
     },
     {
-      "checked_at": "2026-12-17T15:26:53Z",
+      "checked_at": "2026-12-17T19:54:39Z",
       "days": [
         {
           "date": "2026-09-19",
@@ -2290,8 +2290,8 @@
         },
         {
           "date": "2026-12-17",
-          "ok": 3,
-          "total": 3
+          "ok": 4,
+          "total": 4
         }
       ],
       "description": "A canary machine token can retrieve its grant and its secrets",
@@ -2301,7 +2301,7 @@
       "state": "ok"
     },
     {
-      "checked_at": "2026-12-17T15:26:53Z",
+      "checked_at": "2026-12-17T19:54:39Z",
       "days": [],
       "description": "An ordinary signed-in user can retrieve synthetic encrypted secrets",
       "detail": "SOTTO_HUMAN_CANARY_ENVIRONMENT_ID is not set",
@@ -2310,6 +2310,6 @@
       "state": "unconfigured"
     }
   ],
-  "generated_at": "2026-12-17T15:26:53Z",
+  "generated_at": "2026-12-17T19:54:39Z",
   "schema": 1
 }
