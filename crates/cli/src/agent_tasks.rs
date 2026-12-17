@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::agent_ephemeral::is_managed_name;
 use crate::config::Config;
 use crate::error::{Error, Result};
 
@@ -86,6 +87,8 @@ struct TaskPermissions {
     secrets: Vec<String>,
     #[serde(default)]
     inherit_environment: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    ephemeral_home: bool,
     // Omit the default to preserve fingerprints for existing v2 declarations.
     #[serde(default, skip_serializing_if = "ApprovalMode::is_persistent")]
     approval: ApprovalMode,
@@ -295,6 +298,13 @@ impl TaskDeclaration {
         self.permissions
             .as_ref()
             .is_none_or(|permissions| permissions.inherit_environment)
+    }
+
+    /// Whether each invocation uses a temporary home and private environment directories.
+    pub fn ephemeral_home(&self) -> bool {
+        self.permissions
+            .as_ref()
+            .is_some_and(|permissions| permissions.ephemeral_home)
     }
 
     /// The declared approval policy, which defaults to persistent.
@@ -570,6 +580,13 @@ fn validate_task(task: &TaskDeclaration, index: usize) -> Result<()> {
 }
 
 fn validate_permissions(permissions: &TaskPermissions, index: usize) -> Result<()> {
+    if permissions.ephemeral_home && permissions.inherit_environment {
+        return Err(task_error(
+            index,
+            "permissions.ephemeral_home",
+            "requires inherit_environment = false",
+        ));
+    }
     let field = "permissions.secrets";
     if permissions.secrets.len() > MAX_SECRETS_PER_TASK {
         return Err(task_error(
@@ -597,6 +614,13 @@ fn validate_permissions(permissions: &TaskPermissions, index: usize) -> Result<(
                 index,
                 field,
                 "each secret name must match [A-Za-z_][A-Za-z0-9_]*",
+            ));
+        }
+        if permissions.ephemeral_home && is_managed_name(name) {
+            return Err(task_error(
+                index,
+                field,
+                "contains an environment name managed by ephemeral_home",
             ));
         }
         if CREDENTIAL_ENVIRONMENT
@@ -673,6 +697,7 @@ environments = ["dev"]
         assert_eq!(manifest.tasks[0].environments, ["dev"]);
         assert_eq!(manifest.tasks[0].secret_names(), None);
         assert!(manifest.tasks[0].inherit_environment());
+        assert!(!manifest.tasks[0].ephemeral_home());
         assert_eq!(manifest.tasks[0].approval_mode(), ApprovalMode::Persistent);
         assert_eq!(
             manifest.fingerprint_for("test").unwrap(),
@@ -817,6 +842,7 @@ inherit_environment = true"#,
         for permissions in [
             r#"secrets = ["API_KEY"]"#,
             "secrets = [\"API_KEY\"]\napproval = \"persistent\"",
+            "secrets = [\"API_KEY\"]\nephemeral_home = false",
         ] {
             let manifest = TaskManifest::parse(path, &v2_manifest(permissions)).unwrap();
             assert_eq!(
@@ -826,6 +852,65 @@ inherit_environment = true"#,
             assert_eq!(
                 manifest.fingerprint_for("test").unwrap(),
                 PHASE_3_FINGERPRINT
+            );
+        }
+    }
+
+    #[test]
+    fn ephemeral_home_changes_the_approval_fingerprint_only_when_enabled() {
+        let path = Path::new("tasks.toml");
+        let parse = |permissions| TaskManifest::parse(path, &v2_manifest(permissions)).unwrap();
+        let default = parse("secrets = []");
+        let disabled = parse("secrets = []\nephemeral_home = false");
+        let enabled = parse("secrets = []\nephemeral_home = true");
+
+        assert!(!default.tasks()[0].ephemeral_home());
+        assert!(!disabled.tasks()[0].ephemeral_home());
+        assert!(enabled.tasks()[0].ephemeral_home());
+        assert_eq!(
+            default.fingerprint_for("test").unwrap(),
+            disabled.fingerprint_for("test").unwrap()
+        );
+        assert_ne!(
+            default.fingerprint_for("test").unwrap(),
+            enabled.fingerprint_for("test").unwrap()
+        );
+    }
+
+    #[test]
+    fn ephemeral_home_rejects_environment_inheritance() {
+        let manifest =
+            v2_manifest("secrets = []\nephemeral_home = true\ninherit_environment = true");
+        let error = TaskManifest::parse(Path::new("tasks.toml"), &manifest).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("requires inherit_environment = false"));
+    }
+
+    #[test]
+    fn ephemeral_home_reserves_managed_secret_names_case_insensitively() {
+        let path = Path::new("tasks.toml");
+        for name in [
+            "hOmE",
+            "userprofile",
+            "tmpdir",
+            "temp",
+            "tmp",
+            "appdata",
+            "localappdata",
+            "xdg_cache_home",
+            "xdg_config_home",
+            "xdg_data_home",
+            "xdg_state_home",
+            "xdg_runtime_dir",
+        ] {
+            let permissions = format!("secrets = [{name:?}]");
+            assert!(TaskManifest::parse(path, &v2_manifest(&permissions)).is_ok());
+            let enabled = format!("{permissions}\nephemeral_home = true");
+            let error = TaskManifest::parse(path, &v2_manifest(&enabled)).unwrap_err();
+            assert!(
+                error.to_string().contains("managed by ephemeral_home"),
+                "{name}"
             );
         }
     }

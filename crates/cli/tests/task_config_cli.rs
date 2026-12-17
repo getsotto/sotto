@@ -1008,6 +1008,13 @@ mod interactive_approval_tests {
         let data = temp.path().join("sotto-data");
         write_v2_approval_task(&project, "always-ask");
 
+        let path = project.join("sotto.tasks.toml");
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(path, format!("{text}\nephemeral_home = true\n")).unwrap();
+        let shown = task_cli(&project, &data, &["show", "test"]);
+        assert!(shown.status.success(), "{shown:?}");
+        assert!(String::from_utf8_lossy(&shown.stdout).contains("Ephemeral home: fresh"));
+
         let declined = task_on_pty(&project, &data, "run", b"n\n");
         let stderr = String::from_utf8_lossy(&declined.stderr);
         assert_eq!(declined.status.code(), Some(1), "{stderr}");
@@ -1017,6 +1024,7 @@ mod interactive_approval_tests {
         for expected in [
             "Review this task",
             "Approval mode: always-ask",
+            "Ephemeral home: fresh",
             "Selected secret names: []",
         ] {
             assert!(stdout.contains(expected), "{stdout}");
@@ -1247,6 +1255,22 @@ fn task_history_filters_before_limiting_without_opening_the_vault() {
     assert_eq!(rows[0]["task_name"], "test");
     assert_eq!(rows[0]["environment"], "dev");
     assert_eq!(rows[0]["duration_ms"], 23);
+    assert_eq!(rows[0].get("source"), Some(&Value::Null));
+    assert_eq!(rows[0].get("session_id"), Some(&Value::Null));
+    for (flag, valid, invalid) in [
+        ("--source", "mcp", "unknown"),
+        ("--session", PROJECT_ID, "not-a-session"),
+    ] {
+        let filtered = task_cli(&project, &data, &["history", flag, valid, "--json"]);
+        assert!(filtered.status.success(), "{filtered:?}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&filtered.stdout).unwrap(),
+            json!([])
+        );
+        assert!(!task_cli(&project, &data, &["history", flag, invalid])
+            .status
+            .success());
+    }
     assert!(!data.join("store.db").exists());
     for limit in ["0", "1001"] {
         assert!(!task_cli(&project, &data, &["history", "--limit", limit])
@@ -1312,7 +1336,9 @@ fn task_history_formats_utc_timestamp_without_changing_json_or_order() {
     let lines: Vec<_> = plain.lines().collect();
     assert_eq!(lines.len(), 2);
     assert!(lines[0].starts_with(r#"2024-01-01T00:00:00.123Z  "test""#));
-    assert!(lines[0].ends_with(r#""completed"  23 ms  exit 0"#));
+    assert!(
+        lines[0].ends_with(r#""completed"  23 ms  exit 0  source "unknown"  session "unknown""#)
+    );
     assert!(lines[1].starts_with(r#"2023-12-31T23:59:59.000Z  "older""#));
 
     let output = task_cli(&project, &data, &["history", "--json"]);

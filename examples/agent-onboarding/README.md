@@ -133,6 +133,38 @@ when you no longer need it. Deleting the temporary files leaves OS credentials b
 
 See [Check task policy in CI](POLICY.md) for a versioned policy and JSON reports.
 
+## Inspect the local session audit trail
+
+Run these commands from the same checkout and data directory as the launcher.
+Replace the example ID with the worker's own session ID.
+
+```sh
+sotto session audit
+sotto session audit --session aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa --limit 50 --json
+```
+
+Events appear newest first by insertion ID. Each includes a Unix timestamp
+in milliseconds, a session ID and, for workers, their parent ID. An exact
+parent filter excludes child events. The default limit is 20.
+
+| Event | Meaning |
+| --- | --- |
+| `created` | A parent session was created. |
+| `delegated` | A worker received part of its parent's scope. |
+| `claimed` | A launch attempt consumed budget for the named task. The program may still fail to start. |
+| `revoked` | The session was directly revoked. Revoking a parent also blocks its workers without separate events. |
+
+A worker claim appears once even though it charges both budgets. Use
+`sotto task history` for completed outcomes. Denied requests and rolled-back
+claims leave no charge. The rehearsal checks that its unapproved requests
+produce no claims.
+
+The local approvals database keeps the latest 1,000 events across projects.
+It contains plaintext metadata and can be changed by the local user. Older
+clients do not write events. A missing event cannot prove that a task never
+ran. If recording fails, creation, delegation and claims roll back. Revocation
+takes priority and can succeed with a warning if the event cannot be saved.
+
 ## Automated rehearsal without a vault
 
 From the repository root, build the CLI and run the rehearsal with Python 3.11 or

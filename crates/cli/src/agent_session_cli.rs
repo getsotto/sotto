@@ -8,6 +8,7 @@ use sotto_cli::agent_sessions::{AgentSession, NewSession};
 use sotto_cli::agent_tasks::TaskManifest;
 use sotto_cli::config::Config;
 use sotto_cli::error::{Error, Result};
+use uuid::Uuid;
 
 mod plan;
 
@@ -62,8 +63,27 @@ pub enum SessionCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Show recent session events for this checkout, newest first.
+    Audit {
+        /// Include only events for this exact session UUID.
+        #[arg(long, value_parser = canonical_session_id)]
+        session: Option<String>,
+        /// Number of events to show (1 to 1000).
+        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=1000))]
+        limit: u32,
+        #[arg(long)]
+        json: bool,
+    },
     /// Prevent new launches without interrupting running tasks.
     Revoke { id: String },
+}
+
+fn canonical_session_id(value: &str) -> std::result::Result<String, String> {
+    if Uuid::parse_str(value).is_ok_and(|id| id.to_string() == value) {
+        Ok(value.to_owned())
+    } else {
+        Err("expected a canonical lowercase session UUID".into())
+    }
 }
 
 pub(crate) fn lifetime(value: &str) -> std::result::Result<u64, String> {
@@ -228,6 +248,31 @@ pub fn run(command: &SessionCommand, env: Option<&str>) -> Result<()> {
                 println!("{}", super::to_json(&session)?);
             } else {
                 show(&session);
+            }
+        }
+        SessionCommand::Audit {
+            session,
+            limit,
+            json,
+        } => {
+            let entries =
+                store.session_audit(project, &key, session.as_deref(), *limit as usize)?;
+            if *json {
+                println!("{}", super::to_json(&entries)?);
+            } else {
+                for entry in entries {
+                    print!(
+                        "{}  {} ms since Unix epoch  {:?}  session {:?}",
+                        entry.id, entry.at_ms, entry.kind, entry.session_id
+                    );
+                    if let Some(parent) = entry.parent_id {
+                        print!("  parent {parent:?}");
+                    }
+                    if let Some(task) = entry.task {
+                        print!("  task {task:?} (launch budget charged)");
+                    }
+                    println!();
+                }
             }
         }
         SessionCommand::Revoke { id } => {

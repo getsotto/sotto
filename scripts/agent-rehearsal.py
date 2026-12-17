@@ -180,7 +180,7 @@ def check_mcp(config, project, env):
 
 def check_scoped_setups(cli, project, env, manifest, assignment):
     # Give the parent two tasks and the worker only one, so unscoped discovery fails.
-    task = manifest.split("\n", 1)[1] + "\n[task.permissions]\nsecrets = []\n"
+    task = manifest.split("\n", 1)[1] + "\n[task.permissions]\nsecrets = []\nephemeral_home = true\n"
     other_task = "other-fixture"
     (project / "sotto.tasks.toml").write_text(
         "version = 2\n" + task + task.replace(f'name = "{TASK}"', f'name = "{other_task}"'),
@@ -215,6 +215,16 @@ def check_scoped_setups(cli, project, env, manifest, assignment):
             result.returncode > 0 and not result.stdout,
             f"Revoked worker MCP startup was not refused: {result}",
         )
+    return parent, worker
+
+
+def check_session_audit(cli, project, env, parent, worker):
+    events = json.loads(run_cli(cli, project, env, "session", "audit", "--json"))
+    require(
+        [(event["kind"], event["session_id"], event["parent_id"]) for event in events]
+        == [("revoked", parent, None), ("delegated", worker, parent), ("created", parent, None)],
+        "Expected creation, delegation and revocation without any charge for denied requests",
+    )
 
 
 def rehearse(cli):
@@ -254,17 +264,20 @@ def rehearse(cli):
             "version": 1, "passed": False,
             "violations": [
                 {"task": TASK, "rule": rule}
-                for rule in ("allowed_secrets", "allow_inherit_environment")
+                for rule in ("allowed_secrets", "allow_inherit_environment", "require_ephemeral_home")
             ],
         }, f"Unexpected legacy policy result: {report}")
         blocked = run_cli(cli, nested, env, "task", "validate", status=1)
         require(not blocked, "Policy rejection must not report a valid manifest")
         run_cli(cli, project, env, "mcp", status=1)
-        check_scoped_setups(cli, project, env, manifest, root / "worker assignment")
+        parent, worker = check_scoped_setups(cli, project, env, manifest, root / "worker assignment")
         require(not marker.exists(), "The unapproved task executed")
+        # A missing best-effort event must not skip the enforcement checks above.
+        print("Passed revoked worker startup refusal and non-execution checks", flush=True)
+        check_session_audit(cli, project, env, parent, worker)
     print(
         "Passed doctor, policy checks, unscoped setup and preflight, unapproved execution denial, "
-        "and six-target scoped MCP discovery and refusal after revocation"
+        "six-target scoped MCP discovery and session audit"
     )
 
 

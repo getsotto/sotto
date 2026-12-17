@@ -116,6 +116,12 @@ in milliseconds, duration, task, environment, status and exit code. The local da
 directory retains up to 1,000 outcomes across projects. Both CLI and MCP runs
 contribute. History excludes child output, arguments and secret values.
 
+Use `--source cli` or `--source mcp` to narrow results by caller. Add
+`--session <id>` to match one exact execution session, including a delegated
+worker's own ID. Filters apply before the limit. The JSON fields `source`
+and `session_id` are null for older records. New unpinned runs have a source
+and a null session ID. Keep this local metadata private.
+
 On Windows, history uses the local user profile under `LOCALAPPDATA`, partitioned
 by the canonical store path. It relies on the profile’s access controls. Removing
 a custom store does not remove its profile history.
@@ -238,3 +244,32 @@ The CLI and all servers using that ID share its launch budget. If the ID is
 expired, revoked, exhausted or belongs to a different checkout, stop and ask
 the developer to inspect it. Restart the server with an authorised replacement
 ID when needed. Never silently switch to an unrestricted server.
+
+## Use a disposable task home
+
+For tools that write settings or caches, a developer can add the following
+permissions to a version 2 task in `sotto.tasks.toml`.
+
+```toml
+[task.permissions]
+secrets = []
+inherit_environment = false
+ephemeral_home = true
+```
+
+Check the declaration with `sotto task show <task>` and review it before
+approving again. Changing this setting invalidates the previous approval.
+The default is off. Each CLI or MCP launch gets fresh directories for
+`HOME`, `USERPROFILE`, `TMPDIR`, `TMP`, `TEMP`, `APPDATA`, `LOCALAPPDATA`
+and the XDG configuration, cache, data, state and runtime paths. Do not select
+these names as secrets. The task must run with a cleared parent environment.
+
+Sotto attempts to remove the directories when the child exits, times out
+or is cancelled. Abrupt termination, open files or detached processes can
+leave data under `task-homes` in the Sotto data directory (on Windows,
+`%LOCALAPPDATA%\sotto\task-homes`). Check for active tasks before manually
+removing leftovers. Cleanup does not securely erase files.
+
+The declared working directory stays in place. Writes to the checkout persist.
+Tools can ignore these variables and access other files, network services or
+OS credentials available to the user. Run only trusted tasks.

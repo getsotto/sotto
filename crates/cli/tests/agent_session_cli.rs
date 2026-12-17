@@ -364,3 +364,135 @@ fn delegation_requires_explicit_scope_and_budget() {
     let child = json_output(cli(&project, &data, &args));
     assert_eq!(child["expires_at_ms"], parent["expires_at_ms"]);
 }
+
+#[test]
+fn session_audit_reports_only_scoped_event_metadata() {
+    let (temp, project, data) = project_fixture();
+    write_task_manifest(&project, "test", "--fixture-secret-argument");
+    let parent = create_session(&project, &data);
+    let parent_id = parent["id"].as_str().unwrap();
+    let worker = json_output(cli(
+        &project,
+        &data,
+        &[
+            "session",
+            "delegate",
+            parent_id,
+            "--name",
+            "fixture-secret-label",
+            "--max-runs",
+            "1",
+            "--tasks",
+            "test",
+            "--env",
+            "dev",
+            "--json",
+        ],
+    ));
+    let worker_id = worker["id"].as_str().unwrap();
+    assert!(cli(&project, &data, &["session", "revoke", parent_id])
+        .status
+        .success());
+    assert!(cli(&project, &data, &["session", "revoke", parent_id])
+        .status
+        .success());
+
+    let audit = json_output(cli(&project, &data, &["session", "audit", "--json"]));
+    let entries = audit.as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    for (entry, (kind, session, parent)) in entries.iter().zip([
+        ("revoked", parent_id, None),
+        ("delegated", worker_id, Some(parent_id)),
+        ("created", parent_id, None),
+    ]) {
+        assert_eq!(
+            *entry,
+            json!({
+                "id": entry["id"].as_i64().unwrap(),
+                "at_ms": entry["at_ms"].as_i64().unwrap(),
+                "kind": kind,
+                "session_id": session,
+                "parent_id": parent,
+                "task": null,
+            })
+        );
+    }
+    assert!(entries
+        .windows(2)
+        .all(|pair| pair[0]["id"].as_i64().unwrap() > pair[1]["id"].as_i64().unwrap()));
+
+    for (session, index) in [(parent_id, 0), (worker_id, 1)] {
+        assert_eq!(
+            json_output(cli(
+                &project,
+                &data,
+                &[
+                    "session",
+                    "audit",
+                    "--session",
+                    session,
+                    "--limit",
+                    "1",
+                    "--json"
+                ],
+            )),
+            json!([entries[index]])
+        );
+    }
+    assert_eq!(
+        json_output(cli(
+            &project,
+            &data,
+            &[
+                "session",
+                "audit",
+                "--session",
+                parent_id,
+                "--limit",
+                "1000",
+                "--json"
+            ],
+        )),
+        json!([entries[0], entries[2]])
+    );
+
+    let other_checkout = temp.path().join("other");
+    fs::create_dir(&other_checkout).unwrap();
+    write_project_config(&other_checkout);
+    assert_eq!(
+        json_output(cli(&other_checkout, &data, &["session", "audit", "--json"])),
+        json!([])
+    );
+
+    let human = cli(&project, &data, &["session", "audit"]);
+    assert!(human.status.success(), "{human:?}");
+    assert!(!String::from_utf8(human.stdout)
+        .unwrap()
+        .contains("fixture-secret"));
+}
+
+#[test]
+fn session_audit_defaults_to_twenty_and_validates_options() {
+    let (_temp, project, data) = project_fixture();
+    for _ in 0..21 {
+        create_session(&project, &data);
+    }
+    let audit = json_output(cli(&project, &data, &["session", "audit", "--json"]));
+    let all = json_output(cli(
+        &project,
+        &data,
+        &["session", "audit", "--limit", "21", "--json"],
+    ));
+    assert_eq!(all.as_array().unwrap().len(), 21);
+    assert_eq!(audit.as_array().unwrap(), &all.as_array().unwrap()[..20]);
+
+    for (option, value) in [
+        ("--limit", "0"),
+        ("--limit", "1001"),
+        ("--session", "invalid"),
+        ("--session", "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA"),
+    ] {
+        let output = cli(&project, &data, &["session", "audit", option, value]);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+    }
+}
