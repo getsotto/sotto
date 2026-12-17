@@ -134,7 +134,9 @@ JOURNAL="$(mktemp /tmp/sotto-retention-journal.XXXXXX)"
 # Custom-format dump (compressed, pg_restore-able) taken inside the postgres container, so no
 # Postgres client tools are needed on the host.
 STEP="dumping the database"
-docker compose -f docker-compose.prod.yml exec -T postgres pg_dump -U sotto -Fc sotto > "$DUMP"
+# Delegations are ephemeral. Restoring their rows could revive a revoked CLI credential.
+docker compose -f docker-compose.prod.yml exec -T postgres pg_dump -U sotto -Fc \
+    --exclude-table-data=public.access_workflow_delegations sotto > "$DUMP"
 
 # A valid archive can list its contents; an empty or truncated file cannot.
 STEP="verifying the dump"

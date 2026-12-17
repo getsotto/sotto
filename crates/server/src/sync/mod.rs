@@ -7,6 +7,7 @@
 
 pub(crate) mod access;
 pub mod environments;
+mod grant_deadlines;
 pub mod grants;
 pub mod projects;
 pub mod secrets;
@@ -58,6 +59,7 @@ pub fn router() -> Router<AppState> {
         .merge(environments::router())
         .merge(secrets::router())
         .merge(grants::router())
+        .merge(grant_deadlines::router())
 }
 
 #[cfg(test)]

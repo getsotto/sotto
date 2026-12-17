@@ -4,9 +4,27 @@ Cette page indique la version de la CLI, les versions requises par les intégrat
 
 ## Version de référence de la CLI
 
+Sotto v0.14.0 introduit les sessions de tâches déléguées et `sotto mcp --worker-file`. Mettez à jour tous les hôtes du courtier avant d’utiliser la délégation via Access. Consultez les [instructions de mise à jour](release-notes/0.14.0.md).
+
 Lors de la qualification d’Access, la dernière version publiée de la CLI était la [v0.11.1](https://github.com/getsotto/sotto/releases/tag/v0.11.1), sortie le 25 novembre 2026. Elle inclut les commandes MCP locales introduites dans la [PR nº 624](https://github.com/getsotto/sotto/pull/624).
 
 Le processus de publication produit des paquets pour macOS sur Apple Silicon et Intel, Linux sur x86_64 et ARM64, et Windows sur x86_64. Le [workflow de publication de la CLI](.github/workflows/release.yml) définit la matrice de compilation et de test. La compilation pour une plateforme ne suffit pas à vérifier toutes les interactions avec l’utilisateur ou avec le trousseau de clés du système.
+
+## API HTTP de Sotto
+
+La CLI et l’application web demandent la version majeure 1 au moyen de l’en-tête `Sotto-API-Version: 1`. Les versions de l’API sont indépendantes des numéros de version de Sotto. Les requêtes sans cet en-tête utilisent par défaut la version 1 afin que les clients existants puissent conserver les mêmes URL.
+
+Pour vérifier un déploiement, consultez les en-têtes de la réponse à `GET /server/info`.
+
+```sh
+curl -i -H 'Sotto-API-Version: 1' "$SOTTO_SERVER/server/info"
+```
+
+Les serveurs qui gèrent les versions renvoient `Sotto-API-Version: 1` et incluent `Sotto-API-Version` dans `Vary`. Les serveurs plus anciens peuvent ignorer l’en-tête de la requête et omettre celui de la réponse. Configurez les proxys inverses pour transmettre les deux en-têtes et les caches partagés pour respecter `Vary`.
+
+Seule la valeur `1` est acceptée, une seule fois. Si la valeur est vide, répétée, fournie sous forme de liste séparée par des virgules ou non prise en charge, le serveur répond avec le code HTTP 400 et `X-Sotto-Error-Code: bad_request` avant d’exécuter l’opération. Les clients doivent ignorer les champs inconnus de la réponse. Toute rupture de compatibilité exige une nouvelle version majeure et doit conserver la version 1 par défaut pour les requêtes sans version explicite.
+
+Les contrôles de disponibilité, les routes d’administration, les redirections de connexion et de retour de GitHub, les webhooks des fournisseurs, la télémétrie et Sotto Access ont leurs propres contrats.
 
 ## Sotto Access
 

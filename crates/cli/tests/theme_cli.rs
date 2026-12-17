@@ -325,6 +325,69 @@ fn read_only_theme_commands_ignore_malformed_global_config() {
     }
 }
 
+fn palette_with_accent(accent: &str) -> String {
+    format!(
+        "bg = \"#120024\"\n\
+         fg = \"#ffffff\"\n\
+         accent = \"{accent}\"\n\
+         success = \"#00ff66\"\n\
+         warning = \"#ffaa00\"\n\
+         error = \"#ff0033\"\n\
+         muted = \"#775588\"\n\
+         border = \"#331144\"\n"
+    )
+}
+
+#[test]
+fn validate_accepts_a_theme_file_outside_the_themes_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dusk.toml");
+    std::fs::write(&path, palette_with_accent("#ff007f")).unwrap();
+    let path_arg = path.to_str().unwrap();
+
+    let out = run(dir.path(), &["theme", "validate", path_arg], &[]);
+    assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr(&out));
+    assert!(
+        stdout(&out).contains("dusk.toml is a valid theme (name: dusk)"),
+        "stdout: {}",
+        stdout(&out)
+    );
+
+    // Validation installs nothing: the active theme and the data dir are untouched.
+    assert!(!dir.path().join("themes").exists(), "themes dir created");
+    assert!(!dir.path().join("store.db").exists(), "store.db created");
+    let current = run(dir.path(), &["theme", "current"], &[]);
+    assert_eq!(stdout(&current), "nord\n");
+}
+
+#[test]
+fn validate_names_the_path_and_the_mistyped_colour() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dusk.toml");
+    std::fs::write(&path, palette_with_accent("lavendar")).unwrap();
+    let path_arg = path.to_str().unwrap();
+
+    let out = run(dir.path(), &["theme", "validate", path_arg], &[]);
+    assert_eq!(out.status.code(), Some(1), "stderr: {}", stderr(&out));
+    let err = stderr(&out);
+    assert!(err.contains("dusk.toml"), "stderr: {err}");
+    assert!(err.contains("accent"), "stderr: {err}");
+    assert!(err.contains("lavendar"), "stderr: {err}");
+}
+
+#[test]
+fn validate_reports_a_file_it_cannot_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("missing.toml");
+    let path_arg = path.to_str().unwrap();
+
+    let out = run(dir.path(), &["theme", "validate", path_arg], &[]);
+    assert_eq!(out.status.code(), Some(1), "stderr: {}", stderr(&out));
+    let err = stderr(&out);
+    assert!(err.contains("missing.toml"), "stderr: {err}");
+    assert!(err.contains("cannot read the file"), "stderr: {err}");
+}
+
 #[test]
 fn theme_set_rejects_malformed_global_config_without_overwriting_it() {
     for (label, bytes, expected_exit) in [

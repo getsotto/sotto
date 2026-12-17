@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Validate a release tag against the workspace version and require its notes file.
+# Usage: RELEASE_TAG=vX.Y.Z scripts/check-release [--root PATH]
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ "${1:-}" == "--root" ]]; then
+  root="${2:?--root needs a path}"
+  shift 2
+fi
+if [[ $# -ne 0 ]]; then
+  echo "usage: RELEASE_TAG=vX.Y.Z scripts/check-release [--root PATH]" >&2
+  exit 2
+fi
+
+tag="${RELEASE_TAG:-}"
+if [[ -z "$tag" ]]; then
+  echo "RELEASE_TAG is not set" >&2
+  exit 1
+fi
+
+version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\([^"]*\)"$/\1/p' "$root/Cargo.toml")"
+if [[ "$tag" != "v$version" ]]; then
+  echo "release tag $tag does not match workspace version $version" >&2
+  exit 1
+fi
+
+notes_file="release-notes/${version}.md"
+if [[ ! -f "$root/$notes_file" ]]; then
+  echo "release notes file is missing: $notes_file" >&2
+  exit 1
+fi
+
+echo "release notes file found: $notes_file"
