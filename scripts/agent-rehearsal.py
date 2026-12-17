@@ -201,6 +201,12 @@ def check_scoped_setups(cli, project, env, manifest, assignment):
         status["parent_id"] == parent and status["state"] == "active" and status["remaining_runs"] == 1,
         f"Unexpected worker budget: {status}",
     )
+    fleet = json.loads(run_cli(cli, project, env, "session", "fleet", "--env", "dev", "--json"))
+    require(
+        fleet["version"] == 1 and fleet["counts"]["active"] == 2
+        and {row["session_id"]: row["parent_id"] for row in fleet["sessions"]} == {parent: None, worker: parent},
+        f"Unexpected fleet snapshot: {fleet}",
+    )
     assignment.write_text(f"{worker}\n", encoding="utf-8")
 
     launches = []
