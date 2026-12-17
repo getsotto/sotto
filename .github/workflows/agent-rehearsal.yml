@@ -32,6 +32,8 @@ jobs:
           python-version: '3.12'
       - run: cargo build --locked -p sotto-cli --bin sotto
       - run: python scripts/agent-rehearsal.py target/debug/sotto${{ runner.os == 'Windows' && '.exe' || '' }}
+      - name: Check disposable task directories with a real child process
+        run: cargo test --locked -p sotto-cli --test ephemeral_home_cli
       - name: Check worker assignments and revocation
         run: cargo test --locked -p sotto-cli --test agent_mcp_cli worker_file
       - name: Rehearse delegated MCP over loopback SSH
