@@ -55,6 +55,23 @@ each invocation. The working directory stays in place. Project files and
 services remain accessible to trusted tasks. See the [cleanup and approval
 guidance](../../skills/sotto-agent-tasks/SKILL.md#use-a-disposable-task-home).
 
+## Roll out disposable homes
+
+Upgrade the CLI on developer machines, CI runners and workers and restart
+long-running MCP servers before committing either new key. Check that
+`sotto task validate` and `sotto task policy` pass in a disposable checkout
+using the proposed files. Review changed tasks before granting fresh approvals.
+
+Older readers that reject unknown fields can refuse the entire task manifest
+when just one task declares `ephemeral_home`, even if it is `false`. This
+also affects discovery and launches of unchanged tasks. Older policy readers
+likewise reject `require_ephemeral_home`. Omit unused keys in mixed fleets.
+
+To roll back, pause launches, restore the previous manifest and policy
+together, then downgrade the binaries and restart the servers. Check the
+protected CI baseline too. Removing these settings loses the disposable
+home guarantee. Leave affected tasks disabled if that guarantee is required.
+
 ## Read the result
 
 A passing check exits zero. A violation exits non-zero and lists each task
