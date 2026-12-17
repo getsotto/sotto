@@ -131,6 +131,8 @@ Kit elsewhere, remove that copy too.
 Finish by discarding the disposable VM or OS user and its dedicated credential store
 when you no longer need it. Deleting the temporary files leaves OS credentials behind.
 
+See [Check task policy in CI](POLICY.md) for a versioned policy and JSON reports.
+
 ## Automated rehearsal without a vault
 
 From the repository root, build the CLI and run the rehearsal with Python 3.11 or
