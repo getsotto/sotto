@@ -73,6 +73,11 @@ pub enum SessionCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Show the session inventory for this checkout, optionally filtered by --env.
+    Fleet {
+        #[arg(long)]
+        json: bool,
+    },
     /// Show a local session and its remaining launch budget.
     Inspect {
         id: String,
@@ -279,6 +284,32 @@ pub fn run(command: &SessionCommand, env: Option<&str>) -> Result<()> {
             } else {
                 for session in &sessions {
                     show(session);
+                }
+            }
+        }
+        SessionCommand::Fleet { json } => {
+            let fleet = store.session_fleet(project, &key, env)?;
+            if *json {
+                println!("{}", super::to_json(&fleet)?);
+            } else {
+                let counts = fleet.counts;
+                println!(
+                    "{} active, {} expired, {} exhausted, {} revoked",
+                    counts.active, counts.expired, counts.exhausted, counts.revoked,
+                );
+                for session in fleet.sessions {
+                    let parent = session
+                        .parent_id
+                        .as_deref()
+                        .map_or_else(String::new, |id| format!("  parent {id}"));
+                    println!(
+                        "{:?}  {}  {}  {} attempts left  expires {} ms since Unix epoch{parent}",
+                        session.environment,
+                        session.session_id,
+                        session.state.as_str(),
+                        session.remaining_runs,
+                        session.expires_at_ms,
+                    );
                 }
             }
         }
