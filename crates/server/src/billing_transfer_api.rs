@@ -764,7 +764,10 @@ mod tests {
         let view = serde_json::to_value(quote_view(&request, 1_900)).unwrap();
         let later_view = serde_json::to_value(quote_view(&request, 1_901)).unwrap();
         assert_eq!(view["server_now_epoch"], 1_900);
-        assert_eq!(view["quote_expires_at_epoch"], request.quote_expires_at_epoch);
+        assert_eq!(
+            view["quote_expires_at_epoch"],
+            request.quote_expires_at_epoch
+        );
         assert_eq!(view["quote_id"], later_view["quote_id"]);
         assert_eq!(view["quote_version"], later_view["quote_version"]);
     }
