@@ -22,7 +22,8 @@ task and its policy can loosen the rules in the same change.
 ## Write a policy
 
 The [worker policy](worker.policy.toml) used by the automated rehearsal
-permits short tasks in `dev` with no selected secrets or inherited environment.
+permits short tasks in `dev` with a disposable home, no selected secrets and
+no inherited environment.
 It allows the default persistent approval mode for this synthetic example.
 For a project that requires fresh consent, set `allowed_approvals = ["always-ask"]`.
 
@@ -36,11 +37,23 @@ impose no restriction. Unknown fields fail validation.
 | `allowed_approvals` | The effective mode must be listed. Choices are `persistent`, `once`, `session` and `always-ask`. |
 | `allow_inherit_environment` | Set to `false` to require a cleared parent environment. This is separate from selecting vault secrets. |
 | `max_timeout_seconds` | The task timeout must be at most this many seconds, from 1 to 3600. An omitted task timeout counts as 600 seconds. |
+| `require_ephemeral_home` | Set to `true` to require `ephemeral_home = true` in every task’s permissions. |
 
 Version 1 **task manifests** select all secrets, inherit the parent environment
-and use persistent approval. They fail any `allowed_secrets` rule. The rehearsal
+and use persistent approval. They fail any `allowed_secrets` rule and cannot satisfy `require_ephemeral_home = true`. The rehearsal
 first checks the original version 1 example, then checks a version 2 declaration
-with `[task.permissions]` and `secrets = []`.
+with the following permissions.
+
+```toml
+[task.permissions]
+secrets = []
+ephemeral_home = true
+```
+
+The runner supplies fresh home, cache, configuration and temporary paths for
+each invocation. The working directory stays in place. Project files and
+services remain accessible to trusted tasks. See the [cleanup and approval
+guidance](../../skills/sotto-agent-tasks/SKILL.md#use-a-disposable-task-home).
 
 ## Read the result
 
