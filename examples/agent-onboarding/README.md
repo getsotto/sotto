@@ -111,6 +111,30 @@ sotto unlock
 sotto task run check-fixture --env dev
 ```
 
+To let the CLI manage the execution session, you can replace the last command
+with the following invocation.
+
+```sh
+sotto session run --name rehearsal --tasks check-fixture --env dev --ttl 5m --json
+```
+
+For multiple approved tasks, supply distinct names in order, for example
+`--tasks lint,test`. The CLI checks the whole list before starting, then checks
+each launch again. It creates a fresh session with one attempt per listed task,
+stops on the first failure and revokes the session before reporting the result.
+Earlier tasks may already have changed files. There is no rollback or automatic retry.
+Use this command only for a new workload. Keep an existing worker assignment
+pinned to its original ID.
+
+Check both `status` and `revoked` in the JSON report. If cleanup fails, the
+command exits unsuccessfully with `revoked: false` and keeps the task results.
+Retry revocation using the returned session ID. Repeating the sequence can
+repeat earlier side effects. Use `sotto session status <id> --json` to check
+the session afterwards.
+If the supervisor is killed before cleanup, find the session with
+`sotto session ls` and use `sotto session revoke <id>`. The lifetime limits
+new launches even after a crash. It does not terminate running tasks.
+
 Ask the agent to run the declared `check-fixture` task in `dev` through Sotto. Expect
 a generated success result with exit code zero. The value is absent from the result.
 Revoke the approval while the vault is still unlocked.

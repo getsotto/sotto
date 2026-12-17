@@ -285,6 +285,17 @@ def rehearse(cli):
         # A missing best-effort event must not skip the enforcement checks above.
         print("Passed revoked worker startup refusal and non-execution checks", flush=True)
         check_session_audit(cli, project, env, parent, worker)
+        sequence = json.loads(run_cli(
+            cli, project, env, "session", "run", "--name", "denied", "--tasks", TASK,
+            "--env", "dev", "--json", status=1,
+        ))
+        require(
+            sequence["status"] == "blocked" and sequence["revoked"]
+            and sequence["results"][0]["reason"] == "approval_required",
+            f"Unexpected sequence result: {sequence}",
+        )
+        final = json.loads(run_cli(cli, project, env, "session", "status", sequence["session_id"], "--json"))
+        require(final["state"] == "revoked" and not marker.exists(), "Denied sequence left an active session or ran")
     print(
         "Passed doctor, policy checks, unscoped setup and preflight, unapproved execution denial, "
         "six-target scoped MCP discovery and session audit"
