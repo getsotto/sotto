@@ -145,9 +145,22 @@ fn render(
     if let Some(data) = data {
         server["env"] = json!({ (DATA_DIR_ENV): data });
     }
-    let mut paths = std::iter::once(executable)
+    let paths = std::iter::once(executable)
         .chain(data)
         .chain(args.iter().copied());
+    // Shell quoting protects registration, but the host may still expand stored values.
+    if matches!(host, Host::Claude | Host::ClaudeProject | Host::VsCode)
+        && paths.clone().any(|path| path.contains("${"))
+    {
+        let name = if matches!(host, Host::VsCode) {
+            "VS Code"
+        } else {
+            "Claude Code"
+        };
+        return Err(Error::Input(format!(
+            "{name} may expand variable references in MCP paths"
+        )));
+    }
     let json = match host {
         Host::Codex => {
             server["cwd"] = json!(root);
@@ -169,12 +182,6 @@ fn render(
         }
         Host::ClaudeProject | Host::VsCode => {
             let vscode = matches!(host, Host::VsCode);
-            if paths.any(|path| path.contains("${")) {
-                let name = if vscode { "VS Code" } else { "Claude Code" };
-                return Err(Error::Input(format!(
-                    "{name} may expand variable references in MCP paths"
-                )));
-            }
             server["type"] = json!("stdio");
             if vscode {
                 server["cwd"] = json!("${workspaceFolder}");
@@ -188,16 +195,6 @@ fn render(
             server
         }
         Host::Claude => {
-            // Shell quoting only protects the registration command, not host expansion.
-            if std::iter::once(executable)
-                .chain(data)
-                .chain(args.iter().copied())
-                .any(|value| value.contains("${"))
-            {
-                return Err(Error::Input(
-                    "Claude Code may expand variable references in MCP paths".into(),
-                ));
-            }
             let env = data.map_or_else(String::new, |data| {
                 format!(" --env {}", shell_quote(&format!("{DATA_DIR_ENV}={data}")))
             });
