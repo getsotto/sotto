@@ -57,6 +57,7 @@ impl ApprovalStore {
                     return Err(unavailable());
                 }
             }
+            audit::record(&tx, &id, "delegated", None)?;
             workers.push(self.inspect_session(project, root, &id)?);
         }
         let finished = now_ms()?;

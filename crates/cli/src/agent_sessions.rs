@@ -10,6 +10,10 @@ use uuid::Uuid;
 use crate::agent_approvals::ApprovalStore;
 use crate::error::{Error, Result};
 
+mod audit;
+pub use audit::SessionEvent;
+#[cfg(test)]
+mod audit_tests;
 #[cfg(test)]
 mod worker_tests;
 mod workers;
@@ -82,6 +86,7 @@ impl ApprovalStore {
                 params![session.id, task, fingerprint],
             )?;
         }
+        audit::record(&transaction, &session.id, "created", None)?;
         transaction.commit()?;
         Ok(session)
     }
@@ -132,20 +137,41 @@ impl ApprovalStore {
     }
 
     pub fn revoke_session(&self, project: &str, root: &str, id: &str) -> Result<()> {
-        initialise_schema(&self.connection)?;
-        let updated = self.connection.execute(
-            "UPDATE agent_sessions SET revoked = 1
-             WHERE project_id = ?1 AND project_root = ?2 AND id = ?3",
-            params![project, root, id],
-        )?;
-        if updated == 0
-            && self.connection.execute(
-                "UPDATE agent_workers SET revoked = 1 WHERE id = ?3 AND parent_id IN
-             (SELECT id FROM agent_sessions WHERE project_id = ?1 AND project_root = ?2)",
+        let tx = Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
+        initialise_schema(&tx)?;
+        // The scopes view includes inherited revocation. Read the direct flag so an
+        // explicit worker revocation is still recorded after its parent is revoked.
+        let (worker, revoked): (bool, bool) = tx
+            .query_row(
+                "SELECT 0, revoked FROM agent_sessions
+                 WHERE project_id = ?1 AND project_root = ?2 AND id = ?3
+                 UNION ALL
+                 SELECT 1, w.revoked FROM agent_workers w
+                 JOIN agent_sessions p ON p.id = w.parent_id
+                 WHERE p.project_id = ?1 AND p.project_root = ?2 AND w.id = ?3",
                 params![project, root, id],
-            )? == 0
-        {
-            return Err(unavailable());
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(unavailable)?;
+        if revoked {
+            return Ok(());
+        }
+        let statement = if worker {
+            "UPDATE agent_workers SET revoked = 1 WHERE id = ?1"
+        } else {
+            "UPDATE agent_sessions SET revoked = 1 WHERE id = ?1"
+        };
+        tx.execute(statement, [id])?;
+        // Never keep a session live solely because its audit entry could not be saved.
+        let recorded = audit::record(&tx, id, "revoked", None).is_ok();
+        tx.commit()?;
+        if !recorded {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr(),
+                "warning: session revoked without an audit entry"
+            );
         }
         Ok(())
     }
@@ -210,6 +236,7 @@ impl ApprovalStore {
             transaction.rollback()?;
             return Ok(false);
         }
+        audit::record(&transaction, id, "claimed", Some(task))?;
         transaction.commit()?;
         Ok(true)
     }
@@ -416,6 +443,47 @@ mod tests {
             store.check_session("project", "root", id, "dev", "build", FINGERPRINT),
             Err(Error::Input(_))
         ));
+    }
+
+    #[test]
+    fn unavailable_journal_prevents_charging_but_allows_revocation() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = ApprovalStore::open(directory.path()).unwrap();
+        let session = create(&store);
+        store
+            .connection
+            .execute_batch(
+                "CREATE TRIGGER reject_event BEFORE INSERT ON agent_session_events
+             BEGIN SELECT RAISE(ABORT, 'fixture'); END;",
+            )
+            .unwrap();
+
+        assert!(store
+            .claim_session(
+                "project",
+                "root",
+                &session.id,
+                "dev",
+                "build",
+                FINGERPRINT,
+                || Ok(true)
+            )
+            .is_err());
+        store
+            .revoke_session("project", "root", &session.id)
+            .unwrap();
+        let inspected = store
+            .inspect_session("project", "root", &session.id)
+            .unwrap();
+        assert_eq!(inspected.runs, 0);
+        assert!(inspected.revoked);
+        assert_eq!(
+            store
+                .session_audit("project", "root", None, 10)
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     #[test]
