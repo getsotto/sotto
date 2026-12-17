@@ -14,6 +14,13 @@ For an explicitly requested run, give the developer the local command template
 intact and report the task, environment and ID separately. Never issue an
 unscoped call or run the command yourself as a workaround.
 
+For a local lifecycle check, suggest `sotto session status <id> --json` in the
+original checkout. Add `--wait 30` to poll for up to 30 seconds (range 1–300).
+Read `state` even on success. A timeout can return `active`, and `revoked`,
+`expired` or `exhausted` means no new launches. A worker's `remaining_runs`
+includes its parent's limit. This snapshot neither reserves a launch nor
+confirms approval, unlock or completion of a running task.
+
 Confirm the MCP server is connected to the user's intended local project. For discovery,
 call Sotto's `list_tasks` with no arguments. The returned list describes declarations
 and allowed environments. It gives no approval or unlock status.
