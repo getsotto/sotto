@@ -457,6 +457,13 @@ enum EnvCommand {
 #[derive(Subcommand)]
 enum TaskCommand {
     /// List declared tasks from the current project's manifest.
+    #[command(after_help = r#"Examples:
+  sotto task ls
+  sotto task ls --env prod --json
+
+With --env, only tasks declared for that exact environment are listed, each with its full
+environment list. Without --env, every declared task is listed, whatever the project's
+default environment. No match prints nothing, or [] with --json."#)]
     Ls {
         /// Output task names, descriptions and environments as a JSON array.
         #[arg(long)]
@@ -746,6 +753,11 @@ fn run() -> Result<()> {
                 let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
                 let (_, manifest) = sotto_cli::agent_tasks::TaskManifest::discover(&cwd)?;
                 let mut tasks = manifest.tasks().to_vec();
+                // An explicit --env lists only the tasks declared for it; the project's default
+                // environment does not filter the listing.
+                if let Some(env) = cli.env.as_deref() {
+                    tasks.retain(|task| task.environments().iter().any(|e| e == env));
+                }
                 tasks.sort_by(|a, b| a.name().cmp(b.name()));
                 if *json {
                     let records: Vec<_> = tasks

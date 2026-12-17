@@ -1222,3 +1222,77 @@ fn task_history_filters_before_limiting_without_opening_the_vault() {
             .success());
     }
 }
+
+#[test]
+fn task_ls_with_env_lists_only_tasks_declared_for_that_environment() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    fs::create_dir_all(&project).unwrap();
+    write_project_config(&project);
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        r#"version = 1
+
+[[task]]
+name = "test"
+description = "Run the test suite"
+executable = "cargo"
+args = ["test"]
+environments = ["dev"]
+
+[[task]]
+name = "build"
+description = "Build the project"
+executable = "cargo"
+args = ["build"]
+environments = ["dev", "prod"]
+"#,
+    )
+    .unwrap();
+
+    let names = |args: &[&str]| -> Vec<String> {
+        let output = task_cli(&project, &data, args);
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .filter(|line| !line.starts_with(' '))
+            .map(|line| line.split(':').next().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(names(&["ls"]), ["build", "test"]);
+    assert_eq!(names(&["ls", "--env", "prod"]), ["build"]);
+    assert_eq!(names(&["ls", "--env", "dev"]), ["build", "test"]);
+    assert!(names(&["ls", "--env", "qa"]).is_empty());
+
+    // --env before the subcommand, as `sotto --env prod task ls --json`.
+    let output = Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .args(["--env", "prod", "task", "ls", "--json"])
+        .current_dir(&project)
+        .env("SOTTO_DATA_DIR", &data)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let records: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        records,
+        json!([{ "name": "build", "description": "Build the project", "environments": ["dev", "prod"] }])
+    );
+
+    let output = task_cli(&project, &data, &["ls", "--env", "qa", "--json"]);
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "[]");
+    assert!(!data.exists(), "listing must not create local state");
+
+    let output = task_cli(&project, &data, &["ls", "--help"]);
+    let help = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        help.contains("only tasks declared for that exact environment"),
+        "{help}"
+    );
+}
