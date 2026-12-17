@@ -491,6 +491,15 @@ or resolved executable can make an old approval unusable."#)]
         /// Number of records to return (1 to 1000).
         #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=1000))]
         limit: u32,
+        /// Only show records with this outcome, for example the last failure with --status failed --limit 1.
+        #[arg(
+            long,
+            value_parser = clap::builder::PossibleValuesParser::new(
+                sotto_cli::agent_runner::TaskRunStatus::ALL
+                    .map(sotto_cli::agent_runner::TaskRunStatus::as_str)
+            )
+        )]
+        status: Option<String>,
         /// Output an array of metadata records.
         #[arg(long)]
         json: bool,
@@ -805,8 +814,19 @@ fn run() -> Result<()> {
             TaskCommand::Approvals { json } => {
                 return list_task_approvals(cli.env.as_deref(), *json)
             }
-            TaskCommand::History { name, limit, json } => {
-                return task_history(name.as_deref(), cli.env.as_deref(), *limit as usize, *json);
+            TaskCommand::History {
+                name,
+                limit,
+                status,
+                json,
+            } => {
+                return task_history(
+                    name.as_deref(),
+                    cli.env.as_deref(),
+                    status.as_deref(),
+                    *limit as usize,
+                    *json,
+                );
             }
             TaskCommand::Revoke { name } => {
                 let environment = cli.env.as_deref().ok_or_else(|| {
@@ -1791,6 +1811,7 @@ fn list_task_approvals(environment: Option<&str>, json: bool) -> Result<()> {
 fn task_history(
     name: Option<&str>,
     environment: Option<&str>,
+    status: Option<&str>,
     limit: usize,
     json: bool,
 ) -> Result<()> {
@@ -1798,12 +1819,13 @@ fn task_history(
     let root = root.canonicalize()?;
     let data = sotto_cli::paths::data_dir()?;
     ensure_approval_data_dir_outside_project(&data, &root)?;
-    let rows = sotto_cli::agent_history::list(
+    let rows = sotto_cli::agent_history::list_with_status(
         &data,
         &config.project_id,
         &sotto_cli::agent_approvals::project_root_key(&root),
         name,
         environment,
+        status,
         limit,
     )?;
     if json {

@@ -1187,6 +1187,79 @@ mod interactive_approval_tests {
 }
 
 #[test]
+fn task_history_status_filter_finds_the_last_failure_before_limiting() {
+    use sotto_cli::agent_runner::{TaskRunOutcome, TaskRunStatus};
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("data");
+    write_project_config(&project);
+    let root = project_root_key(&project.canonicalize().unwrap());
+    // Oldest first: a failure, a retry that passed, and a failure in another environment.
+    for (env, status, exit_code) in [
+        ("dev", TaskRunStatus::Failed, Some(1)),
+        ("dev", TaskRunStatus::Completed, Some(0)),
+        ("prod", TaskRunStatus::Failed, Some(1)),
+    ] {
+        let outcome = TaskRunOutcome {
+            task_name: "test".into(),
+            environment: env.into(),
+            status,
+            test_summary: None,
+            exit_code,
+        };
+        sotto_cli::agent_history::record(&data, PROJECT_ID, &root, &outcome, 23).unwrap();
+    }
+    let rows = |args: &[&str]| -> Vec<Value> {
+        let output = task_cli(&project, &data, args);
+        assert!(output.status.success(), "{:?}", output.stderr);
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+
+    let latest = rows(&["history", "test", "--env", "dev", "--limit", "1", "--json"]);
+    assert_eq!(latest[0]["status"], "completed");
+    let failed = rows(&[
+        "history", "test", "--env", "dev", "--status", "failed", "--limit", "1", "--json",
+    ]);
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0]["status"], "failed");
+    assert_eq!(failed[0]["environment"], "dev");
+    assert_eq!(rows(&["history", "--status", "failed", "--json"]).len(), 2);
+    assert_eq!(
+        rows(&["history", "--status", "timed_out", "--json"]),
+        Vec::<Value>::new()
+    );
+
+    // Plain text selects the same records.
+    let plain = task_cli(
+        &project,
+        &data,
+        &["history", "test", "--env", "dev", "--status", "failed"],
+    );
+    assert!(plain.status.success(), "{:?}", plain.stderr);
+    let plain = String::from_utf8(plain.stdout).unwrap();
+    assert_eq!(plain.lines().count(), 1, "{plain}");
+    assert!(plain.contains("\"failed\""), "{plain}");
+    let none = task_cli(&project, &data, &["history", "--status", "cancelled"]);
+    assert!(none.status.success());
+    assert!(none.stdout.is_empty());
+
+    // An unknown status is refused and the valid names are listed.
+    let invalid = task_cli(&project, &data, &["history", "--status", "broken"]);
+    assert!(!invalid.status.success());
+    let stderr = String::from_utf8_lossy(&invalid.stderr);
+    for name in [
+        "completed",
+        "failed",
+        "timed_out",
+        "cancelled",
+        "could_not_start",
+        "wait_failed",
+    ] {
+        assert!(stderr.contains(name), "missing {name}: {stderr}");
+    }
+}
+
+#[test]
 fn task_history_filters_before_limiting_without_opening_the_vault() {
     use sotto_cli::agent_runner::{TaskRunOutcome, TaskRunStatus};
     let temp = tempdir().unwrap();
