@@ -362,7 +362,7 @@ pub fn restore(
         Ok(())
     });
     if let Err(error) = restore_result {
-        let _ = session::rollback_restore(store, keychain);
+        let _ = session::rollback_restore(store, keychain, &salt);
         return Err(error);
     }
     Ok(())

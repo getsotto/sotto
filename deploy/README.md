@@ -17,6 +17,8 @@ CSP stay same-origin and no CORS is involved. The server stores only ciphertext 
 metadata - see [THREAT-MODEL.md](../THREAT-MODEL.md) - so the box hosts nothing that can decrypt
 your secrets; still, treat it as production infrastructure.
 
+For remote agent tasks, provision [managed MCP workers](MANAGED-WORKERS.md) on separate execution hosts.
+
 ## Prerequisites
 
 1. **A host** with Docker + Docker Compose, ports 80 and 443 reachable from the internet. Open
@@ -546,8 +548,12 @@ docker compose -f docker-compose.prod.yml exec -T postgres \
   pg_restore -U sotto -d sotto --clean --if-exists < sotto-<stamp>.dump
 ```
 
+If the archive includes migration 0081, verify the restored workflow delegation table is empty before serving traffic. The managed backup excludes its rows. For an archive taken with other tools, clear the table while the recovery database is isolated. [Access workflow recovery](ACCESS-ISSUER.md#delegate-workflow-reads-to-the-access-cli)
+
 Before restarting the server or workers, replay the cumulative journal and verify the recovery
 point using the [organisation deletion runbook](ORGANISATION-DELETION-RUNBOOK.md#isolated-restore-rehearsal).
+If this deployment has ever issued internal coverage, also [reconcile all grant receipts](#restore-internal-coverage-before-reopening-traffic)
+while the restored database is isolated, even if the operator routes are now disabled.
 
 Run one backup by hand now and verify all three properties of the append-only posture from the
 host - the upload must succeed and both refusals must appear, because an unverified posture and a
@@ -1363,6 +1369,117 @@ codes only. `retry` is limited to a known rejected request with a current verifi
 remaining idempotency window; `suppress` only stops work that has not been accepted by the provider.
 Operator labels are declared audit text, not authenticated identities. A sent message cannot be
 recalled, and this surface is not a live-delivery rehearsal.
+
+## Internal coverage grants
+
+Operators can give an internal test account Paid Cloud coverage without a payment, for example to
+rehearse a Sotto Access pilot with synthetic accounts. The protected
+`/ops/cloud/internal-coverage-grants` routes are mounted only when
+`SOTTO_INTERNAL_COVERAGE_OPERATOR_TOKEN` is configured on a Cloud deployment. Use a dedicated
+value of at least 32 characters. Startup rejects a value shared with another operator or metrics
+token.
+
+Each grant covers one account for 1 to 90 days from when it is created. The caller chooses the
+`grant_id`, so a retried request returns the original grant. Reusing a `grant_id` for a
+different grant returns `409`. The `operator` label and `reason` are recorded as audit text.
+The label is not an authenticated identity. Grant rows stay after their account is deleted, so a
+`grant_id` is never reissued to another account. Before issuing coverage, arrange to
+[retain the original receipts for recovery](#restore-internal-coverage-before-reopening-traffic).
+
+The example reads the authorisation header from standard input, so the token never appears in
+curl's argument list where other local users could read it. `printf` is a shell builtin and does
+not expose its arguments either.
+
+```sh
+printf 'Authorization: Bearer %s\n' "$SOTTO_INTERNAL_COVERAGE_OPERATOR_TOKEN" |
+curl -fsS -X POST "https://$SOTTO_DOMAIN/ops/cloud/internal-coverage-grants" \
+  -H @- \
+  -H 'Content-Type: application/json' \
+  --data '{"grant_id":"access-pilot-owner-2026-12","beneficiary_id":"<user-id>","duration_days":30,"reason":"Access pilot walkthrough","operator":"release owner"}'
+```
+
+List an account's grants with `GET /ops/cloud/internal-coverage-grants?beneficiary_id=<user-id>`.
+It returns at most 100 grants, active ones first, and sets `"truncated": true` when more exist.
+Add `&active=true` to see only grants that are unrevoked and have not ended, and omit
+`beneficiary_id` to list those for every account. Revoking what it returns shrinks the list, so
+repeat it until it is empty before you unset the credential.
+A grant starts when the server holds the account lock, and a revocation is recorded when it holds
+the grant lock, so either can wait briefly behind a retention check or an Access owner write.
+Revoke one with `POST /ops/cloud/internal-coverage-grants/<grant_id>/revoke` and a JSON body
+containing `reason` and `operator`. Revoking an already revoked grant returns the original
+revocation.
+
+The credential can grant Paid eligibility to any existing account on the deployment, so treat it as
+a deployment-wide entitlement credential. Keep it with the release owner and unset it when no grants
+are planned. Unsetting it disables create, list and revoke, and existing grants stay in force until
+they end. Revoke the grants you no longer need before removing the credential. Only people you
+trust should hold the credential, so agree with them that nobody issues new grants, wait for any
+request already in flight to finish, and list active grants with `active=true` until it is
+empty. An empty list proves nothing while someone can still create a grant.
+
+Eligibility combines grants with provider coverage when it is read, so a grant can only add paid
+time. A grant ends like a lapsed subscription, with the account entering its 30-day export window.
+An account whose provider coverage is unavailable stays unavailable. Grants never reach Stripe, the
+coverage projection or billing records. Export notices, the final personal retention check and the
+shared organisation admin check all use the combined view, so a grant can only postpone them. A new
+grant holds a queued personal retention job at its final check. A grant written while a retention
+check is running waits for that check to finish. Creating or revoking a grant also waits for an
+export notice reconciliation that is already running. Shared organisation warning emails are held
+back every 15 minutes while any owner or admin holds an active grant, and go out once the grant
+ends if the warning is still current. A grant that moved every owner and admin's loss time later
+drops the old warning, and the shared scanner queues a new one with the new deadline. Accounts
+covered only by grants get no export
+notices, and retention holds them because they have no provider coverage revision.
+
+Revoking a grant early starts the account's export window at the revocation time. Every grant counts
+for at least one second, so this holds even for a grant revoked as soon as it was created. The
+export notice for that window can only be written after the window has begun, so retention holds
+the episode with `notice_evidence_missing` until an operator reviews it.
+
+Migration 0080 adds the grant table when this release first starts. A build without that migration
+refuses to start against the upgraded database. Roll back to a build that includes it, or restore
+the database from a backup taken before the upgrade. Unsetting the credential leaves the table in
+place.
+
+### Restore internal coverage before reopening traffic
+
+Keep a protected, independent record of each successful create and revoke response **before**
+relying on a grant. Record pending operations too. Resolve an uncertain response by retrying the
+same operation while the original database is available. Preserve the final receipt for every
+grant ID, even after expiry or account deletion. A late creation response must never replace a
+revocation receipt. These records contain account IDs and audit text. Keep them outside the dump
+and restrict access to the recovery operator.
+
+The deletion journal does not replay coverage revocations. Restoring a dump taken before a
+revocation can reinstate Paid coverage even with the operator routes disabled. An ended grant can
+still extend export access. Revoking again records the recovery time and cannot recover the
+original cutoff. Neither the active list nor the first 100 results prove the history is complete.
+
+Keep all servers, workers and other writers stopped. Verify the independent record covers the
+recovery point through the last acknowledged operation. Prepare one final response object per
+grant as compact JSON, one object per line, in `GRANT_RECEIPTS`. Include the original
+`revoked_at`, `revoked_by` and `revoke_reason` fields, with nulls for never-revoked grants.
+Use only records from the deployment being recovered. A stale creation receipt alone cannot
+prove that no later revocation occurred. If the record is incomplete or an operation is still
+uncertain, keep the restore isolated and obtain authoritative evidence before proceeding.
+
+From the repository root, set `RESTORED_DATABASE` to the isolated restore and run the following
+with migration 0080 present. The two control characters let PostgreSQL read each JSON line
+as a single field without interpreting its quotes, commas or backslashes.
+
+```sh
+psql -X --set=ON_ERROR_STOP=1 --single-transaction --dbname="$RESTORED_DATABASE" \
+  -c 'CREATE TEMP TABLE internal_coverage_receipts (receipt jsonb NOT NULL)' \
+  -c "\copy internal_coverage_receipts FROM PSTDIN WITH (FORMAT csv, QUOTE E'\x01', DELIMITER E'\x02')" \
+  -f scripts/reconcile-internal-coverage.sql < "$GRANT_RECEIPTS"
+```
+
+[Reconciliation](../scripts/reconcile-internal-coverage.sql) restores missing revocations at
+the original whole-second cutoff, checks **every** row against its receipt and can be repeated.
+It never recreates missing grants or overwrites an existing revocation. A duplicate, missing,
+extra or inconsistent receipt aborts the transaction. If a grant was created after the dump,
+recover to a consistent point containing that issuance. Do not discard receipts to make the
+check pass. Repeat the check and the ordinary restore verification before reopening traffic.
 
 ## Database security
 

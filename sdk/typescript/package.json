@@ -1,0 +1,39 @@
+{
+  "name": "@sotto/broker",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./ai-sdk": {
+      "types": "./dist/ai-sdk.d.ts",
+      "default": "./dist/ai-sdk.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "node --experimental-strip-types --test index.test.ts",
+    "check": "tsc --noEmit"
+  },
+  "types": "./dist/index.d.ts",
+  "devDependencies": {
+    "@ai-sdk/provider": "3.0.19",
+    "@types/json-schema": "7.0.15",
+    "ai": "6.0.348",
+    "typescript": "5.9.3"
+  },
+  "files": [
+    "dist"
+  ],
+  "peerDependencies": {
+    "@ai-sdk/provider": "^3.0.19"
+  },
+  "peerDependenciesMeta": {
+    "@ai-sdk/provider": {
+      "optional": true
+    }
+  }
+}

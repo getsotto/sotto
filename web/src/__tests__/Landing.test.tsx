@@ -42,6 +42,7 @@ function expectNoStatsAndNoFallbackNoise(container: HTMLElement) {
   expect(container.querySelector(".community-stats")).toBeNull();
   expect(screen.queryByText(/\b0 (stars?|forks?|contributors?)\b/)).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "View all contributors on GitHub" })).not.toBeInTheDocument();
 }
 
 describe("Landing community statistics", () => {
@@ -68,7 +69,33 @@ describe("Landing community statistics", () => {
     expect(container.querySelector(".community-stats")).toHaveTextContent(
       "12 stars · 3 forks · 4 contributors",
     );
+    expect(screen.getByRole("link", { name: "View all contributors on GitHub" })).toHaveAttribute(
+      "href", "https://github.com/getsotto/sotto/graphs/contributors",
+    );
+    expect(screen.getByRole("link", { name: "alice" })).toHaveAttribute(
+      "href", "https://github.com/alice",
+    );
     expectLandingStillUsable();
+  });
+
+  it("does not add a directory link when the preview lists everyone", async () => {
+    const fetchStub = vi.fn().mockResolvedValue(
+      Response.json({
+        stars: 0,
+        forks: 0,
+        repo_url: "https://github.com/getsotto/sotto",
+        contributor_count: 2,
+        contributors: [
+          { login: "alice", html_url: "https://github.com/alice", contributions: 5 },
+          { login: "bob", html_url: "https://github.com/bob", contributions: 2 },
+        ],
+      }),
+    );
+
+    await renderLanding(fetchStub);
+
+    expect(screen.getByRole("link", { name: "bob" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "View all contributors on GitHub" })).not.toBeInTheDocument();
   });
 
   it("omits the statistics when the request is rejected", async () => {

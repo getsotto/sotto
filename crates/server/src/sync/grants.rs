@@ -11,10 +11,12 @@
 //! grants (replacing the old set, so a removed member's grant is dropped) and the rewrapped data
 //! keys in one transaction, guarded by optimistic concurrency on the environment revision.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
+use axum::middleware;
+use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -28,6 +30,7 @@ use crate::machine::active_token_sql;
 use crate::org;
 use crate::state::AppState;
 use crate::sync::access::env_access;
+use crate::sync::grant_deadlines::{lock_environment, require_keyholder, stale_deadline};
 use crate::sync::MAX_ENC_KEY;
 
 pub fn router() -> Router<AppState> {
@@ -37,6 +40,16 @@ pub fn router() -> Router<AppState> {
             post(create_grant).get(list_grant_holders),
         )
         .route("/environments/{env_id}/grant", get(get_grant))
+        .route(
+            "/environments/{env_id}/grant-status",
+            get(get_grant_status).layer(middleware::map_response(|mut response: Response| async {
+                response.headers_mut().insert(
+                    header::CACHE_CONTROL,
+                    header::HeaderValue::from_static("no-store"),
+                );
+                response
+            })),
+        )
         .route("/environments/{env_id}/rotate", post(rotate))
 }
 
@@ -51,6 +64,61 @@ struct CreateGrant {
 #[derive(Serialize)]
 struct GrantView {
     enc_vault_key: String,
+}
+
+#[derive(Serialize)]
+struct GrantStatus {
+    user_id: String,
+    org_id: String,
+    project_id: String,
+    environment_id: String,
+    grant_present: bool,
+}
+
+/// Report the authenticated member's own grant status without reading the sealed key.
+async fn get_grant_status(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(env_id): Path<String>,
+) -> Result<Json<GrantStatus>> {
+    let (project_id, access) = env_access(&state, &env_id, &user.user_id).await?;
+    let not_found = || Error::NotFound("environment not found".into());
+    let org_id = access.org_id().ok_or_else(not_found)?;
+
+    // Recheck the authorised scope and current membership in the same snapshot as the grant.
+    let (enabled, grant_present): (bool, bool) = sqlx::query_as(
+        "SELECT o.agent_delegations_enabled, EXISTS (
+             SELECT 1 FROM environment_grants g WHERE g.env_id = e.id AND g.user_id = m.user_id
+         )
+         FROM environments e
+         JOIN projects p ON p.id = e.project_id
+         JOIN organizations o ON o.id = p.org_id
+         JOIN organization_memberships m ON m.org_id = p.org_id AND m.user_id = $4
+         WHERE e.id = $1 AND p.id = $2 AND p.org_id = $3",
+    )
+    .bind(&env_id)
+    .bind(&project_id)
+    .bind(org_id)
+    .bind(&user.user_id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(not_found)?;
+
+    // A pause blocks both creation and dispatch on existing brokers. Reporting
+    // a missing grant here would permanently revoke a still-valid delegation.
+    if !enabled {
+        return Err(Error::Forbidden(
+            "organisation has paused broker delegations".into(),
+        ));
+    }
+
+    Ok(Json(GrantStatus {
+        user_id: user.user_id,
+        org_id: org_id.to_owned(),
+        project_id,
+        environment_id: env_id,
+        grant_present,
+    }))
 }
 
 #[derive(Serialize)]
@@ -114,6 +182,7 @@ async fn create_grant(
     access
         .require_manage_structure_tx(&mut tx, "must be an admin or owner to share an environment")
         .await?;
+    lock_environment(&mut tx, &env_id).await?;
     if !org::member_exists(&mut *tx, &org_id, &body.user_id).await? {
         return Err(Error::BadRequest(
             "target user is not a member of this organisation".into(),
@@ -189,6 +258,15 @@ struct RotateRequest {
     /// exactly the env's `secret_versions` rows, so history never silently dies at a rotation.
     #[serde(default)]
     history_keys: Vec<HistoryKeyEntry>,
+    /// Current deadline revisions for an assisted removal. Ordinary rotations omit this field.
+    deadline_revisions: Option<Vec<DeadlineRevision>>,
+}
+
+#[derive(Deserialize)]
+struct DeadlineRevision {
+    user_id: String,
+    grant_generation: i64,
+    deadline_revision: i64,
 }
 
 #[derive(Deserialize)]
@@ -337,17 +415,21 @@ async fn rotate(
     }
 
     // Lock the environment row so the rotation serialises against concurrent secret writes.
-    let current: Option<i64> =
-        sqlx::query_scalar("SELECT revision FROM environments WHERE id = $1 FOR UPDATE")
-            .bind(&env_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let current = current.ok_or_else(|| Error::NotFound("environment not found".into()))?;
+    let current = lock_environment(&mut tx, &env_id).await?;
     if current != req.base_revision {
         return Err(Error::Precondition(
             "base_revision is stale; re-pull and re-rotate".into(),
         ));
     }
+
+    let verified_deadlines = match req.deadline_revisions.as_deref() {
+        Some(revisions) => {
+            verify_deadline_removals(&mut tx, &env_id, &user.user_id, &seen, revisions).await?
+        }
+        // Explicit revocation remains available through ordinary rotation, including to older
+        // CLI clients. Only guarded assisted removals can confirm a deadline obligation.
+        None => HashSet::new(),
+    };
 
     // The rewrapped data keys must cover exactly the env's secrets - none left under the old key, and
     // none for a secret that isn't here (a mismatch means the client rewrapped a stale snapshot).
@@ -429,15 +511,13 @@ async fn rotate(
             .await?;
     }
 
-    // Replace the grant set wholesale: this is what drops a removed member's grant.
-    sqlx::query("DELETE FROM environment_grants WHERE env_id = $1")
-        .bind(&env_id)
-        .execute(&mut *tx)
-        .await?;
+    // Update retained grants in place so their generations and obligations survive rotation.
     for (user_id, enc_vault_key) in &grants {
         sqlx::query(
             "INSERT INTO environment_grants (env_id, user_id, enc_vault_key, granted_by) \
-             VALUES ($1, $2, $3, $4)",
+             VALUES ($1, $2, $3, $4) \
+             ON CONFLICT (env_id, user_id) DO UPDATE SET \
+             enc_vault_key = EXCLUDED.enc_vault_key, granted_by = EXCLUDED.granted_by",
         )
         .bind(&env_id)
         .bind(user_id)
@@ -452,6 +532,36 @@ async fn rotate(
                 e.into()
             }
         })?;
+    }
+
+    let retained: Vec<&str> = grants.iter().map(|(id, _)| id.as_str()).collect();
+    let removed: Vec<i64> = sqlx::query_scalar(
+        "DELETE FROM environment_grants WHERE env_id = $1 AND NOT (user_id = ANY($2)) \
+         RETURNING grant_generation",
+    )
+    .bind(&env_id)
+    .bind(&retained)
+    .fetch_all(&mut *tx)
+    .await?;
+    if !verified_deadlines.is_empty() {
+        let confirmed: Vec<i64> = removed
+            .into_iter()
+            .filter(|generation| verified_deadlines.contains(generation))
+            .collect();
+        if confirmed.len() != verified_deadlines.len() {
+            return Err(stale_deadline());
+        }
+        let marked = sqlx::query(
+            "UPDATE assisted_grant_deadlines SET removal_confirmed_at = statement_timestamp() \
+             WHERE env_id = $1 AND grant_generation = ANY($2) AND removal_confirmed_at IS NULL",
+        )
+        .bind(&env_id)
+        .bind(&confirmed)
+        .execute(&mut *tx)
+        .await?;
+        if marked.rows_affected() != confirmed.len() as u64 {
+            return Err(stale_deadline());
+        }
     }
 
     let new_revision = current + 1;
@@ -483,6 +593,76 @@ async fn rotate(
     Ok(Json(RotateResponse {
         revision: new_revision,
     }))
+}
+
+/// Verify the exact set of deadline revisions before replacing any grants.
+async fn verify_deadline_removals(
+    tx: &mut Transaction<'_, Postgres>,
+    env_id: &str,
+    actor: &str,
+    retained: &HashSet<&str>,
+    revisions: &[DeadlineRevision],
+) -> Result<HashSet<i64>> {
+    if revisions.is_empty() {
+        return Err(Error::BadRequest(
+            "assisted removal requires a deadline revision".into(),
+        ));
+    }
+    let mut supplied = HashMap::new();
+    for entry in revisions {
+        if retained.contains(entry.user_id.as_str())
+            || supplied.insert(entry.user_id.as_str(), entry).is_some()
+        {
+            return Err(Error::BadRequest(
+                "deadline revisions must identify distinct omitted recipients".into(),
+            ));
+        }
+    }
+
+    let grants: Vec<(String, i64, Option<i64>, bool)> = sqlx::query_as(
+        "SELECT g.user_id, g.grant_generation, d.deadline_revision, \
+                COALESCE(d.deadline_at <= statement_timestamp(), false) \
+         FROM environment_grants g \
+         LEFT JOIN assisted_grant_deadlines d \
+           ON (d.grant_generation, d.env_id, d.user_id) = (g.grant_generation, g.env_id, g.user_id) \
+           AND d.removal_confirmed_at IS NULL \
+         WHERE g.env_id = $1 ORDER BY g.user_id FOR UPDATE OF g",
+    )
+    .bind(env_id)
+    .fetch_all(&mut **tx)
+    .await?;
+
+    let mut verified = HashSet::new();
+    for (id, generation, revision, due) in &grants {
+        if retained.contains(id.as_str()) {
+            continue;
+        }
+        if let Some(revision) = revision {
+            let Some(entry) = supplied.remove(id.as_str()) else {
+                return Err(stale_deadline());
+            };
+            if entry.grant_generation != *generation || entry.deadline_revision != *revision {
+                return Err(stale_deadline());
+            }
+            if !due {
+                return Err(Error::Precondition(
+                    "grant deadline has not been reached".into(),
+                ));
+            }
+            verified.insert(*generation);
+        } else {
+            return Err(Error::Precondition(
+                "deadline rotation must retain every grant without a supplied deadline".into(),
+            ));
+        }
+    }
+    if !supplied.is_empty() {
+        return Err(stale_deadline());
+    }
+    if !verified.is_empty() {
+        require_keyholder(grants.iter().any(|(id, ..)| id == actor))?;
+    }
+    Ok(verified)
 }
 
 /// Verify the provided data keys reference exactly the environment's current secrets (live +
