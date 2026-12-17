@@ -196,6 +196,11 @@ def check_scoped_setups(cli, project, env, manifest, assignment):
         cli, project, env, "session", "delegate", parent, "--name", "rehearsal-worker",
         "--max-runs", "1", "--tasks", TASK, "--env", "dev", "--json",
     ))["id"]
+    status = json.loads(run_cli(cli, project, env, "session", "status", worker, "--json"))
+    require(
+        status["parent_id"] == parent and status["state"] == "active" and status["remaining_runs"] == 1,
+        f"Unexpected worker budget: {status}",
+    )
     assignment.write_text(f"{worker}\n", encoding="utf-8")
 
     launches = []
@@ -205,6 +210,11 @@ def check_scoped_setups(cli, project, env, manifest, assignment):
             launches.append(config)
 
     run_cli(cli, project, env, "session", "revoke", parent)
+    status = json.loads(run_cli(cli, project, env, "session", "status", worker, "--wait", "1", "--json"))
+    require(
+        status["state"] == "revoked" and status["remaining_runs"] == 0,
+        f"Worker did not inherit revocation: {status}",
+    )
     for config in launches:
         result = subprocess.run(
             [config["command"], *config["args"]], cwd=project,
