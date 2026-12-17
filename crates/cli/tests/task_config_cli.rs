@@ -1278,3 +1278,76 @@ fn task_history_filters_before_limiting_without_opening_the_vault() {
             .success());
     }
 }
+
+#[test]
+fn task_history_formats_utc_timestamp_without_changing_json_or_order() {
+    use sotto_cli::agent_runner::{TaskRunOutcome, TaskRunStatus};
+
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("data");
+    write_project_config(&project);
+    let root = project_root_key(&project.canonicalize().unwrap());
+
+    for (task_name, duration_ms) in [("test", 23), ("older", 12)] {
+        let outcome = TaskRunOutcome {
+            task_name: task_name.into(),
+            environment: "dev".into(),
+            status: TaskRunStatus::Completed,
+            test_summary: None,
+            exit_code: Some(0),
+        };
+        sotto_cli::agent_history::record(&data, PROJECT_ID, &root, &outcome, duration_ms).unwrap();
+    }
+
+    #[cfg(windows)]
+    let history_root = {
+        use sha2::{Digest, Sha256};
+
+        // Match the per-store partition used by agent_history::record on Windows.
+        let key = project_root_key(&data.canonicalize().unwrap());
+        let partition = format!("{:x}", Sha256::digest(key.as_bytes()));
+        std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+            .join("sotto")
+            .join("history-stores")
+            .join(partition)
+    };
+    #[cfg(not(windows))]
+    let history_root = &data;
+    let history_db = rusqlite::Connection::open_with_flags(
+        history_root.join("task-history/history.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+    )
+    .unwrap();
+    history_db
+        .execute(
+            "UPDATE history SET finished_at_ms = CASE task_name
+                WHEN 'test' THEN ?1
+                WHEN 'older' THEN ?2
+            END",
+            [1_704_067_200_123_i64, 1_704_067_199_000_i64],
+        )
+        .unwrap();
+    drop(history_db);
+
+    let output = task_cli(&project, &data, &["history"]);
+    assert!(output.status.success(), "{:?}", output.stderr);
+    let plain = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<_> = plain.lines().collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].starts_with(r#"2024-01-01T00:00:00.123Z  "test""#));
+    assert!(
+        lines[0].ends_with(r#""completed"  23 ms  exit 0  source "unknown"  session "unknown""#)
+    );
+    assert!(lines[1].starts_with(r#"2023-12-31T23:59:59.000Z  "older""#));
+
+    let output = task_cli(&project, &data, &["history", "--json"]);
+    assert!(output.status.success(), "{:?}", output.stderr);
+    let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(rows[0]["finished_at_ms"], json!(1_704_067_200_123_i64));
+    assert_eq!(rows[0]["duration_ms"], json!(23));
+    assert_eq!(rows[0]["task_name"], json!("test"));
+    assert_eq!(rows[1]["finished_at_ms"], json!(1_704_067_199_000_i64));
+    assert_eq!(rows[1]["duration_ms"], json!(12));
+    assert_eq!(rows[1]["task_name"], json!("older"));
+}
