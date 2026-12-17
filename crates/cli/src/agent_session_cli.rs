@@ -12,6 +12,7 @@ use sotto_cli::error::{Error, Result};
 use uuid::Uuid;
 
 mod plan;
+mod sequence;
 
 #[derive(Subcommand)]
 pub enum SessionCommand {
@@ -29,6 +30,20 @@ pub enum SessionCommand {
         /// Shared launch budget, including failed launches.
         #[arg(long, default_value_t = 25, value_parser = clap::value_parser!(u32).range(1..=10000))]
         max_runs: u32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run approved tasks in order and revoke their new session afterwards.
+    Run {
+        /// Short label identifying the workload.
+        #[arg(long)]
+        name: String,
+        /// Comma-separated task names, each listed once in execution order.
+        #[arg(long, required = true, value_delimiter = ',')]
+        tasks: Vec<String>,
+        /// Lifetime for new launches, from 1s to 24h.
+        #[arg(long, default_value = "30m", value_parser = lifetime)]
+        ttl: u64,
         #[arg(long)]
         json: bool,
     },
@@ -205,6 +220,20 @@ pub fn run(command: &SessionCommand, env: Option<&str>) -> Result<()> {
             } else {
                 show(&created);
             }
+        }
+        SessionCommand::Run {
+            name,
+            tasks,
+            ttl,
+            json,
+        } => {
+            let environment = env.filter(|s| !s.is_empty()).ok_or_else(|| {
+                Error::MissingArgument("session run requires --env <ENVIRONMENT>".into())
+            })?;
+            let budget =
+                u32::try_from(tasks.len()).map_err(|_| Error::Input("too many tasks".into()))?;
+            let spec = session_spec(&root, environment, name, tasks, *ttl, budget)?;
+            sequence::run(&root, store, spec, tasks, project, &key, *json)?;
         }
         SessionCommand::Delegate {
             parent,

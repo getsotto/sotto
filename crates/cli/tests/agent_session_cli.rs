@@ -186,17 +186,13 @@ fn session_create_list_inspect_revoke_is_project_scoped_and_creates_no_vault_or_
     );
 }
 
-#[test]
-fn task_check_with_session_uses_session_bound_approval_without_consuming_it() {
-    let (_temp, project, data) = project_fixture();
-    let created = create_session(&project, &data);
-    let id = created["id"].as_str().unwrap();
-    let root = fs::canonicalize(&project).unwrap();
+fn approve_test(project: &Path, data: &Path) {
+    let root = fs::canonicalize(project).unwrap();
     let manifest = TaskManifest::load_from(&root).unwrap();
     let executable = manifest.tasks()[0].resolve_executable(&root).unwrap();
     let fingerprint =
         approval_fingerprint(&manifest.fingerprint_for("test").unwrap(), &executable).unwrap();
-    ApprovalStore::open(&data)
+    ApprovalStore::open(data)
         .unwrap()
         .approve(
             PROJECT_ID,
@@ -206,6 +202,58 @@ fn task_check_with_session_uses_session_bound_approval_without_consuming_it() {
             &fingerprint,
         )
         .unwrap();
+}
+
+#[test]
+fn sequence_checks_later_approvals_before_opening_the_vault() {
+    let (_temp, project, data) = project_fixture();
+    let path = project.join("sotto.tasks.toml");
+    let manifest = fs::read_to_string(&path).unwrap();
+    let second = manifest
+        .split_once("[[task]]")
+        .unwrap()
+        .1
+        .replace("\"test\"", "\"later\"");
+    fs::write(path, format!("{manifest}\n[[task]]{second}")).unwrap();
+    approve_test(&project, &data);
+
+    let output = cli(
+        &project,
+        &data,
+        &[
+            "session",
+            "run",
+            "--name",
+            "ci",
+            "--tasks",
+            "test,later",
+            "--env",
+            "dev",
+            "--json",
+        ],
+    );
+    assert!(!output.status.success());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        report["results"],
+        json!([{
+            "task": "later", "status": "blocked", "exit_code": null, "reason": "approval_required"
+        }])
+    );
+    let id = report["session_id"].as_str().unwrap();
+    let session = json_output(cli(&project, &data, &["session", "inspect", id, "--json"]));
+    assert_eq!(session["max_runs"], 2);
+    assert_eq!(session["runs"], 0);
+    assert_eq!(session["revoked"], true);
+    assert!(!data.join("store.db").exists());
+}
+
+#[test]
+fn task_check_with_session_uses_session_bound_approval_without_consuming_it() {
+    let (_temp, project, data) = project_fixture();
+    let created = create_session(&project, &data);
+    let id = created["id"].as_str().unwrap();
+    approve_test(&project, &data);
 
     for _ in 0..2 {
         let output = task_check(&project, &data, id);
@@ -668,4 +716,36 @@ fn session_audit_defaults_to_twenty_and_validates_options() {
         let output = cli(&project, &data, &["session", "audit", option, value]);
         assert_eq!(output.status.code(), Some(2), "{output:?}");
     }
+}
+
+#[test]
+fn sequence_keeps_results_when_revocation_fails() {
+    let (_temp, project, data) = project_fixture();
+    create_session(&project, &data);
+    rusqlite::Connection::open(data.join("task-approvals/approvals.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER refuse_cleanup BEFORE UPDATE OF revoked ON agent_sessions
+             BEGIN SELECT RAISE(ABORT, 'fixture cleanup failure'); END;",
+        )
+        .unwrap();
+    let output = cli(
+        &project,
+        &data,
+        &[
+            "session", "run", "--name", "cleanup", "--tasks", "test", "--env", "dev", "--json",
+        ],
+    );
+    assert!(!output.status.success());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["revoked"], false);
+    assert_eq!(report["status"], "blocked");
+    assert_eq!(report["results"][0]["reason"], "approval_required");
+    let id = report["session_id"].as_str().unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("could not revoke") && error.contains(id));
+    assert_eq!(
+        session_status(&project, &data, id, &["--json"])["state"],
+        "active"
+    );
 }
