@@ -205,6 +205,12 @@ def check_scoped_setups(cli, project, env, manifest, assignment):
             launches.append(config)
 
     run_cli(cli, project, env, "session", "revoke", parent)
+    events = json.loads(run_cli(cli, project, env, "session", "audit", "--json"))
+    require(
+        [(event["kind"], event["session_id"], event["parent_id"]) for event in events]
+        == [("revoked", parent, None), ("delegated", worker, parent), ("created", parent, None)],
+        "Expected creation, delegation and revocation without any charge for denied requests",
+    )
     for config in launches:
         result = subprocess.run(
             [config["command"], *config["args"]], cwd=project,
