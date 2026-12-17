@@ -163,10 +163,19 @@ impl ApprovalStore {
             "UPDATE agent_sessions SET revoked = 1 WHERE id = ?1"
         };
         tx.execute(statement, [id])?;
-        // Never keep a session live solely because its audit entry could not be saved.
-        let recorded = audit::record(&tx, id, "revoked", None).is_ok();
+        // SQLite can roll back a whole transaction on a failed insert (e.g. SQLITE_FULL).
+        // Commit the revocation before attempting any best-effort journal write.
         tx.commit()?;
-        if !recorded {
+        let recorded = self
+            .connection
+            .unchecked_transaction()
+            .map_err(Error::from)
+            .and_then(|journal| {
+                audit::record(&journal, id, "revoked", None)?;
+                journal.commit()?;
+                Ok(())
+            });
+        if recorded.is_err() {
             use std::io::Write;
             let _ = writeln!(
                 std::io::stderr(),

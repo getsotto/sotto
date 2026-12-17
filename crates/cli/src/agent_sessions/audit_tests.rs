@@ -186,6 +186,31 @@ fn audit_records_only_one_direct_revocation_per_session() {
 }
 
 #[test]
+fn journal_rollback_cannot_undo_worker_or_parent_revocation() {
+    let (directory, store, parent) = setup(4);
+    let worker = store
+        .delegate_sessions(PROJECT, ROOT, &parent.id, vec![spec("worker", 2)])
+        .unwrap()
+        .remove(0);
+    store
+        .connection
+        .execute_batch(
+            "CREATE TRIGGER rollback_event BEFORE INSERT ON agent_session_events
+         BEGIN SELECT RAISE(ROLLBACK, 'fixture'); END;",
+        )
+        .unwrap();
+    for id in [&worker.id, &parent.id] {
+        store.revoke_session(PROJECT, ROOT, id).unwrap();
+        let reopened = ApprovalStore::open(directory.path()).unwrap();
+        assert!(reopened.inspect_session(PROJECT, ROOT, id).unwrap().revoked);
+    }
+    assert_eq!(
+        store.session_audit(PROJECT, ROOT, None, 10).unwrap().len(),
+        2
+    );
+}
+
+#[test]
 fn audit_retains_the_last_1000_events_across_the_approvals_database() {
     let (_directory, store, _oldest) = setup(4);
     let current = create_in(&store, "other-project", "/other-checkout", "current");
