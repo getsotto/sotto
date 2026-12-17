@@ -717,3 +717,35 @@ fn session_audit_defaults_to_twenty_and_validates_options() {
         assert_eq!(output.status.code(), Some(2), "{output:?}");
     }
 }
+
+#[test]
+fn sequence_keeps_results_when_revocation_fails() {
+    let (_temp, project, data) = project_fixture();
+    create_session(&project, &data);
+    rusqlite::Connection::open(data.join("task-approvals/approvals.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER refuse_cleanup BEFORE UPDATE OF revoked ON agent_sessions
+             BEGIN SELECT RAISE(ABORT, 'fixture cleanup failure'); END;",
+        )
+        .unwrap();
+    let output = cli(
+        &project,
+        &data,
+        &[
+            "session", "run", "--name", "cleanup", "--tasks", "test", "--env", "dev", "--json",
+        ],
+    );
+    assert!(!output.status.success());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["revoked"], false);
+    assert_eq!(report["status"], "blocked");
+    assert_eq!(report["results"][0]["reason"], "approval_required");
+    let id = report["session_id"].as_str().unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("could not revoke") && error.contains(id));
+    assert_eq!(
+        session_status(&project, &data, id, &["--json"])["state"],
+        "active"
+    );
+}

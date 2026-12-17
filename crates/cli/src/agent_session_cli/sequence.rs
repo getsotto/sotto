@@ -111,14 +111,14 @@ pub(super) fn run(
         ))
     })();
 
-    approvals
+    let cleanup = approvals
         .revoke_session(project, key, &created.id)
         .map_err(|error| {
             Error::Store(format!(
                 "could not revoke execution session {}: {error}. Revoke it manually using this UUID",
                 created.id
             ))
-        })?;
+        });
 
     let status = if execution.is_ok() {
         "completed"
@@ -130,13 +130,18 @@ pub(super) fn run(
             "{}",
             crate::to_json(&serde_json::json!({
                 "session_id": created.id,
-                "revoked": true,
+                "revoked": cleanup.is_ok(),
                 "status": status,
                 "results": results,
             }))?
         );
     } else {
-        println!("Execution session {}: {status} (revoked)", created.id);
+        let revocation = if cleanup.is_ok() {
+            "revoked"
+        } else {
+            "revocation failed"
+        };
+        println!("Execution session {}: {status} ({revocation})", created.id);
         for result in &results {
             print!("  {:?}: {}", result.task, result.status);
             if let Some(code) = result.exit_code {
@@ -148,7 +153,7 @@ pub(super) fn run(
             println!();
         }
     }
-    execution
+    cleanup.and(execution)
 }
 
 async fn execute<'a>(

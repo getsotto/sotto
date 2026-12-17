@@ -126,7 +126,11 @@ Earlier tasks may already have changed files. There is no rollback or automatic 
 Use this command only for a new workload. Keep an existing worker assignment
 pinned to its original ID.
 
-Use `sotto session status <id> --json` to check the returned session ID.
+Check both `status` and `revoked` in the JSON report. If cleanup fails, the
+command exits unsuccessfully with `revoked: false` and keeps the task results.
+Retry revocation using the returned session ID. Repeating the sequence can
+repeat earlier side effects. Use `sotto session status <id> --json` to check
+the session afterwards.
 If the supervisor is killed before cleanup, find the session with
 `sotto session ls` and use `sotto session revoke <id>`. The lifetime limits
 new launches even after a crash. It does not terminate running tasks.
