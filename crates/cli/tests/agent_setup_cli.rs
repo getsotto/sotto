@@ -1,9 +1,11 @@
 use std::fs;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output};
 
 use serde_json::{json, Value};
 use tempfile::tempdir;
+
+const SESSION_ID: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 fn setup(cwd: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_sotto"));
@@ -26,6 +28,49 @@ fn write_project(root: &Path) {
         "project_id = \"11111111-1111-1111-1111-111111111111\"\nproject = \"example\"\nenvironment = \"dev\"\n",
     )
     .unwrap();
+}
+
+fn assert_config_args(output: &Output, host: &str, expected_args: Value) {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let config = if host == "codex" {
+        let parsed: toml::Value = toml::from_str(&stdout).unwrap();
+        serde_json::to_value(parsed).unwrap()
+    } else {
+        serde_json::from_str::<Value>(&stdout).unwrap()
+    };
+    let servers_key = if host == "codex" {
+        "mcp_servers"
+    } else {
+        "servers"
+    };
+    assert_eq!(
+        config[servers_key]["sotto"]["args"], expected_args,
+        "{stdout}"
+    );
+}
+
+#[cfg(unix)]
+fn assert_claude_argv(root: &Path, snippet: &str, expected_args: &[&str]) {
+    let stub = "claude() { printf '%s' \"$PWD\"; for arg do printf '\\0%s' \"$arg\"; done; }";
+    let result = Command::new("sh")
+        .arg("-c")
+        .arg(format!("{stub}\n{snippet}"))
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let cwd = fs::canonicalize(root).unwrap();
+    let mut expected = vec![cwd.to_str().unwrap().to_owned()];
+    expected.extend(expected_args.iter().map(|arg| (*arg).to_owned()));
+    assert_eq!(
+        String::from_utf8(result.stdout).unwrap(),
+        expected.join("\0")
+    );
 }
 
 #[test]
@@ -102,6 +147,150 @@ fn config_uses_the_nearest_project_and_emits_only_the_required_fields() {
     assert_eq!(fs::read_dir(&child).unwrap().count(), 0);
     assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
     assert_eq!(fs::read_dir(outer).unwrap().count(), 2);
+}
+
+#[test]
+fn setup_passes_literal_scope_without_opening_a_vault_or_embedding_worker_contents() {
+    let scratch = tempdir().unwrap();
+    let root = scratch.path().join("project");
+    fs::create_dir(&root).unwrap();
+    write_project(&root);
+    let worker_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    let assignment = scratch
+        .path()
+        .join("worker file's $(literal) [outside].txt");
+    fs::write(&assignment, worker_id).unwrap();
+    for (flag, value) in [
+        ("--session", SESSION_ID),
+        ("--worker-file", assignment.to_str().unwrap()),
+    ] {
+        for host in ["codex", "claude", "vscode"] {
+            let output = setup(&root).args([host, flag, value]).output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            for stream in [&output.stdout, &output.stderr] {
+                let text = String::from_utf8_lossy(stream);
+                assert!(!text.contains(worker_id) && !text.contains("-canary"));
+            }
+            if host == "claude" {
+                let snippet = String::from_utf8(output.stdout).unwrap();
+                #[cfg(unix)]
+                assert_claude_argv(
+                    &root,
+                    &snippet,
+                    &[
+                        "mcp",
+                        "add",
+                        "--scope",
+                        "local",
+                        "--transport",
+                        "stdio",
+                        "sotto",
+                        "--",
+                        env!("CARGO_BIN_EXE_sotto"),
+                        "mcp",
+                        flag,
+                        value,
+                    ],
+                );
+                #[cfg(not(unix))]
+                assert!(
+                    snippet.contains(flag)
+                        && snippet.contains(&value.replace(char::from(39), "'\\''"))
+                );
+            } else {
+                assert_config_args(&output, host, json!(["mcp", flag, value]));
+            }
+        }
+    }
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+}
+
+#[test]
+fn setup_rejects_noncanonical_session_ids_and_invalid_worker_file_contents() {
+    let scratch = tempdir().unwrap();
+    let root = scratch.path().join("project");
+    fs::create_dir(&root).unwrap();
+    write_project(&root);
+    let invalid_sessions = [
+        "not-a-uuid",
+        "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
+        "aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa",
+    ];
+
+    for host in ["codex", "claude", "vscode"] {
+        for id in invalid_sessions {
+            let output = setup(&root).args([host, "--session", id]).output().unwrap();
+            assert!(!output.status.success(), "{host} accepted {id}");
+            assert!(output.stdout.is_empty());
+            assert!(!output.stderr.is_empty());
+        }
+    }
+
+    let worker_file = scratch.path().join("invalid-worker-id");
+    for invalid_id in [
+        "not-a-uuid",
+        "BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB",
+        "bbbbbbbbbbbb4bbb8bbbbbbbbbbbbbb",
+    ] {
+        fs::write(&worker_file, invalid_id).unwrap();
+        for host in ["codex", "claude", "vscode"] {
+            let output = setup(&root)
+                .args([host, "--worker-file", worker_file.to_str().unwrap()])
+                .output()
+                .unwrap();
+            assert!(!output.status.success(), "{host} accepted {invalid_id}");
+            assert!(output.stdout.is_empty());
+            assert!(!output.stderr.is_empty());
+        }
+    }
+}
+
+#[test]
+fn setup_rejects_conflicting_session_and_worker_file_options() {
+    let scratch = tempdir().unwrap();
+    let root = scratch.path().join("project");
+    fs::create_dir(&root).unwrap();
+    write_project(&root);
+    let worker_file = scratch.path().join("worker-id");
+    fs::write(&worker_file, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb").unwrap();
+
+    for host in ["codex", "claude", "vscode"] {
+        let output = setup(&root)
+            .args([
+                host,
+                "--session",
+                SESSION_ID,
+                "--worker-file",
+                worker_file.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(!output.stderr.is_empty());
+    }
+}
+
+#[test]
+fn setup_rejects_worker_file_paths_that_vscode_would_expand() {
+    let scratch = tempdir().unwrap();
+    let root = scratch.path().join("project");
+    fs::create_dir(&root).unwrap();
+    write_project(&root);
+    let variable_dir = scratch.path().join("${workspaceFolder}");
+    fs::create_dir(&variable_dir).unwrap();
+    let worker_file = variable_dir.join("worker-id");
+    fs::write(&worker_file, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb").unwrap();
+
+    let output = setup(&root)
+        .args(["vscode", "--worker-file", worker_file.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("VS Code may expand variable references")
+    );
 }
 
 #[cfg(unix)]
