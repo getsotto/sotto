@@ -1,0 +1,6 @@
+version = 1
+allowed_environments = ["dev"]
+allowed_secrets = []
+allowed_approvals = ["persistent"]
+allow_inherit_environment = false
+max_timeout_seconds = 10

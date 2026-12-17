@@ -186,6 +186,8 @@ def check_scoped_setups(cli, project, env, manifest, assignment):
         "version = 2\n" + task + task.replace(f'name = "{TASK}"', f'name = "{other_task}"'),
         encoding="utf-8",
     )
+    report = json.loads(run_cli(cli, project, env, "task", "policy", "--json"))
+    require(report == {"version": 1, "passed": True, "violations": []}, f"Unexpected policy result: {report}")
     parent = json.loads(run_cli(
         cli, project, env, "session", "create", "--name", "rehearsal-parent",
         "--tasks", f"{TASK},{other_task}", "--env", "dev", "--json",
@@ -246,10 +248,19 @@ def rehearse(cli):
         require(json.loads(preflight) == {**BLOCKER, "status": "blocked"}, f"Unexpected preflight: {preflight}")
         require(not (data / "store.db").exists(), "Preflight opened the secret store")
         check_mcp(launch["codex"], project, env)
+        shutil.copyfile(example / "worker.policy.toml", project / "sotto.policy.toml")
+        report = json.loads(run_cli(cli, nested, env, "task", "policy", "--json", status=1))
+        require(report == {
+            "version": 1, "passed": False,
+            "violations": [
+                {"task": TASK, "rule": rule}
+                for rule in ("allowed_secrets", "allow_inherit_environment")
+            ],
+        }, f"Unexpected legacy policy result: {report}")
         check_scoped_setups(cli, project, env, manifest, root / "worker assignment")
         require(not marker.exists(), "The unapproved task executed")
     print(
-        "Passed doctor, unscoped setup and preflight, unapproved execution denial, "
+        "Passed doctor, policy checks, unscoped setup and preflight, unapproved execution denial, "
         "and six-target scoped MCP discovery and refusal after revocation"
     )
 
