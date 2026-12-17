@@ -1280,6 +1280,18 @@ def check_grant_inventory(client, db, org_path, environment, owner, admin, membe
     """, env=unlisted_environment, org=org_id)
     client.request(path.replace(environment, unlisted_environment), 403, headers=owner)
     client.request(path + "?limit=101", 400, headers=admin)
+    campaign = str(uuid.uuid4())
+    issue = json.dumps({"campaign_id": campaign})
+    headers, issued = client.request(path, 200, "POST",
+                                     {**owner, "Origin": client.origin, "Content-Type": "application/json"}, issue)
+    assert headers["Cache-Control"] == "no-store"
+    delegated = {**credential, "X-Sotto-Inventory-Token": json.loads(issued)["token"]}
+    scope = urllib.parse.urlencode({"campaign_id": campaign, "expected_owner_id": owner_id, "limit": 1})
+    _, delegated_page = client.request(f"{path}?{scope}", 200, headers=delegated)
+    assert len(json.loads(delegated_page)["items"]) == 1
+    client.request(f"{path}?{scope.replace(campaign, str(uuid.uuid4()))}", 401, headers=delegated)
+    client.request(f"{path}?{scope.replace(owner_id, admin_id)}", 401, headers=delegated)
+    client.request(f"{path}?{scope}", 401, headers=credential)
     client.request(path, 403, headers=member)
     client.request(path.replace(org_id, other_org), 404, headers=outsider)
 

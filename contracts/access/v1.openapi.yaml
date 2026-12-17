@@ -431,14 +431,56 @@ paths:
         '401': { $ref: '#/components/responses/MetadataUnauthorised' }
         '404': { $ref: '#/components/responses/MetadataOutOfScope' }
         default: { $ref: '#/components/responses/MetadataFailure' }
+    post:
+      operationId: authoriseAccessGrantInventory
+      description: >
+        An eligible owner authorises inventory for this opted-in environment and campaign.
+        Browser requests must originate from Sotto. The opaque token expires after ten minutes
+        and can be used only with the active Access credential on this inventory route.
+      security: [{ sottoSession: [] }, { sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [campaign_id]
+              properties:
+                campaign_id: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Inventory token returned to the issuing owner.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token]
+                properties:
+                  token: { type: string }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        '404': { $ref: '#/components/responses/MetadataOutOfScope' }
+        default: { $ref: '#/components/responses/MetadataFailure' }
     get:
       operationId: readAccessGrantInventory
       description: >
-        Read one page for an opted-in environment. Every page checks the signed-in actor, current role
-        and eligibility, active connection and environment consent. The client must discard partial
+        Read one page for an opted-in environment. Every page checks current role and eligibility,
+        active connection and environment consent. Access must supply both credentials and the same
+        campaign UUID and expected owner ID on every request. Access pages also require the issuing actor to remain an
+        owner, and continuations must use the token that opened the snapshot. Discard partial
         results if a continuation fails or expires. The inventory excludes keys and names.
-      security: [{ sottoSession: [] }, { sessionCookie: [] }]
+      security: [{ sottoSession: [] }, { sessionCookie: [] }, { accessCredential: [], inventoryToken: [] }]
       parameters:
+        - name: campaign_id
+          in: query
+          description: Required with the Access credential and inventory token. Omit for a Sotto session read.
+          schema: { type: string, format: uuid }
+        - name: expected_owner_id
+          in: query
+          description: Required for Access reads. Must match the owner recorded at issuance. This assertion provides no authentication. Omit for a Sotto session read.
+          schema: { type: string }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
@@ -497,6 +539,11 @@ components:
       type: http
       scheme: bearer
       description: Active read-only credential for the path organisation and the current Access registration.
+    inventoryToken:
+      type: apiKey
+      in: header
+      name: X-Sotto-Inventory-Token
+      description: Short-lived owner authorisation for the path environment and campaign.
     deploymentProof:
       type: apiKey
       in: header
