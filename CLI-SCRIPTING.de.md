@@ -66,3 +66,46 @@ sotto run -- sh -c 'exit 42'
 ```
 
 Nach erfolgreichem Start ist 42 der Exit-Code des Programms. Sotto definiert dafür keine eigene Fehlerkategorie. Ein Programm kann aus eigenen Gründen auch einen Code von 1 bis 7 zurückgeben. An der Zahl allein erkennst du also nicht, ob Sotto vor dem Start gescheitert ist oder das Programm diesen Code zurückgegeben hat. Berücksichtige das bei der Fehlerbehandlung in Build-Skripten und CI-Jobs.
+
+## Projektaufgaben skripten
+
+Verwende `sotto task ls --json`, um Aufgabendeklarationen zu finden. Der Befehl gibt ein nach Aufgabennamen sortiertes Array zurück. Jedes Element enthält `name`, `description` und `environments`. Die Suche funktioniert, ohne den Tresor oder den Freigabespeicher zu öffnen.
+
+Führe `sotto task check <task> --env <environment> --json` aus, um vor einem Ausführungsversuch die Deklaration, das ausführbare Programm und die aktuelle lokale Freigabe zu prüfen. Der Befehl öffnet den Tresor nicht und verbraucht keine Freigabe. Nur bei `session` liest er die aktuelle Sitzungskennung. Das Ergebnis `ready` bedeutet, dass die Freigabeprüfungen bestanden wurden. Bei der Ausführung werden sie erneut geprüft; sie kann dennoch fehlschlagen, wenn der Tresor gesperrt ist oder sich das Projekt geändert hat.
+
+Führe `sotto task run <task> --env <environment> --json` aus, um das Ausführungsergebnis zu erhalten. Beide Befehle geben ein Objekt mit `task`, `environment`, `status`, `reason` und `exit_code` aus. Prüfe auch den Prozessstatus. Fehler des Argumentparsers können auftreten, bevor ein JSON-Ergebnis verfügbar ist. Der Exit-Code des Kindprozesses steht, sofern verfügbar, in `exit_code`. Die Ausgabe des Kindprozesses wird verworfen.
+
+Verwende `reason` für automatisierte Entscheidungen. Prüfe bei `approval_required` den Freigabemodus der Aufgabe. Eine Aufgabe mit `always-ask` muss in einem lokalen interaktiven Terminal mit `sotto task run <task> --env <environment>` ohne `--json` ausgeführt werden. `sotto task approve` lehnt Aufgaben mit `always-ask` ab. Die übrigen Modi erfordern eine gültige lokale Freigabe. `environment_not_allowed` bedeutet, dass die Aufgabendeklaration diese Umgebung nicht zulässt, und `locked` bedeutet, dass die Entwicklerin oder der Entwickler den Tresor separat entsperren muss.
+
+Verwende für eine mit `sotto mcp --session <id>` eingeschränkte Anfrage bei der Übergabe an ein interaktives Terminal dieselbe ID. Führe `sotto task run <task> --env <environment> --session <id>` in einem lokalen interaktiven Terminal ohne `--json` aus. Lass die ID niemals weg. Lautet das Ergebnis `approval_unavailable`, prüfe vor einem erneuten Versuch mit derselben ID die Aufgabenfreigabe und die Sitzung.
+
+Über MCP kannst du `run_task` den optionalen booleschen Wert `include_reason: true` übergeben, um bei einem Ergebnis mit dem Status `error` ein Feld `reason` zu erhalten. Bestehende Aufrufer können das Argument weglassen und erhalten weiterhin das bisherige Ergebnisformat. Ausführungsergebnisse wie `failed` und `timed_out` haben bereits eigene Statuswerte.
+
+## Read Sotto Access workflow records
+
+Specify the Sotto organisation ID on every Access command. The CLI discovers the registered Access origin from your configured Sotto issuer. Use `--server https://sotto.example.org` after `sotto access` to select a different issuer. Each invocation opens browser consent for a short-lived read-only token. The token stays in memory for that invocation. These commands do not require a local vault.
+
+```sh
+sotto access --org team-a environments
+sotto access --org team-a my-requests --json
+sotto access --org team-b my-requests --completed
+sotto access --org team-b reviews --awaiting-grant
+sotto access --org team-a show 8b0af01f-a026-46cf-a6c1-38353bd93fb0
+```
+
+With `--json`, lists return `items` and `nextCursor`. Environment fields are `id` and `label`. My requests includes `id`, `label`, `environment`, `state` and `submittedAt`. Reviews includes `id`, `label`, `requester`, `submittedAt` and nullable `approvedAt` in each item, plus the page-level `reviewAllowed` flag. `show` returns `id`, `organisation`, `environment`, `label`, `state` and `link`. Reasons and decline notes are excluded from CLI output. Copy a non-null cursor into the same list command with `--cursor`, even when `items` is empty.
+
+Exit status 0 denotes success, including an empty page. Invalid input such as a non-HTTPS issuer origin uses 1. Command syntax errors use 2, and a missing or inaccessible request uses 3. Transport failure, expired authorisation, permission denial or an unsupported deployment use 5. Rate limiting uses 7. Diagnostics go to stderr. If the browser does not open, open the local consent file listed on stderr while the CLI is waiting. If discovery is unavailable, open Sotto in your browser and launch Access from the organisation page where configured. If the API version is unavailable, the CLI prints the registered Access catalogue link.
+
+## Take Sotto Access workflow actions interactively
+
+Use the exact environment ID from `sotto access --org team-a environments` to submit a request. Use the request ID from `my-requests` or `reviews` to withdraw, approve or decline. Action commands require a terminal and a deployment that enables workflow actions. The CLI reads the current record with read consent and asks you to confirm the organisation, environment, request and action. Confirming opens separate browser consent for write access. Enter any reason or decline note at the terminal prompt.
+
+```bash
+sotto access --org team-a request <environment-id>
+sotto access --org team-a withdraw <request-id>
+sotto access --org team-a approve <request-id>
+sotto access --org team-a decline <request-id>
+```
+
+Approval records the decision. An environment key holder grants access separately in Sotto. If Access reports that the request changed, refresh it before deciding again. If a response is lost, the CLI retries with the same operation identifier and payload. If the result remains uncertain or the CLI is interrupted, check the request history or My requests in Access before trying again.

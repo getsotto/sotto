@@ -4,6 +4,7 @@
 //! master password (hidden, or `SOTTO_PASSWORD`), enforces TTY-safe output, and renders results.
 //! All logic lives in the `sotto_cli` library.
 
+use std::collections::BTreeSet;
 use std::io::{self, IsTerminal, Read, Write};
 #[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
@@ -12,10 +13,13 @@ use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use clap::{CommandFactory, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
 use inquire::Confirm;
 use zeroize::{Zeroize, Zeroizing};
 
+use sotto_cli::agent_approvals::{session_fingerprint, ApprovalStore};
+use sotto_cli::agent_runner::{self, TaskRunFailure, TaskRunReason, TaskRunStatus};
+use sotto_cli::agent_tasks::{ApprovalMode, TaskDeclaration};
 use sotto_cli::clipboard;
 use sotto_cli::commands::App;
 use sotto_cli::config::{self, Config};
@@ -29,6 +33,13 @@ use sotto_cli::session;
 use sotto_cli::store::Store;
 use sotto_cli::tui;
 use sotto_cli::vault::Vault;
+
+mod access_workflow;
+mod agent_session_cli;
+mod agent_setup;
+mod broker_cli;
+mod mcp_worker_file;
+mod workload_cli;
 
 /// How long an unlocked session lasts before the master password is needed again.
 const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60);
@@ -66,6 +77,8 @@ enum Command {
         #[arg(long)]
         org: Option<String>,
     },
+    /// Read Sotto Access workflow records.
+    Access(access_workflow::AccessArgs),
     /// Manage organisations (teams).
     Org {
         #[command(subcommand)]
@@ -193,17 +206,44 @@ changes."#)]
     Lock,
     /// Manage project-declared tasks for local agent workflows.
     #[command(
-        after_help = "Examples:\n  sotto task validate\n  sotto task approve test --env dev\n  sotto task approvals\n  sotto task run test --env dev\n  sotto task revoke test --env dev\n\nTask approval requires a local interactive terminal. Running a task requires a current approval and an unlocked Sotto session. Approved project code receives plaintext secrets from the selected environment; Sotto is not a sandbox."
+        after_help = "Examples:\n  sotto task show build-docs\n  sotto task validate\n  sotto task approve test --env dev\n  sotto task approvals\n  sotto task run test --env dev\n  sotto task revoke test --env dev\n\nTask approval requires a local interactive terminal. Running a task requires a current approval and an unlocked Sotto session. Approved project code receives plaintext secrets from the selected environment; Sotto is not a sandbox."
     )]
     Task {
         #[command(subcommand)]
         command: TaskCommand,
     },
+    /// Verify a short-lived GitHub Actions workload identity.
+    Workload {
+        #[command(subcommand)]
+        command: workload_cli::WorkloadCommand,
+    },
+    /// Grant and serve bounded model requests over a private stdio channel.
+    Broker {
+        #[command(subcommand)]
+        command: broker_cli::BrokerCommand,
+    },
+    /// Manage local execution limits for approved tasks in this checkout.
+    Session {
+        #[command(subcommand)]
+        command: agent_session_cli::SessionCommand,
+    },
+    /// Set up and check local agent workflows.
+    Agent {
+        #[command(subcommand)]
+        command: agent_setup::AgentCommand,
+    },
     /// Start a local MCP server over stdio for project-declared agent tasks.
     #[command(
         after_help = "The server uses stdin/stdout for MCP messages. Configure your MCP host to launch `sotto mcp` from the project directory. Run `sotto unlock` separately before calling run_task."
     )]
-    Mcp,
+    Mcp {
+        /// Pin every tool request to this local execution session.
+        #[arg(long)]
+        session: Option<String>,
+        /// Pin the server to the worker session named in this absolute file path.
+        #[arg(long, conflicts_with = "session")]
+        worker_file: Option<PathBuf>,
+    },
     /// Show identity, session, and project status.
     Status {
         /// Output as a JSON object.
@@ -225,7 +265,7 @@ changes."#)]
     },
     /// Print a secret's value. Refuses to print to a terminal without --reveal.
     #[command(
-        after_help = "Interactive selection:\n  Omitting NAME opens a picker when stdin, stdout, and stderr are terminals, TERM is not dumb, and CI is not active. Scripts must supply NAME. A picker selection is copied to the clipboard automatically unless --no-copy is used. --no-copy does not allow plaintext terminal output; use --reveal to print it. Supplying NAME alone does not copy.\n\nExamples:\n  sotto get\n  sotto get DATABASE_URL --copy\n  sotto get DATABASE_URL --reveal"
+        after_help = "Interactive selection:\n  Omitting NAME opens a picker when stdin, stdout, and stderr are terminals, TERM is not dumb, and CI is not active. Scripts must supply NAME. A picker selection is copied to the clipboard automatically unless --no-copy is used. --no-copy does not allow plaintext terminal output; use --reveal to print it. Supplying NAME alone does not copy.\n\nExamples:\n  sotto get\n  sotto get DATABASE_URL --copy\n  sotto get DATABASE_URL --reveal\n  sotto get BUILD_CERT --at-version 1 | openssl dgst -sha256"
     )]
     Get {
         name: Option<String>,
@@ -238,6 +278,9 @@ changes."#)]
         /// Do not copy the secret to the clipboard in an interactive terminal.
         #[arg(long, conflicts_with = "copy")]
         no_copy: bool,
+        /// Read this version from the local history instead of the current value (1 or greater).
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(i64).range(1..))]
+        at_version: Option<i64>,
     },
     /// List secret names in the active environment.
     Ls {
@@ -319,6 +362,11 @@ Values are imported literally: $OTHER and ${OTHER} are not expanded, and an inli
         #[arg(long)]
         cloud: bool,
     },
+    /// Check that all names in a dotenv template exist in the local environment.
+    #[command(
+        after_help = "Exits 0 when all required names exist, or nonzero when names are missing or an error occurs. Empty assignments declare required names. Extra vault entries are allowed."
+    )]
+    Check(CheckArgs),
     /// Manage the metadata of links created by `sotto share` (ciphertext and fragment keys are never listed).
     Shares {
         #[command(subcommand)]
@@ -353,6 +401,12 @@ enum ThemeCommand {
     Ls,
     /// Set the active theme.
     Set { name: String },
+    /// Check a theme file without installing or selecting it.
+    #[command(after_help = "Examples:\n  sotto theme validate ./themes/dusk.toml")]
+    Validate {
+        /// Path to the theme TOML file to check.
+        path: PathBuf,
+    },
     /// Show the current active theme.
     Current,
 }
@@ -383,21 +437,47 @@ enum EnvCommand {
     },
     /// Copy secrets from one environment to another (promotion). Dry-run by default;
     /// adds and updates only - never deletes destination keys.
+    #[command(
+        after_help = "Examples:\n  sotto env copy dev staging\n  sotto env copy dev staging --confirm\n  sotto env copy dev staging --only FEATURE_ENDPOINT\n  sotto env copy dev staging --only FEATURE_ENDPOINT --confirm"
+    )]
     Copy {
         src: String,
         dst: String,
         /// Actually apply the copy (otherwise only the plan is printed).
         #[arg(long)]
         confirm: bool,
+        /// Copy only this named secret from the source environment.
+        #[arg(long, value_name = "NAME")]
+        only: Option<String>,
     },
+    /// Print blank dotenv assignments for the selected environment's secret names.
+    #[command(
+        after_help = "Examples:\n  sotto env template\n  sotto env template --env staging > .env.example\n\nPrints one blank NAME= line per live secret, in alphabetical order. Values are never read or decrypted, so binary and multiline secrets are safe."
+    )]
+    Template,
 }
 
 #[derive(Subcommand)]
 enum TaskCommand {
     /// List declared tasks from the current project's manifest.
-    Ls,
+    Ls {
+        /// Output task names, descriptions and environments as a JSON array.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show one declared task's executable, arguments, working directory and timeout.
+    Show { name: String },
     /// Validate `sotto.tasks.toml` without opening the local secret store.
     Validate,
+    /// Check declared tasks against a required policy file.
+    Policy {
+        /// Policy file relative to the invocation directory (default: sotto.policy.toml at the project root).
+        #[arg(long, value_name = "PATH")]
+        policy: Option<PathBuf>,
+        /// Output the full policy report as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Approve one declared task for one environment after reviewing its full command.
     Approve { name: String },
     /// List local task approvals for this project.
@@ -416,10 +496,48 @@ or resolved executable can make an old approval unusable."#)]
         #[arg(long)]
         json: bool,
     },
+    /// Show recent local CLI and MCP outcomes for this checkout, newest first.
+    History {
+        /// Restrict results to one task name.
+        name: Option<String>,
+        /// Number of records to return (1 to 1000).
+        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=1000))]
+        limit: u32,
+        /// Restrict results to CLI or MCP runs.
+        #[arg(long, value_parser = ["cli", "mcp"])]
+        source: Option<String>,
+        /// Restrict results to one canonical session UUID.
+        #[arg(long, value_parser = parse_history_session)]
+        session: Option<String>,
+        /// Output an array of metadata records.
+        #[arg(long)]
+        json: bool,
+    },
     /// Revoke approval for one task and environment.
     Revoke { name: String },
     /// Run one locally approved task with the selected Sotto environment.
-    Run { name: String },
+    Run {
+        name: String,
+        /// Restrict this request to a named execution session ID.
+        #[arg(long)]
+        session: Option<String>,
+        /// Output the task outcome and stable reason code as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check the task declaration, executable and local approval without opening the vault.
+    #[command(
+        after_help = "Requires an explicit --env. Checking a session approval reads the unlock identifier. A check never consumes a one-time approval. Running requires an unlocked session."
+    )]
+    Check {
+        name: String,
+        /// Restrict this request to a named execution session ID.
+        #[arg(long)]
+        session: Option<String>,
+        /// Output the approval check and stable reason code as JSON.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -499,6 +617,73 @@ enum OrgCommand {
     },
 }
 
+#[derive(Args)]
+struct CheckArgs {
+    /// Path to a dotenv template, such as .env.example.
+    file: PathBuf,
+    /// Print a JSON object with a sorted `missing` array.
+    #[arg(long)]
+    json: bool,
+}
+
+impl CheckArgs {
+    fn run(
+        &self,
+        cwd: &Path,
+        env_override: Option<&str>,
+        store_path: &Path,
+        keychain: &dyn Keychain,
+        mut output: impl Write,
+    ) -> Result<()> {
+        let file = cwd.join(&self.file);
+        let text = Zeroizing::new(
+            std::fs::read_to_string(&file)
+                .map_err(|e| Error::Io(format!("reading {}: {e}", file.display())))?,
+        );
+        // A parser diagnostic can include the contents of an invalid name.
+        let mut assignments = Zeroizing::new(dotenv::parse(&text).map_err(|_| {
+            Error::Input(format!("{} is a malformed dotenv template", file.display()))
+        })?);
+        drop(text);
+        let required: BTreeSet<_> = assignments
+            .iter_mut()
+            .map(|(name, value)| {
+                value.zeroize();
+                std::mem::take(name)
+            })
+            .collect();
+
+        let config = effective_config(cwd, env_override)?;
+        let store = Store::open_read_only(store_path)?;
+        ensure_unlocked(&store, keychain)?;
+        let stored = App::new(&store, keychain).list(&config)?;
+        // App::list returns sorted names.
+        let missing: Vec<_> = required
+            .into_iter()
+            .filter(|name| stored.binary_search(name).is_err())
+            .collect();
+
+        if self.json {
+            writeln!(
+                output,
+                "{}",
+                to_json(&serde_json::json!({ "missing": missing }))?
+            )?;
+        } else if missing.is_empty() {
+            writeln!(output, "All required names are present")?;
+        } else {
+            for name in &missing {
+                writeln!(output, "{name}")?;
+            }
+        }
+        if missing.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::Input("missing required names".into()))
+        }
+    }
+}
+
 fn main() {
     if let Err(e) = run() {
         eprintln!("error: {e}");
@@ -551,19 +736,65 @@ fn run() -> Result<()> {
         return print_data_dir(&sotto_cli::paths::data_dir()?);
     }
 
-    // Task declaration listing and validation need only the project config and task file. Handle
+    if let Some(Command::Workload { command }) = &cli.command {
+        return workload_cli::run(command);
+    }
+
+    if let Some(Command::Broker { command }) = &cli.command {
+        return broker_cli::run(command, cli.env.as_deref());
+    }
+
+    if let Some(Command::Access(args)) = &cli.command {
+        return access_workflow::run(args);
+    }
+
+    if let Some(Command::Session { command }) = &cli.command {
+        return agent_session_cli::run(command, cli.env.as_deref());
+    }
+
+    if let Some(Command::Agent { command }) = &cli.command {
+        return agent_setup::run(command);
+    }
+
+    // Task declaration inspection and policy checks use project files only. Handle
     // them before opening local state or the keychain, so they cannot prompt or initialise secret data.
     if let Some(Command::Task { command }) = &cli.command {
         match command {
-            TaskCommand::Ls => {
+            TaskCommand::Ls { json } => {
                 let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
                 let (_, manifest) = sotto_cli::agent_tasks::TaskManifest::discover(&cwd)?;
                 let mut tasks = manifest.tasks().to_vec();
                 tasks.sort_by(|a, b| a.name().cmp(b.name()));
+                if *json {
+                    let records: Vec<_> = tasks
+                        .iter()
+                        .map(|task| {
+                            serde_json::json!({
+                                "name": task.name(),
+                                "description": task.description(),
+                                "environments": task.environments(),
+                            })
+                        })
+                        .collect();
+                    println!("{}", to_json(&records)?);
+                    return Ok(());
+                }
                 for task in &tasks {
                     println!("{}: {}", task.name(), task.description());
                     println!("  environments: {}", task.environments().join(", "));
                 }
+                return Ok(());
+            }
+            TaskCommand::Show { name } => {
+                let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
+                let (project_root, manifest) =
+                    sotto_cli::agent_tasks::TaskManifest::discover(&cwd)?;
+                let task = manifest
+                    .tasks()
+                    .iter()
+                    .find(|task| task.name() == name)
+                    .ok_or_else(|| Error::NotFound(format!("agent task `{name}`")))?;
+                print_task_declaration(task, &project_root);
                 return Ok(());
             }
             TaskCommand::Validate => {
@@ -574,12 +805,14 @@ fn run() -> Result<()> {
                 println!("valid: {count} {noun}");
                 return Ok(());
             }
+            TaskCommand::Policy { policy, json } => {
+                return check_task_policy(policy.as_deref(), *json);
+            }
             _ => {}
         }
     }
 
-    // Task approvals are a separate local capability. These commands use only the project
-    // declaration and approval store; they never open the secret store or keychain.
+    // Session approvals also need the current unlock identifier from the keychain.
     if let Some(Command::Task { command }) = &cli.command {
         match command {
             TaskCommand::Approve { name } => {
@@ -593,6 +826,24 @@ fn run() -> Result<()> {
             TaskCommand::Approvals { json } => {
                 return list_task_approvals(cli.env.as_deref(), *json)
             }
+            TaskCommand::History {
+                name,
+                limit,
+                source,
+                session,
+                json,
+            } => {
+                return task_history(
+                    name.as_deref(),
+                    cli.env.as_deref(),
+                    *limit as usize,
+                    *json,
+                    sotto_cli::agent_history::HistoryFilter {
+                        source: source.as_deref(),
+                        session_id: session.as_deref(),
+                    },
+                );
+            }
             TaskCommand::Revoke { name } => {
                 let environment = cli.env.as_deref().ok_or_else(|| {
                     Error::MissingArgument(
@@ -601,14 +852,31 @@ fn run() -> Result<()> {
                 })?;
                 return revoke_task_approval(name, environment);
             }
-            TaskCommand::Run { .. } => {
+            TaskCommand::Check {
+                name,
+                json,
+                session,
+            } => {
+                return check_task_cli(name, cli.env.as_deref(), *json, session.clone());
+            }
+            TaskCommand::Run {
+                name,
+                json: true,
+                session,
+            } => {
+                return run_task_json(name, cli.env.as_deref(), session.clone());
+            }
+            TaskCommand::Run { json: false, .. } => {
                 cli.env.as_deref().ok_or_else(|| {
                     Error::MissingArgument(
                         "missing required option --env <ENVIRONMENT> for task execution".into(),
                     )
                 })?;
             }
-            TaskCommand::Ls | TaskCommand::Validate => {}
+            TaskCommand::Ls { .. }
+            | TaskCommand::Show { .. }
+            | TaskCommand::Validate
+            | TaskCommand::Policy { .. } => {}
         }
     }
 
@@ -678,8 +946,22 @@ fn run() -> Result<()> {
         std::process::exit(2);
     }
 
-    if matches!(&cli.command, Some(Command::Mcp)) {
-        return run_mcp_server();
+    if let Some(Command::Mcp {
+        session,
+        worker_file,
+    }) = &cli.command
+    {
+        return run_mcp_server(session.as_deref(), worker_file.as_deref());
+    }
+
+    if let Some(Command::Check(args)) = &cli.command {
+        return args.run(
+            &std::env::current_dir()?,
+            cli.env.as_deref(),
+            &sotto_cli::paths::store_path()?,
+            &OsKeychain::new(KEYCHAIN_SERVICE),
+            io::stdout(),
+        );
     }
 
     let store_path = sotto_cli::paths::store_path()?;
@@ -849,17 +1131,27 @@ fn run() -> Result<()> {
             Ok(())
         }
         Command::Task { command } => match command {
-            TaskCommand::Ls
+            TaskCommand::Ls { .. }
+            | TaskCommand::Show { .. }
             | TaskCommand::Validate
+            | TaskCommand::Policy { .. }
             | TaskCommand::Approve { .. }
             | TaskCommand::Approvals { .. }
-            | TaskCommand::Revoke { .. } => {
+            | TaskCommand::History { .. }
+            | TaskCommand::Revoke { .. }
+            | TaskCommand::Check { .. }
+            | TaskCommand::Run { json: true, .. } => {
                 unreachable!("task commands are handled before store init")
             }
-            TaskCommand::Run { name } => run_approved_task_cli(
+            TaskCommand::Run {
+                name,
+                json: false,
+                session,
+            } => run_approved_task_cli(
                 &app,
                 &cwd,
                 &name,
+                session,
                 cli.env.as_deref().ok_or_else(|| {
                     Error::MissingArgument(
                         "missing required option --env <ENVIRONMENT> for task execution".into(),
@@ -867,7 +1159,12 @@ fn run() -> Result<()> {
                 })?,
             ),
         },
-        Command::Mcp => Err(Error::Input(
+        Command::Workload { .. } => unreachable!("workload runs before store init"),
+        Command::Broker { .. } => unreachable!("broker runs before store init"),
+        Command::Access(_) => unreachable!("Access reads run before store init"),
+        Command::Session { .. } => unreachable!("sessions run before store init"),
+        Command::Agent { .. } => unreachable!("agent setup runs before store init"),
+        Command::Mcp { .. } => Err(Error::Input(
             "MCP server must start before local command setup".into(),
         )),
         Command::Status { json } => status(&app, &cwd, json, &theme),
@@ -886,7 +1183,13 @@ fn run() -> Result<()> {
             reveal,
             copy,
             no_copy,
+            at_version,
         } => {
+            if at_version.is_some() && name.is_none() {
+                return Err(Error::Input(
+                    "--at-version needs a secret name; it cannot use the picker".into(),
+                ));
+            }
             if no_copy && !reveal && io::stdout().is_terminal() {
                 return Err(Error::Input(
                     "refusing to print a secret to a terminal; use --reveal or pipe the output"
@@ -907,7 +1210,10 @@ fn run() -> Result<()> {
                     }
                 },
             };
-            let mut value = app.get(&config, &name)?;
+            let mut value = match at_version {
+                Some(version) => local_version(&app, &config, &name, version)?,
+                None => app.get(&config, &name)?,
+            };
             let automatic_copy = is_interactive
                 && !reveal
                 && !no_copy
@@ -1038,15 +1344,28 @@ fn run() -> Result<()> {
                 ensure_unlocked(&store, &keychain)?;
                 env_diff(&app, &config, &left, &right, reveal, differences_only)
             }
-            EnvCommand::Copy { src, dst, confirm } => {
+            EnvCommand::Copy {
+                src,
+                dst,
+                confirm,
+                only,
+            } => {
                 let config = effective_config(&cwd, cli.env.as_deref())?;
                 ensure_unlocked(&store, &keychain)?;
-                env_copy(&app, &config, &src, &dst, confirm)
+                env_copy(&app, &config, &src, &dst, confirm, only.as_deref())
+            }
+            EnvCommand::Template => {
+                let config = effective_config(&cwd, cli.env.as_deref())?;
+                ensure_unlocked(&store, &keychain)?;
+                let names = app.list(&config)?;
+                print!("{}", env_template(&names)?);
+                Ok(())
             }
         },
         Command::Completions { .. } => unreachable!("completions are handled before store init"),
         Command::Theme { .. } => unreachable!("theme commands are handled before store init"),
         Command::DataDir => unreachable!("data-dir is handled before store init"),
+        Command::Check(_) => unreachable!("check opens the store read-only"),
     }
 }
 
@@ -1065,33 +1384,35 @@ fn print_data_dir(dir: &Path) -> Result<()> {
         .map_err(|error| Error::Io(error.to_string()))
 }
 
-fn run_approved_task_cli(app: &App, cwd: &Path, task_name: &str, environment: &str) -> Result<()> {
+fn run_approved_task_cli(
+    app: &App,
+    cwd: &Path,
+    task_name: &str,
+    session: Option<String>,
+    environment: &str,
+) -> Result<()> {
     let (_, discovered_root) = Config::discover(cwd)?;
     let project_root = std::fs::canonicalize(&discovered_root)
         .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
-    let approvals = open_task_approval_store(&project_root)?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| Error::Io(format!("starting task runtime: {error}")))?;
-    let (cancel, receiver) = tokio::sync::watch::channel(false);
-    let signal_sender = cancel.clone();
-    runtime.spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
-            let _ = signal_sender.send(true);
-        }
-    });
-    let run = sotto_cli::agent_runner::run_approved_task(
+    let mut approvals = open_task_approval_store(&project_root)?;
+    if let Some(id) = session {
+        approvals = approvals.with_agent_session(id);
+    }
+    let (runtime, receiver) = task_runtime()?;
+    let _guard = runtime.enter();
+    let run = agent_runner::run_with_confirmation(
         app,
         &approvals,
         cwd,
         task_name,
         environment,
         receiver,
-    )?;
+        Some(confirm_task),
+    )
+    .map_err(|failure| failure.error)?;
     let outcome = runtime.block_on(run)?;
     match outcome.status {
-        sotto_cli::agent_runner::TaskRunStatus::Completed => {
+        TaskRunStatus::Completed => {
             eprintln!("{}", outcome.summary());
             Ok(())
         }
@@ -1099,15 +1420,220 @@ fn run_approved_task_cli(app: &App, cwd: &Path, task_name: &str, environment: &s
     }
 }
 
-fn run_mcp_server() -> Result<()> {
+fn task_runtime() -> Result<(tokio::runtime::Runtime, tokio::sync::watch::Receiver<bool>)> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| Error::Io(format!("starting task runtime: {error}")))?;
+    let (signal_sender, receiver) = tokio::sync::watch::channel(false);
+    runtime.spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            let _ = signal_sender.send(true);
+        }
+    });
+    Ok((runtime, receiver))
+}
+
+fn task_preflight_context(
+    session: Option<String>,
+    environment: Option<&str>,
+) -> std::result::Result<(&str, PathBuf, ApprovalStore), TaskRunFailure> {
+    let environment = environment
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| TaskRunFailure {
+            reason: TaskRunReason::EnvironmentRequired,
+            error: Error::MissingArgument("task requires an explicit --env <ENVIRONMENT>".into()),
+        })?;
+    let project_error = |error| TaskRunFailure {
+        reason: TaskRunReason::ProjectUnavailable,
+        error,
+    };
+    let cwd = std::env::current_dir().map_err(|error| project_error(error.into()))?;
+    let (_, root) = Config::discover(&cwd).map_err(project_error)?;
+    let root = root
+        .canonicalize()
+        .map_err(|error| project_error(error.into()))?;
+    let approvals = open_task_approval_store(&root).map_err(|error| TaskRunFailure {
+        reason: TaskRunReason::ApprovalUnavailable,
+        error,
+    })?;
+    let approvals = match session {
+        Some(id) => approvals.with_agent_session(id),
+        None => approvals,
+    };
+    Ok((environment, cwd, approvals))
+}
+
+fn check_task_policy(policy: Option<&Path>, json: bool) -> Result<()> {
+    use sotto_cli::agent_tasks::{TaskManifest, TASKS_FILE};
+
+    let cwd = std::env::current_dir()
+        .map_err(|_| Error::Io("could not determine the invocation directory".into()))?;
+    let (_, root) = Config::discover(&cwd)
+        .map_err(|_| Error::Input("could not discover a valid Sotto project".into()))?;
+    let manifest_path = root.join(TASKS_FILE);
+    let contents = std::fs::read_to_string(&manifest_path)
+        .map_err(|_| Error::Io("could not read sotto.tasks.toml".into()))?;
+    let manifest = TaskManifest::parse(&manifest_path, &contents)
+        .map_err(|_| Error::Input("invalid sotto.tasks.toml".into()))?;
+    let path = match policy {
+        Some(path) => cwd.join(path),
+        None => root.join(sotto_cli::agent_policy::POLICY_FILE),
+    };
+    let report = sotto_cli::agent_policy::check(&manifest, &path)?;
+
+    if json {
+        let output = to_json(&report)
+            .map_err(|_| Error::Io("could not serialise the task policy report".into()))?;
+        println!("{output}");
+    } else if report.passed {
+        println!("All declared tasks comply with the policy.");
+    } else {
+        for violation in &report.violations {
+            println!("Task {} violates {}", violation.task, violation.rule);
+        }
+    }
+
+    if report.passed {
+        Ok(())
+    } else {
+        Err(Error::Input("task policy check failed".into()))
+    }
+}
+
+fn check_task_cli(
+    name: &str,
+    environment: Option<&str>,
+    json: bool,
+    session: Option<String>,
+) -> Result<()> {
+    let checked = task_preflight_context(session, environment).and_then(|(env, cwd, approvals)| {
+        agent_runner::preflight(&approvals, &cwd, name, env)?;
+        Ok(env)
+    });
+    match checked {
+        Ok(env) if json => print_task_result(name, Some(env), "ready", None, None),
+        Ok(env) => {
+            println!("task {name:?} has a current approval for environment {env:?}");
+            Ok(())
+        }
+        Err(failure) => {
+            if json {
+                print_task_result(
+                    name,
+                    environment,
+                    "blocked",
+                    Some(failure.reason.as_str()),
+                    None,
+                )?;
+            }
+            Err(failure.error)
+        }
+    }
+}
+
+fn run_task_json(name: &str, environment: Option<&str>, session: Option<String>) -> Result<()> {
+    let (env, cwd, approvals) = match task_preflight_context(session, environment) {
+        Ok(context) => context,
+        Err(failure) => {
+            print_task_result(
+                name,
+                environment,
+                "blocked",
+                Some(failure.reason.as_str()),
+                None,
+            )?;
+            return Err(failure.error);
+        }
+    };
+    let open_store = || {
+        let path = sotto_cli::paths::store_path()?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        Store::open(&path)
+    };
+    let outcome = (|| {
+        let store = open_store().map_err(|error| ("secret_store_unavailable", error))?;
+        let keychain = OsKeychain::new(KEYCHAIN_SERVICE);
+        let app = App::new(&store, &keychain);
+        let (runtime, receiver) = task_runtime().map_err(|error| ("runtime_unavailable", error))?;
+        let _guard = runtime.enter();
+        let run =
+            agent_runner::run_approved_task_typed(&app, &approvals, &cwd, name, env, receiver)
+                .map_err(|failure| (failure.reason.as_str(), failure.error))?;
+        runtime
+            .block_on(run)
+            .map_err(|error| ("execution_failed", error))
+    })();
+
+    match outcome {
+        Ok(outcome) => {
+            let completed = outcome.status == TaskRunStatus::Completed;
+            let status = outcome.status.as_str();
+            print_task_result(
+                name,
+                environment,
+                status,
+                (!completed).then_some(status),
+                Some(&outcome),
+            )?;
+            if completed {
+                Ok(())
+            } else {
+                Err(Error::Input(outcome.summary()))
+            }
+        }
+        Err((reason, error)) => {
+            print_task_result(name, environment, "blocked", Some(reason), None)?;
+            Err(error)
+        }
+    }
+}
+
+fn print_task_result(
+    name: &str,
+    environment: Option<&str>,
+    status: &str,
+    reason: Option<&str>,
+    outcome: Option<&agent_runner::TaskRunOutcome>,
+) -> Result<()> {
+    let mut result = serde_json::json!({
+        "task": name,
+        "environment": environment,
+        "status": status,
+        "reason": reason,
+        "exit_code": outcome.and_then(|run| run.exit_code),
+    });
+    if let Some(report) = outcome.and_then(|run| run.test_summary.as_ref()) {
+        result["test_summary"] = serde_json::json!(report);
+    }
+    println!("{}", to_json(&result)?);
+    Ok(())
+}
+
+fn run_mcp_server(session: Option<&str>, worker_file: Option<&Path>) -> Result<()> {
     let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
-    let (_, discovered_root) = Config::discover(&cwd)?;
+    let (config, discovered_root) = Config::discover(&cwd)?;
     let project_root = std::fs::canonicalize(&discovered_root)
         .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
+    let worker_id = worker_file
+        .map(|path| mcp_worker_file::read_id(path, &project_root))
+        .transpose()?;
     // Fail startup before creating local Sotto state if the project's task declaration is
     // missing or invalid. The server reloads it for listing and the runner revalidates on launch.
     sotto_cli::agent_tasks::TaskManifest::load_from(&project_root)?;
-    let approvals = open_task_approval_store(&project_root)?;
+    let mut approvals = open_task_approval_store(&project_root)?;
+    if let Some(id) = worker_id.as_deref().or(session) {
+        let root_key = sotto_cli::agent_approvals::project_root_key(&project_root);
+        let active = approvals.active_session(&config.project_id, &root_key, id)?;
+        if worker_id.is_some() && active.parent_id.is_none() {
+            return Err(Error::Input(
+                "Worker file must identify a delegated session".into(),
+            ));
+        }
+        approvals = approvals.with_agent_session(id.to_owned());
+    }
 
     let store_path = sotto_cli::paths::store_path()?;
     if let Some(parent) = store_path.parent() {
@@ -1132,6 +1658,101 @@ fn run_mcp_server() -> Result<()> {
     runtime.block_on(sotto_cli::agent_mcp::serve_stdio(server))
 }
 
+fn print_task_home(task: &TaskDeclaration) {
+    if task.ephemeral_home() {
+        println!(
+            "Ephemeral home: fresh home, configuration, cache and temporary directories per run"
+        );
+    }
+}
+
+fn print_task_declaration(task: &TaskDeclaration, project_root: &Path) {
+    println!("Task: {:?}", task.name());
+    println!("Description: {}", task.description());
+    println!("Executable: {:?}", task.executable());
+    if task.args().is_empty() {
+        println!("Arguments: (none)");
+    } else {
+        for (index, argument) in task.args().iter().enumerate() {
+            println!("Argument {index}: {argument:?}");
+        }
+    }
+    println!(
+        "Working directory: {:?}",
+        task.working_directory(project_root)
+    );
+    print_task_home(task);
+    let timeout = task
+        .timeout_seconds()
+        .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
+    println!("Execution timeout: {timeout} seconds");
+    println!("Environments: {}", task.environments().join(", "));
+}
+
+fn confirm_task(
+    config: &Config,
+    project_root: &Path,
+    task: &TaskDeclaration,
+    resolved_executable: &Path,
+) -> Result<bool> {
+    if !prompts::can_prompt() {
+        return Err(Error::MissingArgument(
+            "task confirmation requires an interactive terminal".into(),
+        ));
+    }
+    println!("Review this task before approving it:");
+    let environment = &config.environment;
+    if task.test_summary() {
+        println!("Test summary: share recognised counts from stdout or stderr and elapsed time");
+    }
+    println!("Approval mode: {}", task.approval_mode().as_str());
+
+    println!("Project identity: {:?}", config.project_id);
+    println!("Project root: {:?}", project_root);
+    println!("Task: {:?}", task.name());
+    println!("Description: {}", task.description());
+    println!("Resolved executable: {resolved_executable:?}");
+    if task.args().is_empty() {
+        println!("Arguments: (none)");
+    } else {
+        for (index, argument) in task.args().iter().enumerate() {
+            println!("Argument {index}: {argument:?}");
+        }
+    }
+    println!(
+        "Working directory: {:?}",
+        task.working_directory(project_root)
+    );
+    println!("Sotto environment: {environment:?}");
+    match task.secret_names() {
+        Some(names) => println!("Selected secret names: {names:?}"),
+        None => println!("Selected secrets: all in this environment"),
+    }
+    println!("Inherit parent environment: {}", task.inherit_environment());
+    print_task_home(task);
+    let timeout = task
+        .timeout_seconds()
+        .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
+    println!("Execution timeout: {timeout} seconds");
+    println!(
+        "Trust warning: Sotto is not a sandbox. Current project code can disclose any secrets and parent variables it receives."
+    );
+
+    let question = if task.approval_mode() == ApprovalMode::AlwaysAsk {
+        "Run this task now?"
+    } else {
+        "Approve this task and environment?"
+    };
+    let confirmed = match Confirm::new(question).with_default(false).prompt() {
+        Ok(confirmed) => confirmed,
+        Err(
+            inquire::InquireError::OperationCanceled | inquire::InquireError::OperationInterrupted,
+        ) => false,
+        Err(error) => return Err(Error::Input(format!("approval prompt failed: {error}"))),
+    };
+    Ok(confirmed)
+}
+
 fn approve_task(name: &str, environment: &str) -> Result<()> {
     if !prompts::can_prompt() {
         return Err(Error::MissingArgument(
@@ -1140,7 +1761,7 @@ fn approve_task(name: &str, environment: &str) -> Result<()> {
     }
 
     let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
-    let (config, project_root) = Config::discover(&cwd)?;
+    let (mut config, project_root) = Config::discover(&cwd)?;
     let project_root = std::fs::canonicalize(&project_root)
         .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
     let project_root_key = sotto_cli::agent_approvals::project_root_key(&project_root);
@@ -1160,44 +1781,21 @@ fn approve_task(name: &str, environment: &str) -> Result<()> {
         )));
     }
 
-    println!("Review this task before approving it:");
-    let resolved_executable = task.resolve_executable(&project_root)?;
-
-    println!("Project identity: {:?}", config.project_id);
-    println!("Project root: {:?}", project_root);
-    println!("Task: {:?}", task.name());
-    println!("Description: {}", task.description());
-    println!("Resolved executable: {resolved_executable:?}");
-    if task.args().is_empty() {
-        println!("Arguments: (none)");
-    } else {
-        for (index, argument) in task.args().iter().enumerate() {
-            println!("Argument {index}: {argument:?}");
-        }
+    config.environment = environment.to_owned();
+    let mode = task.approval_mode();
+    if mode == ApprovalMode::AlwaysAsk {
+        return Err(Error::Input(
+            "always-ask tasks require confirmation during `sotto task run` in a local terminal"
+                .into(),
+        ));
     }
-    println!(
-        "Working directory: {:?}",
-        task.working_directory(&project_root)
-    );
-    println!("Sotto environment: {environment:?}");
-    let timeout = task
-        .timeout_seconds()
-        .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
-    println!("Execution timeout: {timeout} seconds");
-    println!(
-        "Trust warning: Sotto is not a sandbox. Current project code will receive this environment's plaintext secrets and may disclose them."
-    );
-
-    let confirmed = match Confirm::new("Approve this task and environment?")
-        .with_default(false)
-        .prompt()
-    {
-        Ok(confirmed) => confirmed,
-        Err(
-            inquire::InquireError::OperationCanceled | inquire::InquireError::OperationInterrupted,
-        ) => false,
-        Err(error) => return Err(Error::Input(format!("approval prompt failed: {error}"))),
+    let resolved_executable = task.resolve_executable(&project_root)?;
+    let id = if mode == ApprovalMode::Session {
+        Some(session::unlock_id(&OsKeychain::new(KEYCHAIN_SERVICE))?)
+    } else {
+        None
     };
+    let confirmed = confirm_task(&config, &project_root, task, &resolved_executable)?;
     if !confirmed {
         eprintln!("approval cancelled");
         return Ok(());
@@ -1208,14 +1806,32 @@ fn approve_task(name: &str, environment: &str) -> Result<()> {
         &declaration_fingerprint,
         &resolved_executable,
     )?;
-    let approvals = open_task_approval_store(&project_root)?;
-    approvals.approve(
-        &config.project_id,
-        &project_root_key,
-        name,
-        environment,
-        &fingerprint,
-    )?;
+    let mut approvals = open_task_approval_store(&project_root)?;
+    if let Some(id) = id {
+        approvals.approve_session(
+            &config.project_id,
+            &project_root_key,
+            name,
+            environment,
+            &session_fingerprint(&fingerprint, id),
+            || {
+                if session::unlock_id(&OsKeychain::new(KEYCHAIN_SERVICE))? != id {
+                    return Err(Error::Input(
+                        "unlock session changed during approval; review the task again".into(),
+                    ));
+                }
+                Ok(())
+            },
+        )?;
+    } else {
+        approvals.approve(
+            &config.project_id,
+            &project_root_key,
+            name,
+            environment,
+            &fingerprint,
+        )?;
+    }
     eprintln!("approved task {name:?} for environment {environment:?}");
     Ok(())
 }
@@ -1260,6 +1876,55 @@ fn list_task_approvals(environment: Option<&str>, json: bool) -> Result<()> {
     Ok(())
 }
 
+fn parse_history_session(session: &str) -> std::result::Result<String, &'static str> {
+    if uuid::Uuid::parse_str(session).is_ok_and(|id| id.to_string() == session) {
+        Ok(session.to_owned())
+    } else {
+        Err("session must be a canonical UUID")
+    }
+}
+
+fn task_history(
+    name: Option<&str>,
+    environment: Option<&str>,
+    limit: usize,
+    json: bool,
+    filter: sotto_cli::agent_history::HistoryFilter<'_>,
+) -> Result<()> {
+    let (config, root) = Config::discover(&std::env::current_dir()?)?;
+    let root = root.canonicalize()?;
+    let data = sotto_cli::paths::data_dir()?;
+    ensure_approval_data_dir_outside_project(&data, &root)?;
+    let rows = sotto_cli::agent_history::list_filtered(
+        &data,
+        &config.project_id,
+        &sotto_cli::agent_approvals::project_root_key(&root),
+        name,
+        environment,
+        limit,
+        filter,
+    )?;
+    if json {
+        println!("{}", to_json(&rows)?);
+    } else {
+        for row in rows {
+            println!(
+                "{}  {:?}  {:?}  {:?}  {} ms  exit {}  source {:?}  session {:?}",
+                row.finished_at_ms,
+                row.task_name,
+                row.environment,
+                row.status,
+                row.duration_ms,
+                row.exit_code
+                    .map_or_else(|| "-".to_owned(), |code| code.to_string()),
+                row.source.as_deref().unwrap_or("unknown"),
+                row.session_id.as_deref().unwrap_or("unknown"),
+            );
+        }
+    }
+    Ok(())
+}
+
 fn revoke_task_approval(name: &str, environment: &str) -> Result<()> {
     let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
     let (config, project_root) = Config::discover(&cwd)?;
@@ -1278,6 +1943,10 @@ fn revoke_task_approval(name: &str, environment: &str) -> Result<()> {
 fn open_task_approval_store(
     project_root: &Path,
 ) -> Result<sotto_cli::agent_approvals::ApprovalStore> {
+    sotto_cli::agent_approvals::ApprovalStore::open(&approval_data_dir(project_root)?)
+}
+
+fn approval_data_dir(project_root: &Path) -> Result<std::path::PathBuf> {
     let data_dir = sotto_cli::paths::data_dir()?;
     ensure_approval_data_dir_outside_project(&data_dir, project_root)?;
     std::fs::create_dir_all(&data_dir)
@@ -1285,7 +1954,7 @@ fn open_task_approval_store(
     let data_dir = std::fs::canonicalize(&data_dir)
         .map_err(|error| Error::Io(format!("resolving approval data directory: {error}")))?;
     ensure_approval_data_dir_outside_project(&data_dir, project_root)?;
-    sotto_cli::agent_approvals::ApprovalStore::open(&data_dir)
+    Ok(data_dir)
 }
 
 fn ensure_approval_data_dir_outside_project(data_dir: &Path, project_root: &Path) -> Result<()> {
@@ -1982,7 +2651,7 @@ fn login(
     // Verify the session works before persisting anything.
     let client = remote::HttpClient::new(server.clone(), token.clone());
     let me = remote::SyncApi::me(&client)?;
-    remote::auth::store_session(keychain, &token)?;
+    let _writer = remote::config::GlobalConfig::writer(&config_path)?;
 
     // Preserve a previously configured web URL and theme unless this login overrides it.
     let existing = remote::config::GlobalConfig::load_from(&config_path)?;
@@ -1997,6 +2666,7 @@ fn login(
             );
         }
     }
+    let _login_guard = remote::auth::store_login(keychain, &server, &me.user_id, &token)?;
     login_config(existing.as_ref(), server.clone(), web_override, &me.user_id)
         .save_to(&config_path)?;
     eprintln!("logged in to {server} (user {})", me.user_id);
@@ -2140,6 +2810,12 @@ fn theme_command(
                 );
                 println!("{marker} {styled_name} {sample}");
             }
+            Ok(())
+        }
+        ThemeCommand::Validate { path } => {
+            let theme = sotto_cli::theme::parse_theme_file(path)
+                .map_err(|e| Error::Input(format!("{}: {e}", path.display())))?;
+            println!("{} is a valid theme (name: {})", path.display(), theme.name);
             Ok(())
         }
         ThemeCommand::Current => {
@@ -2340,8 +3016,15 @@ fn env_diff_summary(total: usize, differing: usize, left: &str, right: &str) -> 
 }
 
 /// Render (and with --confirm, apply) an environment copy plan.
-fn env_copy(app: &App, config: &Config, src: &str, dst: &str, confirm: bool) -> Result<()> {
-    let plan = app.env_copy(config, src, dst, confirm)?;
+fn env_copy(
+    app: &App,
+    config: &Config,
+    src: &str,
+    dst: &str,
+    confirm: bool,
+    only: Option<&str>,
+) -> Result<()> {
+    let plan = app.env_copy(config, src, dst, confirm, only)?;
     for name in &plan.create {
         println!("create {name}");
     }
@@ -2362,6 +3045,27 @@ fn env_copy(app: &App, config: &Config, src: &str, dst: &str, confirm: bool) -> 
         eprintln!("nothing written; re-run with --confirm to apply");
     }
     Ok(())
+}
+
+/// Render blank dotenv assignments for `names`, sorted, so a starter `.env.example` can be
+/// redirected to a file. Only names are used: no value is decrypted. A name that the dotenv
+/// syntax cannot represent fails the whole command before any assignment is written.
+fn env_template(names: &[String]) -> Result<String> {
+    let mut sorted: Vec<&str> = names.iter().map(String::as_str).collect();
+    sorted.sort_unstable();
+    for name in &sorted {
+        if name.trim() != *name || !dotenv::is_valid_key(name) {
+            return Err(Error::Input(format!(
+                "cannot write `{name}` as a dotenv name: it must start with a letter or `_`, contain only letters, digits and `_`, and have no surrounding whitespace"
+            )));
+        }
+    }
+    let mut rendered = String::new();
+    for name in sorted {
+        rendered.push_str(name);
+        rendered.push_str("=\n");
+    }
+    Ok(rendered)
 }
 
 fn env_use(
@@ -2570,6 +3274,15 @@ fn read_value(value: Option<String>, stdin: bool) -> Result<Vec<u8>> {
 
 /// Write a secret value to stdout. Refuses a terminal unless `reveal` is set; appends a newline
 /// only for human (terminal) output so piped output stays byte-exact.
+/// Read one locally retained version without writing a new current version or touching history.
+fn local_version(app: &App, config: &Config, name: &str, version: i64) -> Result<Vec<u8>> {
+    app.secret_history(config, name)?
+        .into_iter()
+        .find(|item| item.version == version)
+        .and_then(|item| item.value)
+        .ok_or_else(|| Error::NotFound(format!("`{name}` has no readable version {version}")))
+}
+
 fn write_value(value: &[u8], reveal: bool) -> Result<()> {
     let is_tty = io::stdout().is_terminal();
     if is_tty && !reveal {
@@ -2783,9 +3496,11 @@ fn machine_export(token: &str, format: ExportFormat, reveal: bool) -> Result<()>
 
 #[cfg(test)]
 mod tests {
+    use super::env_template;
     use clap::{CommandFactory, Parser};
     use sotto_cli::commands::App;
     use sotto_cli::config::Config;
+    use sotto_cli::dotenv;
     use sotto_cli::keychain::MemoryKeychain;
     use sotto_cli::remote::api::{MachineTokenInfo, MemberInfo};
     use sotto_cli::remote::sync::HistoryVersion;
@@ -2797,7 +3512,7 @@ mod tests {
 
     use super::{
         display_secret, env_diff_summary, env_list_json, history_json, history_line, import_dotenv,
-        login_config, machine_token_list_json, org_members_json, render_env_diff_rows,
+        local_version, login_config, machine_token_list_json, org_members_json, render_env_diff_rows,
         set_confirmation, Cli, CloudCommand, Command, EnvCommand, OrgCommand, SharesCommand,
         ThemeCommand, TokenCommand,
     };
@@ -2805,7 +3520,10 @@ mod tests {
 
     /// An unlocked in-memory store and keychain holding one project, configured for `dev`.
     fn unlocked_project() -> (Store, MemoryKeychain, Config) {
-        let store = Store::open_in_memory().expect("in-memory store");
+        project_fixture(Store::open_in_memory().expect("in-memory store"))
+    }
+
+    fn project_fixture(store: Store) -> (Store, MemoryKeychain, Config) {
         let keychain = MemoryKeychain::default();
         session::init(&store, &keychain, b"pw", Duration::from_secs(3600))
             .expect("initialise test identity");
@@ -2821,6 +3539,106 @@ mod tests {
             org_id: None,
         };
         (store, keychain, config)
+    }
+
+    #[test]
+    fn check_cli_reports_sorted_missing_names_and_honours_environment_override() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("vault.db");
+        let (store, keychain, dev) = project_fixture(Store::open(&db_path).unwrap());
+        dev.save_to(dir.path()).unwrap();
+        let app = App::new(&store, &keychain);
+        let staging = Config {
+            environment: "staging".into(),
+            ..dev.clone()
+        };
+        app.set(&dev, "PRESENT", b"stored-value-canary").unwrap();
+        app.set(&dev, "EXTRA", b"extra-value-canary").unwrap();
+        for name in ["PRESENT", "ALPHA", "ZULU", "EXTRA"] {
+            app.set(&staging, name, b"staging-value-canary").unwrap();
+        }
+        drop(store);
+        let before = std::fs::read(&db_path).unwrap();
+        let template = "\u{feff}# template\nZULU=template-canary\nexport ALPHA=\nPRESENT=\nZULU='another-canary'\n";
+        let template_path = dir.path().join(".env.example");
+        std::fs::write(&template_path, template).unwrap();
+
+        let check = |options: &[&str]| {
+            let cli = Cli::try_parse_from(
+                ["sotto", "check", ".env.example"]
+                    .into_iter()
+                    .chain(options.iter().copied()),
+            )
+            .unwrap();
+            let Some(Command::Check(args)) = cli.command else {
+                panic!("expected check command");
+            };
+            let mut output = Vec::new();
+            let result = args.run(
+                dir.path(),
+                cli.env.as_deref(),
+                &db_path,
+                &keychain,
+                &mut output,
+            );
+            (result, String::from_utf8(output).unwrap())
+        };
+
+        let (result, output) = check(&[]);
+        let error = result.unwrap_err();
+        assert_eq!(error.exit_code(), 1);
+        assert_eq!(error.to_string(), "missing required names");
+        assert_eq!(output, "ALPHA\nZULU\n");
+
+        let (result, output) = check(&["--json"]);
+        assert_eq!(result.unwrap_err().exit_code(), 1);
+        assert_eq!(output, "{\"missing\":[\"ALPHA\",\"ZULU\"]}\n");
+
+        let (result, output) = check(&["--env", "staging"]);
+        result.unwrap();
+        assert_eq!(output, "All required names are present\n");
+
+        let (result, output) = check(&["--json", "--env", "staging"]);
+        result.unwrap();
+        assert_eq!(output, "{\"missing\":[]}\n");
+
+        assert_eq!(Config::load_from(dir.path()).unwrap(), dev);
+        assert_eq!(std::fs::read_to_string(&template_path).unwrap(), template);
+        assert_eq!(std::fs::read(&db_path).unwrap(), before);
+    }
+
+    #[test]
+    fn check_cli_rejects_bad_templates_without_disclosing_contents_or_creating_a_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("vault.db");
+        let cli = Cli::try_parse_from(["sotto", "check", ".env.example", "--json"]).unwrap();
+        let Some(Command::Check(args)) = cli.command else {
+            panic!("expected check command");
+        };
+        let keychain = MemoryKeychain::default();
+        let mut output = Vec::new();
+
+        let unreadable = args
+            .run(dir.path(), None, &db_path, &keychain, &mut output)
+            .unwrap_err();
+        assert!(matches!(unreadable, Error::Io(_)));
+
+        std::fs::write(
+            dir.path().join(".env.example"),
+            "sensitive invalid name=template-canary",
+        )
+        .unwrap();
+        let malformed = args
+            .run(dir.path(), None, &db_path, &keychain, &mut output)
+            .unwrap_err();
+        assert!(matches!(malformed, Error::Input(_)));
+        assert!(malformed
+            .to_string()
+            .ends_with("is a malformed dotenv template"));
+        assert!(!malformed.to_string().contains("sensitive invalid name"));
+        assert!(!malformed.to_string().contains("template-canary"));
+        assert!(output.is_empty());
+        assert!(!db_path.exists());
     }
 
     const IMPORT_UPDATED: &str = "SYNTHETIC_UPDATED";
@@ -3309,6 +4127,77 @@ mod tests {
     }
 
     #[test]
+    fn get_at_version_parser_accepts_positive_versions_and_rejects_non_positive() {
+        for version in [1_i64, 7, i64::MAX] {
+            let value = version.to_string();
+            let cli = Cli::try_parse_from(["sotto", "get", "DATABASE_URL", "--at-version", &value])
+                .unwrap_or_else(|err| panic!("version {version} should parse: {err}"));
+            assert!(matches!(
+                cli.command,
+                Some(Command::Get {
+                    at_version: Some(parsed),
+                    ..
+                }) if parsed == version
+            ));
+        }
+        for args in [
+            vec!["sotto", "get", "DATABASE_URL", "--at-version", "0"],
+            vec!["sotto", "get", "DATABASE_URL", "--at-version", "-1"],
+        ] {
+            assert!(
+                Cli::try_parse_from(&args).is_err(),
+                "non-positive version should fail: {args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn local_version_reads_exact_bytes_without_changing_the_current_value() {
+        let (store, keychain, config) = unlocked_project();
+        let app = App::new(&store, &keychain);
+        app.set(&config, "BUILD_CERT", &[0xff, 0x00, 0x0a])
+            .expect("v1");
+        app.set(&config, "BUILD_CERT", b"").expect("v2");
+        app.set(&config, "BUILD_CERT", b"current\n").expect("v3");
+
+        let before: Vec<_> = app
+            .secret_history(&config, "BUILD_CERT")
+            .expect("history before")
+            .into_iter()
+            .map(|item| (item.version, item.value))
+            .collect();
+        assert_eq!(
+            local_version(&app, &config, "BUILD_CERT", 1).expect("v1 bytes"),
+            vec![0xff, 0x00, 0x0a],
+            "binary and trailing bytes must round-trip"
+        );
+        assert_eq!(
+            local_version(&app, &config, "BUILD_CERT", 2).expect("v2 empty"),
+            Vec::<u8>::new(),
+            "an empty version must stay empty"
+        );
+        assert_eq!(
+            app.get(&config, "BUILD_CERT").expect("current value"),
+            b"current\n",
+            "reading an old version must not change the active value"
+        );
+        let after: Vec<_> = app
+            .secret_history(&config, "BUILD_CERT")
+            .expect("history after")
+            .into_iter()
+            .map(|item| (item.version, item.value))
+            .collect();
+        assert_eq!(after, before, "history must not change");
+        assert!(
+            matches!(
+                local_version(&app, &config, "BUILD_CERT", 99),
+                Err(Error::NotFound(_))
+            ),
+            "a missing version must fail with NotFound"
+        );
+    }
+
+    #[test]
     fn rollback_parser_accepts_positive_versions_and_rejects_non_positive() {
         for version in [1_i64, 42, i64::MAX] {
             let value = version.to_string();
@@ -3505,6 +4394,8 @@ mod tests {
 
         for expected in [
             "Omitting NAME opens a picker",
+            "--at-version",
+            "at-version 1 | openssl dgst -sha256",
             "Scripts must supply NAME",
             "copied to the clipboard automatically unless --no-copy is used",
             "--no-copy does not allow plaintext terminal output",
@@ -3860,6 +4751,47 @@ mod tests {
             panic!("expected EnvCommand::Ls");
         };
         assert!(!json);
+    }
+
+    #[test]
+    fn env_template_prints_blank_sorted_assignments() {
+        let names = vec!["PAYMENTS_URL".to_string(), "CA_CERT".to_string()];
+        let rendered = env_template(&names).expect("template should render");
+        assert_eq!(rendered, "CA_CERT=\nPAYMENTS_URL=\n");
+        let parsed = dotenv::parse(&rendered).expect("template should parse as dotenv");
+        assert_eq!(parsed.len(), 2);
+        assert!(parsed.iter().all(|(_, value)| value.is_empty()));
+    }
+
+    #[test]
+    fn env_template_of_an_empty_environment_is_empty() {
+        assert_eq!(env_template(&[]).expect("empty template should render"), "");
+    }
+
+    #[test]
+    fn env_template_rejects_a_name_dotenv_cannot_represent() {
+        for bad in ["BAD NAME", "1LEADING", "WITH-EQUALS", " SPACED", "SPACED "] {
+            let names = vec!["GOOD_KEY".to_string(), bad.to_string()];
+            let error = env_template(&names).expect_err("invalid name should be refused");
+            let message = error.to_string();
+            assert!(
+                message.contains(bad),
+                "error should name the offending key: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn env_template_parses_with_a_global_env_override() {
+        let cli = Cli::try_parse_from(["sotto", "--env", "staging", "env", "template"])
+            .expect("sotto --env staging env template should parse");
+        assert_eq!(cli.env.as_deref(), Some("staging"));
+        let Some(Command::Env {
+            command: EnvCommand::Template,
+        }) = cli.command
+        else {
+            panic!("expected EnvCommand::Template");
+        };
     }
 
     #[test]

@@ -216,7 +216,9 @@ paths:
         Available on a configured Cloud pilot deployment with an active organisation connection.
         Returns the current decision for the named member. Access must also authorise the specific
         request, including current role, requester identity and whether it is open. Evaluate
-        again before each protected read or change. Errors supply no permission.
+        again before each protected read or change. Catalogue decisions apply to the actor and
+        organisation. Access must also confirm the target environment belongs to that organisation.
+        An absent catalogue decision or an error grants no permission.
       security:
         - accessCredential: []
       responses:
@@ -228,6 +230,13 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CloudEligibility' }
+              examples:
+                exportOnlyOwner:
+                  summary: History and withdrawal remain available while catalogue actions are denied.
+                  value: { submit: false, review: false, read_history: true, withdraw_own: true, publish: false, relabel: false, unpublish: false }
+                paidMember:
+                  summary: A regular member can submit but cannot manage the catalogue.
+                  value: { submit: true, review: false, read_history: true, withdraw_own: true, publish: false, relabel: false, unpublish: false }
         '401': { $ref: '#/components/responses/MetadataUnauthorised' }
         '404':
           description: Actor is outside the organisation or Cloud pilot eligibility is unconfigured.
@@ -274,6 +283,54 @@ paths:
         '401': { $ref: '#/components/responses/MetadataUnauthorised' }
         '404': { $ref: '#/components/responses/MetadataOutOfScope' }
         default: { $ref: '#/components/responses/MetadataFailure' }
+  /orgs/{org_id}/environments/{env_id}/members/{user_id}/reviewer-threshold:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+      - $ref: '#/components/parameters/Environment'
+      - $ref: '#/components/parameters/User'
+    post:
+      operationId: checkAccessReviewerThreshold
+      description: >
+        Read-only Cloud pilot check. A successful response signals support. The requester never
+        counts. Current role and review coverage are evaluated in one organisation snapshot at a shared evaluation time.
+        Supply exactly the recorded voter IDs to recheck a decision at finalisation.
+      security:
+        - accessCredential: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [threshold]
+              properties:
+                threshold: { type: integer, minimum: 1, maximum: 10 }
+                candidate_ids:
+                  type: array
+                  maxItems: 50
+                  description: Restrict the check to these IDs, deduplicated. Omit to consider current owners and admins. An empty list selects nobody.
+                  items: { type: string }
+      responses:
+        '200':
+          description: >
+            Aggregate eligibility. Temporarily unknown means unresolved eligibility could
+            affect the result, including when the bounded candidate scan cannot decide.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status: { type: string, enum: [sufficient, insufficient, temporarily_unknown] }
+        '400': { $ref: '#/components/responses/MetadataFailure' }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        '404': { $ref: '#/components/responses/MetadataOutOfScope' }
+        default: { $ref: '#/components/responses/MetadataFailure' }
   /orgs/{org_id}/environments/{env_id}/members/{user_id}/grant-status:
     parameters:
       - $ref: '#/components/parameters/Organisation'
@@ -292,6 +349,61 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/GrantStatus' }
+        '401': { $ref: '#/components/responses/MetadataUnauthorised' }
+        '404': { $ref: '#/components/responses/MetadataOutOfScope' }
+        default: { $ref: '#/components/responses/MetadataFailure' }
+
+  /orgs/{org_id}/environments/{env_id}/members/{user_id}/grant-deadline-status:
+    parameters:
+      - $ref: '#/components/parameters/Organisation'
+      - $ref: '#/components/parameters/Environment'
+      - $ref: '#/components/parameters/User'
+    get:
+      operationId: getAccessGrantDeadlineStatus
+      parameters:
+        - name: grant_generation
+          in: query
+          description: Look up a tracked generation, including after a replacement grant.
+          schema: { type: integer, format: int64 }
+        - name: include_deadline
+          in: query
+          description: Request the recorded deadline while keeping the default v1 response unchanged.
+          schema: { type: boolean, default: false }
+        - name: include_revision
+          in: query
+          description: Request the revision of the current scheduled or overdue deadline.
+          schema: { type: boolean, default: false }
+      security:
+        - accessCredential: []
+      responses:
+        '200':
+          description: Assisted removal status for the current member.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status, grant_generation]
+                properties:
+                  grant_generation:
+                    type: [integer, 'null']
+                    description: Generation the status refers to. Match it against the tracked grant before treating removal as confirmed.
+                  deadline_revision:
+                    type: [integer, 'null']
+                    format: int64
+                    minimum: 0
+                    description: Present when requested. Null when there is no active deadline.
+                  deadline_at:
+                    type: [string, 'null']
+                    format: date-time
+                    description: Present when requested. Recorded UTC deadline for a scheduled, overdue or confirmed removed grant, or null when unavailable.
+                  status:
+                    type: string
+                    enum: [permanent, scheduled, overdue, removed, unavailable]
+                    description: Removed requires confirmation from rotation. Unavailable supplies no such confirmation.
         '401': { $ref: '#/components/responses/MetadataUnauthorised' }
         '404': { $ref: '#/components/responses/MetadataOutOfScope' }
         default: { $ref: '#/components/responses/MetadataFailure' }
@@ -369,6 +481,15 @@ components:
         withdraw_own:
           type: boolean
           description: The actor can withdraw their own open request during collaboration or the export window.
+        publish:
+          type: boolean
+          description: A current admin or owner with Paid or renewal-recovery eligibility can publish.
+        relabel:
+          type: boolean
+          description: A current admin or owner with Paid or renewal-recovery eligibility can change a label.
+        unpublish:
+          type: boolean
+          description: A current admin or owner with Paid or renewal-recovery eligibility can unpublish. This decision does not control owner disconnection.
     Membership:
       type: object
       additionalProperties: false
