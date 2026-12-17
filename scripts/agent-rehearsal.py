@@ -36,9 +36,9 @@ def run_cli(cli, project, env, *args, status=0):
     return result.stdout
 
 
-def check_setups(cli, project, env):
+def check_setups(cli, project, env, *scope):
     outputs = {
-        host: run_cli(cli, project, env, "agent", "setup", host)
+        host: run_cli(cli, project, env, "agent", "setup", host, *scope)
         for host in ("codex", "claude", "vscode")
     }
     codex = tomllib.loads(outputs["codex"])["mcp_servers"]["sotto"]
@@ -53,21 +53,27 @@ def check_setups(cli, project, env):
     for host, config in (("Codex", codex), ("VS Code", vscode)):
         require(
             Path(config["command"]).samefile(cli)
-            and config["args"] == ["mcp"]
+            and config["args"] == ["mcp", *scope]
             and config["env"] == {"SOTTO_DATA_DIR": data_dir},
             f"Unexpected {host} launch configuration: {config}",
         )
     require(
-        claude[:1] == ["cd"] and len(claude) == 16
+        claude[:1] == ["cd"] and len(claude) == 16 + len(scope)
         and Path(claude[1]).samefile(project)
         and claude[2:12] == [
             "&&", "claude", "mcp", "add", "--scope", "local", "--transport",
             "stdio", "sotto", "--env",
         ]
-        and claude[12:] == [f"SOTTO_DATA_DIR={data_dir}", "--", str(cli), "mcp"],
+        and claude[12:] == [f"SOTTO_DATA_DIR={data_dir}", "--", str(cli), "mcp", *scope],
         f"Unexpected Claude setup command: {claude}",
     )
-    return codex
+    return {
+        "codex": codex,
+        "claude": {"command": claude[14], "args": claude[15:], "env": {
+            "SOTTO_DATA_DIR": claude[12].split("=", 1)[1],
+        }},
+        "vscode": vscode,
+    }
 
 
 def check_mcp(config, project, env):
@@ -157,6 +163,43 @@ def check_mcp(config, project, env):
                     print(diagnostics, file=sys.stderr, end="")
 
 
+def check_scoped_setups(cli, project, env, manifest, assignment):
+    # Give the parent two tasks and the worker only one, so unscoped discovery fails.
+    task = manifest.split("\n", 1)[1] + "\n[task.permissions]\nsecrets = []\n"
+    other_task = "other-fixture"
+    (project / "sotto.tasks.toml").write_text(
+        "version = 2\n" + task + task.replace(f'name = "{TASK}"', f'name = "{other_task}"'),
+        encoding="utf-8",
+    )
+    parent = json.loads(run_cli(
+        cli, project, env, "session", "create", "--name", "rehearsal-parent",
+        "--tasks", f"{TASK},{other_task}", "--env", "dev", "--json",
+    ))["id"]
+    worker = json.loads(run_cli(
+        cli, project, env, "session", "delegate", parent, "--name", "rehearsal-worker",
+        "--max-runs", "1", "--tasks", TASK, "--env", "dev", "--json",
+    ))["id"]
+    assignment.write_text(f"{worker}\n", encoding="utf-8")
+
+    launches = []
+    for scope in (("--session", worker), ("--worker-file", str(assignment))):
+        for config in check_setups(cli, project, env, *scope).values():
+            check_mcp(config, project, env)
+            launches.append(config)
+
+    run_cli(cli, project, env, "session", "revoke", parent)
+    for config in launches:
+        result = subprocess.run(
+            [config["command"], *config["args"]], cwd=project,
+            env={**env, **config["env"]}, input="", capture_output=True,
+            encoding="utf-8", timeout=TIMEOUT,
+        )
+        require(
+            result.returncode > 0 and not result.stdout,
+            f"Revoked worker MCP startup was not refused: {result}",
+        )
+
+
 def rehearse(cli):
     example = Path(__file__).resolve().parents[1] / "examples/agent-onboarding"
     with tempfile.TemporaryDirectory(prefix="sotto-agent-") as directory:
@@ -177,6 +220,9 @@ def rehearse(cli):
         env = {key: value for key, value in os.environ.items() if not key.upper().startswith("SOTTO_")}
         data = root / "local data"
         env["SOTTO_DATA_DIR"] = str(data)
+        home = root / "home"
+        home.mkdir()
+        env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / "config"))
         nested = project / "nested"
         doctor = run_cli(cli, nested, env, "agent", "doctor")
         require("Valid project configuration and task manifest" in doctor, f"Unexpected doctor: {doctor}")
@@ -184,9 +230,13 @@ def rehearse(cli):
         preflight = run_cli(cli, project, env, "task", "check", TASK, "--env", "dev", "--json", status=1)
         require(json.loads(preflight) == {**BLOCKER, "status": "blocked"}, f"Unexpected preflight: {preflight}")
         require(not (data / "store.db").exists(), "Preflight opened the secret store")
-        check_mcp(launch, project, env)
+        check_mcp(launch["codex"], project, env)
+        check_scoped_setups(cli, project, env, manifest, root / "worker assignment")
         require(not marker.exists(), "The unapproved task executed")
-    print("Passed doctor, three host setups, preflight, MCP discovery and unapproved execution denial")
+    print(
+        "Passed doctor, unscoped setup and preflight, unapproved execution denial, "
+        "and three-host scoped MCP discovery and refusal after revocation"
+    )
 
 
 if __name__ == "__main__":

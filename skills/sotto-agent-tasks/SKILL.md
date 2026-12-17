@@ -210,7 +210,25 @@ attempts are shared. Revoke the parent when the team finishes.
 
 ### Pin a local MCP server
 
-Start `sotto mcp --session <id>` from the checkout where the developer created
+Generate a pinned configuration in the trusted checkout. Use the same
+data directory as the session creator. When a request names a session ID,
+use `--session` with that exact ID and start a fresh connection. Reserve
+`--worker-file` for launchers that choose the assignment at startup.
+
+```sh
+sotto agent setup codex --session "$worker"
+sotto agent setup claude --session "$worker"
+sotto agent setup vscode --worker-file /var/lib/sotto-runner/assignments/reviewer
+```
+
+Review the output before applying it. Keep machine-specific paths and IDs
+out of shared configuration. Setup validates the UUID or assignment file
+format. The server checks the active scope at startup. A worker file must
+be outside the checkout and name a delegated worker. Replacing it affects
+new connections only. Revoke the old worker to block further launches.
+A file path alone cannot establish the ID pinned by an existing connection.
+
+For a manual launch, start `sotto mcp --session <id>` from the checkout where the developer created
 the execution session. Pass the ID in the host's server arguments. Neither
 `list_tasks` nor `run_task` accepts a session override. The pinned server
 only lists unchanged tasks in the selected environment. Approval and vault
