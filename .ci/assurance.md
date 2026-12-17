@@ -15,6 +15,13 @@ neutral, cancelled, timed-out, duplicated or unexpected jobs fail the completion
 The codec workflow selects the PR or nightly group from the event; the skipped profile is
 not part of that invocation's expected set.
 
+The CI group covers Linux and Windows only. Hosted macOS runners are often short of capacity,
+and a macOS job that never got a runner failed the gate for changes whose tests had passed. The
+macOS jobs therefore run after merge in `.github/workflows/macos.yml`, on pushes to `main`,
+nightly and on manual dispatch. That workflow is not a required check. When a macOS job runs and
+fails, it opens or updates an issue labelled `macos-alert`, and a later fully passing run closes
+it. A job that GitHub cancelled before any runner picked it up opens no issue.
+
 The `sotto protect` ruleset requires the four completion contexts in addition to its existing
 funnel and supply-chain requirements. The live ruleset is the authority for enforcement; this
 document describes the contract those contexts implement.

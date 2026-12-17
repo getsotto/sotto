@@ -43,6 +43,14 @@ TRANSLATION = SOURCE.replace("# Title", "# Título").replace(
 
 
 class HelperTest(unittest.TestCase):
+    def test_agent_guides_link_to_the_matching_scripting_guide(self):
+        for locale in ("de", "es", "fr", "pt-BR"):
+            with self.subTest(locale=locale):
+                self.assertEqual(
+                    checker.localise_links("[CLI](CLI-SCRIPTING.md)", f"AGENT-WORKFLOWS.{locale}.md"),
+                    f"[CLI](CLI-SCRIPTING.{locale}.md)",
+                )
+
     def test_installation_link_mapping_preserves_examples_and_english_links(self):
         link = "[guide](INSTALLING.md)"
         examples = f"\n\n`{link}`\n\n```md\n{link}\n```"
@@ -104,6 +112,25 @@ class HelperTest(unittest.TestCase):
         bad = TRANSLATION.replace("## Section", "### Section")
         errors = checker.check_translation(SOURCE, bad, "T")
         self.assertTrue(any("heading" in e for e in errors))
+
+    def test_merged_table_cells_fail(self):
+        # Removing one separator leaves both pieces of text in the first column and the
+        # second blank. The number of rows starting with a pipe is unchanged, so counting
+        # rows alone lets that translation through.
+        bad = TRANSLATION.replace("| c | d |", "| c  d |")
+        errors = checker.check_translation(SOURCE, bad, "T")
+        self.assertTrue(any("cells" in e for e in errors), errors)
+
+    def test_extra_cell_separator_fails(self):
+        bad = TRANSLATION.replace("| c | d |", "| c | d | e |")
+        errors = checker.check_translation(SOURCE, bad, "T")
+        self.assertTrue(any("cells" in e for e in errors), errors)
+
+    def test_escaped_pipe_inside_a_cell_is_not_a_separator(self):
+        source = "| A | B |\n| --- | --- |\n| `a|b` | x \\| y |\n"
+        self.assertEqual(checker.tables(source), [[2, 2, 2]])
+        translated = "| Ä | B |\n| --- | --- |\n| `a|b` | z \\| w |\n"
+        self.assertEqual(checker.tables(translated), checker.tables(source))
 
     def test_dropped_table_row_fails(self):
         bad = TRANSLATION.replace("| c | d |\n", "")
@@ -221,6 +248,35 @@ class UnclosedFenceTest(unittest.TestCase):
         self.assertNotEqual(checker.check_root(self.tmp), [])
         shutil.copy(ROOT / "README.de.md", self.tmp / "README.de.md")
         self.assertEqual(checker.check_root(self.tmp), [])
+
+
+class NonUtf8Test(unittest.TestCase):
+    """A legacy-encoded README is named in the report, not a traceback."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        for path in ROOT.rglob("*.md"):
+            destination = self.tmp / path.relative_to(ROOT)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, destination)
+        self.assertEqual(checker.check_root(self.tmp), [])
+
+    def test_cp1252_translation_names_file_and_utf8(self):
+        path = self.tmp / "README.fr.md"
+        path.write_bytes(path.read_bytes() + "café\n".encode("cp1252"))
+        errors = checker.check_root(self.tmp)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("README.fr.md: not valid UTF-8", errors[0])
+        self.assertIn("save the file as UTF-8", errors[0])
+
+    def test_cp1252_source_names_file_and_stops(self):
+        path = self.tmp / checker.SOURCE
+        path.write_bytes(path.read_bytes() + "café\n".encode("cp1252"))
+        errors = checker.check_root(self.tmp)
+        self.assertEqual(len(errors), 1)
+        self.assertIn(f"{checker.SOURCE}: not valid UTF-8", errors[0])
+        self.assertIn("save the file as UTF-8", errors[0])
 
 
 class RepoTest(unittest.TestCase):

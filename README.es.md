@@ -58,7 +58,7 @@ El instalador verifica la suma de comprobación SHA-256 del archivo comprimido, 
 
 Los instaladores, la fórmula de Homebrew y la acción de GitHub instalan versiones publicadas, mientras que este README sigue la rama `main`, que puede ir por delante de la última versión. Por eso es posible que un comando descrito aquí aún no exista en la versión que tienes instalada; `sotto --help` muestra los comandos que admite tu versión.
 
-Consulta [COMPATIBILITY.md](COMPATIBILITY.md) para ver los requisitos de versión de las integraciones, las plataformas declaradas y las pruebas disponibles actualmente.
+Consulta la [guía de compatibilidad](COMPATIBILITY.es.md) para ver los requisitos de versión de las integraciones, las plataformas declaradas y las pruebas disponibles actualmente.
 
 Para elegir una versión o carpeta de instalación, consulta las [opciones y ejemplos del instalador](INSTALLING.es.md).
 
@@ -183,7 +183,7 @@ No expongas públicamente el receptor de bucle local. Para iniciar sesión en tu
 
 ## Flujos de trabajo con agentes
 
-Los agentes de código locales pueden descubrir y ejecutar tareas declaradas por el proyecto mediante el servidor MCP local de Sotto. Consulta la [guía de tareas para agentes](AGENT-WORKFLOWS.md) para ver la configuración, las aprobaciones y los límites de seguridad.
+Los agentes de código locales pueden descubrir y ejecutar tareas declaradas por el proyecto mediante el servidor MCP local de Sotto. Consulta la [guía de tareas para agentes](AGENT-WORKFLOWS.es.md) para ver la configuración, las aprobaciones y los límites de seguridad.
 
 ## Uso de Sotto
 
@@ -532,7 +532,7 @@ Debes tener una identidad local desbloqueada antes de abrir el panel. Si hace fa
 
 Usa las flechas o `j` y `k` para desplazarte. Pulsa `/` para buscar, `?` para abrir la ayuda, Tab para pasar al entorno siguiente y Shift+Tab para volver al anterior. Este cambio solo dura mientras el panel está abierto; `sotto env use` cambia el entorno predeterminado del proyecto. Pulsa `r` para mostrar u ocultar el valor seleccionado, `R` para recargar los secretos locales del entorno actual, `c` para copiarlo al portapapeles y `q` para salir. `Esc` cierra la búsqueda o el diálogo actual; en la vista principal, borra una búsqueda activa o sale.
 
-Pulsa `h` para [ver y restaurar el historial local de un secreto](LOCAL-HISTORY.md) (guía en inglés).
+Pulsa `h` para [ver y restaurar el historial local de un secreto](LOCAL-HISTORY.es.md).
 
 Para crear un secreto desde la navegación normal del panel (no mientras escribes una búsqueda o editas un campo):
 
@@ -642,9 +642,9 @@ El formato JSON es útil para scripts. Su estructura de nivel superior es:
 
 El ejemplo es sintético; `actions` y las fechas opcionales proceden del estado devuelto de la cuenta, y los servidores antiguos pueden devolver null para cualquiera de los dos endpoints. `sotto cloud status` solo informa del estado y puede mostrar una URL de facturación. No inicia una compra ni cambia la elegibilidad. Para diagnosticar el almacén local y los entornos, usa `sotto status`; esa vista es independiente de la información del servidor y de la cuenta anterior.
 
-Para añadir o quitar una dirección de correo para los avisos de Cloud, consulta la [guía de contactos de correo (en inglés)](CLOUD-EMAIL.md).
+Para añadir o quitar una dirección de correo para los avisos de Cloud, consulta la [guía de contactos de correo](CLOUD-EMAIL.es.md).
 
-Para trasladar la facturación personal a una organización desde la página de cuenta de Sotto Cloud, consulta la [guía de traslado de facturación](CLOUD-BILLING-TRANSFER.md).
+Para trasladar la facturación personal a una organización desde la página de cuenta de Sotto Cloud, consulta la [guía de traslado de facturación](CLOUD-BILLING-TRANSFER.es.md).
 
 ### Temas de salida
 

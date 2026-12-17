@@ -1086,9 +1086,9 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "ecdsa"
-version = "0.17.0"
+version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0681a4fc24c767085329728d8dfba959af91228aa4610cca4f8ce317ba46ae0"
+checksum = "b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53"
 dependencies = [
  "der 0.8.3",
  "digest 0.11.3",
@@ -3624,7 +3624,7 @@ dependencies = [
 
 [[package]]
 name = "sotto-cli"
-version = "0.12.0"
+version = "0.14.0"
 dependencies = [
  "arboard",
  "axum",
@@ -3638,6 +3638,7 @@ dependencies = [
  "nix",
  "ratatui",
  "reqwest",
+ "ring",
  "rpassword",
  "rusqlite",
  "serde",
@@ -3657,7 +3658,7 @@ dependencies = [
 
 [[package]]
 name = "sotto-core"
-version = "0.12.0"
+version = "0.14.0"
 dependencies = [
  "chacha20poly1305",
  "dryoc",
@@ -3668,7 +3669,7 @@ dependencies = [
 
 [[package]]
 name = "sotto-server"
-version = "0.12.0"
+version = "0.14.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -3693,7 +3694,7 @@ dependencies = [
 
 [[package]]
 name = "sotto-wasm"
-version = "0.12.0"
+version = "0.14.0"
 dependencies = [
  "getrandom 0.4.3",
  "sotto-core",

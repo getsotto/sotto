@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export LC_ALL=C
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+migrations=("$repo"/crates/server/migrations/[0-9][0-9][0-9][0-9]_*.sql)
+latest=0
+for migration in "${migrations[@]}"; do
+    name=${migration##*/}
+    version=$((10#${name%%_*}))
+    if (( version != latest + 1 )); then
+        printf 'Unexpected migration sequence at %s\n' "$name" >&2
+        exit 1
+    fi
+    latest=$version
+done
+if (( latest < 84 )); then
+    printf 'Expected migrations through at least schema 84.\n' >&2
+    exit 1
+fi
+
+for command in initdb pg_ctl psql pg_dump pg_restore; do
+    command -v "$command" >/dev/null || {
+        printf 'Missing PostgreSQL command: %s\n' "$command" >&2
+        exit 1
+    }
+done
+
+# Use a short path to stay within the Unix socket path limit.
+umask 077
+scratch=$(mktemp -d /tmp/sotto-upgrade.XXXXXXXX)
+cleanup() {
+    local status=$?
+    trap '' INT TERM HUP
+    if [[ -f "$scratch/data/postmaster.pid" ]] &&
+        ! pg_ctl -D "$scratch/data" -m immediate -w stop >/dev/null; then
+        printf 'Could not stop PostgreSQL. Temporary cluster retained at %s\n' "$scratch" >&2
+        exit 1
+    fi
+    if (( status != 0 )) && [[ -f "$scratch/postgres.log" ]]; then
+        tail -n 25 "$scratch/postgres.log" >&2
+    fi
+    rm -rf -- "$scratch"
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+# Ignore inherited libpq connection and session settings.
+while IFS='=' read -r setting _; do
+    [[ "$setting" == PG* ]] && unset "$setting"
+done < <(env)
+export PGHOST="$scratch" PGPORT=5432 PGUSER=rehearsal PGDATABASE=postgres
+
+initdb -D "$scratch/data" -U "$PGUSER" -A trust --no-locale -E UTF8 >/dev/null
+pg_ctl -D "$scratch/data" -l "$scratch/postgres.log" \
+    -o "-c listen_addresses='' -c unix_socket_directories=$scratch" -w start >/dev/null
+
+sql() {
+    psql -X -qAt -v ON_ERROR_STOP=1 "$@"
+}
+
+sql -c 'CREATE DATABASE upgraded' -c 'CREATE DATABASE restored'
+for migration in "${migrations[@]:0:82}"; do
+    sql -d upgraded --single-transaction -f "$migration"
+done
+
+sql -d upgraded <<'SQL'
+INSERT INTO users (id, oauth_provider, oauth_subject)
+VALUES ('owner', 'fixture', 'owner'), ('recipient', 'fixture', 'recipient');
+INSERT INTO organizations (id, enc_name, created_by) VALUES ('org', '\x01', 'owner');
+INSERT INTO projects (id, owner_id, org_id, enc_name) VALUES ('project', 'owner', 'org', '\x02');
+INSERT INTO environments (id, project_id, enc_name)
+VALUES ('env', 'project', '\x03');
+INSERT INTO environment_grants (env_id, user_id, enc_vault_key, granted_by, created_at)
+VALUES ('env', 'recipient', '\x0510ff', 'owner', '2026-01-01 00:00:00+00');
+SQL
+
+for migration in "${migrations[@]:82}"; do
+    sql -d upgraded --single-transaction -f "$migration"
+done
+
+check() {
+    local database=$1 generation
+    generation=$(sql -d "$database" -c "
+        SELECT grant_generation FROM environment_grants
+        WHERE env_id = 'env' AND user_id = 'recipient'
+          AND enc_vault_key = decode('0510ff', 'hex') AND granted_by = 'owner'
+          AND created_at = TIMESTAMPTZ '2026-01-01 00:00:00+00'
+          AND last_deadline_revision = -1")
+    if [[ ! "$generation" =~ ^[0-9]+$ ]]; then
+        printf '%s: synthetic grant or generation missing\n' "$database" >&2
+        return 1
+    fi
+
+    sql -d "$database" <<'SQL' || return 1
+BEGIN;
+DO $$
+DECLARE
+    backfilled_generation bigint;
+    new_generation bigint;
+BEGIN
+    SELECT grant_generation INTO STRICT backfilled_generation
+    FROM environment_grants WHERE env_id = 'env' AND user_id = 'recipient';
+    INSERT INTO environment_grants (env_id, user_id, enc_vault_key)
+    VALUES ('env', 'owner', '\x06') RETURNING grant_generation INTO new_generation;
+    IF new_generation IS NULL OR new_generation <= backfilled_generation THEN
+        RAISE EXCEPTION 'New grant did not receive a later, distinct generation';
+    END IF;
+END $$;
+ROLLBACK;
+SQL
+
+    sql -d "$database" <<'SQL' || return 1
+BEGIN;
+INSERT INTO organizations (id, enc_name) VALUES ('new-org', '\x07');
+DO $$
+BEGIN
+    IF (SELECT count(*) FROM organizations WHERE id IN ('org', 'new-org')
+        AND agent_delegations_enabled IS TRUE AND agent_policy_revision = 0) <> 2 THEN
+        RAISE EXCEPTION 'Unexpected agent policy defaults for existing or new organisation';
+    END IF;
+END $$;
+ROLLBACK;
+SQL
+    printf '%s\n' "$generation"
+}
+
+upgraded_generation=$(check upgraded)
+pg_dump --format=custom --file="$scratch/upgraded.dump" --dbname=upgraded
+pg_restore --exit-on-error --single-transaction --dbname=restored "$scratch/upgraded.dump"
+restored_generation=$(check restored)
+if [[ "$restored_generation" != "$upgraded_generation" ]]; then
+    printf 'Restore changed the synthetic grant generation.\n' >&2
+    exit 1
+fi
+
+printf 'Schema 82 → %s: synthetic grant, identity allocation and dump/restore verified.\n' "$latest"
+printf 'Agent policy defaults verified for existing and new organisations before and after restore.\n'

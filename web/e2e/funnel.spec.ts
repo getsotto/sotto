@@ -18,7 +18,10 @@ for (const javaScriptEnabled of [true, false]) {
       // The static copy button is disabled. Wait for React when scripting is on.
       if (javaScriptEnabled) {
         await expect(
-          page.locator(".install").first().getByRole("button", { name: "Copy", exact: true }),
+          page
+            .locator(".install")
+            .first()
+            .getByRole("button", { name: "Copy macOS/Linux install command", exact: true }),
         ).toBeEnabled();
       }
       const nav = page.getByRole("navigation", { name: "Guides", exact: true });

@@ -27,28 +27,96 @@ TRANSLATIONS = (
 # fragments explicit so a link to a different section fails the parity check.
 LOCALISED_LINKS = {
     "README.es.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.es.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.es.md",
         "INSTALLING.md": "INSTALLING.es.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.es.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.es.md",
+        "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.es.md",
+        "LOCAL-HISTORY.md": "LOCAL-HISTORY.es.md",
+    },
+    "AGENT-WORKFLOWS.es.md": {
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.es.md",
+    },
+    "COMPATIBILITY.es.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.es.md",
+    },
+    "LOCAL-HISTORY.es.md": {
+        "README.md#interactive-dashboard": "README.es.md#panel-interactivo",
+        "README.md#restore-an-earlier-secret-version": "README.es.md#restaurar-una-versión-anterior-de-un-secreto",
+        "README.md#environments": "README.es.md#entornos",
+        "README.md#quick-start": "README.es.md#inicio-rápido",
     },
     "README.fr.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.fr.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.fr.md",
         "INSTALLING.md": "INSTALLING.fr.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.fr.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.fr.md",
+        "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.fr.md",
+        "LOCAL-HISTORY.md": "LOCAL-HISTORY.fr.md",
+    },
+    "AGENT-WORKFLOWS.fr.md": {
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.fr.md",
+    },
+    "COMPATIBILITY.fr.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.fr.md",
+    },
+    "LOCAL-HISTORY.fr.md": {
+        "README.md#interactive-dashboard": "README.fr.md#tableau-de-bord-interactif",
+        "README.md#restore-an-earlier-secret-version": "README.fr.md#restaurer-une-ancienne-version-dun-secret",
+        "README.md#environments": "README.fr.md#environnements",
+        "README.md#quick-start": "README.fr.md#démarrage-rapide",
     },
     "INSTALLING.fr.md": {
         "README.md#install": "README.fr.md#installation",
         "README.md#homebrew-preview": "README.fr.md#homebrew-aperçu",
     },
     "README.de.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.de.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.de.md",
         "INSTALLING.md": "INSTALLING.de.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.de.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.de.md",
+        "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.de.md",
+        "LOCAL-HISTORY.md": "LOCAL-HISTORY.de.md",
+    },
+    "AGENT-WORKFLOWS.de.md": {
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.de.md",
+    },
+    "COMPATIBILITY.de.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.de.md",
+    },
+    "LOCAL-HISTORY.de.md": {
+        "README.md#interactive-dashboard": "README.de.md#interaktives-dashboard",
+        "README.md#restore-an-earlier-secret-version": "README.de.md#eine-frühere-secret-version-wiederherstellen",
+        "README.md#environments": "README.de.md#umgebungen",
+        "README.md#quick-start": "README.de.md#schnellstart",
     },
     "INSTALLING.de.md": {
         "README.md#install": "README.de.md#installation",
         "README.md#homebrew-preview": "README.de.md#homebrew-vorschau",
     },
     "README.pt-BR.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.pt-BR.md",
+        "COMPATIBILITY.md": "COMPATIBILITY.pt-BR.md",
         "INSTALLING.md": "INSTALLING.pt-BR.md",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.pt-BR.md",
+        "CLOUD-EMAIL.md": "CLOUD-EMAIL.pt-BR.md",
+        "CLOUD-BILLING-TRANSFER.md": "CLOUD-BILLING-TRANSFER.pt-BR.md",
+        "LOCAL-HISTORY.md": "LOCAL-HISTORY.pt-BR.md",
+    },
+    "AGENT-WORKFLOWS.pt-BR.md": {
+        "CLI-SCRIPTING.md": "CLI-SCRIPTING.pt-BR.md",
+    },
+    "COMPATIBILITY.pt-BR.md": {
+        "AGENT-WORKFLOWS.md": "AGENT-WORKFLOWS.pt-BR.md",
+    },
+    "LOCAL-HISTORY.pt-BR.md": {
+        "README.md#interactive-dashboard": "README.pt-BR.md#painel-interativo",
+        "README.md#restore-an-earlier-secret-version": "README.pt-BR.md#restaurar-uma-versão-anterior-de-um-segredo",
+        "README.md#environments": "README.pt-BR.md#ambientes",
+        "README.md#quick-start": "README.pt-BR.md#início-rápido",
     },
     "INSTALLING.pt-BR.md": {
         "README.md#install": "README.pt-BR.md#instalação",
@@ -94,6 +162,13 @@ def localise_links(text, name):
 
 def read(path):
     return Path(path).read_text(encoding="utf-8")
+
+
+def not_utf8(name, exc):
+    return (
+        f"{name}: not valid UTF-8 (byte {exc.start}); "
+        "save the file as UTF-8"
+    )
 
 
 def fenced_blocks(text):
@@ -191,8 +266,67 @@ def heading_levels(text):
     return levels
 
 
-def table_rows(text):
-    return sum(1 for line in text.splitlines() if line.startswith("|"))
+def row_cells(line):
+    """Cell count of one table row, ignoring escaped pipes and pipes inside code spans.
+
+    A cell may contain an escaped pipe, and inline code such as `` `a|b` `` is prose, so
+    counting bare pipes would miscount both. What has to match is the shape: how many
+    cells each row has.
+    """
+    cells, buf = [], []
+    in_code = escaped = False
+    for char in line.strip():
+        if escaped:
+            buf.append(char)
+            escaped = False
+        elif char == "\\":
+            buf.append(char)
+            escaped = True
+        elif char == "`":
+            in_code = not in_code
+            buf.append(char)
+        elif char == "|" and not in_code:
+            cells.append("".join(buf))
+            buf = []
+        else:
+            buf.append(char)
+    cells.append("".join(buf))
+    # The pipes that open and close a row leave an empty field at each end.
+    if cells and not cells[0].strip():
+        cells.pop(0)
+    if cells and not cells[-1].strip():
+        cells.pop()
+    return len(cells)
+
+
+def tables(text):
+    """Cell counts per row, grouped per table, in document order."""
+    out, current = [], None
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            current = None
+            continue
+        if current is None:
+            current = []
+            out.append(current)
+        current.append(row_cells(line))
+    return out
+
+
+def describe_table_difference(source_tables, trans_tables, source_name):
+    """The first place the table shape diverges, named precisely enough to fix."""
+    if len(source_tables) != len(trans_tables):
+        return (f"table count differs from {source_name} "
+                f"({len(trans_tables)} instead of {len(source_tables)})")
+    for number, (source, translation) in enumerate(zip(source_tables, trans_tables), start=1):
+        if len(source) != len(translation):
+            return (f"table {number} has {len(translation)} rows instead of "
+                    f"{len(source)} from {source_name}")
+        for row, (want, got) in enumerate(zip(source, translation), start=1):
+            if want != got:
+                return (f"table {number} row {row} has {got} cells instead of {want} from "
+                        f"{source_name}: a cell separator is missing or extra")
+    return f"tables differ from {source_name}"
 
 
 def admonitions(text):
@@ -227,8 +361,10 @@ def check_translation(source_text, trans_text, name, source_name=SOURCE):
     if heading_levels(source_text) != heading_levels(trans_text):
         errors.append(f"{name}: heading structure differs from {source_name}")
 
-    if table_rows(source_text) != table_rows(trans_text):
-        errors.append(f"{name}: table row count differs from {source_name}")
+    if tables(source_text) != tables(trans_text):
+        errors.append(
+            f"{name}: {describe_table_difference(tables(source_text), tables(trans_text), source_name)}"
+        )
 
     if admonitions(source_text) != admonitions(trans_text):
         errors.append(f"{name}: admonition markers differ from {source_name}")
@@ -247,6 +383,8 @@ def check_root(root):
         source_text = read(root / SOURCE)
     except OSError as exc:
         return [f"{SOURCE}: cannot read ({exc})"]
+    except UnicodeDecodeError as exc:
+        return [not_utf8(SOURCE, exc)]
     try:
         fenced_blocks(source_text)
     except ValueError as exc:
@@ -261,6 +399,9 @@ def check_root(root):
             trans_text = read(root / name)
         except OSError:
             errors.append(f"{name}: file missing")
+            continue
+        except UnicodeDecodeError as exc:
+            errors.append(not_utf8(name, exc))
             continue
         try:
             fenced_blocks(trans_text)

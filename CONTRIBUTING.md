@@ -119,15 +119,20 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-## Translating the README and CLI guides
+## Translating the README and guides
 
 Edit the root `README.md` for British English and `i18n/po/{es,fr,de,pt-BR}.po`
 for Spanish, French, German and Brazilian Portuguese. English is authoritative.
+For agent tasks, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/agent-workflows/`.
+For compatibility guides, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/compatibility/`.
 For installation, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/installing/`.
 For scripting, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/cli-scripting/`.
+For local history, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/local-history/`.
+For billing transfers, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/cloud-billing-transfer/`.
+Keep button labels and quoted messages as they appear on the Cloud page.
+For Cloud email contacts, edit `es.po`, `fr.po`, `de.po` or `pt-BR.po` under `i18n/po/cloud-email/`. Keep interface labels as they appear on the Cloud page.
 The refresh command generates the translated READMEs and guides for readers on
-GitHub. Keep the English file destinations in the installation
-guide catalogues. The generator links to the README sections in the same language.
+GitHub. Keep the English file destinations in the guide catalogues. The generator links to the README sections in the same language.
 
 Install GNU Gettext (`gettext` on Ubuntu or Homebrew) and the same mdBook tools as CI:
 
@@ -253,3 +258,25 @@ Pull requests with unsigned commits cannot be merged.
 - Sotto is pre-1.0 and has not had a third-party cryptographic audit. Honest guidance:
   useful for team development and staging secrets today; keep production crown jewels
   elsewhere until the audit. See [SECURITY.md](SECURITY.md) and [THREAT-MODEL.md](THREAT-MODEL.md).
+
+## Rehearse a release
+
+Update the workspace and web versions and their lockfiles. Add
+`release-notes/X.Y.Z.md` and link it from `COMPATIBILITY.md`. Run
+`scripts/release-candidate` with Python 3.11 or later, then pass the printed
+tag to `RELEASE_TAG=vX.Y.Z scripts/check-release`. Keep the consumer workflow
+pinned to a published CLI until the new archives are available.
+
+Release PRs run the same five test, build and packaging jobs as tags.
+Only a tag push can upload the archives, sign them and publish the release.
+Check the rehearsal and the PostgreSQL upgrade job before tagging the merged
+commit. The image workflow validates the tag independently. After publication,
+verify the [signed artefacts](SECURITY.md#verifying-releases), compare the
+server and web image manifests with their latest tags, then update
+`SOTTO_TEST_VERSION` in the action consumer workflow.
+
+With PostgreSQL 16 binaries on your PATH, run `scripts/rehearse-upgrade`
+as an unprivileged user. It creates a private socket-only cluster, seeds
+schema 82, applies later SQL migrations and restores a custom-format dump
+into a second database. It checks fixtures without using a deployed database.
+SQLx migration bookkeeping and the operational backup drill remain separate.
