@@ -272,7 +272,7 @@ fn setup_rejects_conflicting_session_and_worker_file_options() {
 }
 
 #[test]
-fn setup_rejects_worker_file_paths_that_vscode_would_expand() {
+fn setup_rejects_worker_file_paths_that_hosts_would_expand() {
     let scratch = tempdir().unwrap();
     let root = scratch.path().join("project");
     fs::create_dir(&root).unwrap();
@@ -282,15 +282,15 @@ fn setup_rejects_worker_file_paths_that_vscode_would_expand() {
     let worker_file = variable_dir.join("worker-id");
     fs::write(&worker_file, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb").unwrap();
 
-    let output = setup(&root)
-        .args(["vscode", "--worker-file", worker_file.to_str().unwrap()])
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    assert!(output.stdout.is_empty());
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("VS Code may expand variable references")
-    );
+    for host in ["vscode", "claude"] {
+        let output = setup(&root)
+            .args([host, "--worker-file", worker_file.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{host}");
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("may expand variable references"));
+    }
 }
 
 #[cfg(unix)]
