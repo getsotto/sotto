@@ -1247,6 +1247,22 @@ fn task_history_filters_before_limiting_without_opening_the_vault() {
     assert_eq!(rows[0]["task_name"], "test");
     assert_eq!(rows[0]["environment"], "dev");
     assert_eq!(rows[0]["duration_ms"], 23);
+    assert_eq!(rows[0].get("source"), Some(&Value::Null));
+    assert_eq!(rows[0].get("session_id"), Some(&Value::Null));
+    for (flag, valid, invalid) in [
+        ("--source", "mcp", "unknown"),
+        ("--session", PROJECT_ID, "not-a-session"),
+    ] {
+        let filtered = task_cli(&project, &data, &["history", flag, valid, "--json"]);
+        assert!(filtered.status.success(), "{filtered:?}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&filtered.stdout).unwrap(),
+            json!([])
+        );
+        assert!(!task_cli(&project, &data, &["history", flag, invalid])
+            .status
+            .success());
+    }
     assert!(!data.join("store.db").exists());
     for limit in ["0", "1001"] {
         assert!(!task_cli(&project, &data, &["history", "--limit", limit])
