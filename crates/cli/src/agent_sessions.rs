@@ -14,6 +14,8 @@ mod audit;
 pub use audit::SessionEvent;
 #[cfg(test)]
 mod audit_tests;
+mod fleet;
+pub use fleet::{FleetCounts, FleetSession, SessionFleet};
 mod revocation;
 #[cfg(test)]
 mod worker_tests;

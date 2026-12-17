@@ -20,6 +20,7 @@
 #![allow(clippy::double_must_use)]
 
 pub mod access_connections;
+mod access_grant_inventory;
 pub mod access_issuer;
 mod access_metadata;
 mod access_proof;

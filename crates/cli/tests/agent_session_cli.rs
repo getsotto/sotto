@@ -118,6 +118,55 @@ fn update_session_runs(data: &Path, id: &str, runs: u32, expires_at_ms: Option<i
 }
 
 #[test]
+fn session_fleet_reports_scoped_inventory_lifecycle_and_environment_filter() {
+    let (temp, project, data) = project_fixture();
+    let parent = create_session(&project, &data);
+    let id = parent["id"].as_str().unwrap();
+    let fleet = |root: &Path, env: &str| {
+        json_output(cli(
+            root,
+            &data,
+            &["session", "fleet", "--env", env, "--json"],
+        ))
+    };
+    assert_eq!(
+        fleet(&project, "dev"),
+        json!({
+            "version": 1, "project_id": PROJECT_ID, "environment": "dev",
+            "counts": {"active": 1, "revoked": 0, "expired": 0, "exhausted": 0},
+            "sessions": [{
+                "session_id": id, "parent_id": null, "environment": "dev",
+                "state": "active", "remaining_runs": 2, "expires_at_ms": parent["expires_at_ms"]
+            }]
+        })
+    );
+    assert_eq!(fleet(&project, "other")["sessions"], json!([]));
+    let rejected = cli(
+        &project,
+        &data,
+        &["session", "fleet", "--env", "", "--json"],
+    );
+    assert!(!rejected.status.success());
+    assert!(rejected.stdout.is_empty());
+
+    let other = temp.path().join("other-checkout");
+    fs::create_dir_all(&other).unwrap();
+    write_project_config(&other);
+    assert_eq!(fleet(&other, "dev")["sessions"], json!([]));
+
+    json_output(delegate(&project, &data, id));
+    assert!(cli(&project, &data, &["session", "revoke", id])
+        .status
+        .success());
+    let human = cli(&project, &data, &["session", "fleet"]);
+    assert!(human.status.success(), "{human:?}");
+    let human = String::from_utf8(human.stdout).unwrap();
+    assert!(human.contains("2 revoked"));
+    assert!(human.contains(&format!("parent {id}")));
+    assert!(!data.join("store.db").exists());
+}
+
+#[test]
 fn session_create_list_inspect_revoke_is_project_scoped_and_creates_no_vault_or_grant() {
     let (temp, project, data) = project_fixture();
     let created = create_session(&project, &data);

@@ -157,6 +157,43 @@ when you no longer need it. Deleting the temporary files leaves OS credentials b
 
 See [Check task policy in CI](POLICY.md) for a versioned policy and JSON reports.
 
+## Inventory sessions across runners
+
+Run `sotto session fleet` from each managed checkout with the same OS account and
+Sotto data directory as the runner. Omit `--env` for all local environments.
+For a development fleet, save one snapshot per runner in a restricted directory
+outside the checkout. Give each file a distinct name from your runner inventory.
+
+```sh
+sotto session fleet --env dev --json > "$reports/runner-01.json"
+```
+
+The version 1 report includes the project ID, environment filter, counts by
+state and one row per session. A null parent ID identifies a parent. Worker
+budgets already reflect the parent's remaining attempts. Adding those budgets
+would count shared attempts twice. An active session can still lack approval
+or an unlocked vault.
+
+Collect the files through your existing CI artefact channel. For example, use
+`jq` to compare active and terminal session counts across runners.
+
+```sh
+jq -s 'group_by([.project_id, .environment]) | map({
+  project_id: .[0].project_id, environment: .[0].environment,
+  reports: length, active: (map(.counts.active) | add),
+  revoked: (map(.counts.revoked) | add),
+  expired: (map(.counts.expired) | add),
+  exhausted: (map(.counts.exhausted) | add)
+})' "$reports"/*.json
+```
+
+Use a fresh directory for each collection. Check each command succeeded and
+match the filenames against the expected runners before interpreting totals.
+An offline host contributes no report. Keep the runner identity alongside each
+snapshot for follow-up. Reports contain session IDs and environment names.
+Restrict access and delete them when the review is complete. Sotto does not
+contact other hosts or upload the inventory.
+
 ## Inspect the local session audit trail
 
 Run these commands from the same checkout and data directory as the launcher.
