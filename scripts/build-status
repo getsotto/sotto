@@ -174,6 +174,7 @@ def parse_incidents(issues: list[dict], today: dt.date, span: int = SPAN_DAYS) -
             "url": issue.get("url") or issue.get("html_url", ""),
             "stage": "resolved" if closed else (stage or "investigating"),
             "opened": opened_at(issue)[:10],
+            "resolved": ended if closed else "",
             # Sorted on the full timestamp, not the date. Two incidents on one bad day are
             # exactly when the order matters and exactly when a date-only sort gives up.
             "sort_key": opened_at(issue),
@@ -585,6 +586,10 @@ a { color: var(--link); text-underline-offset: 2px; }
   justify-content: center;
   flex: none;
 }
+.empty-icon-wrap.neutral {
+  background: var(--paper-sunk);
+  color: var(--ink-2);
+}
 .empty-incidents-card strong {
   display: block;
   font-size: 0.9375rem;
@@ -802,13 +807,14 @@ def render_incident(incident: dict) -> str:
         for u in incident["updates"]
     )
     timeline = f'        <div class="timeline">\n{updates}        </div>\n' if updates else ""
+    resolved = f' · Resolved {e(incident["resolved"])}' if incident.get("resolved") else ""
     return f"""      <article class="incident">
         <div class="incident-header">
           <div class="incident-title-row">
             <h3><a href="{e(incident["url"])}">{e(incident["title"])}</a></h3>
             <span class="stage-badge stage-{e(incident["stage"])}">{e(incident["stage"])}</span>
           </div>
-          <p class="meta">Opened {e(incident["opened"])}</p>
+          <p class="meta">Opened {e(incident["opened"])}{resolved}</p>
         </div>
 {timeline}      </article>
 """
@@ -836,22 +842,33 @@ def favicon_link(source: pathlib.Path = FAVICON_SOURCE) -> str:
 
 def render(model: dict, now: dt.datetime) -> str:
     components = "".join(render_component(r) for r in model["rows"])
+    ongoing = ""
     if model.get("incidents_unavailable"):
         incidents = ('      <div class="notice-card alert">\n'
                      '        <p class="desc">The incident log could not be read when this page '
                      'was built, so it is not shown. That is not the same as there being '
                      'none.</p>\n      </div>\n')
     elif model["incidents"]:
-        incidents = "".join(render_incident(i) for i in model["incidents"])
+        ongoing = "".join(render_incident(i) for i in model["incidents"]
+                          if i["stage"] != "resolved")
+        incidents = "".join(render_incident(i) for i in model["incidents"]
+                            if i["stage"] == "resolved")
     else:
+        # An empty log says what has been recorded, not whether the service works: a check can
+        # fail before anyone opens an incident. Only claim an all-clear when the checks agree
+        # (#1088).
+        clear = model["banner"] == OPERATIONAL[0]
+        icon = ('<polyline points="20 6 9 17 4 12"></polyline>' if clear
+                else '<line x1="5" y1="12" x2="19" y2="12"></line>')
+        heading = "All systems clear" if clear else "No incidents recorded"
         incidents = ('      <div class="empty-incidents-card">\n'
-                     '        <div class="empty-icon-wrap" aria-hidden="true">\n'
+                     f'        <div class="empty-icon-wrap{" neutral" if not clear else ""}" aria-hidden="true">\n'
                      '          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">\n'
-                     '            <polyline points="20 6 9 17 4 12"></polyline>\n'
+                     f'            {icon}\n'
                      '          </svg>\n'
                      '        </div>\n'
                      '        <div>\n'
-                     '          <strong>All systems clear</strong>\n'
+                     f'          <strong>{heading}</strong>\n'
                      '          <p class="desc">No incidents in the last 90 days. Anything still '
                      'open is listed however old it is.</p>\n'
                      '        </div>\n'
@@ -860,9 +877,18 @@ def render(model: dict, now: dt.datetime) -> str:
         # Only reachable if there are more incidents in the window than the fetch asked for.
         # Saying so beats a list that is quietly short: this page is worth exactly as much as
         # its worst unstated omission.
-        incidents += ('      <div class="notice-card muted">\n'
-                      '        <p class="desc">More incidents matched than this page fetched, so '
-                      'the list above is incomplete.</p>\n      </div>\n')
+        notice = ('      <div class="notice-card muted">\n'
+                  '        <p class="desc">More incidents matched than this page fetched, so '
+                  'the list above is incomplete.</p>\n      </div>\n')
+        if ongoing and not incidents:
+            ongoing += notice
+        else:
+            incidents += notice
+    incident_sections = "".join(
+        f'  <section class="section-block">\n    <h2>{heading}</h2>\n{content}  </section>\n\n'
+        for heading, content in (("Ongoing incidents", ongoing), ("Past incidents", incidents))
+        if content
+    )
 
     cadences = [r["cadence"] for r in model["rows"] if r["cadence"]]
     if cadences:
@@ -920,11 +946,7 @@ def render(model: dict, now: dt.datetime) -> str:
 {components}    </div>
   </section>
 
-  <section class="section-block">
-    <h2>Past incidents</h2>
-{incidents}  </section>
-
-  <footer>
+{incident_sections}  <footer>
     <nav aria-label="Footer">
       <a href="https://getsotto.co.uk">Home</a>
       <a href="https://github.com/getsotto/sotto">GitHub</a>

@@ -222,6 +222,21 @@ class Incidents(unittest.TestCase):
                  "labels": [{"name": "investigating"}], "comments": []}
         self.assertEqual(page.parse_incidents([issue], TODAY)[0]["stage"], "resolved")
 
+    def test_both_closing_timestamp_spellings_are_supported(self):
+        for field in ("closedAt", "closed_at"):
+            with self.subTest(field=field):
+                issue = {
+                    "title": "Done",
+                    "state": "CLOSED",
+                    "createdAt": "2026-09-08T10:00:00Z",
+                    field: "2026-09-09T12:00:00Z",
+                    "labels": [],
+                    "comments": [],
+                }
+                incident = page.parse_incidents([issue], TODAY)[0]
+                self.assertEqual(incident["resolved"], "2026-09-09")
+                self.assertIn("Resolved 2026-09-09", page.render_incident(incident))
+
     def test_comments_become_the_updates_in_order(self):
         issue = {"title": "Outage", "state": "OPEN", "createdAt": "2026-09-01T10:00:00Z",
                  "labels": [], "comments": [
@@ -270,13 +285,41 @@ class Incidents(unittest.TestCase):
                  "labels": [{"name": "resolved"}], "comments": []}
         self.assertEqual(page.parse_incidents([issue], TODAY)[0]["stage"], "investigating")
 
+    def test_resolution_date_is_omitted_when_not_applicable(self):
+        issues = [
+            {
+                "title": "Open incident",
+                "state": "OPEN",
+                "createdAt": "2026-09-08T10:00:00Z",
+                "closedAt": "2026-09-09T12:00:00Z",
+                "labels": [],
+                "comments": [],
+            },
+            {
+                "title": "Closed without timestamp",
+                "state": "CLOSED",
+                "createdAt": "2026-09-08T10:00:00Z",
+                "labels": [],
+                "comments": [],
+            },
+        ]
+
+        incidents = page.parse_incidents(issues, TODAY)
+
+        for incident in incidents:
+            with self.subTest(title=incident["title"]):
+                self.assertEqual(incident["resolved"], "")
+                self.assertNotIn("Resolved", page.render_incident(incident))
+
     def test_an_incident_resolved_inside_the_window_is_kept(self):
         # It opened before the window and ended inside it, which is precisely the shape of a
         # long outage. The bars will be showing those days; the log has to explain them.
         long_one = {"title": "Long outage", "state": "CLOSED", "labels": [], "comments": [],
-                    "createdAt": "2026-05-01T00:00:00Z", "closedAt": "2026-09-05T00:00:00Z"}
-        titles = [i["title"] for i in page.parse_incidents([long_one], TODAY)]
-        self.assertEqual(titles, ["Long outage"])
+                        "createdAt": "2026-05-01T00:00:00Z", "closedAt": "2026-09-05T00:00:00Z"}
+        incidents = page.parse_incidents([long_one], TODAY)
+        self.assertEqual([i["title"] for i in incidents], ["Long outage"])
+        self.assertEqual(incidents[0]["resolved"], "2026-09-05")
+        self.assertIn("Resolved 2026-09-05", page.render_incident(incidents[0]))
 
     def test_old_closed_incidents_age_out_but_open_ones_never_do(self):
         # The bars cover ninety days, so the log does too. The exception is the one that
@@ -303,6 +346,64 @@ class Rendering(unittest.TestCase):
         return {"generated_at": "2026-09-09T05:05:01Z",
                 "components": [component("ok", [{"date": "2026-09-09", "ok": 4, "total": 4}],
                                          description="D", **kw)]}
+
+    def test_ongoing_incidents_precede_resolved_history(self):
+        issues = [
+            {"title": "Slow downloads", "state": "CLOSED", "createdAt": "2026-09-09T09:00:00Z",
+             "closedAt": "2026-09-09T10:00:00Z", "labels": [], "comments": []},
+            {"title": "Delayed sync", "state": "OPEN", "createdAt": "2026-09-08T09:00:00Z",
+             "labels": [{"name": "monitoring"}], "comments": [
+                 {"createdAt": "2026-09-08T12:00:00Z", "body": "Watching recovery"}]},
+            {"title": "Earlier resolution", "state": "closed", "createdAt": "2026-09-07T09:00:00Z",
+             "closed_at": "2026-09-07T10:00:00Z", "labels": [], "comments": []},
+            {"title": "Still open", "state": "open", "createdAt": "2025-01-01T00:00:00Z",
+             "labels": [{"name": "resolved"}], "comments": []},
+        ]
+        now = dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc)
+        out = page.render(page.build({"components": []}, issues, TODAY), now)
+        self.assertIn("<h2>Ongoing incidents</h2>", out)
+        self.assertIn("<h2>Past incidents</h2>", out)
+        ongoing = out.index("<h2>Ongoing incidents</h2>")
+        past = out.index("<h2>Past incidents</h2>")
+        expected = ["Delayed sync", "Still open", "Slow downloads", "Earlier resolution"]
+        for title in expected:
+            self.assertEqual(out.count(f">{title}</a>"), 1)
+        self.assertEqual(re.findall(r'<h3><a[^>]*>([^<]+)</a></h3>', out), expected)
+        self.assertLess(ongoing, out.index(">Delayed sync</a>"))
+        self.assertLess(out.index(">Still open</a>"), past)
+        self.assertLess(past, out.index(">Slow downloads</a>"))
+        self.assertIn('stage-monitoring">monitoring', out[ongoing:past])
+        self.assertIn('stage-investigating">investigating', out[ongoing:past])
+        self.assertIn("Watching recovery", out[ongoing:past])
+        self.assertEqual(out[past:].count('stage-resolved">resolved'), 2)
+
+    def test_only_one_incident_group_is_shown_when_the_other_is_empty(self):
+        now = dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc)
+        for state, heading, absent in (("OPEN", "Ongoing incidents", "Past incidents"),
+                                       ("CLOSED", "Past incidents", "Ongoing incidents")):
+            with self.subTest(state=state):
+                issue = {"title": "An incident", "state": state,
+                         "createdAt": "2026-09-08T00:00:00Z", "labels": [], "comments": []}
+                model = page.build({"components": []}, [issue], TODAY, truncated=True)
+                out = page.render(model, now)
+                self.assertIn(f"<h2>{heading}</h2>", out)
+                self.assertNotIn(f"<h2>{absent}</h2>", out)
+                self.assertEqual(out.count(">An incident</a>"), 1)
+                self.assertNotIn("No incidents in the last 90 days", out)
+                self.assertLess(out.index(">An incident</a>"), out.index("the list above is incomplete"))
+
+    def test_empty_and_unavailable_feeds_keep_distinct_messages(self):
+        now = dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc)
+        model = page.build({"components": []}, [], TODAY)
+        out = page.render(model, now)
+        self.assertIn("No incidents in the last 90 days", out)
+        self.assertNotIn("could not be read", out)
+        self.assertNotIn("<h2>Ongoing incidents</h2>", out)
+        model["incidents_unavailable"] = True
+        out = page.render(model, now)
+        self.assertIn("could not be read", out)
+        self.assertNotIn("No incidents in the last 90 days", out)
+        self.assertNotIn("<h2>Ongoing incidents</h2>", out)
 
     def test_the_page_states_the_denominator_and_not_only_the_percentage(self):
         out = page.render(page.build(self.summary(), [], TODAY),
@@ -429,6 +530,32 @@ class Rendering(unittest.TestCase):
         out = page.render(model, dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc))
         self.assertIn("Status unknown", out)
         self.assertNotIn("All systems operational", out)
+
+    def test_an_empty_log_does_not_clear_a_down_service(self):
+        # A check can fail before anyone opens an incident, so an empty log says nothing about
+        # whether the service works (#1088).
+        model = page.build({"generated_at": "x", "components": [component("down")]}, [], TODAY)
+        out = page.render(model, dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc))
+        self.assertIn("Major outage", out)
+        self.assertNotIn("All systems clear", out)
+        self.assertIn("No incidents recorded", out)
+        self.assertIn('<div class="empty-icon-wrap neutral"', out)
+        self.assertIn('<line x1="5" y1="12" x2="19" y2="12"></line>', out)
+
+    def test_an_empty_log_does_not_clear_an_unknown_status(self):
+        model = page.build({"generated_at": "x", "components": [component("unconfigured")]},
+                           [], TODAY)
+        out = page.render(model, dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc))
+        self.assertIn("Status unknown", out)
+        self.assertNotIn("All systems clear", out)
+        self.assertIn("No incidents recorded", out)
+        self.assertIn('<div class="empty-icon-wrap neutral"', out)
+        self.assertIn('<line x1="5" y1="12" x2="19" y2="12"></line>', out)
+
+    def test_an_empty_log_still_clears_an_operational_service(self):
+        out = page.render(page.build(self.summary(), [], TODAY),
+                          dt.datetime(2026, 9, 9, tzinfo=dt.timezone.utc))
+        self.assertIn("All systems clear", out)
 
 
 class CommandLine(unittest.TestCase):

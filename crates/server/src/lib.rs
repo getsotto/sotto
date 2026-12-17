@@ -20,6 +20,7 @@
 #![allow(clippy::double_must_use)]
 
 pub mod access_connections;
+mod access_grant_inventory;
 pub mod access_issuer;
 mod access_metadata;
 mod access_proof;
@@ -28,6 +29,7 @@ mod access_proof;
 pub mod access_protocol_fixture;
 mod access_status;
 pub mod account;
+mod api_version;
 pub mod audit;
 pub mod auth;
 pub mod billing;
@@ -113,6 +115,7 @@ pub mod error;
 #[doc(hidden)]
 pub mod export;
 pub mod health;
+pub mod internal_coverage;
 pub mod machine;
 #[doc(hidden)]
 pub mod notifications;
@@ -196,6 +199,11 @@ pub fn app(state: AppState) -> Router {
     } else {
         Router::new()
     };
+    let internal_coverage_ops = if state.internal_coverage_operator_token.is_some() {
+        internal_coverage::router()
+    } else {
+        Router::new()
+    };
     let cloud_notice_ops = if state.cloud_retention_operator_token.is_some() {
         notifications::operator_router()
     } else {
@@ -217,6 +225,7 @@ pub fn app(state: AppState) -> Router {
         .merge(cloud_retention_ops)
         .merge(cloud_retention_purge_ops)
         .merge(cloud_notice_ops)
+        .merge(internal_coverage_ops)
         .merge(if state.billing_transfer_operator_token.is_some() {
             founding_price_notices::operator_router()
         } else {
@@ -241,5 +250,6 @@ pub fn app(state: AppState) -> Router {
             state.clone(),
             cloud_action_policy::shadow,
         ))
+        .route_layer(middleware::from_fn(api_version::negotiate))
         .with_state(state)
 }
