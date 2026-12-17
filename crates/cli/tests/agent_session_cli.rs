@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use sotto_cli::agent_approvals::{approval_fingerprint, project_root_key, ApprovalStore};
@@ -95,6 +96,25 @@ fn task_check(project: &Path, data: &Path, id: &str) -> Output {
             "--json",
         ],
     )
+}
+
+fn session_status(project: &Path, data: &Path, id: &str, extra: &[&str]) -> Value {
+    let mut args = vec!["session", "status", id];
+    args.extend_from_slice(extra);
+    json_output(cli(project, data, &args))
+}
+
+fn update_session_runs(data: &Path, id: &str, runs: u32, expires_at_ms: Option<i64>) {
+    let connection = rusqlite::Connection::open(data.join("task-approvals/approvals.db")).unwrap();
+    let updated = connection
+        .execute(
+            "UPDATE agent_sessions
+             SET runs = ?1, expires_at_ms = COALESCE(?2, expires_at_ms)
+             WHERE id = ?3",
+            rusqlite::params![runs, expires_at_ms, id],
+        )
+        .unwrap();
+    assert_eq!(updated, 1);
 }
 
 #[test]
@@ -292,6 +312,159 @@ fn session_creation_rejects_invalid_ttl_and_unknown_tasks() {
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
     }
+    assert!(!data.join("store.db").exists());
+}
+
+#[test]
+fn session_status_reports_metadata_lifecycle_precedence_and_parent_budget() {
+    let (_temp, project, data) = project_fixture();
+    let parent = create_session(&project, &data);
+    let parent_id = parent["id"].as_str().unwrap();
+    assert_eq!(
+        session_status(&project, &data, parent_id, &["--json"]),
+        json!({
+            "session_id": parent_id,
+            "parent_id": null,
+            "state": "active",
+            "remaining_runs": 2,
+            "expires_at_ms": parent["expires_at_ms"],
+        })
+    );
+
+    let child = json_output(delegate(&project, &data, parent_id));
+    let child_id = child["id"].as_str().unwrap();
+    assert_eq!(
+        session_status(&project, &data, child_id, &["--json"]),
+        json!({
+            "session_id": child_id,
+            "parent_id": parent_id,
+            "state": "active",
+            "remaining_runs": 2,
+            "expires_at_ms": child["expires_at_ms"],
+        })
+    );
+
+    update_session_runs(&data, parent_id, 1, None);
+    assert_eq!(
+        session_status(&project, &data, child_id, &["--json"])["remaining_runs"],
+        1,
+        "child budget must be capped by the parent's remaining runs"
+    );
+
+    let exhausted = create_session(&project, &data);
+    let exhausted_id = exhausted["id"].as_str().unwrap();
+    update_session_runs(&data, exhausted_id, 2, None);
+    assert_eq!(
+        session_status(&project, &data, exhausted_id, &["--json"]),
+        json!({
+            "session_id": exhausted_id,
+            "parent_id": null,
+            "state": "exhausted",
+            "remaining_runs": 0,
+            "expires_at_ms": exhausted["expires_at_ms"],
+        })
+    );
+
+    let expired = create_session(&project, &data);
+    let expired_id = expired["id"].as_str().unwrap();
+    update_session_runs(&data, expired_id, 2, Some(0));
+    assert_eq!(
+        session_status(&project, &data, expired_id, &["--json"]),
+        json!({
+            "session_id": expired_id,
+            "parent_id": null,
+            "state": "expired",
+            "remaining_runs": 0,
+            "expires_at_ms": 0,
+        }),
+        "expiry takes precedence over exhaustion"
+    );
+    assert!(cli(&project, &data, &["session", "revoke", expired_id])
+        .status
+        .success());
+    assert_eq!(
+        session_status(&project, &data, expired_id, &["--json"])["state"],
+        "revoked",
+        "revocation takes precedence over expiry and exhaustion"
+    );
+    assert!(!data.join("store.db").exists());
+}
+
+#[test]
+fn session_status_validates_ids_options_and_checkout_scope() {
+    let (temp, project, data) = project_fixture();
+    let created = create_session(&project, &data);
+    let id = created["id"].as_str().unwrap();
+    for args in [
+        vec![
+            "session",
+            "status",
+            "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
+            "--json",
+        ],
+        vec!["session", "status", "not-a-uuid", "--json"],
+        vec!["session", "status", id, "--wait", "0"],
+        vec!["session", "status", id, "--wait", "301"],
+        vec!["session", "status", id, "--wait", "invalid"],
+    ] {
+        let output = cli(&project, &data, &args);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stdout.is_empty());
+    }
+
+    let other = temp.path().join("other-checkout");
+    fs::create_dir_all(&other).unwrap();
+    write_project_config(&other);
+    write_task_manifest(&other, "test", "--version");
+    let isolated = cli(&other, &data, &["session", "status", id, "--json"]);
+    assert!(!isolated.status.success());
+    assert!(!data.join("store.db").exists());
+}
+
+#[test]
+fn session_status_waits_to_deadline_and_returns_a_revoked_snapshot() {
+    let (_temp, project, data) = project_fixture();
+    let created = create_session(&project, &data);
+    let id = created["id"].as_str().unwrap();
+    let expires_at_ms = created["expires_at_ms"].as_i64().unwrap();
+
+    let started = Instant::now();
+    assert_eq!(
+        session_status(&project, &data, id, &["--wait", "1", "--json"]),
+        json!({
+            "session_id": id,
+            "parent_id": null,
+            "state": "active",
+            "remaining_runs": 2,
+            "expires_at_ms": expires_at_ms,
+        })
+    );
+    assert!(started.elapsed() >= Duration::from_millis(900));
+
+    let waiting = Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .args(["session", "status", id, "--wait", "2", "--json"])
+        .current_dir(&project)
+        .env("SOTTO_DATA_DIR", &data)
+        .env("CI", "true")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(cli(&project, &data, &["session", "revoke", id])
+        .status
+        .success());
+    let output = waiting.wait_with_output().unwrap();
+    assert_eq!(
+        json_output(output),
+        json!({
+            "session_id": id,
+            "parent_id": null,
+            "state": "revoked",
+            "remaining_runs": 0,
+            "expires_at_ms": expires_at_ms,
+        })
+    );
     assert!(!data.join("store.db").exists());
 }
 
