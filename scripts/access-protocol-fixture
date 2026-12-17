@@ -1259,6 +1259,90 @@ def check_catalogue_eligibility_snapshot(container, query, org_id, admin_id):
         assert not any(policy[action] for action in ("publish", "relabel", "unpublish")), policy
 
 
+def check_grant_inventory(client, db, org_path, environment, owner, admin, member, outsider, credential,
+                          owner_id, member_id, admin_id, org_id, other_org):
+    path = f"{org_path}/environments/{environment}/grant-inventory"
+    client.request(path, 401, headers=credential)
+    client.request(path, 403, headers=owner)
+    client.request(path, 403, "PUT", {**admin, "Origin": client.origin})
+    client.request(path, 403, "PUT", {**owner, "Origin": "https://other.invalid"})
+
+    db("""
+        INSERT INTO environment_grants (env_id, user_id, enc_vault_key, granted_by)
+        VALUES (:'env', :'admin', decode('112233', 'hex'), :'owner'),
+               (:'env', :'member', decode('445566', 'hex'), :'owner');
+    """, env=environment, admin=admin_id, member=member_id, owner=owner_id)
+    client.request(path, 204, "PUT", {**owner, "Origin": client.origin})
+    unlisted_environment = str(uuid.uuid4())
+    db("""
+        INSERT INTO environments (id, project_id, enc_name)
+        VALUES (:'env', :'org', decode('00', 'hex'));
+    """, env=unlisted_environment, org=org_id)
+    client.request(path.replace(environment, unlisted_environment), 403, headers=owner)
+    client.request(path + "?limit=101", 400, headers=admin)
+    client.request(path, 403, headers=member)
+    client.request(path.replace(org_id, other_org), 404, headers=outsider)
+
+    def page(cursor="", status=200, actor=admin):
+        headers, body = client.request(path + "?limit=1" + cursor, status, headers=actor)
+        assert headers["Cache-Control"] == "no-store"
+        return json.loads(body) if status == 200 else None
+
+    def continuation(first):
+        return "&" + urllib.parse.urlencode({"snapshot": first["snapshot"], "after": first["next"]})
+
+    first = page()
+    assert len(first["items"]) == 1 and first["next"] is not None
+    second = page(continuation(first))
+    assert len(second["items"]) == 1 and second["next"] is None
+    rows = first["items"] + second["items"]
+    assert {row["recipient_id"] for row in rows} == {admin_id, member_id}
+    for row in rows:
+        assert set(row) == {"environment_id", "recipient_id", "grant_generation", "grant_revision"}
+        assert row["environment_id"] == environment
+        assert row["grant_generation"] > 0 and row["grant_revision"] == 1
+
+    before_rotation = page()
+    owner_page = page(actor=owner)
+    page(continuation(owner_page), status=409)
+    db("""
+        UPDATE environment_grants SET enc_vault_key = decode('778899', 'hex')
+        WHERE env_id = :'env' AND user_id = :'member';
+    """, env=environment, member=member_id)
+    page(continuation(before_rotation), status=409)
+    refreshed = page()
+    refreshed_rows = refreshed["items"] + page(continuation(refreshed))["items"]
+    member_row = next(row for row in refreshed_rows if row["recipient_id"] == member_id)
+    assert member_row["grant_revision"] == 2
+
+    before_addition = page()
+    db("""
+        INSERT INTO environment_grants (env_id, user_id, enc_vault_key, granted_by)
+        VALUES (:'env', :'owner', decode('aabbcc', 'hex'), :'owner');
+    """, env=environment, owner=owner_id)
+    page(continuation(before_addition), status=409)
+    before_removal = page()
+    db("DELETE FROM environment_grants WHERE env_id = :'env' AND user_id = :'member';",
+       env=environment, member=member_id)
+    page(continuation(before_removal), status=409)
+
+    expired = page()
+    db("""
+        UPDATE access_grant_inventory_snapshots SET expires_at = now() - interval '1 second'
+        WHERE snapshot_id = :'snapshot';
+    """, snapshot=expired["snapshot"])
+    page(continuation(expired), status=409)
+    pending = page()
+    db("UPDATE organization_memberships SET role = 'member' WHERE org_id = :'org' AND user_id = :'admin';",
+       org=org_id, admin=admin_id)
+    page(continuation(pending), status=403)
+    db("UPDATE organization_memberships SET role = 'admin' WHERE org_id = :'org' AND user_id = :'admin';",
+       org=org_id, admin=admin_id)
+    client.request(path, 204, "DELETE", {**owner, "Origin": client.origin})
+    page(continuation(pending), status=409)
+    print("passed: scoped grant inventory consent, pagination, revision, expiry and reviewer revocation")
+
+
 def check_cloud_eligibility(client, container, restart_cloud):
     owner, owner_id = client.login("cloud-access-owner")
     admin, admin_id = client.login("cloud-access-admin")
@@ -1373,6 +1457,8 @@ def check_cloud_eligibility(client, container, restart_cloud):
         INSERT INTO environments (id, project_id, enc_name)
         VALUES (:'env', :'org', decode('00', 'hex'));
     """, org=org_id, owner=owner_id, env=environment)
+    check_grant_inventory(client, db, org, environment, owner, admin, member, outsider,
+                          credential, owner_id, member_id, admin_id, org_id, other_org)
     threshold_path = f"{org}/environments/{environment}/members/{member_id}/reviewer-threshold"
 
     def threshold(expected, required, candidates=None, path=threshold_path, auth=credential, status=200):
