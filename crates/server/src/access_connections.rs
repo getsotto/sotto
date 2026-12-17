@@ -36,7 +36,9 @@ pub(crate) fn router(cloud_pilot: bool) -> Router<AppState> {
         .route("/connection-attempts/{attempt_id}/verify", post(verify))
         .route("/connection-attempts/{attempt_id}/confirm", post(confirm));
     if cloud_pilot {
-        routes = routes.route("/orgs/{org_id}/entry", get(pilot_entry));
+        routes = routes
+            .route("/orgs/{org_id}/entry", get(pilot_entry))
+            .merge(crate::access_grant_inventory::routes());
     }
     Router::new().nest(
         PREFIX,
@@ -407,7 +409,7 @@ async fn disconnect(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn require_same_origin(issuer: &AccessIssuer, headers: &HeaderMap) -> Result<()> {
+pub(crate) fn require_same_origin(issuer: &AccessIssuer, headers: &HeaderMap) -> Result<()> {
     // Reject browser requests from another origin, even if a same-site cookie was sent.
     // CLI clients do not send Origin and must still authenticate as an owner.
     if headers
