@@ -39,18 +39,34 @@ def run_cli(cli, project, env, *args, status=0):
 def check_setups(cli, project, env, *scope):
     outputs = {
         host: run_cli(cli, project, env, "agent", "setup", host, *scope)
-        for host in ("codex", "claude", "vscode")
+        for host in ("codex", "claude", "vscode", "gemini", "claude-project", "stdio")
     }
     codex = tomllib.loads(outputs["codex"])["mcp_servers"]["sotto"]
     vscode = json.loads(outputs["vscode"])["servers"]["sotto"]
     claude = shlex.split(outputs["claude"])
+    gemini = json.loads(outputs["gemini"])["mcpServers"]["sotto"]
+    claude_project = json.loads(outputs["claude-project"])["mcpServers"]["sotto"]
+    stdio = json.loads(outputs["stdio"])
     require(Path(codex.pop("cwd")).samefile(project), "Codex points outside the project")
     require(
         vscode.pop("cwd") == "${workspaceFolder}" and vscode.pop("type") == "stdio",
         "VS Code must use workspace-relative stdio",
     )
+    for host, config in (("Gemini", gemini), ("stdio", stdio)):
+        require(Path(config.pop("cwd")).samefile(project), f"{host} points outside the project")
+    require(
+        claude_project.pop("type") == "stdio" and "cwd" not in claude_project,
+        "Claude project must use stdio and inherit the working directory",
+    )
+    configs = {
+        "codex": codex,
+        "vscode": vscode,
+        "gemini": gemini,
+        "claude-project": claude_project,
+        "stdio": stdio,
+    }
     data_dir = env["SOTTO_DATA_DIR"]
-    for host, config in (("Codex", codex), ("VS Code", vscode)):
+    for host, config in configs.items():
         require(
             Path(config["command"]).samefile(cli)
             and config["args"] == ["mcp", *scope]
@@ -67,13 +83,12 @@ def check_setups(cli, project, env, *scope):
         and claude[12:] == [f"SOTTO_DATA_DIR={data_dir}", "--", str(cli), "mcp", *scope],
         f"Unexpected Claude setup command: {claude}",
     )
-    return {
-        "codex": codex,
-        "claude": {"command": claude[14], "args": claude[15:], "env": {
-            "SOTTO_DATA_DIR": claude[12].split("=", 1)[1],
-        }},
-        "vscode": vscode,
+    configs["claude"] = {
+        "command": claude[14],
+        "args": claude[15:],
+        "env": {"SOTTO_DATA_DIR": claude[12].split("=", 1)[1]},
     }
+    return configs
 
 
 def check_mcp(config, project, env):
@@ -235,7 +250,7 @@ def rehearse(cli):
         require(not marker.exists(), "The unapproved task executed")
     print(
         "Passed doctor, unscoped setup and preflight, unapproved execution denial, "
-        "and three-host scoped MCP discovery and refusal after revocation"
+        "and six-target scoped MCP discovery and refusal after revocation"
     )
 
 
