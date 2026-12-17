@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../api";
@@ -40,6 +40,8 @@ const manifest: api.ExportManifest = {
   expiresAt: "2030-01-01T00:00:00Z", totalChunks: 2, complete: true,
   projects: [], environments: [], notSharedEnvironmentIds: [], omittedEnvironmentCount: 0,
 };
+
+const successNotice = "Encrypted export downloaded. Keep it with your recovery materials.";
 
 const lifecycleFixture: api.PersonalLifecycle = {
   state: "active",
@@ -93,7 +95,8 @@ describe("Cloud encrypted export recovery", () => {
       }
 
       render(<CloudAccountPanel />);
-      const button = await screen.findByRole("button", { name: "Download encrypted export" });
+      const recovery = within(await screen.findByRole("region", { name: "Recover your encrypted account" }));
+      const button = recovery.getByRole("button", { name: "Download encrypted export" });
       expect(api.startCloudExport).not.toHaveBeenCalled();
       fireEvent.click(button);
 
@@ -106,7 +109,8 @@ describe("Cloud encrypted export recovery", () => {
       expect(createUrl).not.toHaveBeenCalled();
       expect(download).not.toHaveBeenCalled();
       expect(revokeUrl).not.toHaveBeenCalled();
-      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(recovery.queryByRole("status")).not.toBeInTheDocument();
+      expect(screen.queryByText(successNotice)).not.toBeInTheDocument();
 
       vi.mocked(api.startCloudExport).mockClear();
       vi.mocked(api.fetchCloudExportChunk).mockClear();
@@ -129,7 +133,7 @@ describe("Cloud encrypted export recovery", () => {
 
       await act(async () => { resolveManifest(freshManifest); });
 
-      expect(screen.getByRole("status")).toHaveTextContent("Encrypted export downloaded");
+      expect(screen.getByText(successNotice)).toHaveRole("status");
       expect(button).toBeEnabled();
       expect(vi.mocked(api.fetchCloudExportChunk).mock.calls).toEqual([["export-retry", 0], ["export-retry", 1]]);
       expect(createUrl).toHaveBeenCalledOnce();
@@ -145,6 +149,7 @@ describe("Cloud encrypted export recovery", () => {
   );
 
   it("shows preparation progress while manifest is pending, incremental chunk progress, and replaces with success notice", async () => {
+    vi.mocked(api.fetchCloudContactStatus).mockImplementationOnce(() => new Promise(() => {}));
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:synthetic-export");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
@@ -161,22 +166,25 @@ describe("Cloud encrypted export recovery", () => {
       .mockImplementationOnce(() => new Promise((resolve) => { resolveChunk1 = resolve; }));
 
     render(<CloudAccountPanel />);
-    const button = await screen.findByRole("button", { name: "Download encrypted export" });
+    const recovery = within(await screen.findByRole("region", { name: "Recover your encrypted account" }));
+    const button = recovery.getByRole("button", { name: "Download encrypted export" });
 
     fireEvent.click(button);
     expect(button).toBeDisabled();
-    expect(screen.getByRole("status")).toHaveTextContent("Preparing encrypted export…");
+    expect(screen.getByText("Checking contact settings…")).toHaveRole("status");
+    expect(recovery.getByRole("status")).toHaveTextContent("Preparing encrypted export…");
 
     await act(async () => { resolveManifest(manifest); });
-    expect(screen.getByRole("status")).toHaveTextContent("Downloading encrypted export: 0 of 2 parts.");
+    expect(recovery.getByRole("status")).toHaveTextContent("Downloading encrypted export: 0 of 2 parts.");
     expect(button).toBeDisabled();
 
     await act(async () => { resolveChunk0({ ciphertext: "chunk-zero" }); });
-    expect(screen.getByRole("status")).toHaveTextContent("Downloading encrypted export: 1 of 2 parts.");
+    expect(recovery.getByRole("status")).toHaveTextContent("Downloading encrypted export: 1 of 2 parts.");
     expect(button).toBeDisabled();
 
     await act(async () => { resolveChunk1({ ciphertext: "chunk-one" }); });
-    expect(screen.getByRole("status")).toHaveTextContent("Encrypted export downloaded. Keep it with your recovery materials.");
+    expect(recovery.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByText(successNotice)).toHaveRole("status");
     expect(button).toBeEnabled();
   });
 
@@ -192,16 +200,18 @@ describe("Cloud encrypted export recovery", () => {
       .mockImplementationOnce(() => new Promise((_, reject) => { rejectChunk1 = reject; }));
 
     render(<CloudAccountPanel />);
-    const button = await screen.findByRole("button", { name: "Download encrypted export" });
+    const recovery = within(await screen.findByRole("region", { name: "Recover your encrypted account" }));
+    const button = recovery.getByRole("button", { name: "Download encrypted export" });
 
     fireEvent.click(button);
-    expect(await screen.findByText("Downloading encrypted export: 1 of 2 parts.")).toBeInTheDocument();
+    expect(await recovery.findByText("Downloading encrypted export: 1 of 2 parts.")).toBeInTheDocument();
 
     await act(async () => { rejectChunk1(new Error("network failure")); });
 
-    expect(screen.queryByText(/Downloading encrypted export/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Preparing encrypted export/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(recovery.queryByText(/Downloading encrypted export/)).not.toBeInTheDocument();
+    expect(recovery.queryByText(/Preparing encrypted export/)).not.toBeInTheDocument();
+    expect(recovery.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByText(successNotice)).not.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("network failure");
     expect(button).toBeEnabled();
 
@@ -211,7 +221,7 @@ describe("Cloud encrypted export recovery", () => {
     );
     fireEvent.click(button);
 
-    expect(screen.getByRole("status")).toHaveTextContent("Preparing encrypted export…");
+    expect(recovery.getByRole("status")).toHaveTextContent("Preparing encrypted export…");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(button).toBeDisabled();
 
@@ -227,15 +237,13 @@ describe("Cloud encrypted export recovery", () => {
     vi.mocked(api.startCloudExport).mockResolvedValueOnce(zeroChunkManifest);
 
     render(<CloudAccountPanel />);
-    const button = await screen.findByRole("button", { name: "Download encrypted export" });
+    const recovery = within(await screen.findByRole("region", { name: "Recover your encrypted account" }));
+    const button = recovery.getByRole("button", { name: "Download encrypted export" });
 
     fireEvent.click(button);
 
-    await waitFor(() => {
-      expect(screen.getByRole("status")).toHaveTextContent(
-        "Encrypted export downloaded. Keep it with your recovery materials.",
-      );
-    });
+    expect(await screen.findByText(successNotice)).toHaveRole("status");
+    expect(recovery.queryByRole("status")).not.toBeInTheDocument();
     expect(button).toBeEnabled();
     expect(api.fetchCloudExportChunk).not.toHaveBeenCalled();
     expect(createUrl).toHaveBeenCalledOnce();
@@ -258,14 +266,15 @@ describe("Cloud encrypted export recovery", () => {
 
     render(<CloudAccountPanel />);
     const portalButton = await screen.findByRole("button", { name: "Open billing portal" });
-    const exportButton = screen.getByRole("button", { name: "Download encrypted export" });
+    const recovery = within(await screen.findByRole("region", { name: "Recover your encrypted account" }));
+    const exportButton = recovery.getByRole("button", { name: "Download encrypted export" });
 
     fireEvent.click(portalButton);
     expect(portalButton).toBeDisabled();
     expect(exportButton).toBeDisabled();
 
-    expect(screen.queryByText(/Preparing encrypted export/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Downloading encrypted export/)).not.toBeInTheDocument();
+    expect(recovery.queryByText(/Preparing encrypted export/)).not.toBeInTheDocument();
+    expect(recovery.queryByText(/Downloading encrypted export/)).not.toBeInTheDocument();
 
     await act(async () => { resolvePortal(lifecycleFixture); });
   });
