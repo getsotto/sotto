@@ -123,9 +123,6 @@ async fn release_scan(pool: &PgPool, owner: &str, cursor: Option<&str>) -> Resul
 }
 
 async fn reconcile_organisation(state: &AppState, organisation_id: &str) -> Result<()> {
-    let now: i64 = sqlx::query_scalar("SELECT extract(epoch FROM now())::bigint")
-        .fetch_one(&state.pool)
-        .await?;
     let mut tx = state.pool.begin().await?;
     let initial_members = admin_members(&mut tx, organisation_id).await?;
     lock_users(&mut tx, &initial_members).await?;
@@ -159,6 +156,11 @@ async fn reconcile_organisation(state: &AppState, organisation_id: &str) -> Resu
     .bind(organisation_id)
     .fetch_all(&mut *tx)
     .await?;
+    // Sample the clock after locking every owner and admin, so a grant that committed while the
+    // locks were awaited counts as started.
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch FROM clock_timestamp())::bigint")
+        .fetch_one(&mut *tx)
+        .await?;
 
     let active_deletion: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM organization_deletions WHERE org_id=$1 AND state NOT IN ('cancelled','completed'))",

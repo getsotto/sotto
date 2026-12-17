@@ -9,19 +9,51 @@
 name: release
 
 on:
+  pull_request:
+    paths:
+      - "release-notes/**"
+      - ".github/workflows/release.yml"
+      - "scripts/check-release"
+      - "scripts/release-candidate"
+      - "scripts/tests/test_check_release.py"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/*/Cargo.toml"
+      - "COMPATIBILITY.md"
+      - "web/package.json"
+      - "web/package-lock.json"
   push:
     tags: ["v*"]
 
 permissions:
-  # Publish the GitHub release.
-  contents: write
-  # Mint the OIDC token cosign exchanges for a short-lived signing certificate.
-  id-token: write
+  contents: read
 
 jobs:
+  validate:
+    name: validate release metadata
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Fail here, before any platform checks out the toolchain or runs tests, so a missing
+      # release-notes/<version>.md cannot consume five matrix jobs first.
+      - run: python3 -m unittest discover -s scripts/tests -p 'test_check_release.py'
+      - name: Check release tag and notes
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: |
+          tag=$(scripts/release-candidate)
+          RELEASE_TAG="$tag" scripts/check-release
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   build:
     name: build (${{ matrix.target }})
+    needs: validate
     strategy:
+      fail-fast: false
       matrix:
         include:
           - target: aarch64-apple-darwin
@@ -38,17 +70,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Check release tag matches workspace version
-        shell: bash
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\([^"]*\)"$/\1/p' Cargo.toml)"
-          if [[ "$RELEASE_TAG" != "v$version" ]]; then
-            echo "release tag $RELEASE_TAG does not match workspace version $version" >&2
-            exit 1
-          fi
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           toolchain: stable
@@ -62,21 +83,21 @@ jobs:
         if: startsWith(matrix.os, 'macos-')
         env:
           RUST_TEST_THREADS: "1"
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
       - name: Test before shipping (other platforms)
         if: ${{ !startsWith(matrix.os, 'macos-') }}
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
       - name: Build
-        run: cargo build --release -p sotto-cli --target ${{ matrix.target }}
+        run: cargo build --locked --release -p sotto-cli --target ${{ matrix.target }}
 
       - name: Package
         # bash everywhere, including windows-latest (Git Bash) - one script, not a second dialect
         # for the Windows leg.
         shell: bash
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
         run: |
           set -euo pipefail
           case "${{ matrix.target }}" in
@@ -97,7 +118,8 @@ jobs:
           *) tar -czf "$STAGE.tar.gz" "$STAGE" ;;
           esac
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sotto-${{ matrix.target }}
           path: |
@@ -107,6 +129,10 @@ jobs:
 
   release:
     name: sign + publish
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+      id-token: write
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -144,7 +170,10 @@ jobs:
             exit 1
           fi
           notes_file="release-notes/${version}.md"
-          test -f "$notes_file"
+          if [[ ! -f "$notes_file" ]]; then
+            echo "release notes file is missing: $notes_file" >&2
+            exit 1
+          fi
           gh release create "$RELEASE_TAG" \
             --repo "${{ github.repository }}" \
             --title "sotto $RELEASE_TAG" \

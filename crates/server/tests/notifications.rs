@@ -895,6 +895,7 @@ async fn eligibility_route_records_export_notice_without_vault_unlock() {
             organisation_deletion_metrics_token: None,
             cloud_operations_metrics_token: None,
             cloud_coverage_repair_token: None,
+            internal_coverage_operator_token: None,
             provider_refresh_ingest_enabled: false,
             provider_refresh_worker_enabled: false,
             provider_refresh_reconciliation_enabled: false,
@@ -1367,6 +1368,7 @@ async fn operator_notice_controls_are_redacted_bounded_and_audited() {
         organisation_deletion_metrics_token: None,
         cloud_operations_metrics_token: None,
         cloud_coverage_repair_token: None,
+        internal_coverage_operator_token: None,
         provider_refresh_ingest_enabled: false,
         provider_refresh_worker_enabled: false,
         provider_refresh_reconciliation_enabled: false,
@@ -2453,4 +2455,516 @@ async fn payer_transfer_outcome_is_atomic_and_reaches_the_beneficiary_and_curren
         .await
         .expect("remove transfer organisation");
     cleanup(&pool, &user_id).await;
+}
+
+#[tokio::test]
+async fn recovery_warning_returns_when_recovery_resumes_after_a_grant() {
+    let _guard = notification_test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    const USER_ID: &str = "notification-test-recovery-after-grant";
+    cleanup(&pool, USER_ID).await;
+    seed_user(&pool, USER_ID).await;
+    let now_epoch: i64 = sqlx::query_scalar("SELECT extract(epoch FROM now())::bigint")
+        .fetch_one(&pool)
+        .await
+        .expect("read database time");
+    let paid_until = now_epoch - 2 * 24 * 60 * 60;
+    let provider_term = ConfirmedPaidInterval {
+        coverage_id: "recovery-after-grant-paid-term".into(),
+        source_id: "recovery-after-grant-source".into(),
+        starts_at: paid_until - 30 * 24 * 60 * 60,
+        paid_until,
+        failed_renewal_id: Some("recovery-after-grant-failed-renewal".into()),
+    };
+    let revision = publish_coverage(
+        &pool,
+        USER_ID,
+        None,
+        "recovery-after-grant-projection",
+        vec![provider_term.clone()],
+    )
+    .await;
+    let recovery = eligibility_for(
+        PersonCoverage {
+            beneficiary_id: USER_ID.into(),
+            paid_intervals: vec![provider_term.clone()],
+        },
+        now_epoch,
+    );
+    // A short grant makes the account Paid without changing the provider revision.
+    let paid = eligibility_for(
+        PersonCoverage {
+            beneficiary_id: USER_ID.into(),
+            paid_intervals: vec![
+                provider_term,
+                ConfirmedPaidInterval {
+                    coverage_id: "internal:recovery-after-grant".into(),
+                    source_id: "internal-coverage-grant".into(),
+                    starts_at: now_epoch - 60,
+                    paid_until: now_epoch + 60,
+                    failed_renewal_id: None,
+                },
+            ],
+        },
+        now_epoch,
+    );
+    assert_eq!(
+        paid.state,
+        sotto_server::person_eligibility::EligibilityState::Paid
+    );
+    for (view, expected) in [
+        (&recovery, "pending"),
+        (&paid, "cancelled"),
+        (&recovery, "pending"),
+    ] {
+        assert!(notifications::reconcile_export_deadline_notice(
+            &pool,
+            USER_ID,
+            view,
+            Some(revision),
+            now_epoch,
+        )
+        .await
+        .expect("reconcile the recovery warning"));
+        let statuses: Vec<String> = sqlx::query_scalar(
+            "SELECT status FROM cloud_notice_outbox \
+             WHERE recipient_user_id=$1 AND kind='recovery_end' AND channel='in_app'",
+        )
+        .bind(USER_ID)
+        .fetch_all(&pool)
+        .await
+        .expect("load recovery warnings");
+        assert_eq!(statuses, vec![expected.to_owned()]);
+    }
+    cleanup(&pool, USER_ID).await;
+}
+
+#[tokio::test]
+async fn a_view_from_before_a_grant_cannot_replace_the_grant_extended_notice() {
+    let _guard = notification_test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    const USER_ID: &str = "notification-test-stale-grant-view";
+    cleanup(&pool, USER_ID).await;
+    seed_user(&pool, USER_ID).await;
+    let now_epoch: i64 = sqlx::query_scalar("SELECT extract(epoch FROM now())::bigint")
+        .fetch_one(&pool)
+        .await
+        .expect("read database time");
+    let provider_term = ConfirmedPaidInterval {
+        coverage_id: "stale-grant-view-paid-term".into(),
+        source_id: "stale-grant-view-source".into(),
+        starts_at: now_epoch - 86_400,
+        paid_until: now_epoch + 86_400,
+        failed_renewal_id: None,
+    };
+    let revision = publish_coverage(
+        &pool,
+        USER_ID,
+        None,
+        "stale-grant-view-projection",
+        vec![provider_term.clone()],
+    )
+    .await;
+    let stale = eligibility_for(
+        PersonCoverage {
+            beneficiary_id: USER_ID.into(),
+            paid_intervals: vec![provider_term.clone()],
+        },
+        now_epoch,
+    );
+
+    let grant_id = "stale-grant-view-grant";
+    let grant_until = now_epoch + 10 * 86_400;
+    // An earlier failed run may have left its grant behind, and grants outlive their account.
+    sqlx::query("DELETE FROM cloud_internal_coverage_grants WHERE grant_id=$1")
+        .bind(grant_id)
+        .execute(&pool)
+        .await
+        .expect("clear a grant left by an earlier run");
+    sqlx::query(
+        "INSERT INTO cloud_internal_coverage_grants \
+         (grant_id, beneficiary_id, starts_at, ends_at, duration_days, reason, granted_by) \
+         VALUES ($1, $2, to_timestamp($3), to_timestamp($3) + make_interval(hours => 240), 10, \
+                 'test', 'test')",
+    )
+    .bind(grant_id)
+    .bind(USER_ID)
+    .bind(now_epoch)
+    .execute(&pool)
+    .await
+    .expect("insert grant");
+    let grant_interval = ConfirmedPaidInterval {
+        coverage_id: format!("internal:{grant_id}"),
+        source_id: "internal-coverage-grant".into(),
+        starts_at: now_epoch,
+        paid_until: grant_until,
+        failed_renewal_id: None,
+    };
+    let mut current = eligibility_for(
+        PersonCoverage {
+            beneficiary_id: USER_ID.into(),
+            paid_intervals: vec![provider_term, grant_interval.clone()],
+        },
+        now_epoch,
+    );
+    current.internal_coverage = vec![grant_interval];
+    assert!(notifications::reconcile_export_deadline_notice(
+        &pool,
+        USER_ID,
+        &current,
+        Some(revision),
+        now_epoch,
+    )
+    .await
+    .expect("queue the grant-extended notice"));
+    assert!(!notifications::reconcile_export_deadline_notice(
+        &pool,
+        USER_ID,
+        &stale,
+        Some(revision),
+        now_epoch,
+    )
+    .await
+    .expect("reject the view from before the grant"));
+
+    let pending: Vec<String> = sqlx::query_scalar(
+        "SELECT event_key FROM cloud_notice_outbox WHERE recipient_user_id=$1 \
+         AND kind='export_deadline' AND status='pending'",
+    )
+    .bind(USER_ID)
+    .fetch_all(&pool)
+    .await
+    .expect("load pending export notices");
+    assert_eq!(
+        pending,
+        vec![format!(
+            "cloud-export-window:{grant_until}:{}",
+            grant_until + sotto_server::cloud_coverage::EXPORT_WINDOW_SECONDS
+        )]
+    );
+    sqlx::query("DELETE FROM cloud_internal_coverage_grants WHERE beneficiary_id=$1")
+        .bind(USER_ID)
+        .execute(&pool)
+        .await
+        .expect("remove grant");
+    cleanup(&pool, USER_ID).await;
+}
+
+#[tokio::test]
+async fn a_warning_suppressed_during_a_grant_returns_but_operator_suppression_stays() {
+    let _guard = notification_test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    const USER_ID: &str = "notification-test-suppressed-by-grant";
+    cleanup(&pool, USER_ID).await;
+    seed_user(&pool, USER_ID).await;
+    let now_epoch: i64 = sqlx::query_scalar("SELECT extract(epoch FROM now())::bigint")
+        .fetch_one(&pool)
+        .await
+        .expect("read database time");
+    let paid_until = now_epoch - 2 * 24 * 60 * 60;
+    let provider_term = ConfirmedPaidInterval {
+        coverage_id: "suppressed-by-grant-paid-term".into(),
+        source_id: "suppressed-by-grant-source".into(),
+        starts_at: paid_until - 30 * 24 * 60 * 60,
+        paid_until,
+        failed_renewal_id: Some("suppressed-by-grant-failed-renewal".into()),
+    };
+    let revision = publish_coverage(
+        &pool,
+        USER_ID,
+        None,
+        "suppressed-by-grant-projection",
+        vec![provider_term.clone()],
+    )
+    .await;
+    let recovery = eligibility_for(
+        PersonCoverage {
+            beneficiary_id: USER_ID.into(),
+            paid_intervals: vec![provider_term],
+        },
+        now_epoch,
+    );
+    let reconcile = || {
+        notifications::reconcile_export_deadline_notice(
+            &pool,
+            USER_ID,
+            &recovery,
+            Some(revision),
+            now_epoch,
+        )
+    };
+    let status = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT status FROM cloud_notice_outbox \
+             WHERE recipient_user_id=$1 AND kind='recovery_end' AND channel='in_app'",
+        )
+        .bind(USER_ID)
+        .fetch_one(&pool)
+        .await
+        .expect("load recovery warning")
+    };
+    assert!(reconcile().await.expect("queue the warning"));
+    for (code, expected) in [
+        ("notice_no_longer_current", "pending"),
+        ("operator_suppressed", "suppressed"),
+    ] {
+        sqlx::query(
+            "UPDATE cloud_notice_outbox SET status='suppressed', last_error_code=$2 \
+             WHERE recipient_user_id=$1 AND kind='recovery_end'",
+        )
+        .bind(USER_ID)
+        .bind(code)
+        .execute(&pool)
+        .await
+        .expect("suppress the warning");
+        assert!(reconcile().await.expect("reconcile again"));
+        assert_eq!(status().await, expected, "after {code}");
+    }
+    cleanup(&pool, USER_ID).await;
+}
+
+#[tokio::test]
+async fn a_view_past_its_coverage_boundary_cannot_change_notices() {
+    let _guard = notification_test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    const USER_ID: &str = "notification-test-view-past-boundary";
+    cleanup(&pool, USER_ID).await;
+    seed_user(&pool, USER_ID).await;
+    let now_epoch: i64 = sqlx::query_scalar("SELECT extract(epoch FROM now())::bigint")
+        .fetch_one(&pool)
+        .await
+        .expect("read database time");
+    let provider_term = ConfirmedPaidInterval {
+        coverage_id: "past-boundary-paid-term".into(),
+        source_id: "past-boundary-source".into(),
+        starts_at: now_epoch - 86_400,
+        paid_until: now_epoch + 86_400,
+        failed_renewal_id: None,
+    };
+    let revision = publish_coverage(
+        &pool,
+        USER_ID,
+        None,
+        "past-boundary-projection",
+        vec![provider_term.clone()],
+    )
+    .await;
+    let mut view = eligibility_for(
+        PersonCoverage {
+            beneficiary_id: USER_ID.into(),
+            paid_intervals: vec![provider_term],
+        },
+        now_epoch,
+    );
+    assert!(notifications::reconcile_export_deadline_notice(
+        &pool,
+        USER_ID,
+        &view,
+        Some(revision),
+        now_epoch,
+    )
+    .await
+    .expect("queue the export notice"));
+    // The view was Paid when loaded, but its paid-through time has since passed.
+    view.paid_through_epoch = Some(now_epoch - 5);
+    assert!(!notifications::reconcile_export_deadline_notice(
+        &pool,
+        USER_ID,
+        &view,
+        Some(revision),
+        now_epoch,
+    )
+    .await
+    .expect("reject the view past its boundary"));
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM cloud_notice_outbox WHERE recipient_user_id=$1 \
+         AND kind='export_deadline' AND status='pending'",
+    )
+    .bind(USER_ID)
+    .fetch_one(&pool)
+    .await
+    .expect("count pending export notices");
+    assert_eq!(pending, 1);
+    cleanup(&pool, USER_ID).await;
+}
+
+struct RecoveryFixture {
+    recovery: sotto_server::person_eligibility::EligibilityView,
+    paid: sotto_server::person_eligibility::EligibilityView,
+    revision: i64,
+    now_epoch: i64,
+}
+
+/// A failed renewal inside its recovery period, plus the view an internal grant would produce.
+async fn recovery_fixture(pool: &PgPool, user_id: &str) -> RecoveryFixture {
+    cleanup(pool, user_id).await;
+    seed_user(pool, user_id).await;
+    let now_epoch: i64 = sqlx::query_scalar("SELECT extract(epoch FROM now())::bigint")
+        .fetch_one(pool)
+        .await
+        .expect("read database time");
+    let paid_until = now_epoch - 2 * 24 * 60 * 60;
+    let provider_term = ConfirmedPaidInterval {
+        coverage_id: format!("{user_id}-paid-term"),
+        source_id: format!("{user_id}-source"),
+        starts_at: paid_until - 30 * 24 * 60 * 60,
+        paid_until,
+        failed_renewal_id: Some(format!("{user_id}-failed-renewal")),
+    };
+    let revision = publish_coverage(
+        pool,
+        user_id,
+        None,
+        &format!("{user_id}-projection"),
+        vec![provider_term.clone()],
+    )
+    .await;
+    let recovery = eligibility_for(
+        PersonCoverage {
+            beneficiary_id: user_id.into(),
+            paid_intervals: vec![provider_term.clone()],
+        },
+        now_epoch,
+    );
+    let paid = eligibility_for(
+        PersonCoverage {
+            beneficiary_id: user_id.into(),
+            paid_intervals: vec![
+                provider_term,
+                ConfirmedPaidInterval {
+                    coverage_id: format!("internal:{user_id}"),
+                    source_id: "internal-coverage-grant".into(),
+                    starts_at: now_epoch - 60,
+                    paid_until: now_epoch + 60,
+                    failed_renewal_id: None,
+                },
+            ],
+        },
+        now_epoch,
+    );
+    RecoveryFixture {
+        recovery,
+        paid,
+        revision,
+        now_epoch,
+    }
+}
+
+async fn reconcile_recovery(pool: &PgPool, user_id: &str, fixture: &RecoveryFixture, paid: bool) {
+    let view = if paid {
+        &fixture.paid
+    } else {
+        &fixture.recovery
+    };
+    assert!(notifications::reconcile_export_deadline_notice(
+        pool,
+        user_id,
+        view,
+        Some(fixture.revision),
+        fixture.now_epoch,
+    )
+    .await
+    .expect("reconcile the recovery warning"));
+}
+
+#[tokio::test]
+async fn a_restored_warning_email_goes_to_the_current_verified_contact() {
+    let _guard = notification_test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    const USER_ID: &str = "notification-test-restore-new-contact";
+    let fixture = recovery_fixture(&pool, USER_ID).await;
+    notifications::record_verified_email(
+        &pool,
+        "restore-contact-old",
+        USER_ID,
+        "restore-old@example.test",
+        fixture.now_epoch - 100,
+    )
+    .await
+    .expect("record the first contact");
+    reconcile_recovery(&pool, USER_ID, &fixture, false).await;
+    reconcile_recovery(&pool, USER_ID, &fixture, true).await;
+    sqlx::query("UPDATE cloud_verified_contacts SET revoked_at=now() WHERE contact_id='restore-contact-old'")
+        .execute(&pool)
+        .await
+        .expect("revoke the first contact");
+    notifications::record_verified_email(
+        &pool,
+        "restore-contact-new",
+        USER_ID,
+        "restore-new@example.test",
+        fixture.now_epoch,
+    )
+    .await
+    .expect("record the replacement contact");
+    reconcile_recovery(&pool, USER_ID, &fixture, false).await;
+    let email: (String, Option<String>) = sqlx::query_as(
+        "SELECT status, contact_id FROM cloud_notice_outbox \
+         WHERE recipient_user_id=$1 AND kind='recovery_end' AND channel='email'",
+    )
+    .bind(USER_ID)
+    .fetch_one(&pool)
+    .await
+    .expect("load the restored email");
+    assert_eq!(
+        email,
+        ("pending".to_owned(), Some("restore-contact-new".to_owned()))
+    );
+    cleanup(&pool, USER_ID).await;
+}
+
+#[tokio::test]
+async fn a_cancelled_email_with_a_provider_attempt_is_not_restored() {
+    let _guard = notification_test_lock().lock().await;
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    const USER_ID: &str = "notification-test-attempted-email";
+    let fixture = recovery_fixture(&pool, USER_ID).await;
+    notifications::record_verified_email(
+        &pool,
+        "attempted-contact",
+        USER_ID,
+        "attempted@example.test",
+        fixture.now_epoch - 100,
+    )
+    .await
+    .expect("record the contact");
+    reconcile_recovery(&pool, USER_ID, &fixture, false).await;
+    sqlx::query(
+        "UPDATE cloud_notice_outbox SET provider_first_attempt_at=now() \
+         WHERE recipient_user_id=$1 AND kind='recovery_end' AND channel='email'",
+    )
+    .bind(USER_ID)
+    .execute(&pool)
+    .await
+    .expect("record a provider attempt");
+    reconcile_recovery(&pool, USER_ID, &fixture, true).await;
+    reconcile_recovery(&pool, USER_ID, &fixture, false).await;
+    let statuses: Vec<(String, String)> = sqlx::query_as(
+        "SELECT channel, status FROM cloud_notice_outbox \
+         WHERE recipient_user_id=$1 AND kind='recovery_end' ORDER BY channel",
+    )
+    .bind(USER_ID)
+    .fetch_all(&pool)
+    .await
+    .expect("load the warnings");
+    assert_eq!(
+        statuses,
+        vec![
+            ("email".to_owned(), "cancelled".to_owned()),
+            ("in_app".to_owned(), "pending".to_owned())
+        ]
+    );
+    cleanup(&pool, USER_ID).await;
 }

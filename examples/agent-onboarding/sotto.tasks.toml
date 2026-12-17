@@ -1,0 +1,9 @@
+version = 1
+
+[[task]]
+name = "check-fixture"
+description = "Check that the disposable dev environment reaches the task"
+executable = "python3"
+args = ["check_fixture.py"]
+environments = ["dev"]
+timeout_seconds = 10
