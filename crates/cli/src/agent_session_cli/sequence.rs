@@ -3,7 +3,7 @@ use std::path::Path;
 use serde::Serialize;
 use sotto_cli::agent_approvals::ApprovalStore;
 use sotto_cli::agent_runner::{self, TaskRunStatus};
-use sotto_cli::agent_sessions::AgentSession;
+use sotto_cli::agent_sessions::NewSession;
 use sotto_cli::error::{Error, Result};
 use sotto_cli::keychain::OsKeychain;
 use sotto_cli::store::Store;
@@ -39,19 +39,50 @@ impl<'a> TaskResult<'a> {
     }
 }
 
+// Register before persisting a session. The listener needs its own worker because
+// keychain access and launch preparation can block the supervising thread.
+fn sequence_runtime() -> Result<(tokio::runtime::Runtime, watch::Receiver<bool>)> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()?;
+    let (sender, receiver) = watch::channel(false);
+    {
+        let _guard = runtime.enter();
+        #[cfg(unix)]
+        let mut interrupt =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
+        #[cfg(windows)]
+        let mut interrupt = tokio::signal::windows::ctrl_c()?;
+        runtime.spawn(async move {
+            interrupt.recv().await;
+            let _ = sender.send(true);
+        });
+    }
+    Ok((runtime, receiver))
+}
+
 pub(super) fn run(
     root: &Path,
     store: ApprovalStore,
-    created: &AgentSession,
+    spec: NewSession,
     tasks: &[String],
     project: &str,
     key: &str,
     json: bool,
 ) -> Result<()> {
+    let (runtime, cancellation) = sequence_runtime()?;
+    let created = store.create_session(project, key, spec)?;
     let approvals = store.with_agent_session(created.id.clone());
     let mut results = Vec::new();
     let execution = (|| {
         for task in tasks {
+            if *cancellation.borrow() {
+                let result = TaskResult::stopped(task, "cancelled", "cancelled");
+                let error = result.failure();
+                results.push(result);
+                return Err(error);
+            }
             if let Err(failure) =
                 agent_runner::preflight(&approvals, root, task, &created.environment)
             {
@@ -62,7 +93,6 @@ pub(super) fn run(
             }
         }
 
-        let (runtime, cancellation) = crate::task_runtime()?;
         let path = sotto_cli::paths::store_path()?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -131,8 +161,6 @@ async fn execute<'a>(
     results: &mut Vec<TaskResult<'a>>,
 ) -> Result<()> {
     for task in tasks {
-        // Give the signal listener a chance to publish cancellation before each launch.
-        tokio::task::yield_now().await;
         let cancelled = *cancellation.borrow();
         let result = if cancelled {
             TaskResult::stopped(task, "cancelled", "cancelled")
@@ -295,5 +323,34 @@ environments = ["dev"]
     #[tokio::test]
     async fn cancellation_prevents_launch() {
         assert_sequence("exit 0", true, &[("zulu", "cancelled", None)], 0).await;
+    }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn interrupt_during_synchronous_preparation_is_observed() {
+    // Deliver SIGINT only to a dedicated child test process.
+    const CHILD: &str = "SOTTO_TEST_SEQUENCE_SIGNAL_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "agent_session_cli::sequence::interrupt_during_synchronous_preparation_is_observed",
+            ])
+            .env(CHILD, "1")
+            .status()
+            .unwrap();
+        assert!(status.success(), "signal probe exited with {status}");
+        return;
+    }
+    let (_runtime, mut cancelled) = sequence_runtime().unwrap();
+    nix::sys::signal::raise(nix::sys::signal::Signal::SIGINT).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !*cancelled.borrow_and_update() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "interrupt was not delivered"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }

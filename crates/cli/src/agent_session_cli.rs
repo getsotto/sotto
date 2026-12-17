@@ -233,8 +233,7 @@ pub fn run(command: &SessionCommand, env: Option<&str>) -> Result<()> {
             let budget =
                 u32::try_from(tasks.len()).map_err(|_| Error::Input("too many tasks".into()))?;
             let spec = session_spec(&root, environment, name, tasks, *ttl, budget)?;
-            let created = store.create_session(project, &key, spec)?;
-            sequence::run(&root, store, &created, tasks, project, &key, *json)?;
+            sequence::run(&root, store, spec, tasks, project, &key, *json)?;
         }
         SessionCommand::Delegate {
             parent,
