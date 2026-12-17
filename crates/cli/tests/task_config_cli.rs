@@ -1008,6 +1008,13 @@ mod interactive_approval_tests {
         let data = temp.path().join("sotto-data");
         write_v2_approval_task(&project, "always-ask");
 
+        let path = project.join("sotto.tasks.toml");
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(path, format!("{text}\nephemeral_home = true\n")).unwrap();
+        let shown = task_cli(&project, &data, &["show", "test"]);
+        assert!(shown.status.success(), "{shown:?}");
+        assert!(String::from_utf8_lossy(&shown.stdout).contains("Ephemeral home: fresh"));
+
         let declined = task_on_pty(&project, &data, "run", b"n\n");
         let stderr = String::from_utf8_lossy(&declined.stderr);
         assert_eq!(declined.status.code(), Some(1), "{stderr}");
@@ -1017,6 +1024,7 @@ mod interactive_approval_tests {
         for expected in [
             "Review this task",
             "Approval mode: always-ask",
+            "Ephemeral home: fresh",
             "Selected secret names: []",
         ] {
             assert!(stdout.contains(expected), "{stdout}");

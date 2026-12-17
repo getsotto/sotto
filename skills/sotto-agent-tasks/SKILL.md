@@ -244,3 +244,32 @@ The CLI and all servers using that ID share its launch budget. If the ID is
 expired, revoked, exhausted or belongs to a different checkout, stop and ask
 the developer to inspect it. Restart the server with an authorised replacement
 ID when needed. Never silently switch to an unrestricted server.
+
+## Use a disposable task home
+
+For tools that write settings or caches, a developer can add the following
+permissions to a version 2 task in `sotto.tasks.toml`.
+
+```toml
+[task.permissions]
+secrets = []
+inherit_environment = false
+ephemeral_home = true
+```
+
+Check the declaration with `sotto task show <task>` and review it before
+approving again. Changing this setting invalidates the previous approval.
+The default is off. Each CLI or MCP launch gets fresh directories for
+`HOME`, `USERPROFILE`, `TMPDIR`, `TMP`, `TEMP`, `APPDATA`, `LOCALAPPDATA`
+and the XDG configuration, cache, data, state and runtime paths. Do not select
+these names as secrets. The task must run with a cleared parent environment.
+
+Sotto attempts to remove the directories when the child exits, times out
+or is cancelled. Abrupt termination, open files or detached processes can
+leave data under `task-homes` in the Sotto data directory (on Windows,
+`%LOCALAPPDATA%\sotto\task-homes`). Check for active tasks before manually
+removing leftovers. Cleanup does not securely erase files.
+
+The declared working directory stays in place. Writes to the checkout persist.
+Tools can ignore these variables and access other files, network services or
+OS credentials available to the user. Run only trusted tasks.

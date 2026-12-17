@@ -1654,6 +1654,14 @@ fn run_mcp_server(session: Option<&str>, worker_file: Option<&Path>) -> Result<(
     runtime.block_on(sotto_cli::agent_mcp::serve_stdio(server))
 }
 
+fn print_task_home(task: &TaskDeclaration) {
+    if task.ephemeral_home() {
+        println!(
+            "Ephemeral home: fresh home, configuration, cache and temporary directories per run"
+        );
+    }
+}
+
 fn print_task_declaration(task: &TaskDeclaration, project_root: &Path) {
     println!("Task: {:?}", task.name());
     println!("Description: {}", task.description());
@@ -1669,6 +1677,7 @@ fn print_task_declaration(task: &TaskDeclaration, project_root: &Path) {
         "Working directory: {:?}",
         task.working_directory(project_root)
     );
+    print_task_home(task);
     let timeout = task
         .timeout_seconds()
         .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
@@ -1716,6 +1725,7 @@ fn confirm_task(
         None => println!("Selected secrets: all in this environment"),
     }
     println!("Inherit parent environment: {}", task.inherit_environment());
+    print_task_home(task);
     let timeout = task
         .timeout_seconds()
         .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
