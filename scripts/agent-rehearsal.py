@@ -196,6 +196,11 @@ def check_scoped_setups(cli, project, env, manifest, assignment):
         cli, project, env, "session", "delegate", parent, "--name", "rehearsal-worker",
         "--max-runs", "1", "--tasks", TASK, "--env", "dev", "--json",
     ))["id"]
+    status = json.loads(run_cli(cli, project, env, "session", "status", worker, "--json"))
+    require(
+        status["parent_id"] == parent and status["state"] == "active" and status["remaining_runs"] == 1,
+        f"Unexpected worker budget: {status}",
+    )
     assignment.write_text(f"{worker}\n", encoding="utf-8")
 
     launches = []
@@ -205,6 +210,11 @@ def check_scoped_setups(cli, project, env, manifest, assignment):
             launches.append(config)
 
     run_cli(cli, project, env, "session", "revoke", parent)
+    status = json.loads(run_cli(cli, project, env, "session", "status", worker, "--wait", "1", "--json"))
+    require(
+        status["state"] == "revoked" and status["remaining_runs"] == 0,
+        f"Worker did not inherit revocation: {status}",
+    )
     for config in launches:
         result = subprocess.run(
             [config["command"], *config["args"]], cwd=project,
@@ -275,6 +285,17 @@ def rehearse(cli):
         # A missing best-effort event must not skip the enforcement checks above.
         print("Passed revoked worker startup refusal and non-execution checks", flush=True)
         check_session_audit(cli, project, env, parent, worker)
+        sequence = json.loads(run_cli(
+            cli, project, env, "session", "run", "--name", "denied", "--tasks", TASK,
+            "--env", "dev", "--json", status=1,
+        ))
+        require(
+            sequence["status"] == "blocked" and sequence["revoked"]
+            and sequence["results"][0]["reason"] == "approval_required",
+            f"Unexpected sequence result: {sequence}",
+        )
+        final = json.loads(run_cli(cli, project, env, "session", "status", sequence["session_id"], "--json"))
+        require(final["state"] == "revoked" and not marker.exists(), "Denied sequence left an active session or ran")
     print(
         "Passed doctor, policy checks, unscoped setup and preflight, unapproved execution denial, "
         "six-target scoped MCP discovery and session audit"

@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use sotto_cli::agent_approvals::{approval_fingerprint, project_root_key, ApprovalStore};
@@ -97,6 +98,25 @@ fn task_check(project: &Path, data: &Path, id: &str) -> Output {
     )
 }
 
+fn session_status(project: &Path, data: &Path, id: &str, extra: &[&str]) -> Value {
+    let mut args = vec!["session", "status", id];
+    args.extend_from_slice(extra);
+    json_output(cli(project, data, &args))
+}
+
+fn update_session_runs(data: &Path, id: &str, runs: u32, expires_at_ms: Option<i64>) {
+    let connection = rusqlite::Connection::open(data.join("task-approvals/approvals.db")).unwrap();
+    let updated = connection
+        .execute(
+            "UPDATE agent_sessions
+             SET runs = ?1, expires_at_ms = COALESCE(?2, expires_at_ms)
+             WHERE id = ?3",
+            rusqlite::params![runs, expires_at_ms, id],
+        )
+        .unwrap();
+    assert_eq!(updated, 1);
+}
+
 #[test]
 fn session_create_list_inspect_revoke_is_project_scoped_and_creates_no_vault_or_grant() {
     let (temp, project, data) = project_fixture();
@@ -166,17 +186,13 @@ fn session_create_list_inspect_revoke_is_project_scoped_and_creates_no_vault_or_
     );
 }
 
-#[test]
-fn task_check_with_session_uses_session_bound_approval_without_consuming_it() {
-    let (_temp, project, data) = project_fixture();
-    let created = create_session(&project, &data);
-    let id = created["id"].as_str().unwrap();
-    let root = fs::canonicalize(&project).unwrap();
+fn approve_test(project: &Path, data: &Path) {
+    let root = fs::canonicalize(project).unwrap();
     let manifest = TaskManifest::load_from(&root).unwrap();
     let executable = manifest.tasks()[0].resolve_executable(&root).unwrap();
     let fingerprint =
         approval_fingerprint(&manifest.fingerprint_for("test").unwrap(), &executable).unwrap();
-    ApprovalStore::open(&data)
+    ApprovalStore::open(data)
         .unwrap()
         .approve(
             PROJECT_ID,
@@ -186,6 +202,58 @@ fn task_check_with_session_uses_session_bound_approval_without_consuming_it() {
             &fingerprint,
         )
         .unwrap();
+}
+
+#[test]
+fn sequence_checks_later_approvals_before_opening_the_vault() {
+    let (_temp, project, data) = project_fixture();
+    let path = project.join("sotto.tasks.toml");
+    let manifest = fs::read_to_string(&path).unwrap();
+    let second = manifest
+        .split_once("[[task]]")
+        .unwrap()
+        .1
+        .replace("\"test\"", "\"later\"");
+    fs::write(path, format!("{manifest}\n[[task]]{second}")).unwrap();
+    approve_test(&project, &data);
+
+    let output = cli(
+        &project,
+        &data,
+        &[
+            "session",
+            "run",
+            "--name",
+            "ci",
+            "--tasks",
+            "test,later",
+            "--env",
+            "dev",
+            "--json",
+        ],
+    );
+    assert!(!output.status.success());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        report["results"],
+        json!([{
+            "task": "later", "status": "blocked", "exit_code": null, "reason": "approval_required"
+        }])
+    );
+    let id = report["session_id"].as_str().unwrap();
+    let session = json_output(cli(&project, &data, &["session", "inspect", id, "--json"]));
+    assert_eq!(session["max_runs"], 2);
+    assert_eq!(session["runs"], 0);
+    assert_eq!(session["revoked"], true);
+    assert!(!data.join("store.db").exists());
+}
+
+#[test]
+fn task_check_with_session_uses_session_bound_approval_without_consuming_it() {
+    let (_temp, project, data) = project_fixture();
+    let created = create_session(&project, &data);
+    let id = created["id"].as_str().unwrap();
+    approve_test(&project, &data);
 
     for _ in 0..2 {
         let output = task_check(&project, &data, id);
@@ -244,6 +312,159 @@ fn session_creation_rejects_invalid_ttl_and_unknown_tasks() {
         assert!(!output.status.success());
         assert!(output.stdout.is_empty());
     }
+    assert!(!data.join("store.db").exists());
+}
+
+#[test]
+fn session_status_reports_metadata_lifecycle_precedence_and_parent_budget() {
+    let (_temp, project, data) = project_fixture();
+    let parent = create_session(&project, &data);
+    let parent_id = parent["id"].as_str().unwrap();
+    assert_eq!(
+        session_status(&project, &data, parent_id, &["--json"]),
+        json!({
+            "session_id": parent_id,
+            "parent_id": null,
+            "state": "active",
+            "remaining_runs": 2,
+            "expires_at_ms": parent["expires_at_ms"],
+        })
+    );
+
+    let child = json_output(delegate(&project, &data, parent_id));
+    let child_id = child["id"].as_str().unwrap();
+    assert_eq!(
+        session_status(&project, &data, child_id, &["--json"]),
+        json!({
+            "session_id": child_id,
+            "parent_id": parent_id,
+            "state": "active",
+            "remaining_runs": 2,
+            "expires_at_ms": child["expires_at_ms"],
+        })
+    );
+
+    update_session_runs(&data, parent_id, 1, None);
+    assert_eq!(
+        session_status(&project, &data, child_id, &["--json"])["remaining_runs"],
+        1,
+        "child budget must be capped by the parent's remaining runs"
+    );
+
+    let exhausted = create_session(&project, &data);
+    let exhausted_id = exhausted["id"].as_str().unwrap();
+    update_session_runs(&data, exhausted_id, 2, None);
+    assert_eq!(
+        session_status(&project, &data, exhausted_id, &["--json"]),
+        json!({
+            "session_id": exhausted_id,
+            "parent_id": null,
+            "state": "exhausted",
+            "remaining_runs": 0,
+            "expires_at_ms": exhausted["expires_at_ms"],
+        })
+    );
+
+    let expired = create_session(&project, &data);
+    let expired_id = expired["id"].as_str().unwrap();
+    update_session_runs(&data, expired_id, 2, Some(0));
+    assert_eq!(
+        session_status(&project, &data, expired_id, &["--json"]),
+        json!({
+            "session_id": expired_id,
+            "parent_id": null,
+            "state": "expired",
+            "remaining_runs": 0,
+            "expires_at_ms": 0,
+        }),
+        "expiry takes precedence over exhaustion"
+    );
+    assert!(cli(&project, &data, &["session", "revoke", expired_id])
+        .status
+        .success());
+    assert_eq!(
+        session_status(&project, &data, expired_id, &["--json"])["state"],
+        "revoked",
+        "revocation takes precedence over expiry and exhaustion"
+    );
+    assert!(!data.join("store.db").exists());
+}
+
+#[test]
+fn session_status_validates_ids_options_and_checkout_scope() {
+    let (temp, project, data) = project_fixture();
+    let created = create_session(&project, &data);
+    let id = created["id"].as_str().unwrap();
+    for args in [
+        vec![
+            "session",
+            "status",
+            "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
+            "--json",
+        ],
+        vec!["session", "status", "not-a-uuid", "--json"],
+        vec!["session", "status", id, "--wait", "0"],
+        vec!["session", "status", id, "--wait", "301"],
+        vec!["session", "status", id, "--wait", "invalid"],
+    ] {
+        let output = cli(&project, &data, &args);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stdout.is_empty());
+    }
+
+    let other = temp.path().join("other-checkout");
+    fs::create_dir_all(&other).unwrap();
+    write_project_config(&other);
+    write_task_manifest(&other, "test", "--version");
+    let isolated = cli(&other, &data, &["session", "status", id, "--json"]);
+    assert!(!isolated.status.success());
+    assert!(!data.join("store.db").exists());
+}
+
+#[test]
+fn session_status_waits_to_deadline_and_returns_a_revoked_snapshot() {
+    let (_temp, project, data) = project_fixture();
+    let created = create_session(&project, &data);
+    let id = created["id"].as_str().unwrap();
+    let expires_at_ms = created["expires_at_ms"].as_i64().unwrap();
+
+    let started = Instant::now();
+    assert_eq!(
+        session_status(&project, &data, id, &["--wait", "1", "--json"]),
+        json!({
+            "session_id": id,
+            "parent_id": null,
+            "state": "active",
+            "remaining_runs": 2,
+            "expires_at_ms": expires_at_ms,
+        })
+    );
+    assert!(started.elapsed() >= Duration::from_millis(900));
+
+    let waiting = Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .args(["session", "status", id, "--wait", "2", "--json"])
+        .current_dir(&project)
+        .env("SOTTO_DATA_DIR", &data)
+        .env("CI", "true")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(cli(&project, &data, &["session", "revoke", id])
+        .status
+        .success());
+    let output = waiting.wait_with_output().unwrap();
+    assert_eq!(
+        json_output(output),
+        json!({
+            "session_id": id,
+            "parent_id": null,
+            "state": "revoked",
+            "remaining_runs": 0,
+            "expires_at_ms": expires_at_ms,
+        })
+    );
     assert!(!data.join("store.db").exists());
 }
 
@@ -495,4 +716,36 @@ fn session_audit_defaults_to_twenty_and_validates_options() {
         let output = cli(&project, &data, &["session", "audit", option, value]);
         assert_eq!(output.status.code(), Some(2), "{output:?}");
     }
+}
+
+#[test]
+fn sequence_keeps_results_when_revocation_fails() {
+    let (_temp, project, data) = project_fixture();
+    create_session(&project, &data);
+    rusqlite::Connection::open(data.join("task-approvals/approvals.db"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER refuse_cleanup BEFORE UPDATE OF revoked ON agent_sessions
+             BEGIN SELECT RAISE(ABORT, 'fixture cleanup failure'); END;",
+        )
+        .unwrap();
+    let output = cli(
+        &project,
+        &data,
+        &[
+            "session", "run", "--name", "cleanup", "--tasks", "test", "--env", "dev", "--json",
+        ],
+    );
+    assert!(!output.status.success());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["revoked"], false);
+    assert_eq!(report["status"], "blocked");
+    assert_eq!(report["results"][0]["reason"], "approval_required");
+    let id = report["session_id"].as_str().unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("could not revoke") && error.contains(id));
+    assert_eq!(
+        session_status(&project, &data, id, &["--json"])["state"],
+        "active"
+    );
 }

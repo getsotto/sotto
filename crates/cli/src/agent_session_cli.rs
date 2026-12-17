@@ -1,16 +1,18 @@
 //! Local execution limits. Creating a session neither unlocks the vault nor grants permission.
 
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 use clap::Subcommand;
 use sotto_cli::agent_approvals::{approval_fingerprint, project_root_key};
-use sotto_cli::agent_sessions::{AgentSession, NewSession};
+use sotto_cli::agent_sessions::{AgentSession, NewSession, SessionState};
 use sotto_cli::agent_tasks::TaskManifest;
 use sotto_cli::config::Config;
 use sotto_cli::error::{Error, Result};
 use uuid::Uuid;
 
 mod plan;
+mod sequence;
 
 #[derive(Subcommand)]
 pub enum SessionCommand {
@@ -28,6 +30,20 @@ pub enum SessionCommand {
         /// Shared launch budget, including failed launches.
         #[arg(long, default_value_t = 25, value_parser = clap::value_parser!(u32).range(1..=10000))]
         max_runs: u32,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run approved tasks in order and revoke their new session afterwards.
+    Run {
+        /// Short label identifying the workload.
+        #[arg(long)]
+        name: String,
+        /// Comma-separated task names, each listed once in execution order.
+        #[arg(long, required = true, value_delimiter = ',')]
+        tasks: Vec<String>,
+        /// Lifetime for new launches, from 1s to 24h.
+        #[arg(long, default_value = "30m", value_parser = lifetime)]
+        ttl: u64,
         #[arg(long)]
         json: bool,
     },
@@ -60,6 +76,16 @@ pub enum SessionCommand {
     /// Show a local session and its remaining launch budget.
     Inspect {
         id: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show a session's lifecycle state and available launch budget.
+    Status {
+        #[arg(value_parser = canonical_session_id)]
+        id: String,
+        /// Poll while active for up to this many seconds (1 to 300).
+        #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..=300))]
+        wait: Option<u64>,
         #[arg(long)]
         json: bool,
     },
@@ -195,6 +221,20 @@ pub fn run(command: &SessionCommand, env: Option<&str>) -> Result<()> {
                 show(&created);
             }
         }
+        SessionCommand::Run {
+            name,
+            tasks,
+            ttl,
+            json,
+        } => {
+            let environment = env.filter(|s| !s.is_empty()).ok_or_else(|| {
+                Error::MissingArgument("session run requires --env <ENVIRONMENT>".into())
+            })?;
+            let budget =
+                u32::try_from(tasks.len()).map_err(|_| Error::Input("too many tasks".into()))?;
+            let spec = session_spec(&root, environment, name, tasks, *ttl, budget)?;
+            sequence::run(&root, store, spec, tasks, project, &key, *json)?;
+        }
         SessionCommand::Delegate {
             parent,
             name,
@@ -248,6 +288,35 @@ pub fn run(command: &SessionCommand, env: Option<&str>) -> Result<()> {
                 println!("{}", super::to_json(&session)?);
             } else {
                 show(&session);
+            }
+        }
+        SessionCommand::Status { id, wait, json } => {
+            let deadline = wait.map(|seconds| Instant::now() + Duration::from_secs(seconds));
+            let status = loop {
+                let status = store.session_status(project, &key, id)?;
+                let Some(deadline) = deadline else {
+                    break status;
+                };
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if status.state != SessionState::Active || remaining.is_zero() {
+                    break status;
+                }
+                std::thread::sleep(remaining.min(Duration::from_millis(250)));
+            };
+            if *json {
+                println!("{}", super::to_json(&status)?);
+            } else {
+                let parent = status
+                    .parent_id
+                    .as_deref()
+                    .map_or_else(String::new, |id| format!("  parent {id}"));
+                println!(
+                    "{}  {}  {} attempts left  expires {} ms since Unix epoch{parent}",
+                    status.session_id,
+                    status.state.as_str(),
+                    status.remaining_runs,
+                    status.expires_at_ms,
+                );
             }
         }
         SessionCommand::Audit {
