@@ -4,7 +4,7 @@ Hier findest du die aktuelle CLI-Version, die Versionsanforderungen der von Sott
 
 ## Referenzversion der CLI
 
-Sotto v0.14.0 führt delegierte Aufgabensitzungen und `sotto mcp --worker-file` ein. Aktualisieren Sie alle Broker-Hosts, bevor Sie die Delegierung über Access verwenden. Siehe [Anleitung zur Aktualisierung](release-notes/0.14.0.md).
+Sotto v0.15.0 führt projektspezifische Aufgabenrichtlinien und Sitzungsinventare ein. Aktualisieren Sie alle Runner, bevor Sie sich auf die Projektrichtlinie verlassen. Siehe die [Anleitung zur Aktualisierung](release-notes/0.15.0.md).
 
 Bei der Prüfung von Access war [v0.11.1](https://github.com/getsotto/sotto/releases/tag/v0.11.1) vom 25. November 2026 die neueste veröffentlichte CLI-Version. Sie enthält die lokalen MCP-Befehle aus [PR #624](https://github.com/getsotto/sotto/pull/624).
 

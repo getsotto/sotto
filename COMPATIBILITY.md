@@ -7,7 +7,7 @@ the source record where possible.
 
 ## CLI release baseline
 
-Sotto v0.14.0 adds delegated task sessions and `sotto mcp --worker-file`. Upgrade every broker host before using Access-backed delegation. See the [upgrade instructions](release-notes/0.14.0.md).
+Sotto v0.15.0 adds project task policies and session inventories. Upgrade every runner before relying on project policy. See the [upgrade instructions](release-notes/0.15.0.md).
 
 The latest published CLI at the time of Access qualification was
 [v0.11.1](https://github.com/getsotto/sotto/releases/tag/v0.11.1), published on 25 November
