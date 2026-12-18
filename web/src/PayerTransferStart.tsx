@@ -33,7 +33,10 @@ function money(pence: number): string {
 function quoteTimeRemaining(quote: PayerTransferQuote): number {
   return quote.quoteExpiresAtMonotonic === undefined
     ? quote.quoteExpiresAtEpoch * 1000 - Date.now()
-    : quote.quoteExpiresAtMonotonic - performance.now();
+    : Math.min(
+      quote.quoteExpiresAtMonotonic - performance.now(),
+      (quote.quoteExpiresAtWallClock ?? Infinity) - Date.now(),
+    );
 }
 
 function quoteHasExpired(quote: PayerTransferQuote): boolean {

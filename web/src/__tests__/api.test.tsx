@@ -106,6 +106,7 @@ describe("payer quote timing", () => {
   it.each([0, 500, 12_000])("includes the whole request delay of %i ms in quote expiry", async (delay) => {
     let now = 100;
     vi.spyOn(performance, "now").mockImplementation(() => now);
+    vi.spyOn(Date, "now").mockImplementation(() => 500_000 + now - 100);
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => {
       now += delay;
       return Response.json({ quote_expires_at_epoch: 1010, server_now_epoch: 1000 });
@@ -113,6 +114,7 @@ describe("payer quote timing", () => {
 
     const quote = await quotePayerTransfer(input);
     expect(quote).toHaveProperty("quoteExpiresAtMonotonic", 9_100);
+    expect(quote).toHaveProperty("quoteExpiresAtWallClock", 509_000);
     expect(quote.quoteExpiresAtEpoch).toBe(1010);
   });
 
@@ -120,6 +122,7 @@ describe("payer quote timing", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ quote_expires_at_epoch: 1010 })));
     const quote = await quotePayerTransfer(input);
     expect(quote).not.toHaveProperty("quoteExpiresAtMonotonic");
+    expect(quote).not.toHaveProperty("quoteExpiresAtWallClock");
     expect(quote.quoteExpiresAtEpoch).toBe(1010);
   });
 
@@ -127,7 +130,9 @@ describe("payer quote timing", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
       quote_expires_at_epoch: 1010, server_now_epoch: serverNow,
     })));
-    expect(await quotePayerTransfer(input)).toHaveProperty("quoteExpiresAtMonotonic", NaN);
+    const quote = await quotePayerTransfer(input);
+    expect(quote).toHaveProperty("quoteExpiresAtMonotonic", NaN);
+    expect(quote).toHaveProperty("quoteExpiresAtWallClock", NaN);
   });
 });
 

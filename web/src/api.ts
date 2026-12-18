@@ -206,8 +206,9 @@ export interface PayerTransferQuote {
   quoteId: string;
   quoteVersion: number;
   quoteExpiresAtEpoch: number;
-  // Client-only deadline from performance.now(), when the server supplies its time.
+  // Client-only deadlines; the request-relative wall clock also accounts for device sleep.
   quoteExpiresAtMonotonic?: number;
+  quoteExpiresAtWallClock?: number;
   beneficiaryId: string;
   counterpartyUserId: string;
   sourceKind: "personal" | "sponsor";
@@ -314,6 +315,7 @@ export async function quotePayerTransfer(input: {
   destinationOrganizationId?: string;
 }): Promise<PayerTransferQuote> {
   const requestStartedAt = performance.now();
+  const requestStartedAtWallClock = Date.now();
   const body = await postJson<{
     quote_id: string;
     quote_version: number;
@@ -337,15 +339,18 @@ export async function quotePayerTransfer(input: {
     destination_kind: input.destinationKind,
     destination_organization_id: input.destinationOrganizationId ?? null,
   });
+  // Leave room for the server timestamp's one-second rounding.
+  const lifetime = body.server_now_epoch === undefined ? undefined
+    : Number.isFinite(body.server_now_epoch)
+      ? (body.quote_expires_at_epoch - body.server_now_epoch - 1) * 1000
+      : NaN;
   return {
     quoteId: body.quote_id,
     quoteVersion: body.quote_version,
     quoteExpiresAtEpoch: body.quote_expires_at_epoch,
-    ...(body.server_now_epoch === undefined ? {} : {
-      // Include the request delay and the server timestamp's one-second rounding allowance.
-      quoteExpiresAtMonotonic: Number.isFinite(body.server_now_epoch)
-        ? requestStartedAt + (body.quote_expires_at_epoch - body.server_now_epoch - 1) * 1000
-        : NaN,
+    ...(lifetime === undefined ? {} : {
+      quoteExpiresAtMonotonic: requestStartedAt + lifetime,
+      quoteExpiresAtWallClock: requestStartedAtWallClock + lifetime,
     }),
     beneficiaryId: body.beneficiary_id,
     counterpartyUserId: input.counterpartyUserId,

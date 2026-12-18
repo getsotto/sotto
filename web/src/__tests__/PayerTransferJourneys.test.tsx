@@ -102,12 +102,12 @@ describe("payer transfer journeys", () => {
 
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "performance"] });
-      const timedQuote = {
+      vi.mocked(api.quotePayerTransfer).mockImplementation(async () => ({
         ...quote,
         quoteExpiresAtEpoch: serverNow / 1000 + 900,
         quoteExpiresAtMonotonic: performance.now() + 1000,
-      };
-      vi.mocked(api.quotePayerTransfer).mockResolvedValue(timedQuote);
+        quoteExpiresAtWallClock: Date.now() + 1000,
+      }));
     });
 
     afterEach(() => vi.useRealTimers());
@@ -167,6 +167,7 @@ describe("payer transfer journeys", () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
       vi.mocked(api.quotePayerTransfer).mockResolvedValueOnce({
         ...quote, quoteId: "replacement", quoteExpiresAtMonotonic: performance.now() + 2000,
+        quoteExpiresAtWallClock: Date.now() + 2000,
       });
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Review payer transfer" })); });
       await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
@@ -187,10 +188,42 @@ describe("payer transfer journeys", () => {
       expect(api.quotePayerTransfer).toHaveBeenCalledOnce();
     });
 
-    it.each([-1, 1])("keeps a quote usable when the wall clock jumps %i days", async (days) => {
+    it("keeps a quote usable when the wall clock jumps backwards", async () => {
       vi.setSystemTime(serverNow);
       await reviewQuote();
-      vi.setSystemTime(serverNow + days * 24 * 60 * 60 * 1000);
+      vi.setSystemTime(serverNow - 24 * 60 * 60 * 1000);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request for acceptance" })); });
+      expect(api.beginPayerTransfer).toHaveBeenCalledOnce();
+    });
+
+    it("expires after sleep when the monotonic clock stops advancing", async () => {
+      vi.setSystemTime(serverNow);
+      const lifetime = 15 * 60 * 1000;
+      vi.mocked(api.quotePayerTransfer).mockResolvedValueOnce({
+        ...quote,
+        quoteExpiresAtMonotonic: performance.now() + lifetime,
+        quoteExpiresAtWallClock: Date.now() + lifetime,
+      });
+      await reviewQuote();
+      const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+      try {
+        await act(async () => { await vi.advanceTimersByTimeAsync(20 * 60 * 1000); });
+        expect(screen.getByText(/This quote has expired/)).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Send request for acceptance" })).not.toBeInTheDocument();
+        expect(api.beginPayerTransfer).not.toHaveBeenCalled();
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it("blocks an old quote after a forward clock jump but allows a fresh quote", async () => {
+      vi.setSystemTime(serverNow);
+      await reviewQuote();
+      vi.setSystemTime(serverNow + 24 * 60 * 60 * 1000);
+      fireEvent.click(screen.getByRole("button", { name: "Send request for acceptance" }));
+      expect(api.beginPayerTransfer).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Review payer transfer" })); });
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request for acceptance" })); });
       expect(api.beginPayerTransfer).toHaveBeenCalledOnce();
     });
