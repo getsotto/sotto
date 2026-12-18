@@ -75,6 +75,14 @@ Exécutez `sotto task check <task> --env <environment> --json` pour vérifier la
 
 Exécutez `sotto task run <task> --env <environment> --json` pour obtenir le résultat de l’exécution. Les deux commandes émettent un objet contenant `task`, `environment`, `status`, `reason` et `exit_code`. Vérifiez également le statut du processus. Des erreurs d’analyse des arguments peuvent survenir avant qu’un résultat JSON soit disponible. Le code de sortie du processus enfant apparaît dans `exit_code`, s’il est disponible. La sortie du processus enfant est ignorée.
 
+Both commands require `--env`. If it is omitted, the command exits with 2, prints a diagnostic to stderr and still emits a `blocked` result with the reason `environment_required`. For example, `sotto task check test --json` prints:
+
+```json
+{"environment":null,"exit_code":null,"reason":"environment_required","status":"blocked","task":"test"}
+```
+
+Nothing is checked or run. Repeat the command with `--env <environment>`, choosing one of the task's `environments` from `sotto task ls --json`.
+
 Utilisez `reason` pour les décisions automatisées. Pour `approval_required`, vérifiez le mode d’approbation de la tâche. Une tâche en mode `always-ask` exige d’exécuter `sotto task run <task> --env <environment>` dans un terminal local interactif, sans `--json`. `sotto task approve` refuse les tâches en mode `always-ask`. Les autres modes exigent une approbation locale en cours de validité. `environment_not_allowed` signifie que la déclaration de la tâche n’autorise pas cet environnement, et `locked` signifie que la personne chargée du développement doit déverrouiller le coffre-fort séparément.
 
 Pour une requête limitée par `sotto mcp --session <id>`, utilisez le même ID pour le relais vers un terminal interactif. Exécutez `sotto task run <task> --env <environment> --session <id>` dans un terminal local interactif, sans `--json`. N’omettez jamais l’ID. Si le résultat est `approval_unavailable`, vérifiez l’approbation de la tâche et la session avant de réessayer avec le même ID.

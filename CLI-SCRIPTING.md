@@ -114,6 +114,17 @@ Both commands emit an object with `task`, `environment`, `status`, `reason` and
 before a JSON result is available. The child exit code, when available, appears in
 `exit_code`. Child output is discarded.
 
+Both commands require `--env`. If it is omitted, the command exits with 2, prints a
+diagnostic to stderr and still emits a `blocked` result with the reason
+`environment_required`. For example, `sotto task check test --json` prints:
+
+```json
+{"environment":null,"exit_code":null,"reason":"environment_required","status":"blocked","task":"test"}
+```
+
+Nothing is checked or run. Repeat the command with `--env <environment>`, choosing
+one of the task's `environments` from `sotto task ls --json`.
+
 Use `reason` for automated decisions. For `approval_required`, check the task's
 approval mode. An `always-ask` task requires `sotto task run <task> --env <environment>`
 in a local interactive terminal without `--json`. `sotto task approve` refuses

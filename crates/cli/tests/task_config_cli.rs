@@ -799,7 +799,7 @@ timeout_seconds = 45
     );
     let root = displayed_project_root(&project);
     let expected = format!(
-        "Task: \"build-docs\"\nDescription: Build the documentation\nExecutable: \"sample-doc-builder\"\nArgument 0: \"build\"\nArgument 1: \"getting started.md\"\nWorking directory: {:?}\nExecution timeout: 45 seconds\nEnvironments: dev, staging\n",
+        "Task: \"build-docs\"\nDescription: Build the documentation\nExecutable: \"sample-doc-builder\"\nArgument 0: \"build\"\nArgument 1: \"getting started.md\"\nWorking directory: {:?}\nExecution timeout: 45 seconds\nEnvironments: dev, staging\nApproval mode: persistent\n",
         root.join("docs")
     );
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
@@ -862,7 +862,7 @@ fn task_show_uses_defaults_and_fails_clearly_for_an_unknown_task() {
     );
     let root = displayed_project_root(&project);
     let expected = format!(
-        "Task: \"test\"\nDescription: Run the test suite\nExecutable: \"missing-tool-12345\"\nArguments: (none)\nWorking directory: {:?}\nExecution timeout: 600 seconds\nEnvironments: dev\n",
+        "Task: \"test\"\nDescription: Run the test suite\nExecutable: \"missing-tool-12345\"\nArguments: (none)\nWorking directory: {:?}\nExecution timeout: 600 seconds\nEnvironments: dev\nApproval mode: persistent\n",
         root
     );
     assert_eq!(String::from_utf8(shown.stdout).unwrap(), expected);
@@ -909,6 +909,68 @@ fn task_show_uses_defaults_and_fails_clearly_for_an_unknown_task() {
     assert!(stderr.contains("agent task `absent`"), "{stderr}");
     assert!(unknown.stdout.is_empty());
     assert!(!data.exists(), "task show must not initialise local state");
+}
+
+#[test]
+fn task_show_prints_default_and_explicit_approval_modes_without_local_state() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    write_project_config(&project);
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        r#"version = 2
+
+[[task]]
+name = "default-mode"
+description = "Task omitting approval mode"
+executable = "cargo"
+environments = ["dev"]
+
+[task.permissions]
+secrets = []
+
+[[task]]
+name = "once-mode"
+description = "Task with explicit once approval"
+executable = "cargo"
+environments = ["dev"]
+
+[task.permissions]
+secrets = []
+approval = "once"
+
+[[task]]
+name = "session-mode"
+description = "Task with explicit session approval"
+executable = "cargo"
+environments = ["dev"]
+
+[task.permissions]
+secrets = []
+approval = "session"
+"#,
+    )
+    .unwrap();
+
+    for (name, expected_mode) in [
+        ("default-mode", "persistent"),
+        ("once-mode", "once"),
+        ("session-mode", "session"),
+    ] {
+        let output = task_cli(&project, &data, &["show", name]);
+        assert!(
+            output.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            stdout.ends_with(&format!("Approval mode: {expected_mode}\n")),
+            "{stdout}"
+        );
+        assert!(!data.exists(), "task show must not initialise local state");
+    }
 }
 
 #[cfg(unix)]
