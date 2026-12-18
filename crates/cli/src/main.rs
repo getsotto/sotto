@@ -367,7 +367,7 @@ Values are imported literally: $OTHER and ${OTHER} are not expanded, and an inli
     },
     /// Check that all names in a dotenv template exist in the local environment.
     #[command(
-        after_help = "Exits 0 when all required names exist, or nonzero when names are missing or an error occurs. Empty assignments declare required names. Extra vault entries are allowed."
+        after_help = "Examples:\n  sotto check .env.example\n  sotto env template --env dev | sotto check --stdin --env staging\n\nExits 0 when all required names exist, or nonzero when names are missing or an error occurs. Empty assignments declare required names. Extra vault entries are allowed."
     )]
     Check(CheckArgs),
     /// Manage the metadata of links created by `sotto share` (ciphertext and fragment keys are never listed).
@@ -640,7 +640,11 @@ enum OrgCommand {
 #[derive(Args)]
 struct CheckArgs {
     /// Path to a dotenv template, such as .env.example.
-    file: PathBuf,
+    #[arg(required_unless_present = "stdin", conflicts_with = "stdin")]
+    file: Option<PathBuf>,
+    /// Read the dotenv template from standard input instead of a file.
+    #[arg(long)]
+    stdin: bool,
     /// Print a JSON object with a sorted `missing` array.
     #[arg(long)]
     json: bool,
@@ -653,17 +657,29 @@ impl CheckArgs {
         env_override: Option<&str>,
         store_path: &Path,
         keychain: &dyn Keychain,
+        mut input: impl Read,
         mut output: impl Write,
     ) -> Result<()> {
-        let file = cwd.join(&self.file);
-        let text = Zeroizing::new(
-            std::fs::read_to_string(&file)
-                .map_err(|e| Error::Io(format!("reading {}: {e}", file.display())))?,
-        );
+        let (source, text) = match &self.file {
+            Some(path) => {
+                let file = cwd.join(path);
+                let text = std::fs::read_to_string(&file)
+                    .map_err(|e| Error::Io(format!("reading {}: {e}", file.display())))?;
+                (file.display().to_string(), Zeroizing::new(text))
+            }
+            None => {
+                let mut text = Zeroizing::new(String::new());
+                input
+                    .read_to_string(&mut text)
+                    .map_err(|e| Error::Io(format!("reading standard input: {e}")))?;
+                ("standard input".to_string(), text)
+            }
+        };
         // A parser diagnostic can include the contents of an invalid name.
-        let mut assignments = Zeroizing::new(dotenv::parse(&text).map_err(|_| {
-            Error::Input(format!("{} is a malformed dotenv template", file.display()))
-        })?);
+        let mut assignments = Zeroizing::new(
+            dotenv::parse(&text)
+                .map_err(|_| Error::Input(format!("{source} is a malformed dotenv template")))?,
+        );
         drop(text);
         let required: BTreeSet<_> = assignments
             .iter_mut()
@@ -980,6 +996,7 @@ fn run() -> Result<()> {
             cli.env.as_deref(),
             &sotto_cli::paths::store_path()?,
             &OsKeychain::new(KEYCHAIN_SERVICE),
+            io::stdin().lock(),
             io::stdout(),
         );
     }
@@ -3612,6 +3629,7 @@ mod tests {
                 cli.env.as_deref(),
                 &db_path,
                 &keychain,
+                std::io::empty(),
                 &mut output,
             );
             (result, String::from_utf8(output).unwrap())
@@ -3652,7 +3670,14 @@ mod tests {
         let mut output = Vec::new();
 
         let unreadable = args
-            .run(dir.path(), None, &db_path, &keychain, &mut output)
+            .run(
+                dir.path(),
+                None,
+                &db_path,
+                &keychain,
+                std::io::empty(),
+                &mut output,
+            )
             .unwrap_err();
         assert!(matches!(unreadable, Error::Io(_)));
 
@@ -3662,7 +3687,14 @@ mod tests {
         )
         .unwrap();
         let malformed = args
-            .run(dir.path(), None, &db_path, &keychain, &mut output)
+            .run(
+                dir.path(),
+                None,
+                &db_path,
+                &keychain,
+                std::io::empty(),
+                &mut output,
+            )
             .unwrap_err();
         assert!(matches!(malformed, Error::Input(_)));
         assert!(malformed
@@ -3672,6 +3704,68 @@ mod tests {
         assert!(!malformed.to_string().contains("template-canary"));
         assert!(output.is_empty());
         assert!(!db_path.exists());
+    }
+
+    #[test]
+    fn check_cli_reads_the_template_from_stdin_like_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("vault.db");
+        let (store, keychain, dev) = project_fixture(Store::open(&db_path).unwrap());
+        dev.save_to(dir.path()).unwrap();
+        let app = App::new(&store, &keychain);
+        for name in ["PRESENT", "EXTRA"] {
+            app.set(&dev, name, b"stored-value-canary").unwrap();
+        }
+        drop(store);
+        let template = "# template\nZULU=template-canary\nexport ALPHA=\nPRESENT=\nZULU=\n";
+        std::fs::write(dir.path().join(".env.example"), template).unwrap();
+
+        let check = |args: &[&str], input: &str| {
+            let cli =
+                Cli::try_parse_from(["sotto", "check"].into_iter().chain(args.iter().copied()))
+                    .unwrap();
+            let Some(Command::Check(args)) = cli.command else {
+                panic!("expected check command");
+            };
+            let mut output = Vec::new();
+            let result = args.run(
+                dir.path(),
+                cli.env.as_deref(),
+                &db_path,
+                &keychain,
+                input.as_bytes(),
+                &mut output,
+            );
+            (result, String::from_utf8(output).unwrap())
+        };
+
+        for json in [false, true] {
+            let flag: &[&str] = if json { &["--json"] } else { &[] };
+            let from_file = check(&[&[".env.example"], flag].concat(), "");
+            let from_stdin = check(&[&["--stdin"], flag].concat(), template);
+            assert_eq!(from_file.1, from_stdin.1);
+            assert_eq!(from_stdin.0.unwrap_err().exit_code(), 1);
+        }
+        assert_eq!(check(&["--stdin"], template).1, "ALPHA\nZULU\n");
+        let (result, output) = check(&["--stdin", "--json"], "PRESENT=\n");
+        result.unwrap();
+        assert_eq!(output, "{\"missing\":[]}\n");
+
+        let (result, output) = check(&["--stdin"], "bad name=template-canary");
+        let error = result.unwrap_err();
+        assert!(matches!(error, Error::Input(_)));
+        assert_eq!(
+            error.to_string(),
+            "standard input is a malformed dotenv template"
+        );
+        assert!(output.is_empty());
+    }
+
+    #[test]
+    fn check_cli_requires_exactly_one_template_source() {
+        assert!(Cli::try_parse_from(["sotto", "check"]).is_err());
+        assert!(Cli::try_parse_from(["sotto", "check", ".env.example", "--stdin"]).is_err());
+        assert!(Cli::try_parse_from(["sotto", "check", "--stdin"]).is_ok());
     }
 
     const IMPORT_UPDATED: &str = "SYNTHETIC_UPDATED";
