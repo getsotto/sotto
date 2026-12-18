@@ -37,9 +37,17 @@ jobs:
     name: validate release metadata
     outputs:
       tag: ${{ steps.version.outputs.tag }}
+      admins: ${{ steps.clearance.outputs.admins }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Record eligible administrators before the build
+        if: github.event_name == 'push'
+        id: clearance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check-publication --snapshot
 
       # Fail here, before any platform checks out the toolchain or runs tests, so a missing
       # release-notes/<version>.md cannot consume five matrix jobs first.
@@ -181,7 +189,9 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    needs: reproduce
+    needs: [validate, reproduce]
+    env:
+      RELEASE_ADMINS: ${{ needs.validate.outputs.admins }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

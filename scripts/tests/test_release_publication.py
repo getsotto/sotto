@@ -5,6 +5,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
+import json
 import runpy
 import subprocess as real_subprocess
 import sys
@@ -43,6 +44,7 @@ class ReleasePublicationTests(unittest.TestCase):
         ref="refs/heads/main",
         statuses=None,
         permission=None,
+        snapshot=None,
         comparison_sha=None,
         tag_target_sha=None,
         api_error=NO_ERROR,
@@ -111,6 +113,9 @@ class ReleasePublicationTests(unittest.TestCase):
                 return now
 
         env = {
+            "RELEASE_ADMINS": json.dumps(snapshot or {
+                "after": "2020-01-01T00:00:00Z", "ids": [ACTOR_ID],
+            }),
             "GITHUB_SHA": sha,
             "GITHUB_REPOSITORY": "getsotto/sotto",
             "GITHUB_EVENT_NAME": event,
@@ -186,6 +191,23 @@ class ReleasePublicationTests(unittest.TestCase):
                 result = self.run_publication(evidence=evidence, statuses=statuses)
                 self.assert_blocked(result)
                 self.assertIn(reason, result[2])
+
+    def test_snapshot_only_includes_human_admins(self):
+        rows = [
+            {"id": 1, "type": "User", "permissions": {"admin": True}},
+            {"id": 2, "type": "Bot", "permissions": {"admin": True}},
+            {"id": 3, "type": "User", "permissions": {"admin": False}},
+        ]
+        self.assertEqual(PUBLICATION["snapshot"](lambda _: rows)["ids"], [1])
+        with self.assertRaises(ValueError):
+            PUBLICATION["snapshot"](lambda _: rows[1:])
+
+    def test_status_must_follow_admin_snapshot_and_come_from_a_listed_admin(self):
+        for snapshot in (
+            {"after": "2020-01-01T00:00:00Z", "ids": [ACTOR_ID + 1]},
+            {"after": "2099-01-01T00:00:00Z", "ids": [ACTOR_ID]},
+        ):
+            self.assert_blocked(self.run_publication(snapshot=snapshot))
 
     def test_wrong_checkout_or_workflow_sha_blocks(self):
         checkout_mismatch = self.run_publication(head="b" * 40)

@@ -9,7 +9,23 @@ permissions:
   contents: read
 
 jobs:
+  clearance:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      admins: ${{ steps.snapshot.outputs.admins }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Record eligible administrators before the build
+        id: snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check-publication --snapshot
+
   build:
+    needs: clearance
     if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     name: ${{ matrix.image }} (${{ matrix.arch }})
     strategy:
@@ -85,7 +101,7 @@ jobs:
           compression-level: 0
 
   publish:
-    needs: build
+    needs: [clearance, build]
     runs-on: ubuntu-latest
     concurrency:
       group: images-publication
@@ -119,5 +135,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+          RELEASE_ADMINS: ${{ needs.clearance.outputs.admins }}
           IMAGE_ARCHIVES: ${{ runner.temp }}/image-archives
         run: python3 scripts/publish-images
