@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Package a staged release or verify its archive byte for byte."""
+
+import argparse
+import gzip
+import os
+from pathlib import Path
+import shutil
+import stat
+import tarfile
+import tempfile
+import zipfile
+
+
+def staged_entries(stage):
+    entries = []
+    pending = [stage]
+    while pending:
+        path = pending.pop()
+        metadata = path.lstat()
+        name = path.relative_to(stage.parent).as_posix()
+        if stat.S_ISDIR(metadata.st_mode):
+            entries.append((name + "/", path, 0o755, 0))
+            pending.extend(path.iterdir())
+        elif stat.S_ISREG(metadata.st_mode):
+            executable = metadata.st_mode & 0o111 or path == stage / "sotto.exe"
+            entries.append((name, path, 0o755 if executable else 0o644, metadata.st_size))
+        else:
+            raise ValueError(f"unsupported staged entry: {path}")
+    return sorted(entries)
+
+
+def write_zip(output, entries):
+    with zipfile.ZipFile(output, "w") as archive:
+        for name, path, mode, size in entries:
+            directory = name.endswith("/")
+            info = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+            info.create_system = 3
+            info.external_attr = (mode | (stat.S_IFDIR if directory else stat.S_IFREG)) << 16
+            info.file_size = size
+            if directory:
+                info.external_attr |= 0x10
+                archive.writestr(info, b"")
+            else:
+                info.compress_type = zipfile.ZIP_DEFLATED
+                with path.open("rb") as source, archive.open(info, "w") as member:
+                    shutil.copyfileobj(source, member)
+
+
+def write_tgz(output, entries):
+    with gzip.GzipFile(filename="", fileobj=output, mode="wb", mtime=0) as compressed:
+        with tarfile.open(fileobj=compressed, mode="w") as archive:
+            for name, path, mode, size in entries:
+                info = tarfile.TarInfo(name.rstrip("/"))
+                info.mode = mode
+                info.size = size
+                if name.endswith("/"):
+                    info.type = tarfile.DIRTYPE
+                    archive.addfile(info)
+                else:
+                    with path.open("rb") as source:
+                        archive.addfile(info, source)
+
+
+def same_bytes(left, right):
+    while True:
+        chunk = left.read(1024 * 1024)
+        if chunk != right.read(1024 * 1024):
+            return False
+        if not chunk:
+            return True
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stage", type=Path)
+    parser.add_argument("--verify", action="store_true")
+    args = parser.parse_args()
+    stage = Path(os.path.abspath(args.stage))
+    try:
+        if not stat.S_ISDIR(stage.lstat().st_mode) or not stage.name:
+            raise ValueError(f"expected a staging directory: {stage}")
+        entries = staged_entries(stage)
+        use_zip = (stage / "sotto.exe").is_file()
+        archive = Path.cwd() / (stage.name + (".zip" if use_zip else ".tar.gz"))
+        writer = write_zip if use_zip else write_tgz
+        if args.verify:
+            with archive.open("rb") as existing, tempfile.TemporaryFile() as rebuilt:
+                writer(rebuilt, entries)
+                rebuilt.seek(0)
+                if not same_bytes(existing, rebuilt):
+                    parser.exit(1, f"{archive.name}: archive differs from staged release\n")
+        else:
+            with tempfile.TemporaryDirectory(dir=archive.parent) as temp_dir:
+                rebuilt = Path(temp_dir) / archive.name
+                with rebuilt.open("wb") as output:
+                    writer(output, entries)
+                rebuilt.replace(archive)
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"{parser.prog}: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

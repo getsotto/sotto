@@ -14,6 +14,10 @@ on:
       - "release-notes/**"
       - ".github/workflows/release.yml"
       - "scripts/check-release"
+      - "scripts/package-release"
+      - "install.ps1"
+      - "scripts/tests/install-signature.ps1"
+      - "scripts/tests/test_package_release.py"
       - "scripts/release-candidate"
       - "scripts/tests/test_check_release.py"
       - "Cargo.toml"
@@ -57,6 +61,24 @@ jobs:
           RELEASE_TAG="$tag" scripts/check-release
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
+      - name: Inventory the locked Rust workspace
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        with:
+          file: Cargo.lock
+          format: spdx-json
+          output-file: sotto-workspace.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Check the workspace inventory
+        run: jq -e 'any(.packages[]; .name == "serde")' sotto-workspace.spdx.json
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sotto-workspace
+          path: sotto-workspace.spdx.json
+          if-no-files-found: error
+
   build:
     name: build (${{ matrix.target }})
     needs: validate
@@ -97,6 +119,11 @@ jobs:
         if: ${{ !startsWith(matrix.os, 'macos-') }}
         run: cargo test --locked --workspace
 
+      - name: Verify the Windows installer with offline signatures
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/tests/install-signature.ps1
+
       - name: Build
         run: cargo build --locked --release -p sotto-cli --target ${{ matrix.target }}
 
@@ -121,12 +148,10 @@ jobs:
             "$BIN" completions "$shell" > "$STAGE/completions/sotto.$shell"
           done
           "$BIN" completions powershell > "$STAGE/completions/sotto.ps1"
-          case "${{ matrix.target }}" in
-          *windows*) 7z a "$STAGE.zip" "$STAGE" >/dev/null ;;
-          *) tar -czf "$STAGE.tar.gz" "$STAGE" ;;
-          esac
+          python3 scripts/package-release "$STAGE"
+          python3 scripts/package-release --verify "$STAGE"
 
-      - if: github.event_name == 'push'
+      - if: github.event_name == 'push' || matrix.target == 'x86_64-unknown-linux-gnu'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sotto-${{ matrix.target }}
@@ -134,6 +159,26 @@ jobs:
             sotto-*.tar.gz
             sotto-*.zip
           if-no-files-found: error
+
+  reproduce:
+    name: Compare a clean Linux build with the packaged CLI
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: stable
+          targets: x86_64-unknown-linux-gnu
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sotto-x86_64-unknown-linux-gnu
+      - name: Rebuild without the Rust cache and compare bytes
+        run: |
+          set -euo pipefail
+          cargo build --locked --release -p sotto-cli --target x86_64-unknown-linux-gnu
+          tar -xOzf sotto-*-x86_64-unknown-linux-gnu.tar.gz --wildcards '*/sotto' |
+            cmp - target/x86_64-unknown-linux-gnu/release/sotto
 
   release:
     name: sign + publish
@@ -143,7 +188,8 @@ jobs:
       statuses: read
       contents: write
       id-token: write
-    needs: [validate, build]
+      attestations: write
+    needs: [validate, reproduce]
     env:
       RELEASE_ADMINS: ${{ needs.validate.outputs.admins }}
     runs-on: ubuntu-latest
@@ -156,8 +202,11 @@ jobs:
 
       - name: Prepare the Access contract and release checksums
         run: |
+          test -s sotto-workspace.spdx.json
+          archives=(sotto-*.tar.gz sotto-*.zip)
+          test "${#archives[@]}" -eq 5
           cp contracts/access/v1.openapi.yaml sotto-access-v1.openapi.yaml
-          sha256sum sotto-*.tar.gz sotto-*.zip sotto-access-v1.openapi.yaml > SHA256SUMS
+          sha256sum sotto-*.tar.gz sotto-*.zip sotto-workspace.spdx.json sotto-access-v1.openapi.yaml > SHA256SUMS
 
       - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
 
@@ -168,11 +217,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/check-publication
 
+      - name: Attest the checksummed release files
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-checksums: SHA256SUMS
+
       - name: Sign artefacts
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for f in sotto-*.tar.gz sotto-*.zip sotto-access-v1.openapi.yaml SHA256SUMS; do
+          for f in sotto-*.tar.gz sotto-*.zip sotto-workspace.spdx.json sotto-access-v1.openapi.yaml SHA256SUMS; do
+            python3 scripts/check-publication
             cosign sign-blob --yes --bundle "$f.sigstore.json" "$f"
+            cosign verify-blob --bundle "$f.sigstore.json" \
+              --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com "$f"
           done
 
       - name: Publish release
@@ -197,4 +257,4 @@ jobs:
             --repo "${{ github.repository }}" \
             --title "sotto $RELEASE_TAG" \
             --notes-file "$notes_file" \
-            sotto-*.tar.gz sotto-*.zip sotto-access-v1.openapi.yaml SHA256SUMS ./*.sigstore.json
+            sotto-*.tar.gz sotto-*.zip sotto-workspace.spdx.json sotto-access-v1.openapi.yaml SHA256SUMS ./*.sigstore.json

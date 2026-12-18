@@ -145,9 +145,9 @@ account with repository administrator permission. Clearance expires after
 15 minutes. A missing decision, permission change, failed lookup, incomplete
 attempt or moved tag blocks publication. Renew only after reviewing the
 evidence again. Rerun the failed job with the original build artefacts.
-Inspect any partial draft and compare its files against the signed checksums
-before recovery. Never move a public tag or overwrite divergent bytes.
-Use a patch release if published files need to change.
+If GitHub release creation stopped during upload, follow the recovery
+procedure below before rerunning. Never move a public tag or overwrite
+divergent bytes. Use a patch release if published files need to change.
 
 The decision covers one commit across publishers. It relies on administrator
 judgement and trusted workflows, including the code checked out at the tag.
@@ -156,3 +156,24 @@ It cannot prove what a modified workflow actually built. A read immediately
 before a command cannot revoke an operation already in flight. Separate
 publisher credentials, tag protection, a private findings ledger and
 independent review remain part of [#296](release-readiness.md).
+
+## Recover an interrupted upload
+
+1. Stop other publishers. Inspect `gh release view "$tag" --json isDraft,assets,tagName`
+   and verify the tag still resolves to the original candidate. A published
+   release, unexpected draft or unknown state requires investigation.
+2. For an unpublished draft from this run, preserve the draft metadata,
+   uploaded files and workflow run ID privately. Compare every uploaded
+   archive and inventory with the original build artefacts. Verify available
+   signatures against the exact tag and compare the contract with the tagged
+   source. Stop on any mismatch or if the original evidence is unavailable.
+3. A rerun cannot append safely to an existing draft. Have an administrator
+   confirm the release is still a draft and discard only that unpublished
+   draft in GitHub, preserving the Git tag. Renew clearance and rerun the
+   failed publishing job with its original build artefacts. Verify the
+   [published files and image digests](../SECURITY.md#verifying-releases).
+4. Keep external registry writers paused during recovery. The image job
+   serialises workflow promotions, rechecks tags after clearance and reads
+   back the promoted digest. GHCR writes can still race an external writer
+   between the last read and the write. Investigate any divergence before
+   resuming and keep consumers pinned to the verified digest.
