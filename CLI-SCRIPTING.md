@@ -132,6 +132,26 @@ in a local interactive terminal without `--json`. `sotto task approve` refuses
 `environment_not_allowed` means the task declaration disallows that environment,
 and `locked` means the developer needs to unlock the vault separately.
 
+`cancelled` means the run was stopped from outside, so the task did not finish and
+its result says nothing about whether the task would have passed. Press Ctrl+C
+before the child process starts or while it runs, and `sotto task run` stops the
+child and reports `cancelled`. This is different from `timed_out` and `failed`,
+which come from the task itself. With `--json`, `status` and `reason` are both
+`cancelled`, `exit_code` is `null` and there is no `test_summary`. Sotto exits with 1
+and prints `error: task "test" was cancelled in environment "dev"` to stderr. For
+example, `sotto task run test --env dev --json` interrupted with Ctrl+C prints:
+
+```json
+{"environment":"dev","exit_code":null,"reason":"cancelled","status":"cancelled","task":"test"}
+```
+
+Without `--json`, an interactive run handles Ctrl+C in the same way. Declining the
+confirmation prompt for an `always-ask` task is not this status: Sotto exits with 1
+and prints `error: task execution cancelled`, and the task never starts.
+`sotto task check` never runs the task, so it cannot report `cancelled`. Through MCP,
+a `run_task` request that is cancelled gets no response, so the caller does not
+receive a `cancelled` result.
+
 For a request scoped by `sotto mcp --session <id>`, use the same ID for an interactive handoff. Run `sotto task run <task> --env <environment> --session <id>` in a local interactive terminal without `--json`. Never omit the ID. If the result is `approval_unavailable`, check the task approval and session before retrying with the same ID.
 
 Through MCP, pass the optional boolean `include_reason: true` to `run_task` to

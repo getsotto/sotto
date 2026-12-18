@@ -85,6 +85,14 @@ Nothing is checked or run. Repeat the command with `--env <environment>`, choosi
 
 Use `reason` para decisões automatizadas. Ao receber `approval_required`, verifique o modo de aprovação da tarefa. Uma tarefa com `always-ask` exige executar `sotto task run <task> --env <environment>` em um terminal local interativo, sem `--json`. `sotto task approve` recusa tarefas com `always-ask`. Os outros modos exigem uma aprovação local válida. `environment_not_allowed` significa que a declaração da tarefa não permite esse ambiente e `locked` significa que a pessoa desenvolvedora precisa desbloquear o cofre separadamente.
 
+`cancelled` means the run was stopped from outside, so the task did not finish and its result says nothing about whether the task would have passed. Press Ctrl+C before the child process starts or while it runs, and `sotto task run` stops the child and reports `cancelled`. This is different from `timed_out` and `failed`, which come from the task itself. With `--json`, `status` and `reason` are both `cancelled`, `exit_code` is `null` and there is no `test_summary`. Sotto exits with 1 and prints `error: task "test" was cancelled in environment "dev"` to stderr. For example, `sotto task run test --env dev --json` interrupted with Ctrl+C prints:
+
+```json
+{"environment":"dev","exit_code":null,"reason":"cancelled","status":"cancelled","task":"test"}
+```
+
+Without `--json`, an interactive run handles Ctrl+C in the same way. Declining the confirmation prompt for an `always-ask` task is not this status: Sotto exits with 1 and prints `error: task execution cancelled`, and the task never starts. `sotto task check` never runs the task, so it cannot report `cancelled`. Through MCP, a `run_task` request that is cancelled gets no response, so the caller does not receive a `cancelled` result.
+
 Para uma solicitação limitada por `sotto mcp --session <id>`, use o mesmo ID ao encaminhá-la para um terminal interativo. Execute `sotto task run <task> --env <environment> --session <id>` em um terminal local interativo, sem `--json`. Nunca omita o ID. Se o resultado for `approval_unavailable`, confira a aprovação da tarefa e a sessão antes de tentar novamente com o mesmo ID.
 
 Pelo MCP, passe o booleano opcional `include_reason: true` para `run_task` para receber o campo `reason` quando o status do resultado for `error`. Os chamadores atuais podem omitir o argumento e continuar recebendo o formato de resultado existente. Resultados de execução de tarefas, como `failed` e `timed_out`, já têm valores de status distintos.
