@@ -501,3 +501,211 @@ async fn invite_requires_admin() {
         StatusCode::FORBIDDEN
     );
 }
+
+#[tokio::test]
+async fn grant_status_tracks_only_the_authenticated_current_member() {
+    let Some(pool) = pool_or_skip().await else {
+        eprintln!("skipping: DATABASE_URL not set");
+        return;
+    };
+    let (org, project, env) = ("gr-status-o", "gr-status-p", "gr-status-e");
+    let (owner_id, member_id) = ("gr-status-owner", "gr-status-member");
+    reset_orgs(&pool, &[org]).await;
+    let owner = fresh_session(&pool, owner_id, owner_id).await;
+    let member = fresh_session(&pool, member_id, member_id).await;
+
+    for (uri, body) in [
+        ("/orgs".into(), org_body(org)),
+        (
+            format!("/orgs/{org}/members"),
+            member_body(member_id, "member"),
+        ),
+        ("/projects".into(), org_project_body(project, org)),
+        (
+            format!("/projects/{project}/environments"),
+            env_body(env, b"owner-key"),
+        ),
+        (
+            format!("/environments/{env}/grants"),
+            grant_body(member_id, b"member-key"),
+        ),
+    ] {
+        let (status, body) = post(&pool, &owner, &uri, body).await;
+        assert!(status.is_success(), "{uri}: {status} {body}");
+    }
+
+    let uri = format!("/environments/{env}/grant-status?user_id={owner_id}");
+    let status_response = || async {
+        app(pool.clone())
+            .oneshot(
+                Request::get(&uri)
+                    .header("authorization", format!("Bearer {member}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    };
+    let assert_status = |expected| async move {
+        let response = status_response().await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let body: serde_json::Value = serde_json::from_str(&body_text(response).await).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "user_id": member_id,
+                "org_id": org,
+                "project_id": project,
+                "environment_id": env,
+                "grant_present": expected,
+            }),
+        );
+    };
+    assert_status(true).await;
+
+    let policy = format!("/orgs/{org}/agent-policy");
+    for (revision, enabled) in [(0, false), (1, true)] {
+        let update = serde_json::json!({"revision": revision, "delegations_enabled": enabled});
+        let (status, body) = request(&pool, "PUT", &policy, &owner, Some(update.to_string())).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        if !enabled {
+            let response = status_response().await;
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            assert_eq!(get(&pool, &owner, &uri).await.0, StatusCode::FORBIDDEN);
+            let grant = format!("/environments/{env}/grant");
+            assert_eq!(get(&pool, &member, &grant).await.0, StatusCode::OK);
+        }
+    }
+    assert_status(true).await;
+
+    sqlx::query("DELETE FROM environment_grants WHERE env_id = $1 AND user_id = $2")
+        .bind(env)
+        .bind(member_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // The owner's grant still exists, even with their ID supplied in the query string.
+    assert_status(false).await;
+
+    let (status, body) = post(
+        &pool,
+        &owner,
+        &format!("/environments/{env}/grants"),
+        grant_body(member_id, b"stale-member-key"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // Leave the grant behind to verify that membership is independently required.
+    sqlx::query("DELETE FROM organization_memberships WHERE org_id = $1 AND user_id = $2")
+        .bind(org)
+        .bind(member_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let denied = status_response().await;
+    assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+    assert_eq!(denied.headers()["cache-control"], "no-store");
+
+    let personal_project = "gr-status-personal";
+    let personal_env = "gr-status-personal-env";
+    for (uri, body) in [
+        ("/projects".into(), project_body(personal_project)),
+        (
+            format!("/projects/{personal_project}/environments"),
+            env_body(personal_env, b"personal-key"),
+        ),
+    ] {
+        let (status, body) = post(&pool, &owner, &uri, body).await;
+        assert!(status.is_success(), "{uri}: {status} {body}");
+    }
+    for env in ["gr-status-missing", personal_env] {
+        assert_eq!(
+            get(&pool, &owner, &format!("/environments/{env}/grant-status"))
+                .await
+                .0,
+            StatusCode::NOT_FOUND,
+        );
+    }
+    assert_eq!(
+        get(&pool, "invalid", &uri).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn organisation_agent_policy_controls() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let org = "gr-policy-org";
+    let second_org = "gr-policy-second";
+    let owner_id = "gr-policy-owner";
+    let admin_id = "gr-policy-admin";
+    let member_id = "gr-policy-member";
+    reset_orgs(&pool, &[org, second_org]).await;
+    let owner = fresh_session(&pool, owner_id, "gr-policy-owner-s").await;
+    let admin = fresh_session(&pool, admin_id, "gr-policy-admin-s").await;
+    let member = fresh_session(&pool, member_id, "gr-policy-member-s").await;
+    let outsider = fresh_session(&pool, "gr-policy-outsider", "gr-policy-outsider-s").await;
+    for id in [org, second_org] {
+        let (status, body) = post(&pool, &owner, "/orgs", org_body(id)).await;
+        assert!(status.is_success(), "{id}: {status} {body}");
+    }
+    for (id, role) in [(admin_id, "admin"), (member_id, "member")] {
+        let (status, body) = post(
+            &pool,
+            &owner,
+            &format!("/orgs/{org}/members"),
+            member_body(id, role),
+        )
+        .await;
+        assert!(status.is_success(), "{id}: {status} {body}");
+    }
+
+    let uri = format!("/orgs/{org}/agent-policy");
+    let policy = |delegations_enabled, revision: i64| serde_json::json!({ "delegations_enabled": delegations_enabled, "revision": revision });
+    let assert_policy = |(status, body): (StatusCode, String), expected| {
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).expect("policy response"),
+            expected
+        );
+    };
+    assert_policy(get(&pool, &member, &uri).await, policy(true, 0));
+    assert_eq!(get(&pool, &outsider, &uri).await.0, StatusCode::NOT_FOUND);
+
+    let put =
+        |token, body: serde_json::Value| request(&pool, "PUT", &uri, token, Some(body.to_string()));
+    assert_eq!(
+        put(&member, policy(false, 0)).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, body) = put(
+        &owner,
+        serde_json::json!({ "delegations_enabled": false, "revision": 0, "extra": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    assert_policy(put(&admin, policy(false, 0)).await, policy(false, 1));
+    assert_eq!(put(&owner, policy(true, 0)).await.0, StatusCode::CONFLICT);
+    assert_policy(get(&pool, &member, &uri).await, policy(false, 1));
+    assert_policy(put(&owner, policy(true, 1)).await, policy(true, 2));
+    assert_policy(get(&pool, &member, &uri).await, policy(true, 2));
+    assert_policy(
+        get(&pool, &owner, &format!("/orgs/{second_org}/agent-policy")).await,
+        policy(true, 0),
+    );
+
+    let mut actors: Vec<String> = sqlx::query_scalar(
+        "SELECT actor FROM audit_events WHERE org_id = $1 AND action = 'org.agent_policy_changed'",
+    )
+    .bind(org)
+    .fetch_all(&pool)
+    .await
+    .expect("policy audit events");
+    actors.sort();
+    assert_eq!(actors, [admin_id, owner_id]);
+}

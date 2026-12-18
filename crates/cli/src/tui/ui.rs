@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use ratatui::buffer::CellWidth;
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -98,10 +99,15 @@ fn draw_left_pane(f: &mut Frame, app: &TuiApp, area: Rect) {
     };
 
     let search_content = if app.search_mode {
+        let prefix = Span::styled("/ ", styles.accent());
+        let cursor = Span::styled("▏", styles.accent());
+        let available =
+            usize::from(left_chunks[0].width).saturating_sub(2 + prefix.width() + cursor.width());
+        let query_tail = secret_input_tail(&app.search_query, available);
         Line::from(vec![
-            Span::styled("/ ", styles.accent()),
-            Span::styled(&app.search_query, styles.text()),
-            Span::styled("▏", styles.accent()),
+            prefix,
+            Span::styled(query_tail, styles.text()),
+            cursor,
         ])
     } else if app.search_query.is_empty() {
         Line::from(vec![Span::styled(
@@ -398,7 +404,7 @@ fn draw_help_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
         ]),
         Line::from(vec![
             Span::styled("  PgUp / PgDn ", styles.bold_accent()),
-            Span::styled("Jump 10 items up / down", styles.text()),
+            Span::styled("Move one page up / down", styles.text()),
         ]),
         Line::from(vec![
             Span::styled("  /           ", styles.bold_accent()),
@@ -952,6 +958,36 @@ fn draw_history_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
                 "[unreadable]".to_string()
             };
 
+            let version = format!("v{}{latest_tag:<9}", item.version);
+            let time = format!("{time_str:<10}");
+            // Each version uses one row in the viewport calculation above.
+            let value_width = usize::from(popup_width.saturating_sub(2)).saturating_sub(
+                Span::raw(cursor).width()
+                    + Span::raw(version.as_str()).width()
+                    + Span::raw(time.as_str()).width()
+                    + 1,
+            );
+            let ellipsis = "…";
+            let ellipsis_width = usize::from(ellipsis.cell_width());
+            let span = Span::raw(value_repr.as_str());
+            let mut used = 0;
+            let mut preview = String::new();
+            let mut ellipsis_at = 0;
+            for grapheme in span.styled_graphemes(Style::default()) {
+                used += usize::from(grapheme.symbol.cell_width());
+                if used > value_width {
+                    preview.truncate(ellipsis_at);
+                    if ellipsis_width <= value_width {
+                        preview.push_str(ellipsis);
+                    }
+                    break;
+                }
+                preview.push_str(grapheme.symbol);
+                if used + ellipsis_width <= value_width {
+                    ellipsis_at = preview.len();
+                }
+            }
+
             let row_spans = vec![
                 Span::styled(
                     cursor,
@@ -962,16 +998,16 @@ fn draw_history_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
                     },
                 ),
                 Span::styled(
-                    format!("v{}{latest_tag:<9}", item.version),
+                    version,
                     if is_selected {
                         styles.bold_accent()
                     } else {
                         styles.text()
                     },
                 ),
-                Span::styled(format!("{time_str:<10}"), styles.muted()),
+                Span::styled(time, styles.muted()),
                 Span::styled(
-                    format!(" {value_repr}"),
+                    format!(" {preview}"),
                     if is_selected {
                         styles.selected()
                     } else {
@@ -1457,6 +1493,42 @@ mod tests {
     }
 
     #[test]
+    fn page_keys_use_the_drawn_secret_list_height() {
+        let (store, keychain, config) = unlocked();
+        let theme = Theme::default();
+        let app = App::new(&store, &keychain);
+        for index in 0..21 {
+            app.set(&config, &format!("MATCH_{index:02}"), b"val")
+                .unwrap();
+        }
+        app.set(&config, "OTHER", b"val").unwrap();
+        let mut tui = TuiApp::new(&app, &store, config, &theme).unwrap();
+
+        let mut short = Terminal::new(TestBackend::new(80, 14)).unwrap();
+        short.draw(|f| draw(f, &tui)).unwrap();
+        let short_rows = usize::from(tui.secret_list_view.get().area.height);
+        handle_key_event(&mut tui, key(KeyCode::PageDown)).unwrap();
+        assert_eq!(tui.selected_filtered_index, short_rows);
+        handle_key_event(&mut tui, key(KeyCode::PageUp)).unwrap();
+        assert_eq!(tui.selected_filtered_index, 0);
+
+        handle_key_event(&mut tui, key(KeyCode::Char('/'))).unwrap();
+        tui.search_query = "MATCH".into();
+        tui.apply_filter();
+        let mut tall = Terminal::new(TestBackend::new(80, 22)).unwrap();
+        tall.draw(|f| draw(f, &tui)).unwrap();
+        let tall_rows = usize::from(tui.secret_list_view.get().area.height);
+        assert!(tall_rows > short_rows);
+        handle_key_event(&mut tui, key(KeyCode::PageDown)).unwrap();
+        assert_eq!(tui.selected_filtered_index, tall_rows);
+        assert_eq!(tui.search_query, "MATCH");
+        for _ in 0..3 {
+            handle_key_event(&mut tui, key(KeyCode::PageDown)).unwrap();
+        }
+        assert_eq!(tui.selected_secret().unwrap().name, "MATCH_20");
+    }
+
+    #[test]
     fn help_modal_scrolls_with_keyboard_in_short_terminal() {
         let (store, keychain, config) = unlocked();
         let theme = Theme::default();
@@ -1735,6 +1807,42 @@ mod tests {
     }
 
     #[test]
+    fn search_field_keeps_the_edited_suffix_and_cursor_visible() {
+        let (store, keychain, config) = unlocked();
+        let theme = Theme::default();
+        let app = App::new(&store, &keychain);
+        let mut tui = TuiApp::new(&app, &store, config, &theme).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        // Read the drawn frame before the test backend reuses cells under wide glyphs.
+        let render = |terminal: &mut Terminal<TestBackend>, tui: &TuiApp<'_>| {
+            terminal
+                .draw(|f| draw(f, tui))
+                .unwrap()
+                .buffer
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>()
+        };
+
+        handle_key_event(&mut tui, key(KeyCode::Char('/'))).unwrap();
+        let query = "PRODUCTION_DATABASE_PRIMARY_REGION_東京";
+        for ch in query.chars() {
+            handle_key_event(&mut tui, key(KeyCode::Char(ch))).unwrap();
+        }
+        assert!(render(&mut terminal, &tui).contains("京 ▏"));
+
+        handle_key_event(&mut tui, key(KeyCode::Char('2'))).unwrap();
+        let screen = render(&mut terminal, &tui);
+        assert!(screen.contains("京 2▏"), "{screen}");
+        assert_eq!(tui.search_query, format!("{query}2"));
+
+        handle_key_event(&mut tui, key(KeyCode::Backspace)).unwrap();
+        assert!(render(&mut terminal, &tui).contains("京 ▏"));
+        assert_eq!(tui.search_query, query);
+    }
+
+    #[test]
     fn secret_input_tail_is_unicode_width_bounded_and_keeps_the_end() {
         let text = "prefix-\u{79d8}\u{5bc6}\u{1f510}-suffix";
         let viewport = secret_input_tail(text, 10);
@@ -1985,6 +2093,68 @@ mod tests {
         assert!(revealed_content.contains("v2-secret"));
         assert!(revealed_content.contains("v1-secret"));
         assert!(revealed_content.contains("Conceal"));
+    }
+
+    #[test]
+    fn revealed_long_history_value_leaves_selection_and_actions_visible() {
+        let (store, keychain, config) = unlocked();
+        let theme = Theme::default();
+        let app = App::new(&store, &keychain);
+        let long_value = format!(
+            "\ta{}{}",
+            "\u{0301}".repeat(20_000),
+            "wide 東京 ".repeat(150)
+        );
+        app.set(&config, "DEMO", b"first").unwrap();
+        app.set(&config, "DEMO", long_value.as_bytes()).unwrap();
+        let mut tui = TuiApp::new(&app, &store, config, &theme).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+
+        for code in [KeyCode::Char('h'), KeyCode::Down, KeyCode::Char('r')] {
+            handle_key_event(&mut tui, key(code)).unwrap();
+        }
+        terminal.draw(|f| draw(f, &tui)).unwrap();
+        let screen = screen_text(&terminal);
+        assert!(screen.contains("▸ v1"));
+        assert!(screen.contains("[Enter] Restore"));
+        assert!(screen.contains("[Esc] Close"));
+        assert!(screen.contains('…'));
+        assert_eq!(
+            tui.history_modal_items[0].value.as_deref(),
+            Some(long_value.as_bytes())
+        );
+    }
+
+    #[test]
+    fn revealed_history_uses_the_renderers_cell_widths() {
+        let (store, keychain, config) = unlocked();
+        let theme = Theme::nord();
+        let app = App::new(&store, &keychain);
+        let mut tui = TuiApp::new(&app, &store, config, &theme).unwrap();
+        tui.show_history_modal = true;
+        tui.history_modal_revealed = true;
+        tui.history_modal_secret_name = "HISTORY".into();
+
+        for value in ["لا".repeat(44), "ｶﾞ".repeat(100)] {
+            tui.history_modal_items = (1..=11)
+                .rev()
+                .map(|version| crate::commands::SecretHistoryItem {
+                    version,
+                    created_at: 0,
+                    value: Some(value.as_bytes().to_vec()),
+                })
+                .collect();
+            tui.history_modal_selected_index = 10;
+            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+            terminal.draw(|frame| draw(frame, &tui)).unwrap();
+            let lines = buffer_lines(&terminal);
+            assert!(lines
+                .iter()
+                .any(|line| line.contains("▸ v1 ") && line.contains('…')));
+            assert!(lines
+                .iter()
+                .any(|line| line.contains("[Enter] Restore") && line.contains("[Esc] Close")));
+        }
     }
 
     #[test]

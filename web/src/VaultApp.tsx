@@ -12,9 +12,9 @@ type Phase =
   | { kind: "checking" }
   | { kind: "error"; message: string }
   | { kind: "loggedOut" }
-  | { kind: "setupRequired"; checking: boolean; error: string | null }
-  | { kind: "locked"; salt: Uint8Array; encPrivateKeys: Uint8Array }
-  | { kind: "unlocked"; master: Uint8Array; encPrivateKeys: Uint8Array };
+  | { kind: "setupRequired"; userId: string; checking: boolean; error: string | null }
+  | { kind: "locked"; userId: string; salt: Uint8Array; encPrivateKeys: Uint8Array }
+  | { kind: "unlocked"; userId: string; master: Uint8Array; encPrivateKeys: Uint8Array };
 
 export function VaultApp({ destination }: { destination?: VaultDestination } = {}) {
   const [phase, setPhase] = useState<Phase>({ kind: "checking" });
@@ -29,10 +29,10 @@ export function VaultApp({ destination }: { destination?: VaultDestination } = {
         }
         const account = await fetchAccount();
         if (account === null) {
-          setPhase({ kind: "setupRequired", checking: false, error: null });
+          setPhase({ kind: "setupRequired", userId: user.userId, checking: false, error: null });
           return;
         }
-        setPhase({ kind: "locked", salt: account.salt, encPrivateKeys: account.encPrivateKeys });
+        setPhase({ kind: "locked", userId: user.userId, salt: account.salt, encPrivateKeys: account.encPrivateKeys });
       } catch (e) {
         setPhase({ kind: "error", message: e instanceof Error ? e.message : String(e) });
       }
@@ -40,18 +40,21 @@ export function VaultApp({ destination }: { destination?: VaultDestination } = {
   }, []);
 
   function checkSetupAgain() {
-    setPhase({ kind: "setupRequired", checking: true, error: null });
+    if (phase.kind !== "setupRequired") return;
+    const { userId } = phase;
+    setPhase({ kind: "setupRequired", userId, checking: true, error: null });
     void (async () => {
       try {
         const account = await fetchAccount();
         if (account === null) {
-          setPhase({ kind: "setupRequired", checking: false, error: "Account setup is not published yet." });
+          setPhase({ kind: "setupRequired", userId, checking: false, error: "Account setup is not published yet." });
           return;
         }
-        setPhase({ kind: "locked", salt: account.salt, encPrivateKeys: account.encPrivateKeys });
+        setPhase({ kind: "locked", userId, salt: account.salt, encPrivateKeys: account.encPrivateKeys });
       } catch (e) {
         setPhase({
           kind: "setupRequired",
+          userId,
           checking: false,
           error: e instanceof Error ? e.message : String(e),
         });
@@ -123,7 +126,7 @@ export function VaultApp({ destination }: { destination?: VaultDestination } = {
           salt={phase.salt}
           encPrivateKeys={phase.encPrivateKeys}
           onUnlock={(master) =>
-            setPhase({ kind: "unlocked", master, encPrivateKeys: phase.encPrivateKeys })
+            setPhase({ kind: "unlocked", userId: phase.userId, master, encPrivateKeys: phase.encPrivateKeys })
           }
           onLogout={doLogout}
         />
@@ -141,6 +144,7 @@ export function VaultApp({ destination }: { destination?: VaultDestination } = {
       return (
         <VaultView
           destination={destination}
+          userId={phase.userId}
           master={phase.master}
           encPrivateKeys={phase.encPrivateKeys}
           onLogout={doLogout}

@@ -51,20 +51,26 @@ pub struct AccessIssuer {
     setup_callback: Option<Url>,
     pilot_orgs: Option<HashSet<String>>,
     workflow_delegation: bool,
+    workflow_action_delegation: bool,
+}
+
+fn enabled_flag(name: &str) -> Result<bool> {
+    match std::env::var(name).as_deref() {
+        Ok("1") => Ok(true),
+        Ok("0") | Err(std::env::VarError::NotPresent) => Ok(false),
+        _ => Err(Error::Config(format!("{name} must be 0 or 1"))),
+    }
 }
 
 impl AccessIssuer {
     pub fn from_env(mode: DeploymentMode, oauth: Option<&OAuthConfig>) -> Result<Option<Self>> {
-        let workflow_delegation = match std::env::var("SOTTO_ACCESS_WORKFLOW_DELEGATION").as_deref()
-        {
-            Ok("1") => true,
-            Ok("0") | Err(std::env::VarError::NotPresent) => false,
-            _ => {
-                return Err(Error::Config(
-                    "SOTTO_ACCESS_WORKFLOW_DELEGATION must be 0 or 1".into(),
-                ))
-            }
-        };
+        let workflow_delegation = enabled_flag("SOTTO_ACCESS_WORKFLOW_DELEGATION")?;
+        let workflow_action_delegation = enabled_flag("SOTTO_ACCESS_WORKFLOW_ACTION_DELEGATION")?;
+        if workflow_action_delegation && !workflow_delegation {
+            return Err(Error::Config(
+                "SOTTO_ACCESS_WORKFLOW_ACTION_DELEGATION requires SOTTO_ACCESS_WORKFLOW_DELEGATION=1".into(),
+            ));
+        }
         let previous_path = std::env::var_os(PREVIOUS_KEY).filter(|path| !path.is_empty());
         let setup_url = std::env::var_os(SETUP_CALLBACK).filter(|value| !value.is_empty());
         if !workflow_delegation
@@ -156,6 +162,7 @@ impl AccessIssuer {
             setup_callback,
             pilot_orgs,
             workflow_delegation,
+            workflow_action_delegation,
         }))
     }
 
