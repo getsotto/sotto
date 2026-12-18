@@ -169,6 +169,8 @@ jobs:
     name: sign + publish
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:
+      actions: read
+      statuses: read
       contents: write
       id-token: write
       attestations: write
@@ -193,15 +195,23 @@ jobs:
 
       # Keyless: cosign exchanges this job's OIDC token for a short-lived certificate binding the
       # signature to THIS workflow in THIS repository - verifiers pin that identity, not a key.
+      - name: Check publication before signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check-publication
+
       - name: Attest the checksummed release files
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
           subject-checksums: SHA256SUMS
 
       - name: Sign artefacts
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           for f in sotto-*.tar.gz sotto-*.zip sotto-workspace.spdx.json sotto-access-v1.openapi.yaml SHA256SUMS; do
+            python3 scripts/check-publication
             cosign sign-blob --yes --bundle "$f.sigstore.json" "$f"
             cosign verify-blob --bundle "$f.sigstore.json" \
               --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
@@ -224,7 +234,9 @@ jobs:
             echo "release notes file is missing: $notes_file" >&2
             exit 1
           fi
+          python3 scripts/check-publication
           gh release create "$RELEASE_TAG" \
+            --verify-tag \
             --repo "${{ github.repository }}" \
             --title "sotto $RELEASE_TAG" \
             --notes-file "$notes_file" \
