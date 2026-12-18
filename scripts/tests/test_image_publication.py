@@ -59,6 +59,15 @@ class PublicationTests(unittest.TestCase):
                 publication.inspect("docker://image:tag", missing_ok=True)
             run.return_value.stderr = b"reading manifest tag: manifest unknown: manifest unknown\n"
             self.assertIsNone(publication.inspect("docker://image:tag", missing_ok=True))
+            run.return_value.stderr = (
+                b'level=fatal msg="reading manifest v1.0.0 in '
+                b'localhost:5000/rehearsal: manifest unknown"'
+            )
+            self.assertIsNone(
+                publication.inspect(
+                    "docker://localhost:5000/rehearsal:v1.0.0", missing_ok=True
+                )
+            )
 
     def test_multi_descriptor_archive_keeps_image_and_attestation(self):
         image = {"digest": "sha256:image", "mediaType": "application/vnd.oci.image.manifest.v1+json",

@@ -39,7 +39,7 @@ def inspect(reference, *, missing_ok=False):
     )
     if result.returncode:
         error = result.stderr.decode(errors="replace").strip()
-        if missing_ok and re.search(r"(?:^|: )manifest unknown(?::.*)?$", error, re.IGNORECASE):
+        if missing_ok and re.search(r'(?:^|: )manifest unknown(?::.*)?"?$', error, re.IGNORECASE):
             return None
         raise RuntimeError(f"Cannot inspect {reference}: {error}")
     return result.stdout
