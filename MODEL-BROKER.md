@@ -69,6 +69,19 @@ Provider minimums and supported options still apply. The full requested allowanc
 before sending, even on failure. These counters measure reservations. They cannot establish
 actual usage or a monetary cap.
 
+Run `sotto broker usage` to get a versioned JSON snapshot for this checkout.
+The `totals` object and each row in `providers` count root grants and their
+reservations, including expired and revoked grants retained in the local store.
+The `delegated_requests` and `delegated_reserved_output_tokens` fields show the
+part already charged to parents. Do not add them to the totals. Remaining
+allowances exclude revoked, expired and exhausted grants. Request and token
+limits are separate ceilings. Reaching either one stops dispatch.
+
+The report needs no provider connection or vault unlock. It omits grant IDs,
+entry names, environments, models, prompts and replies. It measures local
+reservations across the checkout, irrespective of the selected environment.
+It cannot tell you what a provider generated or charged.
+
 Run `sotto broker revoke <id>` to prevent further reservations. Revocation and expiry cannot
 cancel a request already reserved. Close the pipes when the evaluation ends.
 
@@ -87,6 +100,27 @@ approval database is unchanged. An approval backup may predate a revocation or r
 reservations. Check and revoke restored grants before reconnecting evaluators, then
 issue fresh grants with the remaining allowance. The local counters cannot detect rollback
 of the approval database by the host.
+
+## Lower a running broker’s budget
+
+From the same checkout, use the root grant ID from `sotto broker ls`.
+For example, to reduce a grant to at most three requests and 512 reserved
+output tokens over its entire lifetime, run
+
+```sh
+sotto broker tighten ROOT_ID --max-requests 3 --total-output-tokens 512
+```
+
+You can omit either limit to keep its current value. Each supplied limit
+must be positive and cover previous reservations. At least one must decrease
+and neither may increase. If either value is invalid, neither changes.
+For example, after two requests reserving 300 tokens, the limits above leave
+one request and 212 tokens, subject to the existing per-request limit.
+
+The new limits apply to the next reservation across all brokers and children
+sharing that root. They leave in-flight work and past reservations unchanged.
+Use `sotto broker revoke` to stop a grant outright. Tightening requires no
+provider call and cannot enforce a monetary spending limit.
 
 ## Delegate after an Access request
 
@@ -144,6 +178,30 @@ finish. This is a point-in-time check, so a change between checks can go
 unobserved. Closing an Access request alone does not remove a Sotto grant.
 Revoke locally to stop a child immediately, even when the server is offline.
 Direct broker grants continue to work offline.
+
+## Pause delegations across an organisation
+
+An owner or administrator can pause Access-backed broker delegations without
+removing anyone’s environment grant. Members can read the policy with
+`GET /orgs/{org_id}/agent-policy`. The initial response is
+`{"delegations_enabled":true,"revision":0}` for new and existing organisations.
+
+To pause, send `PUT` to the same route with `delegations_enabled` set to
+`false` and the revision you just read. To resume, send `true` with the latest
+revision. Each accepted write returns the next revision and records
+`org.agent_policy_changed` with the actor, setting and revision. If another
+administrator has already changed it, the server returns HTTP 409. Read the
+current policy and review it before deciding whether to retry.
+
+While paused, the server refuses the broker’s grant check with HTTP 403.
+This blocks new delegations and the next dispatch by an existing child.
+Resuming allows an unexpired child to run again if all other checks pass.
+A pause leaves direct grants, offline tasks and requests already authorised
+alone. Revoke a child separately if it must remain unusable after resumption.
+
+Upgrade every server replica before relying on this control. Use brokers
+that check the current grant at creation and dispatch (see [#1162](https://github.com/getsotto/sotto/pull/1162)).
+Older offline implementations cannot enforce this policy.
 
 ## Independent review checklist
 

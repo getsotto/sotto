@@ -72,6 +72,10 @@ export class Broker {
     }
   }
 
+  get modelId(): string {
+    return this.#model;
+  }
+
   close(): void {
     if (this.#busy) {
       throw new BrokerError('busy');

@@ -86,12 +86,13 @@ async fn get_grant_status(
     let org_id = access.org_id().ok_or_else(not_found)?;
 
     // Recheck the authorised scope and current membership in the same snapshot as the grant.
-    let grant_present = sqlx::query_scalar(
-        "SELECT EXISTS (
+    let (enabled, grant_present): (bool, bool) = sqlx::query_as(
+        "SELECT o.agent_delegations_enabled, EXISTS (
              SELECT 1 FROM environment_grants g WHERE g.env_id = e.id AND g.user_id = m.user_id
          )
          FROM environments e
          JOIN projects p ON p.id = e.project_id
+         JOIN organizations o ON o.id = p.org_id
          JOIN organization_memberships m ON m.org_id = p.org_id AND m.user_id = $4
          WHERE e.id = $1 AND p.id = $2 AND p.org_id = $3",
     )
@@ -102,6 +103,14 @@ async fn get_grant_status(
     .fetch_optional(&state.pool)
     .await?
     .ok_or_else(not_found)?;
+
+    // A pause blocks both creation and dispatch on existing brokers. Reporting
+    // a missing grant here would permanently revoke a still-valid delegation.
+    if !enabled {
+        return Err(Error::Forbidden(
+            "organisation has paused broker delegations".into(),
+        ));
+    }
 
     Ok(Json(GrantStatus {
         user_id: user.user_id,

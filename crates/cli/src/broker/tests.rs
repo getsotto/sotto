@@ -319,26 +319,30 @@ fn expired_workload_cannot_reserve_or_dispatch() {
     });
 }
 
+fn delegate_fixture(broker: &Broker<'_>) -> Grant {
+    broker
+        .approvals
+        .broker_delegate(
+            broker.project,
+            broker.root,
+            broker.id,
+            crate::broker_grants::Delegation {
+                access: crate::broker_grants::AccessBinding::fixture(),
+                request_id: uuid::Uuid::new_v4(),
+                model: "test-model".into(),
+                ttl_seconds: 30,
+                max_requests: 2,
+                max_output_tokens: 64,
+                total_output_tokens: 128,
+            },
+        )
+        .unwrap()
+}
+
 #[test]
 fn parent_revocation_blocks_a_live_delegated_broker_before_unlock() {
     with_broker("openai", |broker| {
-        let child = broker
-            .approvals
-            .broker_delegate(
-                broker.project,
-                broker.root,
-                broker.id,
-                crate::broker_grants::Delegation {
-                    access: crate::broker_grants::AccessBinding::fixture(),
-                    request_id: uuid::Uuid::new_v4(),
-                    model: "test-model".into(),
-                    ttl_seconds: 30,
-                    max_requests: 2,
-                    max_output_tokens: 64,
-                    total_output_tokens: 128,
-                },
-            )
-            .unwrap();
+        let child = delegate_fixture(broker);
         let runner = Broker {
             id: &child.id,
             client: broker.client.clone(),
@@ -375,23 +379,7 @@ fn parent_revocation_blocks_a_live_delegated_broker_before_unlock() {
 #[test]
 fn unavailable_access_is_transient_but_an_absent_grant_revokes_the_child() {
     with_broker("openai", |broker| {
-        let child = broker
-            .approvals
-            .broker_delegate(
-                broker.project,
-                broker.root,
-                broker.id,
-                crate::broker_grants::Delegation {
-                    access: crate::broker_grants::AccessBinding::fixture(),
-                    request_id: uuid::Uuid::new_v4(),
-                    model: "test-model".into(),
-                    ttl_seconds: 30,
-                    max_requests: 2,
-                    max_output_tokens: 64,
-                    total_output_tokens: 128,
-                },
-            )
-            .unwrap();
+        let child = delegate_fixture(broker);
         let runner = Broker {
             id: &child.id,
             client: broker.client.clone(),
@@ -452,5 +440,65 @@ fn legacy_delegation_without_an_issuer_cannot_dispatch() {
             .unwrap()
             .iter()
             .all(|grant| grant.requests == 0));
+    });
+}
+
+#[test]
+fn access_recovery_and_a_lost_reply_preserve_shared_reservations() {
+    with_broker("openai", |broker| {
+        let child = delegate_fixture(broker);
+        let runner = Broker {
+            id: &child.id,
+            client: broker.client.clone(),
+            ..*broker
+        };
+        let unavailable = runner.handle_checked(
+            PROMPT,
+            |_| None,
+            |_| panic!("unexpected unlock"),
+            |_| panic!("unexpected dispatch"),
+        );
+        assert_eq!(unavailable, json!({"error":"unavailable"}));
+
+        // The provider succeeded, but the client disappeared before reading its reply.
+        let mut dispatches = 0;
+        let input = [PROMPT, b"\n", PROMPT, b"\n"].concat();
+        let mut closed = [0_u8; 0];
+        let error = frames(&input[..], &mut closed[..], |line| {
+            let response = runner.handle_checked(
+                line,
+                |_| Some(true),
+                unlock,
+                |_| {
+                    dispatches += 1;
+                    Some(openai_response("o", "k"))
+                },
+            );
+            assert_eq!(response, json!({"text":"ok"}));
+            response
+        })
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::WriteZero);
+        assert_eq!(dispatches, 1);
+
+        let reopened = ApprovalStore::open(broker.approvals.data_dir()).unwrap();
+        let recovered = Broker {
+            approvals: &reopened,
+            ..runner
+        };
+        let denied = recovered.handle_checked(
+            PROMPT,
+            |_| Some(false),
+            |_| panic!("revoked grant unlocked"),
+            |_| panic!("revoked grant dispatched"),
+        );
+        assert_eq!(denied, json!({"error":"denied"}));
+        let grants = reopened.broker_list(broker.project, broker.root).unwrap();
+        assert_eq!(grants.len(), 2);
+        for grant in grants {
+            assert_eq!(grant.requests, 1);
+            assert_eq!(grant.reserved_output_tokens, 64);
+            assert_eq!(grant.revoked, grant.id == child.id);
+        }
     });
 }

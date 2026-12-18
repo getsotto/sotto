@@ -564,6 +564,22 @@ async fn grant_status_tracks_only_the_authenticated_current_member() {
     };
     assert_status(true).await;
 
+    let policy = format!("/orgs/{org}/agent-policy");
+    for (revision, enabled) in [(0, false), (1, true)] {
+        let update = serde_json::json!({"revision": revision, "delegations_enabled": enabled});
+        let (status, body) = request(&pool, "PUT", &policy, &owner, Some(update.to_string())).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        if !enabled {
+            let response = status_response().await;
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            assert_eq!(get(&pool, &owner, &uri).await.0, StatusCode::FORBIDDEN);
+            let grant = format!("/environments/{env}/grant");
+            assert_eq!(get(&pool, &member, &grant).await.0, StatusCode::OK);
+        }
+    }
+    assert_status(true).await;
+
     sqlx::query("DELETE FROM environment_grants WHERE env_id = $1 AND user_id = $2")
         .bind(env)
         .bind(member_id)
@@ -616,4 +632,80 @@ async fn grant_status_tracks_only_the_authenticated_current_member() {
         get(&pool, "invalid", &uri).await.0,
         StatusCode::UNAUTHORIZED
     );
+}
+
+#[tokio::test]
+async fn organisation_agent_policy_controls() {
+    let Some(pool) = pool_or_skip().await else {
+        return;
+    };
+    let org = "gr-policy-org";
+    let second_org = "gr-policy-second";
+    let owner_id = "gr-policy-owner";
+    let admin_id = "gr-policy-admin";
+    let member_id = "gr-policy-member";
+    reset_orgs(&pool, &[org, second_org]).await;
+    let owner = fresh_session(&pool, owner_id, "gr-policy-owner-s").await;
+    let admin = fresh_session(&pool, admin_id, "gr-policy-admin-s").await;
+    let member = fresh_session(&pool, member_id, "gr-policy-member-s").await;
+    let outsider = fresh_session(&pool, "gr-policy-outsider", "gr-policy-outsider-s").await;
+    for id in [org, second_org] {
+        let (status, body) = post(&pool, &owner, "/orgs", org_body(id)).await;
+        assert!(status.is_success(), "{id}: {status} {body}");
+    }
+    for (id, role) in [(admin_id, "admin"), (member_id, "member")] {
+        let (status, body) = post(
+            &pool,
+            &owner,
+            &format!("/orgs/{org}/members"),
+            member_body(id, role),
+        )
+        .await;
+        assert!(status.is_success(), "{id}: {status} {body}");
+    }
+
+    let uri = format!("/orgs/{org}/agent-policy");
+    let policy = |delegations_enabled, revision: i64| serde_json::json!({ "delegations_enabled": delegations_enabled, "revision": revision });
+    let assert_policy = |(status, body): (StatusCode, String), expected| {
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).expect("policy response"),
+            expected
+        );
+    };
+    assert_policy(get(&pool, &member, &uri).await, policy(true, 0));
+    assert_eq!(get(&pool, &outsider, &uri).await.0, StatusCode::NOT_FOUND);
+
+    let put =
+        |token, body: serde_json::Value| request(&pool, "PUT", &uri, token, Some(body.to_string()));
+    assert_eq!(
+        put(&member, policy(false, 0)).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, body) = put(
+        &owner,
+        serde_json::json!({ "delegations_enabled": false, "revision": 0, "extra": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    assert_policy(put(&admin, policy(false, 0)).await, policy(false, 1));
+    assert_eq!(put(&owner, policy(true, 0)).await.0, StatusCode::CONFLICT);
+    assert_policy(get(&pool, &member, &uri).await, policy(false, 1));
+    assert_policy(put(&owner, policy(true, 1)).await, policy(true, 2));
+    assert_policy(get(&pool, &member, &uri).await, policy(true, 2));
+    assert_policy(
+        get(&pool, &owner, &format!("/orgs/{second_org}/agent-policy")).await,
+        policy(true, 0),
+    );
+
+    let mut actors: Vec<String> = sqlx::query_scalar(
+        "SELECT actor FROM audit_events WHERE org_id = $1 AND action = 'org.agent_policy_changed'",
+    )
+    .bind(org)
+    .fetch_all(&pool)
+    .await
+    .expect("policy audit events");
+    actors.sort();
+    assert_eq!(actors, [admin_id, owner_id]);
 }

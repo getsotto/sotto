@@ -958,6 +958,42 @@ export async function fetchOrgs(): Promise<Org[]> {
   }));
 }
 
+export interface AgentPolicy {
+  delegationsEnabled: boolean;
+  revision: number;
+}
+
+async function parseAgentPolicy(resp: Response): Promise<AgentPolicy> {
+  const body: unknown = await readBody(() => resp.json());
+  if (
+    typeof body !== "object" || body === null ||
+    !("delegations_enabled" in body) || typeof body.delegations_enabled !== "boolean" ||
+    !("revision" in body) || typeof body.revision !== "number" ||
+    !Number.isSafeInteger(body.revision) || body.revision < 0
+  ) {
+    throw new Error("The server returned an invalid agent policy.");
+  }
+  return { delegationsEnabled: body.delegations_enabled, revision: body.revision };
+}
+
+export async function fetchAgentPolicy(orgId: string): Promise<AgentPolicy> {
+  const resp = await request(`/orgs/${encodeURIComponent(orgId)}/agent-policy`, CREDS);
+  if (!resp.ok) throw new Error(`Could not load the agent policy (${resp.status}).`);
+  return parseAgentPolicy(resp);
+}
+
+export async function updateAgentPolicy(orgId: string, policy: AgentPolicy): Promise<AgentPolicy | null> {
+  const resp = await request(`/orgs/${encodeURIComponent(orgId)}/agent-policy`, {
+    ...CREDS,
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ delegations_enabled: policy.delegationsEnabled, revision: policy.revision }),
+  });
+  if (resp.status === 409) return null;
+  if (!resp.ok) throw new Error(`Could not save the agent policy (${resp.status}).`);
+  return parseAgentPolicy(resp);
+}
+
 export type OrganisationDeletionState =
   | "requested"
   | "cancelling_billing"

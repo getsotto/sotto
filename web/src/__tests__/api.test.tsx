@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createShare,
   fetchAccessConnection,
+  fetchAgentPolicy,
   fetchEnvironmentProject,
   fetchGrantDeadlines,
   fetchPayerTransfers,
@@ -10,6 +11,7 @@ import {
   postRotate,
   putGrantDeadline,
   ServerUnreachableError,
+  updateAgentPolicy,
 } from "../api";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -234,5 +236,31 @@ describe("assisted removal requests", () => {
     expect(JSON.parse(fetch.mock.calls[1][1].body).deadline_revisions).toEqual([
       { user_id: "member/a", grant_generation: 20, deadline_revision: 0 },
     ]);
+  });
+});
+
+describe("agent policy responses", () => {
+  it.each([null, {}, { delegations_enabled: "false", revision: 0 },
+    { delegations_enabled: true, revision: -1 }, { delegations_enabled: true, revision: 0.5 },
+    { delegations_enabled: true, revision: "0" },
+    { delegations_enabled: true, revision: Number.MAX_SAFE_INTEGER + 1 },
+  ])("rejects malformed GET and PUT responses %j", async (body) => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => Response.json(body)));
+    await expect(fetchAgentPolicy("org")).rejects.toThrow("invalid agent policy");
+    await expect(updateAgentPolicy("org", { delegationsEnabled: false, revision: 0 }))
+      .rejects.toThrow("invalid agent policy");
+  });
+
+  it("preserves false and revision zero and recognises a stale write", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ delegations_enabled: false, revision: 0 }))
+      .mockResolvedValueOnce(new Response(null, { status: 409 }));
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(fetchAgentPolicy("org/a")).resolves.toEqual({ delegationsEnabled: false, revision: 0 });
+    await expect(updateAgentPolicy("org/a", { delegationsEnabled: true, revision: 0 })).resolves.toBeNull();
+    expect(fetch.mock.calls[1][0]).toMatch(/\/orgs\/org%2Fa\/agent-policy$/);
+    expect(fetch.mock.calls[1][1].method).toBe("PUT");
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ delegations_enabled: true, revision: 0 });
   });
 });

@@ -20,6 +20,8 @@ vi.mock("../api", () => ({
   fetchAudit: vi.fn(),
   fetchEntitlements: vi.fn(),
   fetchMembers: vi.fn(),
+  fetchAgentPolicy: vi.fn(),
+  updateAgentPolicy: vi.fn(),
   fetchOrgs: vi.fn(),
   fetchPayerTransferCapabilities: vi.fn(),
   fetchPayerTransfer: vi.fn(),
@@ -44,6 +46,7 @@ afterEach(cleanup);
 
 function resetMocks() {
   vi.resetAllMocks();
+  vi.mocked(api.fetchAgentPolicy).mockResolvedValue({ delegationsEnabled: true, revision: 0 });
   vi.mocked(api.fetchSponsoredSeats).mockResolvedValue([]);
   vi.mocked(api.fetchPayerTransferCapabilities).mockResolvedValue({ available: false, setupAvailable: false });
   vi.mocked(api.me).mockResolvedValue(null);
@@ -969,6 +972,7 @@ describe("TeamPanel checkout return", () => {
   beforeEach(() => {
     originalUrl = window.location.href;
     vi.resetAllMocks();
+    vi.mocked(api.fetchAgentPolicy).mockResolvedValue({ delegationsEnabled: true, revision: 0 });
     vi.mocked(api.fetchOrgs).mockResolvedValue([org("org-a")]);
   });
 
@@ -1205,6 +1209,48 @@ describe("TeamPanel audit recovery", () => {
   });
 });
 
+describe("TeamPanel audit paging", () => {
+  const eventsNewestFirst = (count: number): AuditEvent[] =>
+    Array.from({ length: count }, (_, i) => ({
+      id: count - i,
+      actor: "user-a",
+      action: `event-${count - i}`,
+      target: null,
+      envId: null,
+      detail: null,
+      at: "2026-10-31T00:00:00Z",
+    }));
+
+  beforeEach(() => {
+    resetMocks();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([{ ...org("org-a"), role: "owner" }]);
+    vi.mocked(api.fetchMembers).mockResolvedValue([member("loaded-member")]);
+    vi.mocked(api.fetchEntitlements).mockResolvedValue({ ...freePlan, effectiveTier: "team" });
+  });
+
+  it("loads the 51st audit event on request without leaving the team panel", async () => {
+    vi.mocked(api.fetchAudit)
+      .mockResolvedValueOnce(eventsNewestFirst(51).slice(0, 50))
+      .mockResolvedValueOnce(eventsNewestFirst(51));
+
+    render(<TeamPanel master={new Uint8Array(32)} encPrivateKeys={new Uint8Array([1])} />);
+    fireEvent.click(await screen.findByRole("button", { name: /org-a/ }));
+    expect(await screen.findByText("Showing 50 most recent events.")).toBeInTheDocument();
+    expect(screen.queryByText(/event-1 - user-a/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Load older audit events" }));
+    expect(await screen.findByText(/event-1 - user-a/)).toBeInTheDocument();
+    expect(screen.getByText("Showing 51 most recent events.")).toBeInTheDocument();
+    expect(screen.getAllByText(/event-\d+ - user-a/)).toHaveLength(51);
+    expect(api.fetchAudit).toHaveBeenNthCalledWith(1, "org-a");
+    expect(api.fetchAudit).toHaveBeenNthCalledWith(2, "org-a", 100);
+    // 51 rows came back for a window of 100, so there is nothing older to offer.
+    expect(screen.queryByRole("button", { name: "Load older audit events" })).not.toBeInTheDocument();
+    expect(screen.getByText(/loaded-member/)).toBeInTheDocument();
+    expect(api.fetchMembers).toHaveBeenCalledTimes(1);
+  });
+});
+
 it("renders a populated audit response for an allowed organisation", async () => {
   resetMocks();
   vi.mocked(api.fetchOrgs).mockResolvedValue([{ ...org("org-a"), role: "owner" }]);
@@ -1242,4 +1288,71 @@ it("clears an old audit log when switching to a gated organisation", async () =>
   await act(async () => { await Promise.resolve(); });
   expect(screen.queryByRole("heading", { name: "Audit log" })).not.toBeInTheDocument();
   expect(api.fetchAudit).toHaveBeenCalledTimes(1);
+});
+
+describe("TeamPanel agent policy", () => {
+  beforeEach(() => {
+    resetMocks();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([{ ...org("org-a"), role: "admin" }, org("org-b")]);
+    vi.mocked(api.fetchMembers).mockResolvedValue([]);
+    vi.mocked(api.fetchEntitlements).mockResolvedValue(freePlan);
+  });
+
+  it("requires confirmation and reloads a conflicting revision before another write", async () => {
+    vi.mocked(api.fetchAgentPolicy).mockResolvedValueOnce({ delegationsEnabled: true, revision: 0 })
+      .mockResolvedValueOnce({ delegationsEnabled: true, revision: 4 });
+    vi.mocked(api.updateAgentPolicy).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ delegationsEnabled: false, revision: 5 })
+      .mockResolvedValueOnce({ delegationsEnabled: true, revision: 6 });
+    render(<TeamPanel master={new Uint8Array(32)} encPrivateKeys={new Uint8Array([1])} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /org-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Pause delegations" }));
+    expect(api.updateAgentPolicy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm pause" }));
+    expect(api.updateAgentPolicy).toHaveBeenLastCalledWith("org-a", { delegationsEnabled: false, revision: 0 });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Review the current setting");
+    expect(api.updateAgentPolicy).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByRole("button", { name: "Pause delegations" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm pause" }));
+    expect(api.updateAgentPolicy).toHaveBeenLastCalledWith("org-a", { delegationsEnabled: false, revision: 4 });
+    fireEvent.click(await screen.findByRole("button", { name: "Resume delegations" }));
+    expect(api.updateAgentPolicy).toHaveBeenLastCalledWith("org-a", { delegationsEnabled: true, revision: 5 });
+    expect(await screen.findByText("Delegations enabled")).toBeInTheDocument();
+  });
+
+  it("hides the previous policy until a failed save can be reconciled", async () => {
+    const refresh = deferred<api.AgentPolicy>();
+    vi.mocked(api.fetchAgentPolicy).mockResolvedValueOnce({ delegationsEnabled: true, revision: 0 })
+      .mockReturnValueOnce(refresh.promise);
+    vi.mocked(api.updateAgentPolicy).mockRejectedValueOnce(new Error("The server returned an invalid agent policy."));
+    render(<TeamPanel master={new Uint8Array(32)} encPrivateKeys={new Uint8Array([1])} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /org-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Pause delegations" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm pause" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("invalid agent policy");
+    expect(screen.queryByText("Delegations enabled")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Pause delegations" })).not.toBeInTheDocument();
+    await act(async () => refresh.resolve({ delegationsEnabled: false, revision: 1 }));
+    expect(screen.getByText("Delegations paused")).toBeInTheDocument();
+  });
+
+  it("ignores an earlier organisation's response and offers a read-only retry to members", async () => {
+    const earlier = deferred<api.AgentPolicy>();
+    vi.mocked(api.fetchAgentPolicy).mockReturnValueOnce(earlier.promise)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ delegationsEnabled: false, revision: 2 });
+    render(<TeamPanel master={new Uint8Array(32)} encPrivateKeys={new Uint8Array([1])} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /org-a/ }));
+    fireEvent.click(screen.getByRole("button", { name: /org-b/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry agent policy" }));
+    expect(await screen.findByText("Delegations paused")).toBeInTheDocument();
+    await act(async () => earlier.resolve({ delegationsEnabled: true, revision: 1 }));
+    expect(screen.getByText("Delegations paused")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Resume delegations" })).not.toBeInTheDocument();
+    expect(api.fetchAgentPolicy).toHaveBeenLastCalledWith("org-b");
+  });
 });

@@ -13,7 +13,7 @@ trap 'rm -rf "$stage"' EXIT
 
 # Keep build products and installed dependencies outside the checkout.
 mkdir "$stage/sdk-node"
-cp "$sdk/typescript/"{package.json,package-lock.json,tsconfig.json,index.ts,index.test.ts} "$stage/sdk-node/"
+cp "$sdk/typescript/"{package.json,package-lock.json,tsconfig.json,index.ts,ai-sdk.ts,index.test.ts} "$stage/sdk-node/"
 (cd "$stage/sdk-node" && npm ci --ignore-scripts --no-audit --no-fund)
 
 case "$mode" in
@@ -31,6 +31,15 @@ case "$mode" in
     (cd "$stage/consumer" && "$stage/venv/bin/python" -I -m unittest discover && \
       "$stage/venv/bin/python" -I python_consumer.py)
     "$stage/venv/bin/python" -I -m unittest discover -s "$sdk/qualification"
+    # Exercise the optional extra only after the standalone wheel has passed.
+    # LangChain Core 1.9 requires Python 3.11 or later.
+    wheel=("$packages"/sotto_broker-*.whl)
+    cat > "$stage/langchain-constraints.txt" <<'EOF'
+langchain-core==1.7.7; python_version < "3.11"
+langchain-core==1.9.5; python_version >= "3.11"
+EOF
+    "$stage/venv/bin/python" -m pip install -c "$stage/langchain-constraints.txt" "${wheel[0]}[langchain]"
+    "$stage/venv/bin/python" -I "$stage/consumer/langchain_consumer.py"
     (cd "$stage/sdk-node" && npm test)
     (
       cd "$stage/consumer"
@@ -38,6 +47,11 @@ case "$mode" in
       node node_consumer.mjs
       "$stage/sdk-node/node_modules/.bin/tsc" --noEmit --strict --module NodeNext \
         --target ES2022 --lib ES2022,DOM types_consumer.mts
+      # Keep framework dependencies out of the standalone package checks above.
+      ln -s "$stage/sdk-node/node_modules" "$stage/node_modules"
+      node ai_sdk_consumer.mjs
+      "$stage/sdk-node/node_modules/.bin/tsc" --noEmit --strict --module NodeNext \
+        --target ES2022 --lib ES2022,DOM ai_sdk_types.mts
     )
     ;;
   *)
