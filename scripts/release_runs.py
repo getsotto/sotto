@@ -101,6 +101,23 @@ def collect_jobs(get, endpoint, run, config):
     return jobs, max(completions)
 
 
+def latest_run(get, sha, listings, workflow, group, events):
+    if workflow not in listings:
+        basename = workflow.rsplit("/", 1)[-1]
+        listings[workflow] = pages(get, f"actions/workflows/{basename}/runs",
+                                   "workflow_runs", branch="main", head_sha=sha)
+    eligible = []
+    for candidate in listings[workflow]:
+        event = candidate.get("event")
+        require(isinstance(event, str) and event, "invalid workflow event")
+        if event in events:
+            eligible.append(candidate)
+    require(eligible, f"no eligible run for {group}")
+    run = max(eligible, key=lambda row: (timestamp(row.get("created_at")), row["id"]))
+    successful_run(run, workflow, sha)
+    return run
+
+
 def collect_runs(get, sha, manifest):
     """Return evidence for the latest eligible run of each release group."""
     require(isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha), "invalid SHA")
@@ -125,19 +142,7 @@ def collect_runs(get, sha, manifest):
         names = [completion, *required, *ignored]
         require(all(isinstance(name, str) and name.strip() for name in names)
                 and len(set(names)) == len(names), f"invalid job names for {group}")
-        if workflow not in listings:
-            basename = workflow.rsplit("/", 1)[-1]
-            listings[workflow] = pages(get, f"actions/workflows/{basename}/runs",
-                                       "workflow_runs", branch="main", head_sha=sha)
-        eligible = []
-        for candidate in listings[workflow]:
-            event = candidate.get("event")
-            require(isinstance(event, str) and event, "invalid workflow event")
-            if event in events:
-                eligible.append(candidate)
-        require(eligible, f"no eligible run for {group}")
-        run = max(eligible, key=lambda row: (timestamp(row.get("created_at")), row["id"]))
-        successful_run(run, workflow, sha)
+        run = latest_run(get, sha, listings, workflow, group, events)
         require(run["id"] not in seen_ids, "duplicate selected run ID")
         seen_ids.add(run["id"])
         endpoint = f"actions/runs/{run['id']}"
@@ -164,4 +169,13 @@ def collect_runs(get, sha, manifest):
         require(type(current.get("id")) is int and current["id"] == run["id"]
                 and current["run_attempt"] == run["run_attempt"]
                 and current.get("event") == run["event"], "current run identity changed")
+    # A new dispatch can supersede a successful run without changing its ID
+    # or attempt. Refresh the listings after collecting all the job pages.
+    refreshed = {}
+    for entry in evidence:
+        group = entry["group"]
+        run = entry["run"]
+        current = latest_run(get, sha, refreshed, run["workflow_path"], group, EVENTS[group])
+        require((current["id"], current["run_attempt"]) == (run["id"], run["run_attempt"]),
+                "latest eligible run changed")
     return evidence

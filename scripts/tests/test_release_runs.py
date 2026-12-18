@@ -107,6 +107,17 @@ class ReleaseRunsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "current run identity changed"):
             self.collect()
 
+    def test_new_dispatch_during_collection_supersedes_the_nightly(self):
+        def fetch(relative):
+            if relative == "actions/runs/5":
+                rows = self.runs["core-fuzz.yml"]
+                rows.append(dict(rows[-1], id=99, event="workflow_dispatch",
+                                 created_at=LAST, status="queued", conclusion=None))
+            return self.get(relative)
+
+        with self.assertRaisesRegex(ValueError, "latest eligible run"):
+            MODULE.collect_runs(fetch, SHA, self.manifest)
+
     def test_rejects_missing_required_job(self):
         self.jobs[1].pop()
         with self.assertRaisesRegex(ValueError, "missing required jobs"):
