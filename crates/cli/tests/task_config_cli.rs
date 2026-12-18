@@ -780,6 +780,7 @@ executable = "sample-doc-builder"
 args = ["build", "getting started.md"]
 environments = ["dev", "staging"]
 working_directory = "docs"
+approval = "session"
 timeout_seconds = 45
 "#,
     )
@@ -799,7 +800,7 @@ timeout_seconds = 45
     );
     let root = displayed_project_root(&project);
     let expected = format!(
-        "Task: \"build-docs\"\nDescription: Build the documentation\nExecutable: \"sample-doc-builder\"\nArgument 0: \"build\"\nArgument 1: \"getting started.md\"\nWorking directory: {:?}\nExecution timeout: 45 seconds\nEnvironments: dev, staging\n",
+        "Task: \"build-docs\"\nDescription: Build the documentation\nExecutable: \"sample-doc-builder\"\nArgument 0: \"build\"\nArgument 1: \"getting started.md\"\nWorking directory: {:?}\nExecution timeout: 45 seconds\nApproval mode: session\nEnvironments: dev, staging\n",
         root.join("docs")
     );
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
@@ -836,7 +837,7 @@ fn task_show_uses_defaults_and_fails_clearly_for_an_unknown_task() {
     );
     let root = displayed_project_root(&project);
     let expected = format!(
-        "Task: \"test\"\nDescription: Run the test suite\nExecutable: \"missing-tool-12345\"\nArguments: (none)\nWorking directory: {:?}\nExecution timeout: 600 seconds\nEnvironments: dev\n",
+        "Task: \"test\"\nDescription: Run the test suite\nExecutable: \"missing-tool-12345\"\nArguments: (none)\nWorking directory: {:?}\nExecution timeout: 600 seconds\nApproval mode: persistent\nEnvironments: dev\n",
         root
     );
     assert_eq!(String::from_utf8(shown.stdout).unwrap(), expected);

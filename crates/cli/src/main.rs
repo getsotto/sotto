@@ -1703,6 +1703,7 @@ fn print_task_declaration(task: &TaskDeclaration, project_root: &Path) {
         .timeout_seconds()
         .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
     println!("Execution timeout: {timeout} seconds");
+    println!("Approval mode: {}", task.approval_mode().as_str());
     println!("Environments: {}", task.environments().join(", "));
 }
 
