@@ -132,6 +132,41 @@ fn serve(project: &Path, data: &Path, id: &str, model: &str) -> Value {
 }
 
 #[test]
+fn usage_is_checkout_scoped_and_omits_grant_metadata() {
+    let (temp, project, data) = project_fixture();
+    let grant = create_grant(&project, &data);
+    let usage = |root: &Path| json_output(broker(root, &data, &["broker", "usage"]));
+    let report = usage(&project);
+    assert_eq!(report["version"], 1);
+    assert_eq!(report["totals"]["grants"], 1);
+    assert_eq!(report["totals"]["remaining_requests"], 2);
+    assert_eq!(report["providers"][0]["provider"], "openai");
+    assert_eq!(report["providers"][0]["remaining_output_tokens"], 100);
+    let text = report.to_string();
+    for field in ["id", "credential", "environment"] {
+        assert!(!text.contains(grant[field].as_str().unwrap()));
+    }
+    assert!(!text.contains("gpt-4.1-mini"));
+
+    let id = grant["id"].as_str().unwrap();
+    let reduced = broker(
+        &project,
+        &data,
+        &["broker", "tighten", id, "--total-output-tokens", "40"],
+    );
+    assert!(reduced.status.success());
+    let updated = usage(&project);
+    assert_eq!(updated["totals"]["remaining_output_tokens"], 40);
+    assert_eq!(updated["providers"][0]["remaining_output_tokens"], 40);
+    assert_eq!(updated["totals"]["remaining_requests"], 2);
+
+    let other = temp.path().join("other");
+    fs::create_dir(&other).unwrap();
+    write_project_config(&other);
+    assert_eq!(usage(&other)["providers"], json!([]));
+}
+
+#[test]
 fn grants_are_project_scoped_persist_revocation_and_serve_without_unlocking() {
     let (temp, project, data) = project_fixture();
     let created = create_grant(&project, &data);
@@ -283,4 +318,29 @@ fn accepts_named_vault_entries_without_exporting_environment_variables() {
         json_output(broker(&project, &data, &args))["credential"],
         "evaluation-key"
     );
+}
+
+#[test]
+fn tightening_preserves_the_other_limit_and_rejects_increases() {
+    let (_temp, project, data) = project_fixture();
+    let grant = create_grant(&project, &data);
+    let id = grant["id"].as_str().unwrap();
+    let tighten = |limits: &[&str]| {
+        let mut args = vec!["broker", "tighten", id];
+        args.extend_from_slice(limits);
+        broker(&project, &data, &args)
+    };
+    assert!(!tighten(&[]).status.success());
+    assert!(tighten(&["--total-output-tokens", "80"]).status.success());
+    let list = || json_output(broker(&project, &data, &["broker", "ls"]));
+    assert_eq!(list()[0]["max_requests"], 2);
+    assert!(
+        !tighten(&["--max-requests", "1", "--total-output-tokens", "81"])
+            .status
+            .success()
+    );
+    assert_eq!(list()[0]["max_requests"], 2);
+    assert!(tighten(&["--max-requests", "1"]).status.success());
+    assert_eq!(list()[0]["max_requests"], 1);
+    assert_eq!(list()[0]["total_output_tokens"], 80);
 }
