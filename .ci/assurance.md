@@ -100,3 +100,59 @@ The file is an assertion by its producer. The checker cannot authenticate the
 source, detect a superseded attempt, inspect private findings or prove that
 the tested code produced the distributed bytes. Never use a passing fixture
 as publication authority. Keep private details out of the input.
+
+## Authorise publication
+
+Use a reviewed merge commit on `main`. Wait for CI, Kani, coverage and
+the short codec campaign on that push. Dispatch **Core codec fuzzing**
+on `main` with **nightly** selected while the same commit is at the tip.
+A later manual short campaign supersedes the nightly result. All five
+campaigns must finish successfully within 24 hours. If a run expires,
+rerun the complete workflow on that commit. If a newer short campaign
+has superseded the nightly run, dispatch a new nightly while the candidate
+is still the tip. Once main has advanced, rerunning the earlier nightly
+cannot change the order. Abandon the candidate and prepare a new reviewed
+commit with a new patch version and a fresh nightly. Leave existing tags
+and public files untouched. Check the release rehearsal
+and confirm that the tag resolves to the reviewed SHA.
+
+An administrator must check the private record of critical findings,
+including unresolved findings from earlier versions, and review the fix
+and retest evidence before clearing the exact commit. Keep finding details
+private. Use the full 40-character lower-case SHA as `sha`. Issue clearance
+after validation has recorded the eligible administrators and when the
+publishing job is ready. An account must be an administrator at the start
+of the build and at publication. Cancel pending releases and repeat validation
+if repository roles change in between. GitHub does not report historical roles
+on individual statuses. This command records a public decision.
+
+```sh
+gh api --method POST "repos/getsotto/sotto/statuses/$sha" \
+  -f context=sotto/release-clearance -f state=success -f description="clear $sha"
+```
+
+To stop further writes for this commit, record a hold and cancel active
+publishers. Repeat for each affected candidate.
+
+```sh
+gh api --method POST "repos/getsotto/sotto/statuses/$sha" \
+  -f context=sotto/release-clearance -f state=failure -f description=hold
+```
+
+`scripts/check-publication` reads GitHub directly with the workflow token.
+Only the newest matching status counts. Its creator must still be a human
+account with repository administrator permission. Clearance expires after
+15 minutes. A missing decision, permission change, failed lookup, incomplete
+attempt or moved tag blocks publication. Renew only after reviewing the
+evidence again. Rerun the failed job with the original build artefacts.
+Inspect any partial draft and compare its files against the signed checksums
+before recovery. Never move a public tag or overwrite divergent bytes.
+Use a patch release if published files need to change.
+
+The decision covers one commit across publishers. It relies on administrator
+judgement and trusted workflows, including the code checked out at the tag.
+Actions run metadata identifies the checkout expected by these workflows.
+It cannot prove what a modified workflow actually built. A read immediately
+before a command cannot revoke an operation already in flight. Separate
+publisher credentials, tag protection, a private findings ledger and
+independent review remain part of [#296](release-readiness.md).
