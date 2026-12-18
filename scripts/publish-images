@@ -28,9 +28,10 @@ def digest(raw):
     return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
-def write(*command):
+def write(*command, guard=None):
     subprocess.run(["python3", "scripts/check-publication"], check=True)
-    subprocess.run(command, check=True)
+    if guard is None or guard():
+        subprocess.run(command, check=True)
 
 
 def inspect(reference, *, missing_ok=False):
@@ -45,8 +46,8 @@ def inspect(reference, *, missing_ok=False):
     return result.stdout
 
 
-def copy(source, destination):
-    write("skopeo", "copy", "--all", "--preserve-digests", source, f"docker://{destination}")
+def copy(source, destination, guard=None):
+    write("skopeo", "copy", "--all", "--preserve-digests", source, f"docker://{destination}", guard=guard)
 
 
 def tag_digest(base, tag):
@@ -85,7 +86,25 @@ def should_move_latest(base, tag, target):
         return True
     if digest(raw) == target:
         return False
-    return latest_version(base, raw) < version(tag)
+    current = latest_version(base, raw)
+    if current == version(tag):
+        raise RuntimeError(f"{base}:latest already identifies {tag} with a different digest")
+    return current < version(tag)
+
+
+def promote_tag(base, tag, target, *, latest=False):
+    destination = "latest" if latest else tag
+
+    def guard():
+        if latest:
+            if check_promotion(base, tag, target):
+                raise RuntimeError(f"Missing version {base}:{tag}")
+            return should_move_latest(base, tag, target)
+        return check_promotion(base, tag, target)
+
+    copy(f"docker://{base}@{target}", f"{base}:{destination}", guard)
+    if tag_digest(base, destination) != target:
+        raise RuntimeError(f"Could not confirm {base}:{destination} at {target}")
 
 
 def find_archive(archives, attempt, image, arch):
@@ -230,13 +249,13 @@ def main():
         targets[base] = stage(base, image, run, attempt, archives, tag, identity)
 
     promote = [base for base, target in targets.items() if check_promotion(base, tag, target)]
-    for base in promote:
-        copy(f"docker://{base}@{targets[base]}", f"{base}:{tag}")
-
+    latest = []
     if release:
         latest = [base for base, target in targets.items() if should_move_latest(base, tag, target)]
-        for base in latest:
-            copy(f"docker://{base}@{targets[base]}", f"{base}:latest")
+    for base in promote:
+        promote_tag(base, tag, targets[base])
+    for base in latest:
+        promote_tag(base, tag, targets[base], latest=True)
 
 
 if __name__ == "__main__":

@@ -30,17 +30,29 @@ class PublicationTests(unittest.TestCase):
                 publication.copy("source", "image:tag")
             self.assertEqual(run.call_args_list, [gate])
 
+    def test_recheck_after_clearance_and_confirm_the_written_digest(self):
+        for digests, calls in ((["conflict"], 1), ([None, "conflict"], 2)):
+            with (
+                patch.object(publication, "tag_digest", side_effect=digests),
+                patch.object(publication.subprocess, "run") as run,
+                self.assertRaises(RuntimeError),
+            ):
+                publication.promote_tag("image", "v1.0.0", "target")
+            self.assertEqual(run.call_count, calls)
+
     def test_existing_version_is_immutable(self):
         with patch.object(publication, "tag_digest", return_value="existing"):
             with self.assertRaisesRegex(RuntimeError, "Refusing to replace"):
                 publication.check_promotion("image", "v1.0.0", "new")
             self.assertFalse(publication.check_promotion("image", "v1.0.0", "existing"))
 
-    def test_latest_uses_numeric_version_order_and_rejects_equal_version(self):
+    def test_latest_uses_numeric_version_order_and_blocks_conflicting_digests(self):
         raw = json.dumps({"annotations": {publication.VERSION_ANNOTATION: "v1.10.0"}}).encode()
         with patch.object(publication, "inspect", return_value=raw):
             self.assertFalse(publication.should_move_latest("image", "v1.9.9", "new"))
-            self.assertFalse(publication.should_move_latest("image", "v1.10.0", "new"))
+            with self.assertRaisesRegex(RuntimeError, "different digest"):
+                publication.should_move_latest("image", "v1.10.0", "new")
+            self.assertFalse(publication.should_move_latest("image", "v1.10.0", publication.digest(raw)))
             self.assertTrue(publication.should_move_latest("image", "v1.10.1", "new"))
 
     def test_legacy_latest_is_resolved_by_version_tag_digest(self):
@@ -137,11 +149,14 @@ class PublicationTests(unittest.TestCase):
                 patch.object(publication, "stage") as stage,
                 patch.object(publication, "check_promotion", return_value=True),
                 patch.object(publication, "should_move_latest", return_value=True),
-                patch.object(publication, "copy") as copy,
+                patch.object(publication, "promote_tag") as promote,
             ):
-                copy.side_effect = lambda *_: self.assertEqual(stage.call_count, 2)
+                promote.side_effect = lambda *_, **kwargs: self.assertEqual(stage.call_count, 2)
                 publication.main()
-                self.assertEqual([args[1].rsplit(":", 1)[1] for args, _ in copy.call_args_list], expected)
+                self.assertEqual([
+                    "latest" if kwargs.get("latest") else args[1]
+                    for args, kwargs in promote.call_args_list
+                ], expected)
 
 
 if __name__ == "__main__":

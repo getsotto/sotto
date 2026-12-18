@@ -18,8 +18,9 @@ REGISTRY = "localhost:5000"
 TAG = "v1.0.0"
 
 
-def run(*command):
-    subprocess.run(command, check=True)
+def run(*command, guard=None):
+    if guard is None or guard():
+        subprocess.run(command, check=True)
 
 
 def wait_for_registry():
@@ -80,9 +81,9 @@ def rehearse(work):
     )
     source = f"docker://{base}@{target}"
     if publisher["check_promotion"](base, TAG, target):
-        publisher["copy"](source, f"{base}:{TAG}")
+        publisher["promote_tag"](base, TAG, target)
     if publisher["should_move_latest"](base, TAG, target):
-        publisher["copy"](source, f"{base}:latest")
+        publisher["promote_tag"](base, TAG, target, latest=True)
 
     for tag in (TAG, "latest"):
         if publisher["tag_digest"](base, tag) != target:
