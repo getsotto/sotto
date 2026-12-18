@@ -75,6 +75,14 @@ Führe `sotto task check <task> --env <environment> --json` aus, um vor einem Au
 
 Führe `sotto task run <task> --env <environment> --json` aus, um das Ausführungsergebnis zu erhalten. Beide Befehle geben ein Objekt mit `task`, `environment`, `status`, `reason` und `exit_code` aus. Prüfe auch den Prozessstatus. Fehler des Argumentparsers können auftreten, bevor ein JSON-Ergebnis verfügbar ist. Der Exit-Code des Kindprozesses steht, sofern verfügbar, in `exit_code`. Die Ausgabe des Kindprozesses wird verworfen.
 
+Both commands require `--env`. If it is omitted, the command exits with 2, prints a diagnostic to stderr and still emits a `blocked` result with the reason `environment_required`. For example, `sotto task check test --json` prints:
+
+```json
+{"environment":null,"exit_code":null,"reason":"environment_required","status":"blocked","task":"test"}
+```
+
+Nothing is checked or run. Repeat the command with `--env <environment>`, choosing one of the task's `environments` from `sotto task ls --json`.
+
 Verwende `reason` für automatisierte Entscheidungen. Prüfe bei `approval_required` den Freigabemodus der Aufgabe. Eine Aufgabe mit `always-ask` muss in einem lokalen interaktiven Terminal mit `sotto task run <task> --env <environment>` ohne `--json` ausgeführt werden. `sotto task approve` lehnt Aufgaben mit `always-ask` ab. Die übrigen Modi erfordern eine gültige lokale Freigabe. `environment_not_allowed` bedeutet, dass die Aufgabendeklaration diese Umgebung nicht zulässt, und `locked` bedeutet, dass die Entwicklerin oder der Entwickler den Tresor separat entsperren muss.
 
 Verwende für eine mit `sotto mcp --session <id>` eingeschränkte Anfrage bei der Übergabe an ein interaktives Terminal dieselbe ID. Führe `sotto task run <task> --env <environment> --session <id>` in einem lokalen interaktiven Terminal ohne `--json` aus. Lass die ID niemals weg. Lautet das Ergebnis `approval_unavailable`, prüfe vor einem erneuten Versuch mit derselben ID die Aufgabenfreigabe und die Sitzung.
