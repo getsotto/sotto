@@ -15,6 +15,8 @@ on:
       - ".github/workflows/release.yml"
       - "scripts/check-release"
       - "scripts/package-release"
+      - "install.ps1"
+      - "scripts/tests/install-signature.ps1"
       - "scripts/tests/test_package_release.py"
       - "scripts/release-candidate"
       - "scripts/tests/test_check_release.py"
@@ -108,6 +110,11 @@ jobs:
       - name: Test before shipping (other platforms)
         if: ${{ !startsWith(matrix.os, 'macos-') }}
         run: cargo test --locked --workspace
+
+      - name: Verify the Windows installer with offline signatures
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/tests/install-signature.ps1
 
       - name: Build
         run: cargo build --locked --release -p sotto-cli --target ${{ matrix.target }}
