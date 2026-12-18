@@ -1,0 +1,32 @@
+name: Rehearse image publication
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/images.yml
+      - .github/workflows/image-rehearsal.yml
+      - scripts/publish-images
+      - scripts/rehearse-images
+
+permissions:
+  contents: read
+
+jobs:
+  rehearse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+        with:
+          buildkitd-config-inline: |
+            [registry."localhost:5000"]
+              http = true
+      - name: Install Skopeo
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y skopeo
+      - name: Rehearse staging and promotion
+        run: python3 scripts/rehearse-images

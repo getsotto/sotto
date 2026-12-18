@@ -66,7 +66,7 @@ signing key to steal. To verify, on macOS/Linux:
 sha256sum --check --ignore-missing SHA256SUMS
 cosign verify-blob \
   --bundle sotto-<version>-<target>.tar.gz.sigstore.json \
-  --certificate-identity-regexp '^https://github.com/getsotto/sotto/.github/workflows/release.yml@refs/tags/v' \
+  --certificate-identity 'https://github.com/getsotto/sotto/.github/workflows/release.yml@refs/tags/<version>' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   sotto-<version>-<target>.tar.gz
 ```
@@ -78,13 +78,48 @@ On Windows (PowerShell), the same checks against the `.zip` archive:
 # compare against the matching line in SHA256SUMS
 cosign verify-blob `
   --bundle sotto-<version>-x86_64-pc-windows-msvc.zip.sigstore.json `
-  --certificate-identity-regexp '^https://github.com/getsotto/sotto/.github/workflows/release.yml@refs/tags/v' `
+  --certificate-identity 'https://github.com/getsotto/sotto/.github/workflows/release.yml@refs/tags/<version>' `
   --certificate-oidc-issuer https://token.actions.githubusercontent.com `
   sotto-<version>-x86_64-pc-windows-msvc.zip
 ```
 
-`install.sh` and `install.ps1` (Windows) both do this automatically - checksum always, Sigstore
-signature when `cosign` is on `PATH` - before installing anything.
+Replace `<version>` with the full tag including `v`. Both installers check the
+checksum. Set `SOTTO_REQUIRE_SIGNATURE=1` to require Sigstore verification.
+Without that setting, a missing cosign executable or unavailable bundle
+permits checksum-only installation. A failed verification always stops installation.
+
+For releases built with the new publication workflow, verify the GitHub build
+attestation against the expected source commit too. Use the same command for
+`sotto-workspace.spdx.json`, which inventories the Rust workspace lockfile
+including dependencies that may be absent from a particular binary.
+
+```sh
+gh attestation verify "$archive" --repo getsotto/sotto --source-digest "$sha" \
+  --signer-workflow getsotto/sotto/.github/workflows/release.yml
+```
+
+The build checks archive reproducibility from the same staged files on
+all targets. A second runner rebuilds the Linux x86-64 binary without
+the Rust cache and compares it byte for byte. Other targets only have the
+packaging check.
+
+Verify the published multi-platform index by immutable digest for each of
+`sotto-server` and `sotto-web`. The signed index includes BuildKit provenance
+and software bills of materials for Linux amd64 and arm64.
+
+```sh
+image="ghcr.io/getsotto/sotto-server@$digest"
+cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity "https://github.com/getsotto/sotto/.github/workflows/images.yml@refs/tags/$version" "$image"
+docker buildx imagetools inspect "$image"
+```
+
+For manual candidates use `refs/heads/main` in the identity. Both paths
+require [administrator clearance](.ci/assurance.md#authorise-publication).
+If promotion stops, inspect each version digest and rerun the failed job
+with fresh clearance. Reuse the original OCI archives. A different digest
+at an existing version blocks promotion. Check both versions before relying
+on `latest`, which moves last and can lag after interruption.
 
 The full threat model - adversaries, guarantees, and explicit non-goals - is published in
 [THREAT-MODEL.md](./THREAT-MODEL.md).

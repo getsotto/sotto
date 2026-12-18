@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Exercise the image publisher against a disposable loopback registry."""
+
+import json
+import os
+from pathlib import Path
+import runpy
+import shlex
+import shutil
+import subprocess
+import tempfile
+import time
+from urllib.error import URLError
+from urllib.request import ProxyHandler, build_opener
+
+
+REGISTRY = "localhost:5000"
+TAG = "v1.0.0"
+
+
+def run(*command):
+    subprocess.run(command, check=True)
+
+
+def wait_for_registry():
+    opener = build_opener(ProxyHandler({}))
+    for _ in range(30):
+        try:
+            with opener.open(f"http://{REGISTRY}/v2/", timeout=1):
+                return
+        except URLError:
+            time.sleep(1)
+    raise RuntimeError(f"Registry did not become ready at {REGISTRY}")
+
+
+def rehearse(work):
+    publisher = runpy.run_path(str(Path(__file__).with_name("publish-images")))
+    # Replace the publication gate only in the loaded script's namespace.
+    publisher["stage"].__globals__["write"] = run
+
+    config = work / "registries.conf"
+    config.write_text(f'[[registry]]\nlocation = "{REGISTRY}"\ninsecure = true\n')
+
+    bin_dir = work / "bin"
+    bin_dir.mkdir()
+    skopeo_path = shutil.which("skopeo")
+    if skopeo_path is None:
+        raise RuntimeError("Skopeo is required for the rehearsal")
+    skopeo = bin_dir / "skopeo"
+    command = shlex.join([skopeo_path, "--registries-conf", str(config)])
+    skopeo.write_text(f'#!/bin/sh\nexec {command} "$@"\n')
+    skopeo.chmod(0o755)
+    cosign = bin_dir / "cosign"
+    cosign.write_text(
+        '#!/bin/sh\n'
+        'case "$1" in sign|verify) printf "Stubbed cosign %s\\n" "$1";; *) exit 1;; esac\n'
+    )
+    cosign.chmod(0o755)
+    os.environ["PATH"] = f'{bin_dir}{os.pathsep}{os.environ["PATH"]}'
+
+    context = work / "context"
+    context.mkdir()
+    (context / "Dockerfile").write_text("FROM scratch\nCOPY fixture /fixture\n")
+    (context / "fixture").write_text("Image publication rehearsal\n")
+    archives = work / "archives"
+    image = "rehearsal"
+    for arch in publisher["ARCHITECTURES"]:
+        output = archives / f"image-1-{image}-{arch}" / "image.tar"
+        output.parent.mkdir(parents=True)
+        run(
+            "docker", "buildx", "build", "--platform", f"linux/{arch}",
+            "--sbom=true", "--provenance=mode=max",
+            "--output", f"type=oci,dest={output}", str(context),
+        )
+
+    base = f"{REGISTRY}/{image}"
+    target = publisher["stage"](
+        base, image, "1", "1", archives, TAG,
+        "https://github.com/example/rehearsal/.github/workflows/images.yml@refs/tags/v1.0.0",
+    )
+    source = f"docker://{base}@{target}"
+    if publisher["check_promotion"](base, TAG, target):
+        publisher["copy"](source, f"{base}:{TAG}")
+    if publisher["should_move_latest"](base, TAG, target):
+        publisher["copy"](source, f"{base}:latest")
+
+    for tag in (TAG, "latest"):
+        if publisher["tag_digest"](base, tag) != target:
+            raise RuntimeError(f"Promotion to {tag} did not preserve the staged digest")
+
+    index = json.loads(publisher["inspect"](source))
+    publisher["check_predicates"](base, index)
+    print(f"Both promoted tags match {target} with SBOM and provenance for both platforms")
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="image-rehearsal-") as directory:
+        work = Path(directory)
+        cidfile = work / "registry.cid"
+        try:
+            run(
+                "docker", "run", "--detach", "--rm", "--cidfile", str(cidfile),
+                "--publish", "127.0.0.1:5000:5000", "registry:2",
+            )
+            wait_for_registry()
+            rehearse(work)
+        finally:
+            if cidfile.exists():
+                run("docker", "rm", "--force", cidfile.read_text().strip())
+
+
+if __name__ == "__main__":
+    main()
