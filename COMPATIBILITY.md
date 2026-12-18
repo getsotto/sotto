@@ -7,6 +7,8 @@ the source record where possible.
 
 ## CLI release baseline
 
+Sotto v0.14.0 adds delegated task sessions and `sotto mcp --worker-file`. Upgrade every broker host before using Access-backed delegation. See the [upgrade instructions](release-notes/0.14.0.md).
+
 The latest published CLI at the time of Access qualification was
 [v0.11.1](https://github.com/getsotto/sotto/releases/tag/v0.11.1), published on 25 November
 2026. It includes the local MCP commands introduced in [PR #624](https://github.com/getsotto/sotto/pull/624).
@@ -15,6 +17,30 @@ The release workflow builds packages for macOS Apple Silicon and Intel, Linux x8
 and Windows x86_64. Its build and test matrix is defined in the
 [CLI release workflow](.github/workflows/release.yml). Building a release target does not by itself
 prove every interactive or keychain behaviour on that operating system.
+
+## Sotto HTTP API
+
+The CLI and web app request major version 1 with the `Sotto-API-Version: 1` header.
+API versions are independent of Sotto release numbers. Requests without the header
+default to version 1 so existing clients can keep using the same URLs.
+
+To check a deployment, inspect the response headers from `GET /server/info`.
+
+```sh
+curl -i -H 'Sotto-API-Version: 1' "$SOTTO_SERVER/server/info"
+```
+
+Version-aware servers return `Sotto-API-Version: 1` and include `Sotto-API-Version`
+in `Vary`. Older servers may ignore the request header and omit the response header.
+Forward both headers through reverse proxies and honour `Vary` in shared caches.
+
+Only the single value `1` is supported. Empty, repeated, comma-separated or unsupported
+values return HTTP 400 with `X-Sotto-Error-Code: bad_request` before the operation runs.
+Clients should ignore unfamiliar response fields. Breaking changes require a new major
+version and must leave the unversioned default on version 1.
+
+Health checks, operator routes, GitHub login and callback redirects, provider webhooks,
+telemetry and Sotto Access use their own contracts.
 
 ## Sotto Access
 

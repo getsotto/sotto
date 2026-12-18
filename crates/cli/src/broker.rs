@@ -1,4 +1,4 @@
-//! Text-only model requests on a private pair of pipes owned by a trusted launcher.
+//! Text-only model requests over private pipes or a federated loopback runner.
 
 use crate::{
     agent_approvals::ApprovalStore,
@@ -39,6 +39,15 @@ struct Broker<'a> {
     project: &'a str,
     root: &'a str,
     id: &'a str,
+    deadline: Option<i64>,
+}
+
+pub enum Transport<'a> {
+    Stdio,
+    Github {
+        port: u16,
+        policy: &'a crate::workload::GithubPolicy,
+    },
 }
 
 pub fn serve(
@@ -48,6 +57,7 @@ pub fn serve(
     root: &str,
     id: &str,
     keychain: &dyn Keychain,
+    transport: Transport<'_>,
 ) -> Result<()> {
     let client = Client::builder()
         .https_only(true)
@@ -57,21 +67,23 @@ pub fn serve(
         .timeout(Duration::from_secs(90))
         .build()
         .map_err(|_| Error::Input("cannot initialise broker transport".into()))?;
-    let broker = Broker {
-        client,
-        approvals,
-        project: &config.project_id,
-        root,
-        id,
-    };
     // Keep the database handle while re-reading the selected entry for each request.
     let store = Store::open_read_only(&paths::store_file(data_dir)).ok();
-    frames(io::stdin().lock(), io::stdout().lock(), |line| {
+    let dispatch = |line: &[u8], deadline: Option<i64>| {
+        let broker = Broker {
+            client: client.clone(),
+            approvals,
+            project: &config.project_id,
+            root,
+            id,
+            deadline,
+        };
         if same_context(config, root, data_dir) != Some(true) {
             return json!({"error":"denied"});
         }
-        broker.handle(
+        broker.handle_checked(
             line,
+            |binding| binding.current(&client, data_dir, config, keychain),
             |grant| {
                 lookup(
                     store.as_ref()?,
@@ -90,7 +102,36 @@ pub fn serve(
                 read_response(response)
             },
         )
-    })?;
+    };
+    match transport {
+        Transport::Stdio => frames(io::stdin().lock(), io::stdout().lock(), |line| {
+            dispatch(line, None)
+        })?,
+        Transport::Github { port, policy } => {
+            policy.validate()?;
+            if !approvals
+                .broker_list(&config.project_id, root)?
+                .iter()
+                .any(|g| g.id == id && !g.revoked)
+            {
+                return Err(Error::Input("unknown or revoked runner grant".into()));
+            }
+            let mut verifier = crate::workload::Verifier::default();
+            let audience = format!("sotto:broker:{id}");
+            let policy = policy.clone();
+            let data_dir = data_dir.to_owned();
+            crate::runner_http::serve(
+                port,
+                move |token| {
+                    verifier
+                        .verify(&data_dir, &policy, &audience, token)
+                        .ok()
+                        .map(|identity| identity.expires_at)
+                },
+                |expiry, line| dispatch(line, Some(expiry)),
+            )?;
+        }
+    }
     Ok(())
 }
 
@@ -98,6 +139,7 @@ fn same_context(config: &Config, root: &str, data_dir: &std::path::Path) -> Opti
     let (current, path) = Config::discover(&std::env::current_dir().ok()?).ok()?;
     Some(
         current.project_id == config.project_id
+            && current.org_id == config.org_id
             && crate::agent_approvals::project_root_key(&path.canonicalize().ok()?) == root
             && paths::data_dir().ok()?.canonicalize().ok()? == data_dir,
     )
@@ -137,13 +179,24 @@ fn frames(
 }
 
 impl Broker<'_> {
+    #[cfg(test)]
     fn handle(
         &self,
         line: &[u8],
         unlock: impl FnOnce(&Grant) -> Option<Zeroizing<Vec<u8>>>,
         send: impl FnOnce(Request) -> Option<Value>,
     ) -> Value {
-        match self.dispatch(line, unlock, send) {
+        self.handle_checked(line, |_| None, unlock, send)
+    }
+
+    fn handle_checked(
+        &self,
+        line: &[u8],
+        check: impl FnOnce(&crate::broker_grants::AccessBinding) -> Option<bool>,
+        unlock: impl FnOnce(&Grant) -> Option<Zeroizing<Vec<u8>>>,
+        send: impl FnOnce(Request) -> Option<Value>,
+    ) -> Value {
+        match self.dispatch(line, check, unlock, send) {
             Ok(text) => json!({"text":text}),
             Err(code) => json!({"error":code}),
         }
@@ -152,6 +205,7 @@ impl Broker<'_> {
     fn dispatch(
         &self,
         line: &[u8],
+        check: impl FnOnce(&crate::broker_grants::AccessBinding) -> Option<bool>,
         unlock: impl FnOnce(&Grant) -> Option<Zeroizing<Vec<u8>>>,
         send: impl FnOnce(Request) -> Option<Value>,
     ) -> std::result::Result<String, &'static str> {
@@ -169,6 +223,22 @@ impl Broker<'_> {
                 p.max_output_tokens,
             )
             .map_err(|_| "denied")?;
+        if grant.parent_id.is_some() {
+            let binding = self
+                .approvals
+                .broker_binding(self.id)
+                .map_err(|_| "denied")?;
+            match check(&binding) {
+                Some(true) => {}
+                Some(false) => {
+                    self.approvals
+                        .broker_revoke(self.project, Some(self.root), self.id)
+                        .map_err(|_| "unavailable")?;
+                    return Err("denied");
+                }
+                None => return Err("unavailable"),
+            }
+        }
         let anthropic = match grant.provider.as_str() {
             "openai" => false,
             "anthropic" => true,
@@ -209,12 +279,13 @@ impl Broker<'_> {
         .map_err(|_| "unavailable")?;
         // Reserve after preparation. A failed transport might still have incurred a charge.
         self.approvals
-            .broker_claim(
+            .broker_claim_before(
                 self.project,
                 self.root,
                 self.id,
                 &p.model,
                 p.max_output_tokens,
+                self.deadline,
             )
             .map_err(|_| "denied")?;
         let response = send(request).ok_or("provider_error")?;
@@ -230,15 +301,19 @@ impl Broker<'_> {
 
 /// Bind to the environment and its sealed vault key. Entry rotation leaves both intact.
 pub fn vault_binding(store: &Store, project: &str, environment: &str) -> Result<String> {
-    use sha2::{Digest, Sha256};
     let env = store
         .get_environment(project, environment)?
         .ok_or_else(|| Error::Input("broker environment is unavailable".into()))?;
+    Ok(environment_binding(&env))
+}
+
+pub(crate) fn environment_binding(env: &crate::store::Environment) -> String {
+    use sha2::{Digest, Sha256};
     let mut digest = Sha256::new();
     digest.update(env.id.as_bytes());
     digest.update([0]);
     digest.update(&env.enc_vault_key);
-    Ok(format!("{:x}", digest.finalize()))
+    format!("{:x}", digest.finalize())
 }
 
 fn lookup(

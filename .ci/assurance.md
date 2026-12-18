@@ -58,3 +58,45 @@ Run the validator tests with:
 ```sh
 python3 -B -m unittest scripts/tests/test_assurance.py -v
 ```
+
+## Rehearse a release evidence decision
+
+[Issue #296](https://github.com/getsotto/sotto/issues/296) asks how to prevent
+publication on incomplete evidence. The offline checker models the decision.
+It never requests credentials, contacts GitHub, signs a build or publishes a
+release. Run it from a reviewed checkout with its own scripts and manifest.
+Use an independently selected, fully resolved release commit as the expected SHA.
+
+```sh
+candidate=$(git rev-parse --verify 'HEAD^{commit}')
+scripts/check-release-assurance --expected-sha "$candidate" --evidence /path/to/evidence.json
+python3 -B -m unittest scripts/tests/test_release_assurance.py scripts/tests/test_release_manifest.py -v
+```
+
+A pass prints `{"status":"passed","commit":"…"}` and exits zero. A refusal
+exits non-zero with a fixed reason code. Treat missing output as a refusal.
+The test suite builds synthetic evidence and exercises the CLI without a tag.
+
+### Evidence format
+
+Use one UTF-8 JSON object. The field lists below are exhaustive. Timestamps
+are UTC to whole seconds, for example `2026-12-17T10:00:00Z`.
+
+| Object | Fields and required values |
+| --- | --- |
+| Root | Integer `version` 1, `manifest_sha256` (lowercase hexadecimal SHA-256 of the exact [manifest](assurance-checks.json) bytes), `runs` array and `holds` object |
+| Each runs entry | `group`, `run` object, `tested_sha` from checkout, `completed_at` within the past 24 hours and `jobs` array |
+| Run | Positive integer `id` and `run_attempt`, `head_sha`, `workflow_path` from the manifest, `status` equal to `completed` and `conclusion` equal to `success` |
+| Each jobs entry | `name` and `conclusion` for one job from this run attempt |
+| Holds | `checked_at` within the past 15 minutes and integer `unresolved_critical` equal to zero |
+
+Supply every manifest group once with a distinct run ID, including separate
+`codec` and `codec-nightly` campaigns. Both SHAs must match the expected
+40-character lowercase commit. Include every required job and the completion
+job exactly once, all successful. Omit inactive profile jobs or mark them
+`skipped`. Future timestamps fail. These windows are proposed policy.
+
+The file is an assertion by its producer. The checker cannot authenticate the
+source, detect a superseded attempt, inspect private findings or prove that
+the tested code produced the distributed bytes. Never use a passing fixture
+as publication authority. Keep private details out of the input.

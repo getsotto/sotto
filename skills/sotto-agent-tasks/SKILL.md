@@ -14,6 +14,13 @@ For an explicitly requested run, give the developer the local command template
 intact and report the task, environment and ID separately. Never issue an
 unscoped call or run the command yourself as a workaround.
 
+For a local lifecycle check, suggest `sotto session status <id> --json` in the
+original checkout. Add `--wait 30` to poll for up to 30 seconds (range 1–300).
+Read `state` even on success. A timeout can return `active`, and `revoked`,
+`expired` or `exhausted` means no new launches. A worker's `remaining_runs`
+includes its parent's limit. This snapshot neither reserves a launch nor
+confirms approval, unlock or completion of a running task.
+
 Confirm the MCP server is connected to the user's intended local project. For discovery,
 call Sotto's `list_tasks` with no arguments. The returned list describes declarations
 and allowed environments. It gives no approval or unlock status.
@@ -116,6 +123,12 @@ in milliseconds, duration, task, environment, status and exit code. The local da
 directory retains up to 1,000 outcomes across projects. Both CLI and MCP runs
 contribute. History excludes child output, arguments and secret values.
 
+Use `--source cli` or `--source mcp` to narrow results by caller. Add
+`--session <id>` to match one exact execution session, including a delegated
+worker's own ID. Filters apply before the limit. The JSON fields `source`
+and `session_id` are null for older records. New unpinned runs have a source
+and a null session ID. Keep this local metadata private.
+
 On Windows, history uses the local user profile under `LOCALAPPDATA`, partitioned
 by the canonical store path. It relies on the profile’s access controls. Removing
 a custom store does not remove its profile history.
@@ -162,12 +175,73 @@ Expiry uses the host clock. Moving it backwards can make an expired ID usable
 again. Explicitly revoke the ID for a permanent stop.
 
 This is a local limit on participating callers. An unrestricted shell can
-omit the option or use other commands. There is no network sandbox or
-delegation mechanism. Names and session metadata are local plaintext.
+omit the option or use other commands. Sotto does not isolate the network. Names
+and session metadata are local plaintext.
+
+### Delegate to one worker
+
+A trusted coordinator can restrict a worker to some of the parent’s tasks.
+
+```sh
+sotto session delegate "$parent" --name reviewer --tasks lint --env dev --ttl 5m --max-runs 2 --json
+```
+
+Pass the returned worker ID to the worker’s pinned MCP server or to every
+`task check` and `task run` invocation. Never substitute the parent ID.
+A worker cannot delegate again. Its expiry is capped at the parent’s expiry.
+Each launch consumes one attempt from both budgets. Creating a worker
+reserves no attempts. Other workers and the coordinator can use the shared
+budget first. Revoking the parent stops new launches by every worker.
+Revoking one worker leaves the others intact. Inspect `parent_id` and
+`parent_remaining_runs` on worker records to see the shared limit.
+
+### Provision a team in one transaction
+
+Given a parent covering both tasks in `dev`, a trusted launcher can create
+separate worker IDs before starting any agents.
+
+```sh
+sotto session split "$parent" --env dev --json <<'PLAN'
+[
+  {"name":"reviewer","tasks":["lint"],"ttl":"5m","max_runs":2},
+  {"name":"tester","tasks":["integration-tests"],"ttl":"10m","max_runs":3}
+]
+PLAN
+```
+
+Supply 1 to 32 uniquely named workers in a JSON array of at most 64 KiB.
+Each entry requires exactly the four fields shown. A rejected plan creates
+no workers. A successful response lists them in input order. If output is
+lost, inspect `sotto session ls --json` before retrying. Replaying a plan
+creates fresh IDs.
+
+Start a separate `sotto mcp --session WORKER_ID` for each worker from the
+same checkout. Give the worker access only to its own pinned server through
+the launcher. The command provisions sessions and leaves process management
+to the launcher. Individual limits can overlap because the parent’s remaining
+attempts are shared. Revoke the parent when the team finishes.
 
 ### Pin a local MCP server
 
-Start `sotto mcp --session <id>` from the checkout where the developer created
+Generate a pinned configuration in the trusted checkout. Use the same
+data directory as the session creator. When a request names a session ID,
+use `--session` with that exact ID and start a fresh connection. Reserve
+`--worker-file` for launchers that choose the assignment at startup.
+
+```sh
+sotto agent setup codex --session "$worker"
+sotto agent setup claude --session "$worker"
+sotto agent setup vscode --worker-file /var/lib/sotto-runner/assignments/reviewer
+```
+
+Review the output before applying it. Keep machine-specific paths and IDs
+out of shared configuration. Setup validates the UUID or assignment file
+format. The server checks the active scope at startup. A worker file must
+be outside the checkout and name a delegated worker. Replacing it affects
+new connections only. Revoke the old worker to block further launches.
+A file path alone cannot establish the ID pinned by an existing connection.
+
+For a manual launch, start `sotto mcp --session <id>` from the checkout where the developer created
 the execution session. Pass the ID in the host's server arguments. Neither
 `list_tasks` nor `run_task` accepts a session override. The pinned server
 only lists unchanged tasks in the selected environment. Approval and vault
@@ -177,3 +251,32 @@ The CLI and all servers using that ID share its launch budget. If the ID is
 expired, revoked, exhausted or belongs to a different checkout, stop and ask
 the developer to inspect it. Restart the server with an authorised replacement
 ID when needed. Never silently switch to an unrestricted server.
+
+## Use a disposable task home
+
+For tools that write settings or caches, a developer can add the following
+permissions to a version 2 task in `sotto.tasks.toml`.
+
+```toml
+[task.permissions]
+secrets = []
+inherit_environment = false
+ephemeral_home = true
+```
+
+Check the declaration with `sotto task show <task>` and review it before
+approving again. Changing this setting invalidates the previous approval.
+The default is off. Each CLI or MCP launch gets fresh directories for
+`HOME`, `USERPROFILE`, `TMPDIR`, `TMP`, `TEMP`, `APPDATA`, `LOCALAPPDATA`
+and the XDG configuration, cache, data, state and runtime paths. Do not select
+these names as secrets. The task must run with a cleared parent environment.
+
+Sotto attempts to remove the directories when the child exits, times out
+or is cancelled. Abrupt termination, open files or detached processes can
+leave data under `task-homes` in the Sotto data directory (on Windows,
+`%LOCALAPPDATA%\sotto\task-homes`). Check for active tasks before manually
+removing leftovers. Cleanup does not securely erase files.
+
+The declared working directory stays in place. Writes to the checkout persist.
+Tools can ignore these variables and access other files, network services or
+OS credentials available to the user. Run only trusted tasks.
