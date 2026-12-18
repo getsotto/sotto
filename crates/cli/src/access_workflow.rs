@@ -259,6 +259,17 @@ fn read_with_timeout<T: DeserializeOwned>(
     })
 }
 
+/// Two environments can share a label, so the plain status names the environment ID too.
+fn status_text(status: &RequestStatus) -> String {
+    format!(
+        "{}  {}  {}\n{}",
+        terminal(&status.state),
+        terminal(&status.label),
+        terminal(&status.environment),
+        status.link
+    )
+}
+
 fn terminal(value: &str) -> String {
     value
         .chars()
@@ -425,12 +436,7 @@ pub(super) fn run(args: &AccessArgs) -> Result<()> {
             if args.json {
                 return json(&status);
             }
-            println!(
-                "{}  {}\n{}",
-                terminal(&status.state),
-                terminal(&status.label),
-                status.link
-            );
+            println!("{}", status_text(&status));
             Ok(())
         }
     }
@@ -605,5 +611,33 @@ mod tests {
         );
         assert!(!output.to_string().contains("private"));
         assert_eq!(terminal("line\n\u{1b}"), "line\\n\\u{1b}");
+    }
+
+    #[test]
+    fn plain_status_names_the_environment_of_a_shared_label() {
+        let origin = Url::parse("https://access.example.test").unwrap();
+        let id = Uuid::nil();
+        let status = |environment: &str| RequestStatus {
+            id,
+            organisation: "team-a".into(),
+            environment: environment.into(),
+            label: "Development".into(),
+            state: "Pending".into(),
+            link: endpoint(&origin, &format!("/requests/{id}")).to_string(),
+        };
+        let link = format!("https://access.example.test/requests/{id}");
+
+        assert_eq!(
+            status_text(&status("env-a")),
+            format!("Pending  Development  env-a\n{link}")
+        );
+        assert_eq!(
+            status_text(&status("env-b")),
+            format!("Pending  Development  env-b\n{link}")
+        );
+        assert_eq!(
+            status_text(&status("env\u{1b}")),
+            format!("Pending  Development  env\\u{{1b}}\n{link}")
+        );
     }
 }
