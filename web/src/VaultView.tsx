@@ -646,7 +646,14 @@ export function VaultView({
     setLinkCopyBusy(false);
     setLinkCopyFeedback(null);
     setRevealed(null);
-    secretButtons.current.get(id)?.focus();
+    // The row's button is gone when the search filtered it out; focus the search
+    // field then, so a keyboard user can try another query.
+    const row = secretButtons.current.get(id);
+    if (row) {
+      row.focus();
+    } else {
+      secretSearchInput.current?.focus();
+    }
   }
 
   return (
