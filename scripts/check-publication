@@ -26,6 +26,25 @@ def get(relative):
     return json.loads(response.stdout)
 
 
+def snapshot(fetch):
+    """Capture eligible accounts before accepting decisions for this build."""
+    ids = []
+    for page in range(1, 101):
+        rows = fetch(f"collaborators?permission=admin&per_page=100&page={page}")
+        if not isinstance(rows, list):
+            raise ValueError
+        for row in rows:
+            if row["type"] == "User" and row["permissions"]["admin"] is True:
+                if type(row["id"]) is not int or row["id"] <= 0:
+                    raise ValueError
+                ids.append(row["id"])
+        if len(rows) < 100:
+            if not ids:
+                raise ValueError
+            return {"ids": ids, "after": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    raise ValueError
+
+
 def clearance(fetch, sha):
     # GitHub lists commit statuses newest first. Stop at the first decision,
     # including a hold, an invalid decision or one from a former administrator.
@@ -45,6 +64,9 @@ def clearance(fetch, sha):
             access = fetch(f"collaborators/{login}/permission")
             if (access["permission"] != "admin" or access["user"]["id"] != creator["id"]
                     or type(creator["id"]) is not int or creator["id"] <= 0):
+                raise ValueError
+            admins = json.loads(os.environ["RELEASE_ADMINS"])
+            if creator["id"] not in admins["ids"] or row["created_at"] <= admins["after"]:
                 raise ValueError
             return {"checked_at": row["created_at"], "unresolved_critical": 0}
         if len(rows) < 100:
@@ -95,4 +117,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    if sys.argv[1:] == ["--snapshot"]:
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print("admins=" + json.dumps(snapshot(get)), file=output)
+    else:
+        sys.exit(main())

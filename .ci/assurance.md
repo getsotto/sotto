@@ -108,14 +108,23 @@ the short codec campaign on that push. Dispatch **Core codec fuzzing**
 on `main` with **nightly** selected while the same commit is at the tip.
 A later manual short campaign supersedes the nightly result. All five
 campaigns must finish successfully within 24 hours. If a run expires,
-rerun the complete workflow on that commit. Check the release rehearsal
+rerun the complete workflow on that commit. If a newer short campaign
+has superseded the nightly run, dispatch a new nightly while the candidate
+is still the tip. Once main has advanced, rerunning the earlier nightly
+cannot change the order. Abandon the candidate and prepare a new reviewed
+commit with a new patch version and a fresh nightly. Leave existing tags
+and public files untouched. Check the release rehearsal
 and confirm that the tag resolves to the reviewed SHA.
 
 An administrator must check the private record of critical findings,
 including unresolved findings from earlier versions, and review the fix
 and retest evidence before clearing the exact commit. Keep finding details
 private. Use the full 40-character lower-case SHA as `sha`. Issue clearance
-when the publishing job is ready. This command records a public decision.
+after validation has recorded the eligible administrators and when the
+publishing job is ready. An account must be an administrator at the start
+of the build and at publication. Cancel pending releases and repeat validation
+if repository roles change in between. GitHub does not report historical roles
+on individual statuses. This command records a public decision.
 
 ```sh
 gh api --method POST "repos/getsotto/sotto/statuses/$sha" \
