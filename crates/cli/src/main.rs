@@ -289,6 +289,9 @@ changes."#)]
         json: bool,
     },
     /// Remove a secret.
+    #[command(
+        after_help = "Selection and confirmation:\n  Omitting NAME opens a picker when stdin, stdout, and stderr are terminals, TERM is not dumb, and CI is not active. Scripts must supply NAME. When prompting is available, under those same conditions, removal asks for confirmation, with No as the default. --yes (-y) skips only that confirmation: it does not skip the picker for an omitted NAME or an unlock prompt. When prompting is not available, a named removal goes ahead without asking, with or without --yes.\n\nScope:\n  The secret is removed from the selected environment in the local store; sotto push sends the removal, unless another device saved a newer version of the secret first: push then keeps that version and the secret stays. This does not revoke the credential at its provider or securely erase earlier versions.\n\nExamples:\n  sotto rm DEMO_OBSOLETE_KEY\n  sotto rm DEMO_OBSOLETE_KEY --env staging --yes\n  sotto push --env staging"
+    )]
     Rm {
         name: Option<String>,
         /// Skip the interactive confirmation.
@@ -4562,6 +4565,33 @@ mod tests {
             "sotto get DATABASE_URL --reveal",
         ] {
             assert!(help.contains(expected), "missing get help text: {expected}");
+        }
+    }
+
+    #[test]
+    fn rm_help_explains_selection_and_confirmation() {
+        use clap::CommandFactory;
+
+        let mut command = Cli::command();
+        let rm = command
+            .find_subcommand_mut("rm")
+            .expect("rm subcommand should exist");
+        let help = rm.render_long_help().to_string();
+
+        for expected in [
+            "Omitting NAME opens a picker",
+            "Scripts must supply NAME",
+            "with No as the default",
+            "--yes (-y) skips only that confirmation",
+            "a named removal goes ahead without asking, with or without --yes",
+            "sotto push sends the removal",
+            "push then keeps that version and the secret stays",
+            "does not revoke the credential at its provider",
+            "sotto rm DEMO_OBSOLETE_KEY",
+            "sotto rm DEMO_OBSOLETE_KEY --env staging --yes",
+            "sotto push --env staging",
+        ] {
+            assert!(help.contains(expected), "missing rm help text: {expected}");
         }
     }
 
