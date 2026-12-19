@@ -560,6 +560,7 @@ fn resolve_theme_with(
 /// Save the chosen theme name into the global configuration file, preserving the other
 /// fields (server/web URLs). Callers validate the name with [`find_theme`] first.
 pub fn save_theme_preference(theme_name: &str, config_path: &Path) -> Result<()> {
+    let _writer = GlobalConfig::writer(config_path)?;
     let mut config = GlobalConfig::load_from(config_path)?.unwrap_or_default();
     config.theme = Some(theme_name.to_string());
     config.save_to(config_path)
@@ -968,6 +969,26 @@ mod tests {
         let theme = resolve_theme(Some("custom-synth"), None, Some(&themes_dir), false);
         assert_eq!(theme.name, "custom-synth");
         assert_eq!(theme.accent, Color::Rgb(0xff, 0x00, 0x7f));
+    }
+
+    #[test]
+    fn theme_does_not_overwrite_login_when_config_lock_is_unavailable() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::create_dir(dir.path().join("config.lock")).unwrap();
+        assert!(save_theme_preference("monochrome", &path).is_err());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn saving_preferences_replaces_the_file_without_truncating_the_old_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let previous = dir.path().join("previous.toml");
+        std::fs::write(&path, "theme = 'nord'").unwrap();
+        std::fs::hard_link(&path, &previous).unwrap();
+        save_theme_preference("monochrome", &path).unwrap();
+        assert_eq!(std::fs::read_to_string(previous).unwrap(), "theme = 'nord'");
     }
 
     #[test]

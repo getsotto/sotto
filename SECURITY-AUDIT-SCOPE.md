@@ -94,3 +94,28 @@ Before the audit starts, Sotto should:
 Sotto will not describe itself as “fully audited”. It will publish the audited release, scope,
 commit, findings, remediation status, and residual risks. A broader assurance claim requires the
 corresponding integration and operational review, not just a clean Phase 1 report.
+
+## Candidate handover for v1.0
+
+The release owner should create a separate, access-controlled evidence index
+for each proposed commit. Start every row as **unverified**. For each row
+record the owner, UTC collection date, full commit, component versions,
+immutable evidence location and digest, reviewer and decision. Record gaps
+explicitly. A successful CI run alone cannot close a review item.
+
+| Owner | Evidence to hand over | Decision needed |
+| --- | --- | --- |
+| Protocol maintainers | Frozen protocol, threat model, wire vectors, supported versions and changes since the last review | Auditor confirms scope and excluded claims |
+| Engineering | Native, WASM and server test records, fuzz campaigns, bounded proofs, dependency and licence inventory | Reviewer records coverage limits and unresolved failures |
+| Agent platform maintainers | Isolated host rehearsals, task approval and policy decisions, worker limits, inherited revocation and cleanup tests | Reviewer distinguishes local evidence from live provider and staging checks |
+| Operations | Restore rehearsal, incident and disclosure procedures, deployment inventory and build provenance | Service owner confirms recovery and delivery assumptions |
+| Release and security leads | [Publication assessment](.ci/release-readiness.md), private finding disposition and signed release decision | Independent reviewer verifies fixes and outstanding high risks are recorded |
+
+Keep private findings and customer data out of public CI. Provide the auditor
+with a restricted channel under [the disclosure policy](SECURITY.md). Record
+the independent assessor's identity, conflicts of interest, agreed exclusions
+and dates before starting. If the candidate changes, identify the delta and
+obtain written confirmation of what was retested. Retain the original report.
+Publish only the reviewed scope, exact revision, approved findings summary,
+fix verification and residual risk. Until this evidence is available, keep
+the pre-audit status and leave the v1.0 decision open.

@@ -1,4 +1,7 @@
-//! Present delegated Access workflow reads without opening the vault or storing credentials.
+//! Access workflows without unlocking the vault or storing credentials.
+
+mod actions;
+mod delegate;
 
 use std::io::Read;
 use std::time::Duration;
@@ -56,11 +59,19 @@ enum AccessCommand {
         #[arg(long, value_parser = cursor)]
         cursor: Option<String>,
     },
+    /// Delegate part of an existing local broker grant after a fulfilled Access request.
+    Delegate(delegate::DelegateArgs),
     /// Show a single request's status and direct link.
     Show { id: Uuid },
+    #[command(flatten)]
+    Action(actions::Action),
 }
 
 fn organisation_id(value: &str) -> std::result::Result<String, String> {
+    identifier(value, "organisation")
+}
+
+fn identifier(value: &str, kind: &str) -> std::result::Result<String, String> {
     if !value.is_empty()
         && value.len() <= 128
         && value
@@ -69,7 +80,7 @@ fn organisation_id(value: &str) -> std::result::Result<String, String> {
     {
         Ok(value.to_owned())
     } else {
-        Err("enter the exact organisation ID".into())
+        Err(format!("enter the exact {kind} ID"))
     }
 }
 
@@ -148,13 +159,17 @@ struct RequestStatus {
     link: String,
 }
 
-fn client() -> Result<Client> {
+fn client_builder() -> reqwest::blocking::ClientBuilder {
     let builder = Client::builder();
     #[cfg(target_os = "linux")]
     let builder = builder.use_rustls_tls();
     builder
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(5))
+}
+
+fn client() -> Result<Client> {
+    client_builder()
         .build()
         .map_err(|_| Error::Network("could not create the Access client".into()))
 }
@@ -244,6 +259,17 @@ fn read_with_timeout<T: DeserializeOwned>(
     })
 }
 
+/// Two environments can share a label, so the plain status names the environment ID too.
+fn status_text(status: &RequestStatus) -> String {
+    format!(
+        "{}  {}  {}\n{}",
+        terminal(&status.state),
+        terminal(&status.label),
+        terminal(&status.environment),
+        status.link
+    )
+}
+
 fn terminal(value: &str) -> String {
     value
         .chars()
@@ -302,6 +328,12 @@ fn list_url(
 }
 
 pub(super) fn run(args: &AccessArgs) -> Result<()> {
+    if matches!(
+        args.command,
+        AccessCommand::Action(_) | AccessCommand::Delegate(_)
+    ) {
+        actions::require_terminal()?;
+    }
     let server = match config::server_url_override(args.server.as_deref()) {
         Some(server) => server,
         None => config::server_url(None, &sotto_cli::paths::config_path()?)?,
@@ -310,9 +342,27 @@ pub(super) fn run(args: &AccessArgs) -> Result<()> {
     let origin = issuer.access_origin();
     let browser = endpoint(origin, &format!("/orgs/{}/environments", args.org));
     let http = client()?;
+    if let AccessCommand::Action(action) = &args.command {
+        let preview = issuer.authorize_action_preview()?;
+        return actions::run(
+            action, &http, origin, &args.org, &browser, preview, args.json,
+        );
+    }
+    if let AccessCommand::Delegate(options) = &args.command {
+        let (token, subject) = issuer.authorize_member()?;
+        let context = actions::ReadContext {
+            http: &http,
+            origin,
+            browser: &browser,
+            org: &args.org,
+            token: &token,
+        };
+        return delegate::run(options, &context, args.json, server, subject);
+    }
     let token = issuer.authorize()?;
     let scope = format!("/api/workflow/v1/orgs/{}", args.org);
     match &args.command {
+        AccessCommand::Action(_) => unreachable!("actions use subject-bound read previews"),
         AccessCommand::Environments { cursor } => {
             let url = list_url(origin, &scope, "environments", None, cursor.as_deref());
             let page: Page<Environment> = read(&http, url, &token, &browser)?;
@@ -366,6 +416,7 @@ pub(super) fn run(args: &AccessArgs) -> Result<()> {
             });
             Ok(())
         }
+        AccessCommand::Delegate(_) => unreachable!("delegation uses a subject-bound read"),
         AccessCommand::Show { id } => {
             let url = endpoint(origin, &format!("/api/workflow/v1/requests/{id}"));
             let history: History = read(&http, url, &token, &browser)?;
@@ -385,12 +436,7 @@ pub(super) fn run(args: &AccessArgs) -> Result<()> {
             if args.json {
                 return json(&status);
             }
-            println!(
-                "{}  {}\n{}",
-                terminal(&status.state),
-                terminal(&status.label),
-                status.link
-            );
+            println!("{}", status_text(&status));
             Ok(())
         }
     }
@@ -565,5 +611,33 @@ mod tests {
         );
         assert!(!output.to_string().contains("private"));
         assert_eq!(terminal("line\n\u{1b}"), "line\\n\\u{1b}");
+    }
+
+    #[test]
+    fn plain_status_names_the_environment_of_a_shared_label() {
+        let origin = Url::parse("https://access.example.test").unwrap();
+        let id = Uuid::nil();
+        let status = |environment: &str| RequestStatus {
+            id,
+            organisation: "team-a".into(),
+            environment: environment.into(),
+            label: "Development".into(),
+            state: "Pending".into(),
+            link: endpoint(&origin, &format!("/requests/{id}")).to_string(),
+        };
+        let link = format!("https://access.example.test/requests/{id}");
+
+        assert_eq!(
+            status_text(&status("env-a")),
+            format!("Pending  Development  env-a\n{link}")
+        );
+        assert_eq!(
+            status_text(&status("env-b")),
+            format!("Pending  Development  env-b\n{link}")
+        );
+        assert_eq!(
+            status_text(&status("env\u{1b}")),
+            format!("Pending  Development  env\\u{{1b}}\n{link}")
+        );
     }
 }

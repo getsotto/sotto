@@ -172,6 +172,14 @@ msgid "Run `sotto task run <task> --env <environment> --json` for the execution 
 msgstr "Führe `sotto task run <task> --env <environment> --json` aus, um das Ausführungsergebnis zu erhalten. Beide Befehle geben ein Objekt mit `task`, `environment`, `status`, `reason` und `exit_code` aus. Prüfe auch den Prozessstatus. Fehler des Argumentparsers können auftreten, bevor ein JSON-Ergebnis verfügbar ist. Der Exit-Code des Kindprozesses steht, sofern verfügbar, in `exit_code`. Die Ausgabe des Kindprozesses wird verworfen."
 
 #: src/CLI-SCRIPTING.md
+msgid "Both commands require `--env`. If it is omitted, the command exits with 2, prints a diagnostic to stderr and still emits a `blocked` result with the reason `environment_required`. For example, `sotto task check test --json` prints:"
+msgstr ""
+
+#: src/CLI-SCRIPTING.md
+msgid "Nothing is checked or run. Repeat the command with `--env <environment>`, choosing one of the task's `environments` from `sotto task ls --json`."
+msgstr ""
+
+#: src/CLI-SCRIPTING.md
 msgid "Use `reason` for automated decisions. For `approval_required`, check the task's approval mode. An `always-ask` task requires `sotto task run <task> --env <environment>` in a local interactive terminal without `--json`. `sotto task approve` refuses `always-ask` tasks. Other modes require a current local approval. `environment_not_allowed` means the task declaration disallows that environment, and `locked` means the developer needs to unlock the vault separately."
 msgstr "Verwende `reason` für automatisierte Entscheidungen. Prüfe bei `approval_required` den Freigabemodus der Aufgabe. Eine Aufgabe mit `always-ask` muss in einem lokalen interaktiven Terminal mit `sotto task run <task> --env <environment>` ohne `--json` ausgeführt werden. `sotto task approve` lehnt Aufgaben mit `always-ask` ab. Die übrigen Modi erfordern eine gültige lokale Freigabe. `environment_not_allowed` bedeutet, dass die Aufgabendeklaration diese Umgebung nicht zulässt, und `locked` bedeutet, dass die Entwicklerin oder der Entwickler den Tresor separat entsperren muss."
 
@@ -197,4 +205,16 @@ msgstr ""
 
 #: src/CLI-SCRIPTING.md
 msgid "Exit status 0 denotes success, including an empty page. Invalid input such as a non-HTTPS issuer origin uses 1. Command syntax errors use 2, and a missing or inaccessible request uses 3. Transport failure, expired authorisation, permission denial or an unsupported deployment use 5. Rate limiting uses 7. Diagnostics go to stderr. If the browser does not open, open the local consent file listed on stderr while the CLI is waiting. If discovery is unavailable, open Sotto in your browser and launch Access from the organisation page where configured. If the API version is unavailable, the CLI prints the registered Access catalogue link."
+msgstr ""
+
+#: src/CLI-SCRIPTING.md
+msgid "Take Sotto Access workflow actions interactively"
+msgstr ""
+
+#: src/CLI-SCRIPTING.md
+msgid "Use the exact environment ID from `sotto access --org team-a environments` to submit a request. Use the request ID from `my-requests` or `reviews` to withdraw, approve or decline. Action commands require a terminal and a deployment that enables workflow actions. The CLI reads the current record with read consent and asks you to confirm the organisation, environment, request and action. Confirming opens separate browser consent for write access. Enter any reason or decline note at the terminal prompt."
+msgstr ""
+
+#: src/CLI-SCRIPTING.md
+msgid "Approval records the decision. An environment key holder grants access separately in Sotto. If Access reports that the request changed, refresh it before deciding again. If a response is lost, the CLI retries with the same operation identifier and payload. If the result remains uncertain or the CLI is interrupted, check the request history or My requests in Access before trying again."
 msgstr ""

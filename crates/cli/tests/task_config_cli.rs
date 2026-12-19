@@ -55,6 +55,38 @@ approval = "{mode}"
 }
 
 #[test]
+fn project_policy_blocks_the_manifest_but_preserves_revocation() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("data");
+    write_v2_approval_task(&project, "persistent");
+    let policy = project.join("sotto.policy.toml");
+    let validate = || task_cli(&project, &data, &["validate"]);
+    assert!(validate().status.success());
+    fs::write(&policy, "version = 1\nallowed_approvals = ['once']").unwrap();
+    let blocked = validate();
+    assert!(!blocked.status.success());
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("sotto task policy"));
+    let report = task_cli(&project, &data, &["policy", "--json"]);
+    assert!(!report.status.success());
+    assert!(String::from_utf8_lossy(&report.stdout).contains("allowed_approvals"));
+    assert!(!task_cli(&project, &data, &["ls", "--json"])
+        .status
+        .success());
+    assert!(!data.exists());
+
+    fs::write(&policy, "invalid = sensitive-canary").unwrap();
+    let malformed = validate();
+    assert!(!malformed.status.success());
+    assert!(!String::from_utf8_lossy(&malformed.stderr).contains("sensitive-canary"));
+    let revoke = task_cli(&project, &data, &["revoke", "test", "--env", "dev"]);
+    assert!(revoke.status.success(), "{revoke:?}");
+
+    fs::write(&policy, "version = 1\nallowed_approvals = ['persistent']").unwrap();
+    assert!(validate().status.success());
+}
+
+#[test]
 fn task_ls_json_lists_sorted_declarations_from_the_nearest_project_without_local_state() {
     let temp = tempdir().unwrap();
     let project = temp.path().join("project");
@@ -714,6 +746,17 @@ fn task_ls_fails_when_manifest_is_invalid_without_partial_output_or_source_echo(
     assert!(!data.exists());
 }
 
+// The CLI discovers the project from the child's current directory. Unix resolves
+// symlinks such as /var, while Windows preserves the spelling passed to current_dir.
+// Canonicalising on Windows would introduce a verbatim prefix and expand short names.
+fn displayed_project_root(project: &Path) -> std::path::PathBuf {
+    if cfg!(windows) {
+        project.to_path_buf()
+    } else {
+        project.canonicalize().unwrap()
+    }
+}
+
 #[test]
 fn task_show_prints_the_full_declaration_from_a_nested_directory_without_local_state() {
     let temp = tempdir().unwrap();
@@ -754,9 +797,9 @@ timeout_seconds = 45
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let root = std::fs::canonicalize(&project).unwrap();
+    let root = displayed_project_root(&project);
     let expected = format!(
-        "Task: \"build-docs\"\nDescription: Build the documentation\nExecutable: \"sample-doc-builder\"\nArgument 0: \"build\"\nArgument 1: \"getting started.md\"\nWorking directory: {:?}\nExecution timeout: 45 seconds\nEnvironments: dev, staging\n",
+        "Task: \"build-docs\"\nDescription: Build the documentation\nExecutable: \"sample-doc-builder\"\nArgument 0: \"build\"\nArgument 1: \"getting started.md\"\nWorking directory: {:?}\nExecution timeout: 45 seconds\nEnvironments: dev, staging\nApproval mode: persistent\n",
         root.join("docs")
     );
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
@@ -791,9 +834,9 @@ fn task_show_uses_defaults_and_fails_clearly_for_an_unknown_task() {
         "stderr: {}",
         String::from_utf8_lossy(&shown.stderr)
     );
-    let root = std::fs::canonicalize(&project).unwrap();
+    let root = displayed_project_root(&project);
     let expected = format!(
-        "Task: \"test\"\nDescription: Run the test suite\nExecutable: \"missing-tool-12345\"\nArguments: (none)\nWorking directory: {:?}\nExecution timeout: 600 seconds\nEnvironments: dev\n",
+        "Task: \"test\"\nDescription: Run the test suite\nExecutable: \"missing-tool-12345\"\nArguments: (none)\nWorking directory: {:?}\nExecution timeout: 600 seconds\nEnvironments: dev\nApproval mode: persistent\n",
         root
     );
     assert_eq!(String::from_utf8(shown.stdout).unwrap(), expected);
@@ -808,6 +851,68 @@ fn task_show_uses_defaults_and_fails_clearly_for_an_unknown_task() {
     let stderr = String::from_utf8(unknown.stderr).unwrap();
     assert!(stderr.contains("agent task `absent`"), "{stderr}");
     assert!(!data.exists(), "task show must not initialise local state");
+}
+
+#[test]
+fn task_show_prints_default_and_explicit_approval_modes_without_local_state() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    write_project_config(&project);
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        r#"version = 2
+
+[[task]]
+name = "default-mode"
+description = "Task omitting approval mode"
+executable = "cargo"
+environments = ["dev"]
+
+[task.permissions]
+secrets = []
+
+[[task]]
+name = "once-mode"
+description = "Task with explicit once approval"
+executable = "cargo"
+environments = ["dev"]
+
+[task.permissions]
+secrets = []
+approval = "once"
+
+[[task]]
+name = "session-mode"
+description = "Task with explicit session approval"
+executable = "cargo"
+environments = ["dev"]
+
+[task.permissions]
+secrets = []
+approval = "session"
+"#,
+    )
+    .unwrap();
+
+    for (name, expected_mode) in [
+        ("default-mode", "persistent"),
+        ("once-mode", "once"),
+        ("session-mode", "session"),
+    ] {
+        let output = task_cli(&project, &data, &["show", name]);
+        assert!(
+            output.status.success(),
+            "stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            stdout.ends_with(&format!("Approval mode: {expected_mode}\n")),
+            "{stdout}"
+        );
+        assert!(!data.exists(), "task show must not initialise local state");
+    }
 }
 
 #[cfg(unix)]
@@ -965,6 +1070,13 @@ mod interactive_approval_tests {
         let data = temp.path().join("sotto-data");
         write_v2_approval_task(&project, "always-ask");
 
+        let path = project.join("sotto.tasks.toml");
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(path, format!("{text}\nephemeral_home = true\n")).unwrap();
+        let shown = task_cli(&project, &data, &["show", "test"]);
+        assert!(shown.status.success(), "{shown:?}");
+        assert!(String::from_utf8_lossy(&shown.stdout).contains("Ephemeral home: fresh"));
+
         let declined = task_on_pty(&project, &data, "run", b"n\n");
         let stderr = String::from_utf8_lossy(&declined.stderr);
         assert_eq!(declined.status.code(), Some(1), "{stderr}");
@@ -974,6 +1086,7 @@ mod interactive_approval_tests {
         for expected in [
             "Review this task",
             "Approval mode: always-ask",
+            "Ephemeral home: fresh",
             "Selected secret names: []",
         ] {
             assert!(stdout.contains(expected), "{stdout}");
@@ -1204,10 +1317,99 @@ fn task_history_filters_before_limiting_without_opening_the_vault() {
     assert_eq!(rows[0]["task_name"], "test");
     assert_eq!(rows[0]["environment"], "dev");
     assert_eq!(rows[0]["duration_ms"], 23);
+    assert_eq!(rows[0].get("source"), Some(&Value::Null));
+    assert_eq!(rows[0].get("session_id"), Some(&Value::Null));
+    for (flag, valid, invalid) in [
+        ("--source", "mcp", "unknown"),
+        ("--session", PROJECT_ID, "not-a-session"),
+    ] {
+        let filtered = task_cli(&project, &data, &["history", flag, valid, "--json"]);
+        assert!(filtered.status.success(), "{filtered:?}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&filtered.stdout).unwrap(),
+            json!([])
+        );
+        assert!(!task_cli(&project, &data, &["history", flag, invalid])
+            .status
+            .success());
+    }
     assert!(!data.join("store.db").exists());
     for limit in ["0", "1001"] {
         assert!(!task_cli(&project, &data, &["history", "--limit", limit])
             .status
             .success());
     }
+}
+
+#[test]
+fn task_history_formats_utc_timestamp_without_changing_json_or_order() {
+    use sotto_cli::agent_runner::{TaskRunOutcome, TaskRunStatus};
+
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("data");
+    write_project_config(&project);
+    let root = project_root_key(&project.canonicalize().unwrap());
+
+    for (task_name, duration_ms) in [("test", 23), ("older", 12)] {
+        let outcome = TaskRunOutcome {
+            task_name: task_name.into(),
+            environment: "dev".into(),
+            status: TaskRunStatus::Completed,
+            test_summary: None,
+            exit_code: Some(0),
+        };
+        sotto_cli::agent_history::record(&data, PROJECT_ID, &root, &outcome, duration_ms).unwrap();
+    }
+
+    #[cfg(windows)]
+    let history_root = {
+        use sha2::{Digest, Sha256};
+
+        // Match the per-store partition used by agent_history::record on Windows.
+        let key = project_root_key(&data.canonicalize().unwrap());
+        let partition = format!("{:x}", Sha256::digest(key.as_bytes()));
+        std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+            .join("sotto")
+            .join("history-stores")
+            .join(partition)
+    };
+    #[cfg(not(windows))]
+    let history_root = &data;
+    let history_db = rusqlite::Connection::open_with_flags(
+        history_root.join("task-history/history.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+    )
+    .unwrap();
+    history_db
+        .execute(
+            "UPDATE history SET finished_at_ms = CASE task_name
+                WHEN 'test' THEN ?1
+                WHEN 'older' THEN ?2
+            END",
+            [1_704_067_200_123_i64, 1_704_067_199_000_i64],
+        )
+        .unwrap();
+    drop(history_db);
+
+    let output = task_cli(&project, &data, &["history"]);
+    assert!(output.status.success(), "{:?}", output.stderr);
+    let plain = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<_> = plain.lines().collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].starts_with(r#"2024-01-01T00:00:00.123Z  "test""#));
+    assert!(
+        lines[0].ends_with(r#""completed"  23 ms  exit 0  source "unknown"  session "unknown""#)
+    );
+    assert!(lines[1].starts_with(r#"2023-12-31T23:59:59.000Z  "older""#));
+
+    let output = task_cli(&project, &data, &["history", "--json"]);
+    assert!(output.status.success(), "{:?}", output.stderr);
+    let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(rows[0]["finished_at_ms"], json!(1_704_067_200_123_i64));
+    assert_eq!(rows[0]["duration_ms"], json!(23));
+    assert_eq!(rows[0]["task_name"], json!("test"));
+    assert_eq!(rows[1]["finished_at_ms"], json!(1_704_067_199_000_i64));
+    assert_eq!(rows[1]["duration_ms"], json!(12));
+    assert_eq!(rows[1]["task_name"], json!("older"));
 }

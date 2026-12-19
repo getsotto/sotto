@@ -75,6 +75,14 @@ Ejecuta `sotto task check <task> --env <environment> --json` para comprobar la d
 
 Ejecuta `sotto task run <task> --env <environment> --json` para obtener el resultado de la ejecución. Ambos comandos emiten un objeto con `task`, `environment`, `status`, `reason` y `exit_code`. Comprueba también el estado del proceso. Pueden producirse errores al analizar los argumentos antes de que haya un resultado JSON disponible. Cuando está disponible, el código de salida del proceso hijo aparece en `exit_code`. La salida del proceso hijo se descarta.
 
+Both commands require `--env`. If it is omitted, the command exits with 2, prints a diagnostic to stderr and still emits a `blocked` result with the reason `environment_required`. For example, `sotto task check test --json` prints:
+
+```json
+{"environment":null,"exit_code":null,"reason":"environment_required","status":"blocked","task":"test"}
+```
+
+Nothing is checked or run. Repeat the command with `--env <environment>`, choosing one of the task's `environments` from `sotto task ls --json`.
+
 Usa `reason` para tomar decisiones automatizadas. Si recibes `approval_required`, comprueba el modo de aprobación de la tarea. Las tareas con `always-ask` requieren ejecutar `sotto task run <task> --env <environment>` en una terminal local interactiva sin `--json`. `sotto task approve` rechaza las tareas con `always-ask`. Los demás modos requieren una aprobación local vigente. `environment_not_allowed` significa que la declaración de la tarea no permite ese entorno y `locked` significa que la persona desarrolladora debe desbloquear la bóveda por separado.
 
 Para una solicitud limitada por `sotto mcp --session <id>`, usa el mismo ID al transferirla a una terminal interactiva. Ejecuta `sotto task run <task> --env <environment> --session <id>` en una terminal local interactiva, sin `--json`. No omitas nunca el ID. Si el resultado es `approval_unavailable`, comprueba la aprobación de la tarea y la sesión antes de volver a intentarlo con el mismo ID.
@@ -96,3 +104,16 @@ sotto access --org team-a show 8b0af01f-a026-46cf-a6c1-38353bd93fb0
 With `--json`, lists return `items` and `nextCursor`. Environment fields are `id` and `label`. My requests includes `id`, `label`, `environment`, `state` and `submittedAt`. Reviews includes `id`, `label`, `requester`, `submittedAt` and nullable `approvedAt` in each item, plus the page-level `reviewAllowed` flag. `show` returns `id`, `organisation`, `environment`, `label`, `state` and `link`. Reasons and decline notes are excluded from CLI output. Copy a non-null cursor into the same list command with `--cursor`, even when `items` is empty.
 
 Exit status 0 denotes success, including an empty page. Invalid input such as a non-HTTPS issuer origin uses 1. Command syntax errors use 2, and a missing or inaccessible request uses 3. Transport failure, expired authorisation, permission denial or an unsupported deployment use 5. Rate limiting uses 7. Diagnostics go to stderr. If the browser does not open, open the local consent file listed on stderr while the CLI is waiting. If discovery is unavailable, open Sotto in your browser and launch Access from the organisation page where configured. If the API version is unavailable, the CLI prints the registered Access catalogue link.
+
+## Take Sotto Access workflow actions interactively
+
+Use the exact environment ID from `sotto access --org team-a environments` to submit a request. Use the request ID from `my-requests` or `reviews` to withdraw, approve or decline. Action commands require a terminal and a deployment that enables workflow actions. The CLI reads the current record with read consent and asks you to confirm the organisation, environment, request and action. Confirming opens separate browser consent for write access. Enter any reason or decline note at the terminal prompt.
+
+```bash
+sotto access --org team-a request <environment-id>
+sotto access --org team-a withdraw <request-id>
+sotto access --org team-a approve <request-id>
+sotto access --org team-a decline <request-id>
+```
+
+Approval records the decision. An environment key holder grants access separately in Sotto. If Access reports that the request changed, refresh it before deciding again. If a response is lost, the CLI retries with the same operation identifier and payload. If the result remains uncertain or the CLI is interrupted, check the request history or My requests in Access before trying again.

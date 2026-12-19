@@ -206,11 +206,23 @@ impl<'a> TuiApp<'a> {
     ///
     /// Failures stay on the dashboard as a status notice so the user can retry.
     pub fn reload_local_secrets(&mut self) {
+        let selected_name = self.selected_secret().map(|item| item.name.clone());
         match self.refresh_secrets() {
-            Ok(()) => self.set_status(
-                StatusKind::Success,
-                format!("Reloaded local secrets for `{}`", self.config.environment),
-            ),
+            Ok(()) => {
+                if let Some(name) = selected_name {
+                    if let Some(index) = self
+                        .filtered_indices
+                        .iter()
+                        .position(|&index| self.secrets[index].name == name)
+                    {
+                        self.selected_filtered_index = index;
+                    }
+                }
+                self.set_status(
+                    StatusKind::Success,
+                    format!("Reloaded local secrets for `{}`", self.config.environment),
+                );
+            }
             Err(err) => self.set_status(
                 StatusKind::Failure,
                 format!("Failed to reload local secrets: {err}"),
@@ -310,6 +322,11 @@ impl<'a> TuiApp<'a> {
                 self.reset_secret_view();
             }
         }
+    }
+
+    /// Number of secret rows in the most recently drawn viewport.
+    pub fn secret_list_page_size(&self) -> usize {
+        usize::from(self.secret_list_view.get().area.height).max(1)
     }
 
     /// Move cursor selection up by a page step.

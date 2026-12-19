@@ -5,6 +5,7 @@ import {
   createShare,
   fetchEnvironments,
   fetchEnvironmentProject,
+  fetchGrantDeadlines,
   fetchGrantHolders,
   fetchHistory,
   fetchMachineTokens,
@@ -16,16 +17,20 @@ import {
   fetchSnapshot,
   grantOrgKey,
   postRotate,
+  putGrantDeadline,
   type Environment,
+  type GrantDeadline,
   type Member,
   type Project,
 } from "./api";
 import { bytesToUrlSafeB64 } from "./base64";
 import type { VaultDestination } from "./vaultDestination";
+import { GrantDeadlineRow } from "./GrantDeadlineRow";
 import { Shell } from "./Shell";
 import { TeamPanel } from "./TeamPanel";
 import {
   decryptEnvName,
+  decryptOrgName,
   decryptProjectName,
   decryptSecretName,
   decryptSecretValue,
@@ -78,11 +83,13 @@ export function VaultView({
   master,
   encPrivateKeys,
   onLogout,
+  userId,
   destination,
 }: {
   master: Uint8Array;
   encPrivateKeys: Uint8Array;
   onLogout: () => void;
+  userId?: string;
   destination?: Extract<VaultDestination, { kind: "environment" }>;
 }) {
   const [projects, setProjects] = useState<NamedProject[] | null>(null);
@@ -108,21 +115,70 @@ export function VaultView({
   const [shareTo, setShareTo] = useState("");
   // Opened org keys by org id - org project/env names decrypt under these.
   const [orgKeys, setOrgKeys] = useState<Map<string, Uint8Array>>(new Map());
+  const [orgNames, setOrgNames] = useState(new Map<string, string>());
   // The caller's role per org id (rotation is admin/owner-only).
   const [orgRoles, setOrgRoles] = useState<Map<string, string>>(new Map());
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [rotatingEnvId, setRotatingEnvId] = useState<string | null>(null);
-  const rotatingEnvRef = useRef<string | null>(null);
-  const [sharingEnvId, setSharingEnvId] = useState<string | null>(null);
-  const sharingEnvRef = useRef<string | null>(null);
+  const mutations = useRef(new Set<string>());
+  const [mutationByEnv, setMutationByEnv] = useState<Record<string, "sharing" | "rotation" | "deadline">>({});
+  const [deadlines, setDeadlines] = useState<GrantDeadline[] | null>(null);
+  const [deadlineError, setDeadlineError] = useState<string | null>(null);
+  const [deadlineRefresh, setDeadlineRefresh] = useState(0);
+  const deadlineLoad = useRef(0);
   const [creatingShare, setCreatingShare] = useState(false);
   const creatingShareRef = useRef(false);
   // Selection loads can resolve out of order; only the latest generation may update the view.
   const projectLoad = useRef(0);
   const envLoad = useRef(0);
+  const selectedEnv = useRef<NamedEnv | null>(null);
   const revealGeneration = useRef(0);
   const secretButtons = useRef(new Map<string, HTMLButtonElement>());
+
+  const orgId = activeProject?.project.orgId ?? null;
+  const canManageGrants = orgId !== null && ["owner", "admin"].includes(orgRoles.get(orgId) ?? "");
+  const openEnvId = openEnv?.envId;
+  const mutation = openEnvId === undefined ? undefined : mutationByEnv[openEnvId];
+
+  useEffect(() => {
+    if (!canManageGrants || openEnv === null) return;
+    const load = ++deadlineLoad.current;
+    const selection = envLoad.current;
+    const current = () => load === deadlineLoad.current && selection === envLoad.current;
+    setDeadlineError(null);
+    void fetchGrantDeadlines(openEnv.envId).then(
+      (rows) => { if (current()) setDeadlines(rows); },
+      (error: unknown) => {
+        if (current()) {
+          setDeadlines(null);
+          setDeadlineError(message(error));
+        }
+      },
+    );
+    return () => { ++deadlineLoad.current; };
+  }, [canManageGrants, openEnv, deadlineRefresh]);
+
+  function refreshSelectedDeadlines(envId: string) {
+    if (selectedEnv.current?.env.id !== envId) return;
+    ++deadlineLoad.current;
+    setDeadlineRefresh((current) => current + 1);
+  }
+
+  function beginMutation(envId: string, operation: "sharing" | "rotation" | "deadline"): boolean {
+    if (mutations.current.has(envId)) return false;
+    mutations.current.add(envId);
+    setMutationByEnv((current) => ({ ...current, [envId]: operation }));
+    return true;
+  }
+
+  function endMutation(envId: string) {
+    mutations.current.delete(envId);
+    setMutationByEnv((current) => {
+      const next = { ...current };
+      delete next[envId];
+      return next;
+    });
+  }
 
   /// The name-decryption key for a project: its org key when we hold one, else the master key.
   function nameKeyFor(orgId: string | null): Uint8Array {
@@ -165,13 +221,16 @@ export function VaultView({
       // Organisation discovery is optional for personal projects. Keep it isolated so
       // a failure does not prevent the independent project request.
       const keys = new Map<string, Uint8Array>();
+      const names = new Map<string, string>();
       const roles = new Map<string, string>();
       try {
         for (const org of await fetchOrgs()) {
           roles.set(org.id, org.role);
           if (org.encOrgKey !== null) {
             try {
-              keys.set(org.id, openOrgKey(master, encPrivateKeys, org.encOrgKey));
+              const key = openOrgKey(master, encPrivateKeys, org.encOrgKey);
+              keys.set(org.id, key);
+              names.set(org.id, nameOr(org.id, () => decryptOrgName(key, org.id, org.encName)));
             } catch {
               // A copy sealed to keys we no longer hold: fall back to master-key naming.
             }
@@ -183,6 +242,7 @@ export function VaultView({
       }
       if (!current) return;
       setOrgKeys(keys);
+      setOrgNames(names);
       setOrgRoles(roles);
 
       await loadProjects(keys);
@@ -193,6 +253,7 @@ export function VaultView({
   async function selectProject(np: NamedProject, key = nameKeyFor(np.project.orgId)) {
     const load = ++projectLoad.current;
     ++envLoad.current; // a project switch also invalidates any in-flight environment load
+    selectedEnv.current = null;
     setLoadingEnvId(null);
     setError(null);
     setNotice(null);
@@ -203,6 +264,8 @@ export function VaultView({
     setRevealed(null);
     setSecretQuery("");
     setMembers(null);
+    setDeadlines(null);
+    setDeadlineError(null);
     setShareTo(""); // drop a stale member pick so the next env's Share button starts disabled
     try {
       const rows = await fetchEnvironments(np.project.id);
@@ -231,6 +294,7 @@ export function VaultView({
 
   async function selectEnv(ne: NamedEnv, orgId = activeProject?.project.orgId) {
     const load = ++envLoad.current;
+    selectedEnv.current = ne;
     setLoadingEnvId(ne.env.id);
     setError(null);
     setNotice(null);
@@ -238,6 +302,8 @@ export function VaultView({
     setRevealed(null);
     setSecretQuery("");
     setMembers(null);
+    setDeadlines(null);
+    setDeadlineError(null);
     setShareTo(""); // the new env reloads its own members; don't carry a stale pick across
     try {
       // Open via our OWN grant, not the env's inline key - on a shared env the inline key is the
@@ -284,10 +350,7 @@ export function VaultView({
 
   /// Share the open environment with an org member: seal its vault key to their public key.
   async function shareWithMember() {
-    if (openEnv === null || members === null) {
-      return;
-    }
-    if (sharingEnvRef.current === openEnv.envId) {
+    if (!canManageGrants || openEnv === null || members === null) {
       return;
     }
     setError(null);
@@ -308,8 +371,7 @@ export function VaultView({
     const shareProjectLoad = projectLoad.current;
     const shareStillCurrent = () =>
       shareEnvLoad === envLoad.current && shareProjectLoad === projectLoad.current;
-    sharingEnvRef.current = envId;
-    setSharingEnvId(envId);
+    if (!beginMutation(envId, "sharing")) return;
     try {
       const sealed = sealGrantTo(member.publicKey, openEnv.vaultKey);
       await createGrant(openEnv.envId, member.userId, sealed);
@@ -325,34 +387,57 @@ export function VaultView({
           // Best-effort only; the member may just see the org id for names.
         }
       }
-      if (!shareStillCurrent()) {
-        return;
+      refreshSelectedDeadlines(envId);
+      if (shareStillCurrent()) {
+        setNotice(`shared this environment with ${member.userId}`);
       }
-      setNotice(`shared this environment with ${member.userId}`);
     } catch (e) {
       if (!shareStillCurrent()) {
         return;
       }
       setError(message(e));
     } finally {
-      if (sharingEnvRef.current === envId) {
-        sharingEnvRef.current = null;
+      endMutation(envId);
+    }
+  }
+
+  async function saveDeadline(grant: GrantDeadline, deadlineAt: string | null) {
+    if (!canManageGrants || openEnv === null || !beginMutation(openEnv.envId, "deadline")) return;
+    // Keep an older refresh from replacing or clearing the rows during the save.
+    ++deadlineLoad.current;
+    const { envId } = openEnv;
+    const selection = envLoad.current;
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await putGrantDeadline(envId, grant, deadlineAt);
+      if (selection === envLoad.current) {
+        setDeadlines((rows) => rows?.map((row) => row.userId === updated.userId ? updated : row) ?? null);
+        setNotice(deadlineAt === null ? "Removal deadline cancelled." : "Removal deadline saved.");
       }
-      setSharingEnvId((current) => (current === envId ? null : current));
+      refreshSelectedDeadlines(envId);
+    } catch (e) {
+      if (selection === envLoad.current) {
+        setError(message(e));
+        setDeadlines(null);
+        setDeadlineRefresh((current) => current + 1);
+      }
+    } finally {
+      endMutation(envId);
     }
   }
 
   /// Rotate the open environment's vault key (admin/owner): rewrap every current + history data
   /// key, re-seal grants for the current holders and machine tokens, then reload under the new key.
-  async function rotateEnv() {
-    if (openEnv === null || rotatingEnvRef.current === openEnv.envId) {
+  async function rotateEnv(removal?: GrantDeadline) {
+    if (!canManageGrants || openEnv === null ||
+        (removal !== undefined && removal.userId === userId) ||
+        !beginMutation(openEnv.envId, "rotation")) {
       return;
     }
     const envId = openEnv.envId;
     const selectionGeneration = envLoad.current;
     const selectionIsCurrent = () => selectionGeneration === envLoad.current;
-    rotatingEnvRef.current = envId;
-    setRotatingEnvId(envId);
     setError(null);
     setNotice(null);
     try {
@@ -381,8 +466,29 @@ export function VaultView({
         version: h.version,
         encDataKey: rewrapDataKey(openEnv.vaultKey, newKey, openEnv.envId, h.secretId, h.version, h.encDataKey),
       }));
+      const currentDeadlines = removal === undefined ? null : await fetchGrantDeadlines(envId);
+      const currentRemoval = currentDeadlines?.find((grant) => grant.userId === removal?.userId);
+      if (removal !== undefined && (
+        currentRemoval === undefined ||
+        currentRemoval.grantGeneration !== removal.grantGeneration ||
+        currentRemoval.deadlineRevision !== removal.deadlineRevision ||
+        currentRemoval.deadlineRevision === null ||
+        currentRemoval.deadlineAt === null ||
+        currentRemoval.status !== "overdue"
+      )) {
+        throw new Error("The removal deadline changed or is unavailable. Check the current grant before trying again.");
+      }
+      const holders = currentDeadlines === null
+        ? await fetchGrantHolders(envId)
+        : currentDeadlines.map((grant) => grant.userId);
+      const deadlineRevisions = currentRemoval?.deadlineRevision == null ? undefined : [{
+        userId: currentRemoval.userId,
+        grantGeneration: currentRemoval.grantGeneration,
+        deadlineRevision: currentRemoval.deadlineRevision,
+      }];
       const grants: { userId: string; encVaultKey: Uint8Array }[] = [];
-      for (const holder of await fetchGrantHolders(openEnv.envId)) {
+      for (const holder of holders) {
+        if (holder === removal?.userId) continue;
         const m = roster.find((mm) => mm.userId === holder);
         if (m === undefined || m.publicKey === null) {
           throw new Error(`cannot re-grant ${holder}: no public key on file`);
@@ -399,31 +505,24 @@ export function VaultView({
         dataKeys,
         machineGrants,
         historyKeys,
+        ...(deadlineRevisions === undefined ? {} : { deadlineRevisions }),
       });
-      if (selectionIsCurrent()) {
-        // Reload the environment under the new key (fetches the re-sealed grant).
-        const current = envs?.find((e) => e.env.id === envId);
-        if (current !== undefined) {
-          await selectEnv(current);
-          // selectEnv clears transient notices before reloading. Only restore the rotation
-          // success after that reload if no newer selection superseded it.
-          if (envLoad.current === selectionGeneration + 1) {
-            setNotice("environment key rotated");
-          }
-        } else {
-          setNotice("environment key rotated");
+      const current = selectedEnv.current;
+      if (current?.env.id === envId) {
+        // The same environment may have been reopened with the old grant while rotation ran.
+        const reloadGeneration = envLoad.current + 1;
+        await selectEnv(current);
+        if (envLoad.current === reloadGeneration) {
+          setNotice(removal === undefined ? "environment key rotated" : `Removed access for ${removal.userId} and rotated the environment key.`);
         }
       }
     } catch (e) {
       if (selectionIsCurrent()) {
         setError(message(e));
+        setDeadlineRefresh((current) => current + 1);
       }
     } finally {
-      if (rotatingEnvRef.current === envId) {
-        rotatingEnvRef.current = null;
-      }
-
-      setRotatingEnvId((current) => (current === envId ? null : current));
+      endMutation(envId);
     }
   }
 
@@ -594,7 +693,7 @@ export function VaultView({
                 <button onClick={() => void loadProjects(orgKeys)}>Retry projects</button>
               </p>
             )}
-            {(projects ?? []).length > 0 && (
+{(projects ?? []).length > 0 && (
               <>
                 <label>
                   Filter projects by name
@@ -617,7 +716,9 @@ export function VaultView({
                           aria-busy={loadingProjectId === p.project.id ? "true" : undefined}
                         >
                           {p.name}
-                          <span className="meta">{p.project.orgId !== null ? "org" : "personal"}</span>
+                          <span className="meta">{p.project.orgId === null
+                            ? "personal"
+                            : orgNames.get(p.project.orgId) || p.project.orgId}</span>
                         </button>
                       </li>
                     ))}
@@ -725,8 +826,7 @@ export function VaultView({
               )}
             </>
           )}
-          {members !== null && members.length > 0 && (!destination ||
-            ["owner", "admin"].includes(orgRoles.get(destination.orgId) ?? "")) && (
+          {members !== null && members.length > 0 && canManageGrants && (
             <form
               className="row"
               onSubmit={(e) => {
@@ -739,7 +839,7 @@ export function VaultView({
                 <select
                   value={shareTo}
                   onChange={(e) => setShareTo(e.target.value)}
-                  disabled={sharingEnvId === openEnv.envId}
+                  disabled={mutation !== undefined}
                 >
                   <option value="">- pick a member -</option>
                   {members.map((m) => (
@@ -751,27 +851,52 @@ export function VaultView({
               </label>
               <button
                 type="submit"
-                disabled={shareTo === "" || sharingEnvId === openEnv.envId}
+                disabled={shareTo === "" || mutation !== undefined}
               >
-                {sharingEnvId === openEnv.envId ? "Sharing…" : "Share"}
+                {mutation === "sharing" ? "Sharing…" : "Share"}
               </button>
             </form>
           )}
-          {(() => {
-            const orgId = activeProject?.project.orgId ?? null;
-            const canRotate =
-              orgId !== null && ["owner", "admin"].includes(orgRoles.get(orgId) ?? "");
-            return canRotate ? (
+          {canManageGrants && (
+            <>
+              {(deadlines !== null || deadlineError !== null) && (
+                <section aria-label="Environment access deadlines">
+                  <h3>Environment access deadlines</h3>
+                  {deadlineError !== null && <p role="alert">{deadlineError}</p>}
+                  {deadlines !== null && (
+                    <>
+                      <p className="muted">Access continues until an admin or owner removes the grant by rotating the environment key.</p>
+                      <ul>
+                        {deadlines.map((grant) => (
+                          <GrantDeadlineRow
+                            key={JSON.stringify([grant.userId, grant.grantGeneration, grant.deadlineRevision, grant.deadlineAt])}
+                            grant={grant}
+                            busy={mutation !== undefined}
+                            canRemove={grant.userId !== userId}
+                            onSave={(deadlineAt) => void saveDeadline(grant, deadlineAt)}
+                            onRemove={() => void rotateEnv(grant)}
+                          />
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  <button type="button" disabled={mutation !== undefined}
+                    onClick={() => setDeadlineRefresh((current) => current + 1)}>
+                    Refresh deadlines
+                  </button>
+                </section>
+              )}
               <p>
                 <button
+                  type="button"
                   onClick={() => void rotateEnv()}
-                  disabled={rotatingEnvId === openEnv.envId}
+                  disabled={mutation !== undefined}
                 >
-                  {rotatingEnvId === openEnv.envId ? "Rotating…" : "Rotate environment key"}
+                  {mutation === "rotation" ? "Rotating…" : "Rotate environment key"}
                 </button>
               </p>
-            ) : null;
-          })()}
+            </>
+          )}
         </section>
       )}
 

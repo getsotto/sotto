@@ -1,13 +1,3 @@
-# Prebuilt Docker images: build the server and web (Caddy + SPA) images for amd64 + arm64 and
-# publish them to GHCR, so a deployment box only pulls - it never needs the RAM or toolchain to
-# compile Rust/WASM from source (a 1 GB free-tier VM can host Sotto).
-#
-# Runs on release tags (published as :vX.Y.Z and :latest) and manually via workflow_dispatch
-# (published as a run-unique candidate tag bound to the selected source SHA). Manual candidate
-# builds never move :latest or create a CLI release. Each architecture builds NATIVELY (GitHub's
-# arm64 runners) - no QEMU emulation, which would make the Rust release build take hours - then a
-# multi-arch manifest stitches the two together.
-
 name: images
 
 on:
@@ -17,10 +7,26 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
+  clearance:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      admins: ${{ steps.snapshot.outputs.admins }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Record eligible administrators before the build
+        id: snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check-publication --snapshot
+
   build:
+    needs: clearance
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     name: ${{ matrix.image }} (${{ matrix.arch }})
     strategy:
       matrix:
@@ -32,14 +38,16 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # Push a per-arch staging tag; the merge job below combines them and applies the real tags.
+          persist-credentials: false
+      - name: Validate release metadata before publishing images
+        if: github.event_name == 'push'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          scripts/release-candidate
+          scripts/check-release
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Collect image build arguments
         id: buildargs
         env:
@@ -79,63 +87,54 @@ jobs:
           file: ${{ matrix.dockerfile }}
           build-args: ${{ steps.buildargs.outputs.args }}
           platforms: linux/${{ matrix.arch }}
-          push: true
-          tags: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:stage-${{ github.run_id }}-${{ matrix.arch }}
+          outputs: type=oci,dest=${{ runner.temp }}/image.tar
+          sbom: true
+          provenance: mode=max
           cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
           cache-to: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }},mode=max
 
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: image-${{ github.run_attempt }}-${{ matrix.image }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image.tar
+          if-no-files-found: error
+          compression-level: 0
+
   publish:
-    name: publish multi-arch manifests
-    needs: build
+    needs: [clearance, build]
     runs-on: ubuntu-latest
+    concurrency:
+      group: images-publication
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      statuses: read
+      contents: read
+      packages: write
+      id-token: write
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: image-*
+          path: ${{ runner.temp }}/image-archives
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
+      - name: Install Skopeo
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y skopeo
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Create and push manifests
+          password: ${{ github.token }}
+      - name: Sign, verify and promote images
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          SOURCE_REF: ${{ github.ref }}
-          SOURCE_REF_NAME: ${{ github.ref_name }}
-          SOURCE_SHA: ${{ github.sha }}
-          WORKFLOW_RUN_ID: ${{ github.run_id }}
-        run: |
-          set -euo pipefail
-
-          case "$EVENT_NAME" in
-            push)
-              case "$SOURCE_REF" in
-                refs/tags/v*)
-                  candidate_tag="$SOURCE_REF_NAME"
-                  publish_latest=true
-                  ;;
-                *)
-                  echo "image release requires a v* tag, got $SOURCE_REF" >&2
-                  exit 1
-                  ;;
-              esac
-              ;;
-            workflow_dispatch)
-              candidate_tag="candidate-${SOURCE_SHA:0:12}-${WORKFLOW_RUN_ID}"
-              publish_latest=false
-              ;;
-            *)
-              echo "unsupported image build event: $EVENT_NAME" >&2
-              exit 1
-              ;;
-          esac
-
-          for image in sotto-server sotto-web; do
-            base="ghcr.io/${{ github.repository_owner }}/$image"
-            tags=(-t "$base:$candidate_tag")
-            if [[ "$publish_latest" == true ]]; then
-              tags+=(-t "$base:latest")
-            fi
-            docker buildx imagetools create "${tags[@]}" \
-              "$base:stage-${{ github.run_id }}-amd64" \
-              "$base:stage-${{ github.run_id }}-arm64"
-            docker buildx imagetools inspect "$base:$candidate_tag"
-          done
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+          RELEASE_ADMINS: ${{ needs.clearance.outputs.admins }}
+          IMAGE_ARCHIVES: ${{ runner.temp }}/image-archives
+        run: python3 scripts/publish-images

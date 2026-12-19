@@ -24,12 +24,40 @@ msgid "CLI release baseline"
 msgstr "Versión de referencia de la CLI"
 
 #: src/COMPATIBILITY.md
+msgid "Sotto v0.15.0 adds project task policies and session inventories. Upgrade every runner before relying on project policy. See the [upgrade instructions](release-notes/0.15.0.md)."
+msgstr "Sotto v0.15.0 incorpora políticas de tareas de proyecto e inventarios de sesiones. Actualiza todos los runners antes de confiar en la política del proyecto. Consulta las [instrucciones de actualización](release-notes/0.15.0.md)."
+
+#: src/COMPATIBILITY.md
 msgid "The latest published CLI at the time of Access qualification was [v0.11.1](https://github.com/getsotto/sotto/releases/tag/v0.11.1), published on 25 November 2026. It includes the local MCP commands introduced in [PR #624](https://github.com/getsotto/sotto/pull/624)."
 msgstr "Durante la validación de Access, la última versión publicada de la CLI era la [v0.11.1](https://github.com/getsotto/sotto/releases/tag/v0.11.1), del 25 de noviembre de 2026. Incluye los comandos de MCP local que se incorporaron en la [PR #624](https://github.com/getsotto/sotto/pull/624)."
 
 #: src/COMPATIBILITY.md
 msgid "The release workflow builds packages for macOS Apple Silicon and Intel, Linux x86_64 and ARM64, and Windows x86_64. Its build and test matrix is defined in the [CLI release workflow](.github/workflows/release.yml). Building a release target does not by itself prove every interactive or keychain behaviour on that operating system."
 msgstr "El flujo de publicación genera paquetes para macOS en Apple Silicon e Intel, Linux en x86_64 y ARM64, y Windows en x86_64. El [flujo de publicación de la CLI](.github/workflows/release.yml) define la matriz de compilación y pruebas. Que el paquete se compile para un sistema operativo no basta para verificar todos los modos de interacción ni las operaciones con su llavero."
+
+#: src/COMPATIBILITY.md
+msgid "Sotto HTTP API"
+msgstr "API HTTP de Sotto"
+
+#: src/COMPATIBILITY.md
+msgid "The CLI and web app request major version 1 with the `Sotto-API-Version: 1` header. API versions are independent of Sotto release numbers. Requests without the header default to version 1 so existing clients can keep using the same URLs."
+msgstr "La CLI y la aplicación web solicitan la versión principal 1 mediante la cabecera `Sotto-API-Version: 1`. Las versiones de la API son independientes de las versiones de Sotto. Las solicitudes sin esta cabecera usan la versión 1 por defecto para que los clientes existentes puedan seguir usando las mismas URL."
+
+#: src/COMPATIBILITY.md
+msgid "To check a deployment, inspect the response headers from `GET /server/info`."
+msgstr "Para comprobar un despliegue, consulta las cabeceras de la respuesta a `GET /server/info`."
+
+#: src/COMPATIBILITY.md
+msgid "Version-aware servers return `Sotto-API-Version: 1` and include `Sotto-API-Version` in `Vary`. Older servers may ignore the request header and omit the response header. Forward both headers through reverse proxies and honour `Vary` in shared caches."
+msgstr "Los servidores que admiten el control de versiones devuelven `Sotto-API-Version: 1` e incluyen `Sotto-API-Version` en `Vary`. Los servidores antiguos pueden ignorar la cabecera de la solicitud y omitir la de la respuesta. Configura los proxies inversos para que reenvíen ambas cabeceras y las cachés compartidas para que respeten `Vary`."
+
+#: src/COMPATIBILITY.md
+msgid "Only the single value `1` is supported. Empty, repeated, comma-separated or unsupported values return HTTP 400 with `X-Sotto-Error-Code: bad_request` before the operation runs. Clients should ignore unfamiliar response fields. Breaking changes require a new major version and must leave the unversioned default on version 1."
+msgstr "Solo se admite el valor `1` una única vez. Si el valor está vacío, se repite, contiene una lista separada por comas o no es compatible, el servidor responde con HTTP 400 y `X-Sotto-Error-Code: bad_request` antes de ejecutar la operación. Los clientes deben ignorar los campos de respuesta desconocidos. Los cambios incompatibles requieren una nueva versión principal y deben mantener la versión 1 como predeterminada para las solicitudes sin versión explícita."
+
+#: src/COMPATIBILITY.md
+msgid "Health checks, operator routes, GitHub login and callback redirects, provider webhooks, telemetry and Sotto Access use their own contracts."
+msgstr "Las comprobaciones de estado, las rutas de administración, las redirecciones de inicio de sesión y de retorno de GitHub, los webhooks de proveedores, la telemetría y Sotto Access tienen sus propios contratos."
 
 #: src/COMPATIBILITY.md
 msgid "Sotto Access"

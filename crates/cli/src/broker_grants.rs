@@ -10,6 +10,16 @@ use uuid::Uuid;
 use crate::agent_approvals::ApprovalStore;
 use crate::error::{Error, Result};
 
+mod access;
+pub use access::AccessBinding;
+mod budget;
+mod delegation;
+pub use delegation::Delegation;
+mod usage;
+pub use usage::{Metrics, ProviderUsage, UsageReport};
+#[cfg(test)]
+mod delegation_tests;
+
 pub struct Policy {
     pub provider: String,
     /// Name of the credential in the vault.
@@ -26,6 +36,10 @@ pub struct Policy {
 #[derive(Clone, Debug, Serialize)]
 pub struct Grant {
     pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub access_request_id: Option<String>,
     pub provider: String,
     pub credential: String,
     pub environment: String,
@@ -39,6 +53,13 @@ pub struct Grant {
     pub max_output_tokens: u32,
     pub total_output_tokens: u32,
     pub reserved_output_tokens: u32,
+}
+
+impl Grant {
+    pub fn matches_environment(&self, env: &crate::store::Environment) -> bool {
+        self.environment == env.name
+            && self.vault_binding == crate::broker::environment_binding(env)
+    }
 }
 
 const GRANT_COLUMNS: &str =
@@ -55,6 +76,8 @@ impl ApprovalStore {
             Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
         initialise_schema(&transaction)?;
         let grant = Grant {
+            parent_id: None,
+            access_request_id: None,
             id: Uuid::new_v4().to_string(),
             provider: policy.provider,
             credential: policy.credential,
@@ -107,9 +130,12 @@ impl ApprovalStore {
         let mut grants = statement
             .query_map(params![project, root], read_grant)?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut children = Vec::new();
         for grant in &mut grants {
             load_models(&self.connection, grant)?;
+            children.extend(delegation::children(&self.connection, grant)?);
         }
+        grants.extend(children);
         Ok(grants)
     }
 
@@ -121,10 +147,20 @@ impl ApprovalStore {
              WHERE project_id = ?1 AND (?2 IS NULL OR project_root = ?2) AND id = ?3",
             params![project, root, id],
         )?;
-        if changed == 0 {
-            return Err(unavailable());
+        if changed != 0 {
+            return Ok(());
         }
-        Ok(())
+        // Keep legacy children revocable during a rolling upgrade.
+        for table in ["broker_online_delegations", "broker_delegations"] {
+            if self.connection.execute(
+                &format!("UPDATE {table} SET revoked=1 WHERE id=?3 AND parent_id IN
+                    (SELECT id FROM broker_grants WHERE project_id=?1 AND (?2 IS NULL OR project_root=?2))"),
+                params![project, root, id],
+            )? != 0 {
+                return Ok(());
+            }
+        }
+        Err(unavailable())
     }
 
     pub fn broker_check(
@@ -147,16 +183,40 @@ impl ApprovalStore {
         model: &str,
         tokens: u32,
     ) -> Result<Grant> {
+        self.broker_claim_before(project, root, id, model, tokens, None)
+    }
+
+    pub(crate) fn broker_claim_before(
+        &self,
+        project: &str,
+        root: &str,
+        id: &str,
+        model: &str,
+        tokens: u32,
+        deadline: Option<i64>,
+    ) -> Result<Grant> {
         let transaction =
             Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
         initialise_schema(&transaction)?;
         let mut grant = check_grant(&transaction, project, root, id, model, tokens)?;
+        // Recheck identity expiry after vault preparation and any wait for the writer lock.
+        if let Some(expiry) = deadline {
+            if now_ms()? / 1000 >= expiry {
+                return Err(unavailable());
+            }
+        }
         grant.requests += 1;
         grant.reserved_output_tokens += tokens;
         transaction.execute(
-            "UPDATE broker_grants SET requests = ?2, reserved_output_tokens = ?3 WHERE id = ?1",
-            params![id, grant.requests, grant.reserved_output_tokens],
+            "UPDATE broker_grants SET requests=requests+1, reserved_output_tokens=reserved_output_tokens+?2 WHERE id=?1",
+            params![grant.parent_id.as_deref().unwrap_or(id), tokens],
         )?;
+        if grant.parent_id.is_some() {
+            transaction.execute(
+                "UPDATE broker_online_delegations SET requests=?2,reserved_output_tokens=?3 WHERE id=?1",
+                params![id, grant.requests, grant.reserved_output_tokens],
+            )?;
+        }
         transaction.commit()?;
         Ok(grant)
     }
@@ -199,6 +259,36 @@ fn initialise_schema(connection: &Connection) -> Result<()> {
             total_output_tokens INTEGER NOT NULL,
             reserved_output_tokens INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS broker_delegations (
+            id TEXT PRIMARY KEY NOT NULL,
+            parent_id TEXT NOT NULL REFERENCES broker_grants(id),
+            request_id TEXT NOT NULL,
+            model TEXT NOT NULL,
+            expires_at_ms INTEGER NOT NULL,
+            revoked INTEGER NOT NULL DEFAULT 0,
+            max_requests INTEGER NOT NULL,
+            requests INTEGER NOT NULL DEFAULT 0,
+            max_output_tokens INTEGER NOT NULL,
+            total_output_tokens INTEGER NOT NULL,
+            reserved_output_tokens INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE IF NOT EXISTS broker_online_delegations (
+            id TEXT PRIMARY KEY NOT NULL,
+            parent_id TEXT NOT NULL REFERENCES broker_grants(id),
+            request_id TEXT NOT NULL,
+            issuer TEXT NOT NULL, subject TEXT NOT NULL,
+            organisation TEXT NOT NULL, environment TEXT NOT NULL,
+            model TEXT NOT NULL,
+            expires_at_ms INTEGER NOT NULL,
+            revoked INTEGER NOT NULL DEFAULT 0,
+            max_requests INTEGER NOT NULL,
+            requests INTEGER NOT NULL DEFAULT 0,
+            max_output_tokens INTEGER NOT NULL,
+            total_output_tokens INTEGER NOT NULL,
+            reserved_output_tokens INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS broker_online_children ON broker_online_delegations(parent_id);
+        CREATE INDEX IF NOT EXISTS broker_children ON broker_delegations(parent_id);
         CREATE TABLE IF NOT EXISTS broker_grant_models (
             grant_id TEXT NOT NULL REFERENCES broker_grants(id),
             position INTEGER NOT NULL,
@@ -211,6 +301,8 @@ fn initialise_schema(connection: &Connection) -> Result<()> {
 
 fn read_grant(row: &Row<'_>) -> rusqlite::Result<Grant> {
     Ok(Grant {
+        parent_id: None,
+        access_request_id: None,
         id: row.get(0)?,
         provider: row.get(1)?,
         credential: row.get(2)?,
@@ -248,7 +340,7 @@ fn check_grant(
         .query_row(
             &format!(
                 "SELECT {GRANT_COLUMNS} FROM broker_grants
-             WHERE project_id = ?1 AND project_root = ?2 AND id = ?3"
+             WHERE project_id = ?1 AND project_root = ?2 AND id = COALESCE((SELECT parent_id FROM broker_online_delegations WHERE id=?3),?3)"
             ),
             params![project, root, id],
             read_grant,
@@ -256,6 +348,15 @@ fn check_grant(
         .optional()?
         .ok_or_else(unavailable)?;
     load_models(connection, &mut grant)?;
+    check_limits(&grant, model, tokens)?;
+    let result = delegation::resolve(connection, grant, id)?;
+    if result.parent_id.is_some() {
+        check_limits(&result, model, tokens)?;
+    }
+    Ok(result)
+}
+
+fn check_limits(grant: &Grant, model: &str, tokens: u32) -> Result<()> {
     if grant.revoked
         || grant.expires_at_ms <= now_ms()?
         || grant.requests >= grant.max_requests
@@ -269,7 +370,7 @@ fn check_grant(
     {
         return Err(unavailable());
     }
-    Ok(grant)
+    Ok(())
 }
 
 fn unavailable() -> Error {

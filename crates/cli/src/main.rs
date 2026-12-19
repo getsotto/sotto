@@ -38,6 +38,8 @@ mod access_workflow;
 mod agent_session_cli;
 mod agent_setup;
 mod broker_cli;
+mod mcp_worker_file;
+mod workload_cli;
 
 /// How long an unlocked session lasts before the master password is needed again.
 const SESSION_TTL: Duration = Duration::from_secs(12 * 60 * 60);
@@ -210,6 +212,11 @@ changes."#)]
         #[command(subcommand)]
         command: TaskCommand,
     },
+    /// Verify a short-lived GitHub Actions workload identity.
+    Workload {
+        #[command(subcommand)]
+        command: workload_cli::WorkloadCommand,
+    },
     /// Grant and serve bounded model requests over a private stdio channel.
     Broker {
         #[command(subcommand)]
@@ -233,6 +240,9 @@ changes."#)]
         /// Pin every tool request to this local execution session.
         #[arg(long)]
         session: Option<String>,
+        /// Pin the server to the worker session named in this absolute file path.
+        #[arg(long, conflicts_with = "session")]
+        worker_file: Option<PathBuf>,
     },
     /// Show identity, session, and project status.
     Status {
@@ -286,6 +296,9 @@ changes."#)]
         prefix: Option<String>,
     },
     /// Remove a secret.
+    #[command(
+        after_help = "Selection and confirmation:\n  Omitting NAME opens a picker when stdin, stdout, and stderr are terminals, TERM is not dumb, and CI is not active. Scripts must supply NAME. When prompting is available, under those same conditions, removal asks for confirmation, with No as the default. --yes (-y) skips only that confirmation: it does not skip the picker for an omitted NAME or an unlock prompt. When prompting is not available, a named removal goes ahead without asking, with or without --yes.\n\nScope:\n  The secret is removed from the selected environment in the local store; sotto push sends the removal, unless another device saved a newer version of the secret first: push then keeps that version and the secret stays. This does not revoke the credential at its provider or securely erase earlier versions.\n\nExamples:\n  sotto rm DEMO_OBSOLETE_KEY\n  sotto rm DEMO_OBSOLETE_KEY --env staging --yes\n  sotto push --env staging"
+    )]
     Rm {
         name: Option<String>,
         /// Skip the interactive confirmation.
@@ -361,7 +374,7 @@ Values are imported literally: $OTHER and ${OTHER} are not expanded, and an inli
     },
     /// Check that all names in a dotenv template exist in the local environment.
     #[command(
-        after_help = "Exits 0 when all required names exist, or nonzero when names are missing or an error occurs. Empty assignments declare required names. Extra vault entries are allowed."
+        after_help = "Examples:\n  sotto check .env.example\n  sotto env template --env dev | sotto check --stdin --env staging\n\nExits 0 when all required names exist, or nonzero when names are missing or an error occurs. Empty assignments declare required names. Extra vault entries are allowed."
     )]
     Check(CheckArgs),
     /// Manage the metadata of links created by `sotto share` (ciphertext and fragment keys are never listed).
@@ -417,14 +430,34 @@ enum EnvCommand {
         json: bool,
     },
     /// Set the active environment for this project.
+    #[command(after_help = r#"Examples:
+  sotto env ls
+  sotto env use staging
+  sotto env use
+
+Choose from the project's existing local environments, shown by sotto env ls.
+This command does not create an environment. It saves the chosen default in the
+nearest discovered sotto.toml, in the current directory or a parent, even when
+run from a project subdirectory.
+
+For one command only, use sotto ls --env staging. This does not save a new default.
+
+Omitting NAME opens a picker only when stdin, stdout and stderr are terminals,
+CI is inactive, and TERM is not dumb. In piped/non-interactive use, CI or
+TERM=dumb, provide an explicit name. Esc or Ctrl-C exits the picker without changing the saved environment.
+
+Selection does not copy secrets or push/pull data."#)]
     Use { name: Option<String> },
     /// Compare two environments key by key (presence + "differs" markers).
     #[command(
-        after_help = "Examples:\n  sotto env diff dev staging\n  sotto env diff dev staging --reveal\n\nMarkers:\n  =  key exists in both environments with the same value\n  !  key exists in both environments with different values\n  <  key exists only in the left (first) environment\n  >  key exists only in the right (second) environment\n\nValues are hidden by default. --reveal displays plaintext values for keys that differ in both environments."
+        after_help = "Examples:\n  sotto env diff dev staging\n  sotto env diff dev staging --differences-only\n  sotto env diff dev staging --reveal\n\nMarkers:\n  =  key exists in both environments with the same value\n  !  key exists in both environments with different values\n  <  key exists only in the left (first) environment\n  >  key exists only in the right (second) environment\n\nValues are hidden by default. --differences-only hides keys whose values match. --reveal displays plaintext values for keys that differ in both environments."
     )]
     Diff {
         left: String,
         right: String,
+        /// Hide keys whose values match in both environments.
+        #[arg(long)]
+        differences_only: bool,
         /// Show the differing values, not just markers.
         #[arg(long)]
         reveal: bool,
@@ -463,6 +496,15 @@ enum TaskCommand {
     Show { name: String },
     /// Validate `sotto.tasks.toml` without opening the local secret store.
     Validate,
+    /// Check declared tasks against a required policy file.
+    Policy {
+        /// Policy file relative to the invocation directory (default: sotto.policy.toml at the project root).
+        #[arg(long, value_name = "PATH")]
+        policy: Option<PathBuf>,
+        /// Output the full policy report as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Approve one declared task for one environment after reviewing its full command.
     Approve { name: String },
     /// List local task approvals for this project.
@@ -488,6 +530,12 @@ or resolved executable can make an old approval unusable."#)]
         /// Number of records to return (1 to 1000).
         #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u32).range(1..=1000))]
         limit: u32,
+        /// Restrict results to CLI or MCP runs.
+        #[arg(long, value_parser = ["cli", "mcp"])]
+        source: Option<String>,
+        /// Restrict results to one canonical session UUID.
+        #[arg(long, value_parser = parse_history_session)]
+        session: Option<String>,
         /// Output an array of metadata records.
         #[arg(long)]
         json: bool,
@@ -599,7 +647,11 @@ enum OrgCommand {
 #[derive(Args)]
 struct CheckArgs {
     /// Path to a dotenv template, such as .env.example.
-    file: PathBuf,
+    #[arg(required_unless_present = "stdin", conflicts_with = "stdin")]
+    file: Option<PathBuf>,
+    /// Read the dotenv template from standard input instead of a file.
+    #[arg(long)]
+    stdin: bool,
     /// Print a JSON object with a sorted `missing` array.
     #[arg(long)]
     json: bool,
@@ -612,17 +664,29 @@ impl CheckArgs {
         env_override: Option<&str>,
         store_path: &Path,
         keychain: &dyn Keychain,
+        mut input: impl Read,
         mut output: impl Write,
     ) -> Result<()> {
-        let file = cwd.join(&self.file);
-        let text = Zeroizing::new(
-            std::fs::read_to_string(&file)
-                .map_err(|e| Error::Io(format!("reading {}: {e}", file.display())))?,
-        );
+        let (source, text) = match &self.file {
+            Some(path) => {
+                let file = cwd.join(path);
+                let text = std::fs::read_to_string(&file)
+                    .map_err(|e| Error::Io(format!("reading {}: {e}", file.display())))?;
+                (file.display().to_string(), Zeroizing::new(text))
+            }
+            None => {
+                let mut text = Zeroizing::new(String::new());
+                input
+                    .read_to_string(&mut text)
+                    .map_err(|e| Error::Io(format!("reading standard input: {e}")))?;
+                ("standard input".to_string(), text)
+            }
+        };
         // A parser diagnostic can include the contents of an invalid name.
-        let mut assignments = Zeroizing::new(dotenv::parse(&text).map_err(|_| {
-            Error::Input(format!("{} is a malformed dotenv template", file.display()))
-        })?);
+        let mut assignments = Zeroizing::new(
+            dotenv::parse(&text)
+                .map_err(|_| Error::Input(format!("{source} is a malformed dotenv template")))?,
+        );
         drop(text);
         let required: BTreeSet<_> = assignments
             .iter_mut()
@@ -715,6 +779,10 @@ fn run() -> Result<()> {
         return print_data_dir(&sotto_cli::paths::data_dir()?);
     }
 
+    if let Some(Command::Workload { command }) = &cli.command {
+        return workload_cli::run(command);
+    }
+
     if let Some(Command::Broker { command }) = &cli.command {
         return broker_cli::run(command, cli.env.as_deref());
     }
@@ -731,7 +799,7 @@ fn run() -> Result<()> {
         return agent_setup::run(command);
     }
 
-    // Task declaration listing and validation need only the project config and task file. Handle
+    // Task declaration inspection and policy checks use project files only. Handle
     // them before opening local state or the keychain, so they cannot prompt or initialise secret data.
     if let Some(Command::Task { command }) = &cli.command {
         match command {
@@ -780,6 +848,9 @@ fn run() -> Result<()> {
                 println!("valid: {count} {noun}");
                 return Ok(());
             }
+            TaskCommand::Policy { policy, json } => {
+                return check_task_policy(policy.as_deref(), *json);
+            }
             _ => {}
         }
     }
@@ -798,8 +869,23 @@ fn run() -> Result<()> {
             TaskCommand::Approvals { json } => {
                 return list_task_approvals(cli.env.as_deref(), *json)
             }
-            TaskCommand::History { name, limit, json } => {
-                return task_history(name.as_deref(), cli.env.as_deref(), *limit as usize, *json);
+            TaskCommand::History {
+                name,
+                limit,
+                source,
+                session,
+                json,
+            } => {
+                return task_history(
+                    name.as_deref(),
+                    cli.env.as_deref(),
+                    *limit as usize,
+                    *json,
+                    sotto_cli::agent_history::HistoryFilter {
+                        source: source.as_deref(),
+                        session_id: session.as_deref(),
+                    },
+                );
             }
             TaskCommand::Revoke { name } => {
                 let environment = cli.env.as_deref().ok_or_else(|| {
@@ -830,7 +916,10 @@ fn run() -> Result<()> {
                     )
                 })?;
             }
-            TaskCommand::Ls { .. } | TaskCommand::Show { .. } | TaskCommand::Validate => {}
+            TaskCommand::Ls { .. }
+            | TaskCommand::Show { .. }
+            | TaskCommand::Validate
+            | TaskCommand::Policy { .. } => {}
         }
     }
 
@@ -900,8 +989,12 @@ fn run() -> Result<()> {
         std::process::exit(2);
     }
 
-    if let Some(Command::Mcp { session }) = &cli.command {
-        return run_mcp_server(session.as_deref());
+    if let Some(Command::Mcp {
+        session,
+        worker_file,
+    }) = &cli.command
+    {
+        return run_mcp_server(session.as_deref(), worker_file.as_deref());
     }
 
     if let Some(Command::Check(args)) = &cli.command {
@@ -910,6 +1003,7 @@ fn run() -> Result<()> {
             cli.env.as_deref(),
             &sotto_cli::paths::store_path()?,
             &OsKeychain::new(KEYCHAIN_SERVICE),
+            io::stdin().lock(),
             io::stdout(),
         );
     }
@@ -1084,6 +1178,7 @@ fn run() -> Result<()> {
             TaskCommand::Ls { .. }
             | TaskCommand::Show { .. }
             | TaskCommand::Validate
+            | TaskCommand::Policy { .. }
             | TaskCommand::Approve { .. }
             | TaskCommand::Approvals { .. }
             | TaskCommand::History { .. }
@@ -1108,6 +1203,7 @@ fn run() -> Result<()> {
                 })?,
             ),
         },
+        Command::Workload { .. } => unreachable!("workload runs before store init"),
         Command::Broker { .. } => unreachable!("broker runs before store init"),
         Command::Access(_) => unreachable!("Access reads run before store init"),
         Command::Session { .. } => unreachable!("sessions run before store init"),
@@ -1288,11 +1384,12 @@ fn run() -> Result<()> {
             EnvCommand::Diff {
                 left,
                 right,
+                differences_only,
                 reveal,
             } => {
                 let config = effective_config(&cwd, cli.env.as_deref())?;
                 ensure_unlocked(&store, &keychain)?;
-                env_diff(&app, &config, &left, &right, reveal)
+                env_diff(&app, &config, &left, &right, reveal, differences_only)
             }
             EnvCommand::Copy {
                 src,
@@ -1414,6 +1511,43 @@ fn task_preflight_context(
     Ok((environment, cwd, approvals))
 }
 
+fn check_task_policy(policy: Option<&Path>, json: bool) -> Result<()> {
+    use sotto_cli::agent_tasks::{TaskManifest, TASKS_FILE};
+
+    let cwd = std::env::current_dir()
+        .map_err(|_| Error::Io("could not determine the invocation directory".into()))?;
+    let (_, root) = Config::discover(&cwd)
+        .map_err(|_| Error::Input("could not discover a valid Sotto project".into()))?;
+    let manifest_path = root.join(TASKS_FILE);
+    let contents = std::fs::read_to_string(&manifest_path)
+        .map_err(|_| Error::Io("could not read sotto.tasks.toml".into()))?;
+    let manifest = TaskManifest::parse(&manifest_path, &contents)
+        .map_err(|_| Error::Input("invalid sotto.tasks.toml".into()))?;
+    let path = match policy {
+        Some(path) => cwd.join(path),
+        None => root.join(sotto_cli::agent_policy::POLICY_FILE),
+    };
+    let report = sotto_cli::agent_policy::check(&manifest, &path)?;
+
+    if json {
+        let output = to_json(&report)
+            .map_err(|_| Error::Io("could not serialise the task policy report".into()))?;
+        println!("{output}");
+    } else if report.passed {
+        println!("All declared tasks comply with the policy.");
+    } else {
+        for violation in &report.violations {
+            println!("Task {} violates {}", violation.task, violation.rule);
+        }
+    }
+
+    if report.passed {
+        Ok(())
+    } else {
+        Err(Error::Input("task policy check failed".into()))
+    }
+}
+
 fn check_task_cli(
     name: &str,
     environment: Option<&str>,
@@ -1525,18 +1659,26 @@ fn print_task_result(
     Ok(())
 }
 
-fn run_mcp_server(session: Option<&str>) -> Result<()> {
+fn run_mcp_server(session: Option<&str>, worker_file: Option<&Path>) -> Result<()> {
     let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
     let (config, discovered_root) = Config::discover(&cwd)?;
     let project_root = std::fs::canonicalize(&discovered_root)
         .map_err(|error| Error::Io(format!("resolving project root: {error}")))?;
+    let worker_id = worker_file
+        .map(|path| mcp_worker_file::read_id(path, &project_root))
+        .transpose()?;
     // Fail startup before creating local Sotto state if the project's task declaration is
     // missing or invalid. The server reloads it for listing and the runner revalidates on launch.
     sotto_cli::agent_tasks::TaskManifest::load_from(&project_root)?;
     let mut approvals = open_task_approval_store(&project_root)?;
-    if let Some(id) = session {
+    if let Some(id) = worker_id.as_deref().or(session) {
         let root_key = sotto_cli::agent_approvals::project_root_key(&project_root);
-        approvals.active_session(&config.project_id, &root_key, id)?;
+        let active = approvals.active_session(&config.project_id, &root_key, id)?;
+        if worker_id.is_some() && active.parent_id.is_none() {
+            return Err(Error::Input(
+                "Worker file must identify a delegated session".into(),
+            ));
+        }
         approvals = approvals.with_agent_session(id.to_owned());
     }
 
@@ -1563,6 +1705,14 @@ fn run_mcp_server(session: Option<&str>) -> Result<()> {
     runtime.block_on(sotto_cli::agent_mcp::serve_stdio(server))
 }
 
+fn print_task_home(task: &TaskDeclaration) {
+    if task.ephemeral_home() {
+        println!(
+            "Ephemeral home: fresh home, configuration, cache and temporary directories per run"
+        );
+    }
+}
+
 fn print_task_declaration(task: &TaskDeclaration, project_root: &Path) {
     println!("Task: {:?}", task.name());
     println!("Description: {}", task.description());
@@ -1578,11 +1728,13 @@ fn print_task_declaration(task: &TaskDeclaration, project_root: &Path) {
         "Working directory: {:?}",
         task.working_directory(project_root)
     );
+    print_task_home(task);
     let timeout = task
         .timeout_seconds()
         .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
     println!("Execution timeout: {timeout} seconds");
     println!("Environments: {}", task.environments().join(", "));
+    println!("Approval mode: {}", task.approval_mode().as_str());
 }
 
 fn confirm_task(
@@ -1625,6 +1777,7 @@ fn confirm_task(
         None => println!("Selected secrets: all in this environment"),
     }
     println!("Inherit parent environment: {}", task.inherit_environment());
+    print_task_home(task);
     let timeout = task
         .timeout_seconds()
         .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
@@ -1771,37 +1924,62 @@ fn list_task_approvals(environment: Option<&str>, json: bool) -> Result<()> {
     Ok(())
 }
 
+fn format_task_history_timestamp(finished_at_ms: i64) -> Result<String> {
+    let timestamp =
+        time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(finished_at_ms) * 1_000_000)
+            .map_err(|error| Error::Store(format!("formatting task completion time: {error}")))?;
+    let format = time::format_description::parse_borrowed::<3>(
+        "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z",
+    )
+    .map_err(|error| Error::Store(format!("formatting task completion time: {error}")))?;
+    timestamp
+        .format(&format)
+        .map_err(|error| Error::Store(format!("formatting task completion time: {error}")))
+}
+
+fn parse_history_session(session: &str) -> std::result::Result<String, &'static str> {
+    if uuid::Uuid::parse_str(session).is_ok_and(|id| id.to_string() == session) {
+        Ok(session.to_owned())
+    } else {
+        Err("session must be a canonical UUID")
+    }
+}
+
 fn task_history(
     name: Option<&str>,
     environment: Option<&str>,
     limit: usize,
     json: bool,
+    filter: sotto_cli::agent_history::HistoryFilter<'_>,
 ) -> Result<()> {
     let (config, root) = Config::discover(&std::env::current_dir()?)?;
     let root = root.canonicalize()?;
     let data = sotto_cli::paths::data_dir()?;
     ensure_approval_data_dir_outside_project(&data, &root)?;
-    let rows = sotto_cli::agent_history::list(
+    let rows = sotto_cli::agent_history::list_filtered(
         &data,
         &config.project_id,
         &sotto_cli::agent_approvals::project_root_key(&root),
         name,
         environment,
         limit,
+        filter,
     )?;
     if json {
         println!("{}", to_json(&rows)?);
     } else {
         for row in rows {
             println!(
-                "{}  {:?}  {:?}  {:?}  {} ms  exit {}",
-                row.finished_at_ms,
+                "{}  {:?}  {:?}  {:?}  {} ms  exit {}  source {:?}  session {:?}",
+                format_task_history_timestamp(row.finished_at_ms)?,
                 row.task_name,
                 row.environment,
                 row.status,
                 row.duration_ms,
                 row.exit_code
-                    .map_or_else(|| "-".to_owned(), |code| code.to_string())
+                    .map_or_else(|| "-".to_owned(), |code| code.to_string()),
+                row.source.as_deref().unwrap_or("unknown"),
+                row.session_id.as_deref().unwrap_or("unknown"),
             );
         }
     }
@@ -2534,7 +2712,7 @@ fn login(
     // Verify the session works before persisting anything.
     let client = remote::HttpClient::new(server.clone(), token.clone());
     let me = remote::SyncApi::me(&client)?;
-    remote::auth::store_session(keychain, &token)?;
+    let _writer = remote::config::GlobalConfig::writer(&config_path)?;
 
     // Preserve a previously configured web URL and theme unless this login overrides it.
     let existing = remote::config::GlobalConfig::load_from(&config_path)?;
@@ -2549,6 +2727,7 @@ fn login(
             );
         }
     }
+    let _login_guard = remote::auth::store_login(keychain, &server, &me.user_id, &token)?;
     login_config(existing.as_ref(), server.clone(), web_override, &me.user_id)
         .save_to(&config_path)?;
     eprintln!("logged in to {server} (user {})", me.user_id);
@@ -2829,9 +3008,14 @@ fn rollback(
 
 /// Render an environment diff: one line per key with a presence/difference marker; values only
 /// with `--reveal`.
-fn env_diff(app: &App, config: &Config, left: &str, right: &str, reveal: bool) -> Result<()> {
-    use sotto_cli::commands::DiffStatus;
-
+fn env_diff(
+    app: &App,
+    config: &Config,
+    left: &str,
+    right: &str,
+    reveal: bool,
+    differences_only: bool,
+) -> Result<()> {
     let diff = app.env_diff(config, left, right)?;
     if diff.is_empty() {
         eprintln!("both environments are empty");
@@ -2840,36 +3024,56 @@ fn env_diff(app: &App, config: &Config, left: &str, right: &str, reveal: bool) -
     if reveal {
         eprintln!("warning: --reveal prints secret values in plaintext");
     }
-    let mut differing = 0usize;
-    for entry in &diff {
-        let marker = match entry.status {
-            DiffStatus::Equal => "=",
-            DiffStatus::Differs => "!",
-            DiffStatus::OnlyLeft => "<",
-            DiffStatus::OnlyRight => ">",
-        };
-        let detail = match entry.status {
-            DiffStatus::Equal => String::new(),
-            DiffStatus::Differs if reveal => format!(
-                "  {} -> {}",
-                display_secret(entry.left.as_deref().unwrap_or_default()),
-                display_secret(entry.right.as_deref().unwrap_or_default()),
-            ),
-            DiffStatus::Differs => "  (differs)".into(),
-            DiffStatus::OnlyLeft => format!("  (only in {left})"),
-            DiffStatus::OnlyRight => format!("  (only in {right})"),
-        };
-        if entry.status != DiffStatus::Equal {
-            differing += 1;
-        }
-        println!("{marker} {}{detail}", entry.name);
+    let (rows, differing) = render_env_diff_rows(&diff, left, right, reveal, differences_only);
+    for row in rows {
+        println!("{row}");
     }
-    eprintln!(
-        "{} key(s), {} difference(s) between {left} and {right}",
-        diff.len(),
-        differing
-    );
+    eprintln!("{}", env_diff_summary(diff.len(), differing, left, right));
     Ok(())
+}
+
+fn render_env_diff_rows(
+    diff: &[sotto_cli::commands::DiffEntry],
+    left: &str,
+    right: &str,
+    reveal: bool,
+    differences_only: bool,
+) -> (Vec<String>, usize) {
+    use sotto_cli::commands::DiffStatus;
+
+    let differing = diff
+        .iter()
+        .filter(|entry| entry.status != DiffStatus::Equal)
+        .count();
+    let rows = diff
+        .iter()
+        .filter(|entry| !differences_only || entry.status != DiffStatus::Equal)
+        .map(|entry| {
+            let marker = match entry.status {
+                DiffStatus::Equal => "=",
+                DiffStatus::Differs => "!",
+                DiffStatus::OnlyLeft => "<",
+                DiffStatus::OnlyRight => ">",
+            };
+            let detail = match entry.status {
+                DiffStatus::Equal => String::new(),
+                DiffStatus::Differs if reveal => format!(
+                    "  {} -> {}",
+                    display_secret(entry.left.as_deref().unwrap_or_default()),
+                    display_secret(entry.right.as_deref().unwrap_or_default()),
+                ),
+                DiffStatus::Differs => "  (differs)".into(),
+                DiffStatus::OnlyLeft => format!("  (only in {left})"),
+                DiffStatus::OnlyRight => format!("  (only in {right})"),
+            };
+            format!("{marker} {}{detail}", entry.name)
+        })
+        .collect();
+    (rows, differing)
+}
+
+fn env_diff_summary(total: usize, differing: usize, left: &str, right: &str) -> String {
+    format!("{total} key(s), {differing} difference(s) between {left} and {right}")
 }
 
 /// Render (and with --confirm, apply) an environment copy plan.
@@ -3368,9 +3572,10 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        display_secret, env_list_json, history_json, history_line, import_dotenv, local_version,
-        login_config, machine_token_list_json, org_members_json, set_confirmation, Cli,
-        CloudCommand, Command, EnvCommand, OrgCommand, SharesCommand, ThemeCommand, TokenCommand,
+        display_secret, env_diff_summary, env_list_json, history_json, history_line, import_dotenv,
+        local_version, login_config, machine_token_list_json, org_members_json,
+        render_env_diff_rows, set_confirmation, Cli, CloudCommand, Command, EnvCommand, OrgCommand,
+        SharesCommand, ThemeCommand, TokenCommand,
     };
     use super::{exec_or_replace, run_with_entries, Error};
 
@@ -3435,6 +3640,7 @@ mod tests {
                 cli.env.as_deref(),
                 &db_path,
                 &keychain,
+                std::io::empty(),
                 &mut output,
             );
             (result, String::from_utf8(output).unwrap())
@@ -3475,7 +3681,14 @@ mod tests {
         let mut output = Vec::new();
 
         let unreadable = args
-            .run(dir.path(), None, &db_path, &keychain, &mut output)
+            .run(
+                dir.path(),
+                None,
+                &db_path,
+                &keychain,
+                std::io::empty(),
+                &mut output,
+            )
             .unwrap_err();
         assert!(matches!(unreadable, Error::Io(_)));
 
@@ -3485,7 +3698,14 @@ mod tests {
         )
         .unwrap();
         let malformed = args
-            .run(dir.path(), None, &db_path, &keychain, &mut output)
+            .run(
+                dir.path(),
+                None,
+                &db_path,
+                &keychain,
+                std::io::empty(),
+                &mut output,
+            )
             .unwrap_err();
         assert!(matches!(malformed, Error::Input(_)));
         assert!(malformed
@@ -3495,6 +3715,68 @@ mod tests {
         assert!(!malformed.to_string().contains("template-canary"));
         assert!(output.is_empty());
         assert!(!db_path.exists());
+    }
+
+    #[test]
+    fn check_cli_reads_the_template_from_stdin_like_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("vault.db");
+        let (store, keychain, dev) = project_fixture(Store::open(&db_path).unwrap());
+        dev.save_to(dir.path()).unwrap();
+        let app = App::new(&store, &keychain);
+        for name in ["PRESENT", "EXTRA"] {
+            app.set(&dev, name, b"stored-value-canary").unwrap();
+        }
+        drop(store);
+        let template = "# template\nZULU=template-canary\nexport ALPHA=\nPRESENT=\nZULU=\n";
+        std::fs::write(dir.path().join(".env.example"), template).unwrap();
+
+        let check = |args: &[&str], input: &str| {
+            let cli =
+                Cli::try_parse_from(["sotto", "check"].into_iter().chain(args.iter().copied()))
+                    .unwrap();
+            let Some(Command::Check(args)) = cli.command else {
+                panic!("expected check command");
+            };
+            let mut output = Vec::new();
+            let result = args.run(
+                dir.path(),
+                cli.env.as_deref(),
+                &db_path,
+                &keychain,
+                input.as_bytes(),
+                &mut output,
+            );
+            (result, String::from_utf8(output).unwrap())
+        };
+
+        for json in [false, true] {
+            let flag: &[&str] = if json { &["--json"] } else { &[] };
+            let from_file = check(&[&[".env.example"], flag].concat(), "");
+            let from_stdin = check(&[&["--stdin"], flag].concat(), template);
+            assert_eq!(from_file.1, from_stdin.1);
+            assert_eq!(from_stdin.0.unwrap_err().exit_code(), 1);
+        }
+        assert_eq!(check(&["--stdin"], template).1, "ALPHA\nZULU\n");
+        let (result, output) = check(&["--stdin", "--json"], "PRESENT=\n");
+        result.unwrap();
+        assert_eq!(output, "{\"missing\":[]}\n");
+
+        let (result, output) = check(&["--stdin"], "bad name=template-canary");
+        let error = result.unwrap_err();
+        assert!(matches!(error, Error::Input(_)));
+        assert_eq!(
+            error.to_string(),
+            "standard input is a malformed dotenv template"
+        );
+        assert!(output.is_empty());
+    }
+
+    #[test]
+    fn check_cli_requires_exactly_one_template_source() {
+        assert!(Cli::try_parse_from(["sotto", "check"]).is_err());
+        assert!(Cli::try_parse_from(["sotto", "check", ".env.example", "--stdin"]).is_err());
+        assert!(Cli::try_parse_from(["sotto", "check", "--stdin"]).is_ok());
     }
 
     const IMPORT_UPDATED: &str = "SYNTHETIC_UPDATED";
@@ -3797,6 +4079,39 @@ mod tests {
             "shell history and process arguments",
             "unlock the local identity first",
             "synthetic value",
+        ] {
+            assert!(help.contains(expected), "missing {expected:?} in:\n{help}");
+        }
+    }
+
+    #[test]
+    fn env_use_help_explains_persistence_and_picker() {
+        let mut command = Cli::command();
+        let help = command
+            .find_subcommand_mut("env")
+            .unwrap()
+            .find_subcommand_mut("use")
+            .unwrap()
+            .render_long_help()
+            .to_string();
+
+        for expected in [
+            "sotto env ls",
+            "sotto env use staging",
+            "sotto env use",
+            "nearest discovered sotto.toml",
+            "project subdirectory",
+            "existing local environments",
+            "does not create an environment",
+            "sotto ls --env staging",
+            "does not save a new default",
+            "stdin, stdout and stderr",
+            "CI",
+            "TERM=dumb",
+            "explicit name",
+            "Esc or Ctrl-C",
+            "without changing the saved environment",
+            "does not copy secrets or push/pull data",
         ] {
             assert!(help.contains(expected), "missing {expected:?} in:\n{help}");
         }
@@ -4264,6 +4579,33 @@ mod tests {
     }
 
     #[test]
+    fn rm_help_explains_selection_and_confirmation() {
+        use clap::CommandFactory;
+
+        let mut command = Cli::command();
+        let rm = command
+            .find_subcommand_mut("rm")
+            .expect("rm subcommand should exist");
+        let help = rm.render_long_help().to_string();
+
+        for expected in [
+            "Omitting NAME opens a picker",
+            "Scripts must supply NAME",
+            "with No as the default",
+            "--yes (-y) skips only that confirmation",
+            "a named removal goes ahead without asking, with or without --yes",
+            "sotto push sends the removal",
+            "push then keeps that version and the secret stays",
+            "does not revoke the credential at its provider",
+            "sotto rm DEMO_OBSOLETE_KEY",
+            "sotto rm DEMO_OBSOLETE_KEY --env staging --yes",
+            "sotto push --env staging",
+        ] {
+            assert!(help.contains(expected), "missing rm help text: {expected}");
+        }
+    }
+
+    #[test]
     fn copy_flags_parse_for_get_and_share() {
         let cli = Cli::try_parse_from(["sotto", "get", "KEY", "-c"]).unwrap();
         assert!(matches!(
@@ -4490,6 +4832,118 @@ mod tests {
             panic!("expected Command::Ls");
         };
         assert_eq!(prefix, None);
+    }
+
+    #[test]
+    fn env_diff_parser_and_help_include_differences_only() {
+        let cli = Cli::try_parse_from([
+            "sotto",
+            "env",
+            "diff",
+            "dev",
+            "staging",
+            "--differences-only",
+        ])
+        .expect("sotto env diff --differences-only should parse");
+        let Some(Command::Env {
+            command:
+                EnvCommand::Diff {
+                    differences_only,
+                    reveal,
+                    ..
+                },
+        }) = cli.command
+        else {
+            panic!("expected EnvCommand::Diff");
+        };
+        assert!(differences_only);
+        assert!(!reveal);
+
+        let mut command = Cli::command();
+        let help = command
+            .find_subcommand_mut("env")
+            .expect("env subcommand should exist")
+            .find_subcommand_mut("diff")
+            .expect("env diff subcommand should exist")
+            .render_long_help()
+            .to_string();
+        assert!(help.contains("sotto env diff dev staging --differences-only"));
+        assert!(help.contains("hides keys whose values match"));
+    }
+
+    #[test]
+    fn env_diff_rows_hide_equal_entries_without_changing_counts() {
+        use sotto_cli::commands::{DiffEntry, DiffStatus};
+
+        let diff = vec![
+            DiffEntry {
+                name: "CHANGED".into(),
+                status: DiffStatus::Differs,
+                left: Some(b"dev-value".to_vec()),
+                right: Some(b"stg-value".to_vec()),
+            },
+            DiffEntry {
+                name: "DEV_ONLY".into(),
+                status: DiffStatus::OnlyLeft,
+                left: Some(b"dev-only".to_vec()),
+                right: None,
+            },
+            DiffEntry {
+                name: "SHARED".into(),
+                status: DiffStatus::Equal,
+                left: Some(b"same".to_vec()),
+                right: Some(b"same".to_vec()),
+            },
+            DiffEntry {
+                name: "STG_ONLY".into(),
+                status: DiffStatus::OnlyRight,
+                left: None,
+                right: Some(b"stg-only".to_vec()),
+            },
+        ];
+
+        let (all_rows, all_differing) = render_env_diff_rows(&diff, "dev", "staging", false, false);
+        assert_eq!(all_rows.len(), 4);
+        assert_eq!(all_differing, 3);
+
+        let (filtered_rows, filtered_differing) =
+            render_env_diff_rows(&diff, "dev", "staging", false, true);
+        assert_eq!(
+            filtered_rows,
+            vec![
+                "! CHANGED  (differs)",
+                "< DEV_ONLY  (only in dev)",
+                "> STG_ONLY  (only in staging)",
+            ]
+        );
+        assert_eq!(filtered_differing, 3);
+        assert_eq!(
+            env_diff_summary(diff.len(), filtered_differing, "dev", "staging"),
+            "4 key(s), 3 difference(s) between dev and staging"
+        );
+
+        let (revealed_rows, _) = render_env_diff_rows(&diff, "dev", "staging", true, true);
+        assert_eq!(revealed_rows[0], "! CHANGED  dev-value -> stg-value");
+    }
+
+    #[test]
+    fn env_diff_rows_can_hide_every_matching_entry() {
+        use sotto_cli::commands::{DiffEntry, DiffStatus};
+
+        let matching = [DiffEntry {
+            name: "SHARED".into(),
+            status: DiffStatus::Equal,
+            left: Some(b"same".to_vec()),
+            right: Some(b"same".to_vec()),
+        }];
+
+        let (rows, differing) = render_env_diff_rows(&matching, "dev", "staging", false, true);
+        assert!(rows.is_empty());
+        assert_eq!(differing, 0);
+        assert_eq!(
+            env_diff_summary(matching.len(), differing, "dev", "staging"),
+            "1 key(s), 0 difference(s) between dev and staging"
+        );
     }
 
     #[test]

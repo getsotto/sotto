@@ -4,9 +4,27 @@ Esta página recoge la versión de la CLI, los requisitos de versión de las int
 
 ## Versión de referencia de la CLI
 
+Sotto v0.15.0 incorpora políticas de tareas de proyecto e inventarios de sesiones. Actualiza todos los runners antes de confiar en la política del proyecto. Consulta las [instrucciones de actualización](release-notes/0.15.0.md).
+
 Durante la validación de Access, la última versión publicada de la CLI era la [v0.11.1](https://github.com/getsotto/sotto/releases/tag/v0.11.1), del 25 de noviembre de 2026. Incluye los comandos de MCP local que se incorporaron en la [PR #624](https://github.com/getsotto/sotto/pull/624).
 
 El flujo de publicación genera paquetes para macOS en Apple Silicon e Intel, Linux en x86_64 y ARM64, y Windows en x86_64. El [flujo de publicación de la CLI](.github/workflows/release.yml) define la matriz de compilación y pruebas. Que el paquete se compile para un sistema operativo no basta para verificar todos los modos de interacción ni las operaciones con su llavero.
+
+## API HTTP de Sotto
+
+La CLI y la aplicación web solicitan la versión principal 1 mediante la cabecera `Sotto-API-Version: 1`. Las versiones de la API son independientes de las versiones de Sotto. Las solicitudes sin esta cabecera usan la versión 1 por defecto para que los clientes existentes puedan seguir usando las mismas URL.
+
+Para comprobar un despliegue, consulta las cabeceras de la respuesta a `GET /server/info`.
+
+```sh
+curl -i -H 'Sotto-API-Version: 1' "$SOTTO_SERVER/server/info"
+```
+
+Los servidores que admiten el control de versiones devuelven `Sotto-API-Version: 1` e incluyen `Sotto-API-Version` en `Vary`. Los servidores antiguos pueden ignorar la cabecera de la solicitud y omitir la de la respuesta. Configura los proxies inversos para que reenvíen ambas cabeceras y las cachés compartidas para que respeten `Vary`.
+
+Solo se admite el valor `1` una única vez. Si el valor está vacío, se repite, contiene una lista separada por comas o no es compatible, el servidor responde con HTTP 400 y `X-Sotto-Error-Code: bad_request` antes de ejecutar la operación. Los clientes deben ignorar los campos de respuesta desconocidos. Los cambios incompatibles requieren una nueva versión principal y deben mantener la versión 1 como predeterminada para las solicitudes sin versión explícita.
+
+Las comprobaciones de estado, las rutas de administración, las redirecciones de inicio de sesión y de retorno de GitHub, los webhooks de proveedores, la telemetría y Sotto Access tienen sus propios contratos.
 
 ## Sotto Access
 
