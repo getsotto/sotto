@@ -57,6 +57,29 @@ payload to exactly those four fields.
 
 ## Verifying releases
 
+### Check a complete release
+
+For stable releases built with the signed workspace inventory and image
+workflow after v0.15.0, use a trusted checkout, Python 3.12, GitHub CLI,
+cosign and Skopeo. Take `sha` from the reviewed merge commit independently
+of the tag. Set `tag` to the full version including `v`.
+
+```sh
+scripts/verify-release --tag "$tag" --sha "$sha" --require-latest
+```
+
+Omit `--require-latest` for historical versions. The command downloads all
+16 assets into a temporary directory, checks seven hashes and eight Sigstore
+bundles and verifies GitHub build attestations for each checksummed file.
+It checks both signed image indexes by digest, including the version,
+architectures and linked SBOM and provenance descriptors. It rechecks the
+release inventory and tags before returning JSON with the verified digests.
+It never installs a binary or changes a release. Treat any non-zero exit as
+a failed check. The diagnostic on stderr identifies the step. Pin deployments
+to the returned digests because tags can change after verification.
+
+### Check individual artefacts
+
 Tagged releases ship archives (tarballs for macOS/Linux, a `.zip` for Windows), a `SHA256SUMS`
 file, and Sigstore signatures. Signing is **keyless**: each artefact's `.sigstore.json` bundle
 binds it to this repository's release workflow identity via GitHub OIDC - there is no long-lived
