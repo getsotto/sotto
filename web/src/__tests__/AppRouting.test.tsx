@@ -6,7 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 
 vi.mock("../Landing", () => ({ Landing: () => <div>landing</div> }));
-vi.mock("../VaultApp", () => ({ VaultApp: () => <div>vault</div> }));
+vi.mock("../VaultApp", () => ({
+  VaultApp: ({ destination }: { destination?: unknown }) => (
+    <div data-destination={destination === undefined ? undefined : JSON.stringify(destination)}>vault</div>
+  ),
+}));
 vi.mock("../AccountApp", () => ({ AccountApp: () => <div>account</div> }));
 vi.mock("../AuthCallback", () => ({ AuthCallback: () => <div>callback</div> }));
 vi.mock("../seo/SeoPage", () => ({ SeoPage: () => <div>guide</div> }));
@@ -81,6 +85,37 @@ describe("App document titles", () => {
     render(<App />);
     expect(screen.getByText(path === "/" ? "landing" : "guide")).toBeInTheDocument();
     expect(document.title).toBe(title);
+  });
+});
+
+describe("App vault destination routing", () => {
+  it.each([
+    ["/app/orgs/demo/members", { kind: "members", orgId: "demo" }],
+    ["/app/orgs/demo/members/", { kind: "members", orgId: "demo" }],
+    ["/app/orgs/demo/environments/staging", { kind: "environment", orgId: "demo", envId: "staging" }],
+    ["/app/orgs/demo/environments/staging/", { kind: "environment", orgId: "demo", envId: "staging" }],
+  ])("routes %s to the vault with its destination", (path, destination) => {
+    visit(path);
+
+    render(<App />);
+
+    expect(screen.getByText("vault")).toHaveAttribute("data-destination", JSON.stringify(destination));
+    expect(screen.queryByText("landing")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    "/app/orgs/demo/members//",
+    "/app/orgs/demo/members/extra",
+    "/app/orgs/demo/environments/staging//",
+    "/app/orgs/demo/environments/staging/extra",
+    "/app/orgs/demo/environments/",
+  ])("keeps %s on the landing fallback", (path) => {
+    visit(path);
+
+    render(<App />);
+
+    expect(screen.getByText("landing")).toBeInTheDocument();
+    expect(screen.queryByText("vault")).not.toBeInTheDocument();
   });
 });
 
