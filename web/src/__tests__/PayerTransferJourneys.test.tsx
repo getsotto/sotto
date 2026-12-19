@@ -156,6 +156,8 @@ describe("payer transfer journeys", () => {
       try {
         fireEvent.click(send);
         expect(api.beginPayerTransfer).not.toHaveBeenCalled();
+        expect(screen.getByText(/This quote has expired/)).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Send request for acceptance" })).not.toBeInTheDocument();
       } finally {
         clock.mockRestore();
       }
@@ -222,7 +224,8 @@ describe("payer transfer journeys", () => {
       vi.setSystemTime(serverNow + 24 * 60 * 60 * 1000);
       fireEvent.click(screen.getByRole("button", { name: "Send request for acceptance" }));
       expect(api.beginPayerTransfer).not.toHaveBeenCalled();
-      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(screen.getByText(/This quote has expired/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Send request for acceptance" })).not.toBeInTheDocument();
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Review payer transfer" })); });
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request for acceptance" })); });
       expect(api.beginPayerTransfer).toHaveBeenCalledOnce();

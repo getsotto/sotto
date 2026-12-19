@@ -31,6 +31,7 @@ function money(pence: number): string {
 }
 
 function quoteTimeRemaining(quote: PayerTransferQuote): number {
+  // A forward clock jump may expire a quote early; a fresh quote resets both deadlines.
   return quote.quoteExpiresAtMonotonic === undefined
     ? quote.quoteExpiresAtEpoch * 1000 - Date.now()
     : Math.min(
@@ -44,7 +45,7 @@ function quoteHasExpired(quote: PayerTransferQuote): boolean {
   return !Number.isFinite(remaining) || remaining <= 0;
 }
 
-function useQuoteExpiry(quote: PayerTransferQuote | null): boolean {
+function useQuoteExpiry(quote: PayerTransferQuote | null) {
   const [expiredQuote, setExpiredQuote] = useState<PayerTransferQuote | null>(null);
   useEffect(() => {
     if (quote === null) return;
@@ -57,7 +58,7 @@ function useQuoteExpiry(quote: PayerTransferQuote | null): boolean {
     check();
     return () => clearTimeout(timer);
   }, [quote]);
-  return quote !== null && (expiredQuote === quote || quoteHasExpired(quote));
+  return [quote !== null && (expiredQuote === quote || quoteHasExpired(quote)), setExpiredQuote] as const;
 }
 
 function beginNotice(state: string): string {
@@ -116,7 +117,7 @@ export function PersonalTransferStart() {
   const [members, setMembers] = useState<Member[]>([]);
   const [counterpartyId, setCounterpartyId] = useState("");
   const [quote, setQuote] = useState<PayerTransferQuote | null>(null);
-  const quoteExpired = useQuoteExpiry(quote);
+  const [quoteExpired, markQuoteExpired] = useQuoteExpiry(quote);
   const [submittedQuote, setSubmittedQuote] = useState<PayerTransferQuote | null>(null);
   const retryingQuote = quote !== null && submittedQuote === quote;
   const needsFreshQuote = quoteExpired && !retryingQuote;
@@ -233,7 +234,10 @@ export function PersonalTransferStart() {
   async function createInvitation() {
     if (quote === null) return;
     const quoteIsFresh = !quoteExpired && !quoteHasExpired(quote);
-    if (!retryingQuote && !quoteIsFresh) return;
+    if (!retryingQuote && !quoteIsFresh) {
+      markQuoteExpired(quote);
+      return;
+    }
     setSubmittedQuote(quote);
     setBusy(true); setError(null); setNotice(null);
     try {
@@ -304,7 +308,7 @@ export function SponsoredTransferStart({
   const [members, setMembers] = useState<Member[]>([]);
   const [counterpartyId, setCounterpartyId] = useState("");
   const [quote, setQuote] = useState<PayerTransferQuote | null>(null);
-  const quoteExpired = useQuoteExpiry(quote);
+  const [quoteExpired, markQuoteExpired] = useQuoteExpiry(quote);
   const [submittedQuote, setSubmittedQuote] = useState<PayerTransferQuote | null>(null);
   const retryingQuote = quote !== null && submittedQuote === quote;
   const needsFreshQuote = quoteExpired && !retryingQuote;
@@ -375,7 +379,10 @@ export function SponsoredTransferStart({
   async function createInvitation() {
     if (quote === null) return;
     const quoteIsFresh = !quoteExpired && !quoteHasExpired(quote);
-    if (!retryingQuote && !quoteIsFresh) return;
+    if (!retryingQuote && !quoteIsFresh) {
+      markQuoteExpired(quote);
+      return;
+    }
     setSubmittedQuote(quote);
     setBusy(true); setError(null); setNotice(null);
     try {
