@@ -840,6 +840,32 @@ timeout_seconds = 45
         root.join("docs")
     );
     assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+
+    let output = Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .args(["task", "show", "build-docs", "--json"])
+        .current_dir(&nested)
+        .env("SOTTO_DATA_DIR", &data)
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        json!({
+            "name": "build-docs",
+            "description": "Build the documentation",
+            "executable": "sample-doc-builder",
+            "arguments": ["build", "getting started.md"],
+            "working_directory": root.join("docs"),
+            "timeout_seconds": 45,
+            "environments": ["dev", "staging"],
+        })
+    );
     assert!(!data.exists(), "task show must not initialise local state");
 }
 
@@ -887,6 +913,38 @@ fn task_show_uses_defaults_and_fails_clearly_for_an_unknown_task() {
     assert!(!unknown.status.success());
     let stderr = String::from_utf8(unknown.stderr).unwrap();
     assert!(stderr.contains("agent task `absent`"), "{stderr}");
+
+    let shown = Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .args(["task", "show", "test", "--json"])
+        .current_dir(&project)
+        .env("SOTTO_DATA_DIR", &data)
+        .output()
+        .unwrap();
+    assert!(shown.status.success(), "{shown:?}");
+    assert!(shown.stderr.is_empty());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&shown.stdout).unwrap(),
+        json!({
+            "name": "test",
+            "description": "Run the test suite",
+            "executable": "missing-tool-12345",
+            "arguments": [],
+            "working_directory": root,
+            "timeout_seconds": 600,
+            "environments": ["dev"],
+        })
+    );
+
+    let unknown = Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .args(["task", "show", "absent", "--json"])
+        .current_dir(&project)
+        .env("SOTTO_DATA_DIR", &data)
+        .output()
+        .unwrap();
+    assert!(!unknown.status.success());
+    let stderr = String::from_utf8(unknown.stderr).unwrap();
+    assert!(stderr.contains("agent task `absent`"), "{stderr}");
+    assert!(unknown.stdout.is_empty());
     assert!(!data.exists(), "task show must not initialise local state");
 }
 

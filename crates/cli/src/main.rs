@@ -486,7 +486,12 @@ enum TaskCommand {
         json: bool,
     },
     /// Show one declared task's executable, arguments, working directory and timeout.
-    Show { name: String },
+    Show {
+        name: String,
+        /// Output the task declaration as a JSON object.
+        #[arg(long)]
+        json: bool,
+    },
     /// Validate `sotto.tasks.toml` without opening the local secret store.
     Validate {
         /// Show the path of the manifest that was validated.
@@ -825,7 +830,7 @@ fn run() -> Result<()> {
                 }
                 return Ok(());
             }
-            TaskCommand::Show { name } => {
+            TaskCommand::Show { name, json } => {
                 let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
                 let (project_root, manifest) =
                     sotto_cli::agent_tasks::TaskManifest::discover(&cwd)?;
@@ -834,8 +839,7 @@ fn run() -> Result<()> {
                     .iter()
                     .find(|task| task.name() == name)
                     .ok_or_else(|| Error::NotFound(format!("agent task `{name}`")))?;
-                print_task_declaration(task, &project_root);
-                return Ok(());
+                return print_task_declaration(task, &project_root, *json);
             }
             TaskCommand::Validate { show_path } => {
                 let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
@@ -1717,7 +1721,25 @@ fn print_task_home(task: &TaskDeclaration) {
     }
 }
 
-fn print_task_declaration(task: &TaskDeclaration, project_root: &Path) {
+fn print_task_declaration(task: &TaskDeclaration, project_root: &Path, json: bool) -> Result<()> {
+    let working_directory = task.working_directory(project_root);
+    let timeout = task
+        .timeout_seconds()
+        .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
+    if json {
+        let value = serde_json::json!({
+            "name": task.name(),
+            "description": task.description(),
+            "executable": task.executable(),
+            "arguments": task.args(),
+            "working_directory": working_directory.display().to_string(),
+            "timeout_seconds": timeout,
+            "environments": task.environments(),
+        });
+        println!("{}", to_json(&value)?);
+        return Ok(());
+    }
+
     println!("Task: {:?}", task.name());
     println!("Description: {}", task.description());
     println!("Executable: {:?}", task.executable());
@@ -1728,17 +1750,12 @@ fn print_task_declaration(task: &TaskDeclaration, project_root: &Path) {
             println!("Argument {index}: {argument:?}");
         }
     }
-    println!(
-        "Working directory: {:?}",
-        task.working_directory(project_root)
-    );
+    println!("Working directory: {working_directory:?}");
     print_task_home(task);
-    let timeout = task
-        .timeout_seconds()
-        .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
     println!("Execution timeout: {timeout} seconds");
     println!("Environments: {}", task.environments().join(", "));
     println!("Approval mode: {}", task.approval_mode().as_str());
+    Ok(())
 }
 
 fn confirm_task(
