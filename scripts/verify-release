@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Read back a tagged release and verify it against an independently supplied SHA."""
+
+import argparse
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import re
+import runpy
+import subprocess
+import sys
+import tempfile
+
+from release_assets import expected_assets, verify_assets
+
+REPO = "getsotto/sotto"
+IMAGES = runpy.run_path(str(Path(__file__).with_name("publish-images")))
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+def gh(*args):
+    return json.loads(subprocess.check_output(["gh", *args]))
+
+
+def check_release(tag, sha):
+    ref = gh("api", f"repos/{REPO}/git/ref/tags/{tag}")["object"]
+    if ref["type"] == "tag":
+        ref = gh("api", f"repos/{REPO}/git/tags/{ref['sha']}")["object"]
+    if ref["type"] != "commit" or ref["sha"] != sha:
+        raise ValueError("tag mismatch")
+    release = gh("release", "view", tag, "--repo", REPO,
+                 "--json", "databaseId,tagName,isDraft,isPrerelease,assets")
+    if release["tagName"] != tag or release["isDraft"] is not False or release["isPrerelease"] is not False:
+        raise ValueError("expected a published stable release")
+    assets = release["assets"]
+    names = {asset["name"] for asset in assets}
+    if len(assets) != len(names) or names != expected_assets(tag):
+        raise ValueError("unexpected release inventory")
+    return release["databaseId"], sorted((a["name"], a["id"], a["size"]) for a in assets)
+
+
+def verify_image(base, tag, sha):
+    raw = IMAGES["inspect"](f"docker://{base}:{tag}")
+    digest = IMAGES["digest"](raw)
+    subprocess.run([
+        "cosign", "verify", "--certificate-identity",
+        f"https://github.com/{REPO}/.github/workflows/images.yml@refs/tags/{tag}",
+        "--certificate-github-workflow-sha", sha,
+        "--certificate-oidc-issuer", "https://token.actions.githubusercontent.com",
+        f"{base}@{digest}",
+    ], check=True, stdout=subprocess.DEVNULL)
+    index = json.loads(raw)
+    if index["annotations"][IMAGES["VERSION_ANNOTATION"]] != tag:
+        raise ValueError("wrong image version")
+    manifests = index["manifests"]
+    descriptors = {entry["digest"] for entry in manifests}
+    if len(descriptors) != len(manifests) or not all(DIGEST.fullmatch(d) for d in descriptors):
+        raise ValueError("invalid index descriptors")
+    remaining = set(descriptors)
+    for arch in IMAGES["ARCHITECTURES"]:
+        image, = [item for item in manifests if item["platform"]["os"] == "linux"
+                  and item["platform"]["architecture"] == arch]
+        group = [image] + [item for item in manifests if
+                          item.get("annotations", {}).get("vnd.docker.reference.digest") == image["digest"]]
+        IMAGES["check_architecture"]({"manifests": group}, arch)
+        remaining.difference_update(item["digest"] for item in group)
+    if remaining:
+        raise ValueError("unexpected image descriptor")
+    IMAGES["check_predicates"](base, index)
+    return digest
+
+
+class VerificationFailure(Exception):
+    """Report a fixed verification step without echoing remote input."""
+
+
+@contextmanager
+def checking(step):
+    try:
+        yield
+    except (OSError, ValueError, RuntimeError, LookupError, TypeError, AttributeError,
+            subprocess.SubprocessError) as error:
+        raise VerificationFailure(step) from error
+
+
+def verify(tag, sha, latest):
+    with checking("release identity and inventory"):
+        IMAGES["version"](tag)
+        if not re.fullmatch("[0-9a-f]{40}", sha):
+            raise ValueError("expected a full SHA")
+        initial = check_release(tag, sha)
+    with checking("release download, checksums and signatures"), tempfile.TemporaryDirectory() as directory:
+        subprocess.run(["gh", "release", "download", tag, "--repo", REPO, "--dir", directory],
+                       check=True, stdout=subprocess.DEVNULL)
+        verify_assets(Path(directory), tag, sha)
+    images = {}
+    for image in IMAGES["IMAGES"]:
+        base = f"ghcr.io/getsotto/{image}"
+        with checking(image + " signature and platform evidence"):
+            images[base] = verify_image(base, tag, sha)
+    for base, digest in images.items():
+        for alias in ([tag, "latest"] if latest else [tag]):
+            with checking(f"{base}:{alias} digest"):
+                if IMAGES["tag_digest"](base, alias) != digest:
+                    raise ValueError("image tag mismatch")
+    with checking("final release identity and inventory"):
+        if check_release(tag, sha) != initial:
+            raise ValueError("release changed during verification")
+    return {"status": "verified", "tag": tag, "sha": sha, "images": images,
+            "checked_latest": latest}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tag", required=True)
+    parser.add_argument("--sha", required=True)
+    parser.add_argument("--require-latest", action="store_true")
+    args = parser.parse_args()
+    try:
+        result = verify(args.tag, args.sha, args.require_latest)
+    except VerificationFailure as error:
+        print(f"Release verification failed at {error}", file=sys.stderr)
+        print(json.dumps({"status": "blocked"}))
+        return 1
+    print(json.dumps(result, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
