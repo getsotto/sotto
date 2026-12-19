@@ -2879,8 +2879,11 @@ fn theme_command(
                 eprintln!("{}", set_confirmation(&t, current_theme.active));
                 Ok(())
             } else {
+                let hint = sotto_cli::theme::suggest_theme(name, Some(themes_dir))
+                    .map(|close| format!("did you mean `{close}`? "))
+                    .unwrap_or_default();
                 Err(Error::Input(format!(
-                    "unknown theme `{name}`; run `sotto theme ls` to see available themes"
+                    "unknown theme `{name}`; {hint}run `sotto theme ls` to see available themes"
                 )))
             }
         }
