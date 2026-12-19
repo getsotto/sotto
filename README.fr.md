@@ -312,6 +312,48 @@ Un environnement vide n'affiche aucune ligne de noms, ou affiche `[]` en JSON. L
 
 La liste est lue dans le stockage local. Elle ne contacte pas le serveur et ne récupère pas les changements récents. Consultez [la synchronisation d'un autre appareil](#un-autre-appareil) pour mettre à jour la copie locale.
 
+### Generate and check an environment template
+
+In a configured project with an unlocked local identity, suppose `staging` has `API_URL` and `REGION`, while `dev` has only `API_URL`. Starting with a new `.env.example` file, generate a blank template from `staging`:
+
+```sh
+sotto env template --env staging > .env.example
+```
+
+The generated file contains names with blank assignments, without stored values:
+
+```dotenv
+API_URL=
+REGION=
+```
+
+Check which names are missing from `dev`:
+
+```sh
+sotto check .env.example --env dev --json
+```
+
+JSON on stdout:
+
+```json
+{"missing":["REGION"]}
+```
+
+The check exits with status `1` and reports `error: missing required names` on stderr. Add `REGION` to `dev` using the hidden value prompt, then recheck:
+
+```sh
+sotto set REGION --env dev
+sotto check .env.example --env dev --json
+```
+
+The recheck prints this JSON on stdout and exits with status `0`:
+
+```json
+{"missing":[]}
+```
+
+Blank assignments such as `REGION=` still require the name to exist. The check does not compare values, and extra local names are allowed. Checking reads the local store without changing the template or stored values. The `--env` override applies only to that command and leaves the selected environment in `sotto.toml` unchanged.
+
 ### Importer un fichier dotenv
 
 `sotto import` lit un fichier dotenv et définit chaque affectation dans un environnement, en chiffrant chaque valeur en local. Il écrit dans l'environnement actif, sauf si vous en nommez un autre avec `--env` :
