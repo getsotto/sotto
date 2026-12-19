@@ -376,15 +376,16 @@ impl Theme {
 pub fn parse_theme_file(path: &Path) -> std::result::Result<Theme, String> {
     let content =
         std::fs::read_to_string(path).map_err(|e| format!("cannot read the file: {e}"))?;
+    let fallback_name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    parse_theme_input(&content, fallback_name)
+}
+
+/// Parse theme TOML from an arbitrary input, using `fallback_name` when its name is blank.
+pub fn parse_theme_input(content: &str, fallback_name: &str) -> std::result::Result<Theme, String> {
     let mut theme: Theme = toml::from_str(&content).map_err(|e| e.to_string())?;
     theme.name = theme.name.trim().to_string();
     if theme.name.is_empty() {
-        theme.name = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
+        theme.name = fallback_name.trim().to_string();
     }
     if theme.name.is_empty() {
         return Err("the file name gives no theme name; add a `name` field".to_string());
