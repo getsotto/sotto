@@ -171,7 +171,7 @@ export function guideLinksHtml(excludeSlug?: string): string {
 
 function footerHtml(page: SeoPageData): string {
   const guides = guideLinksHtml(page.slug);
-  return `<footer><nav aria-label="Guides">${guides}<a href="/#pricing">Pricing</a><a href="https://github.com/getsotto/sotto">GitHub</a></nav><p class="muted">Sotto (getsotto): open-source zero-knowledge secret manager. Apache-2.0.</p></footer>`;
+  return `<footer><nav aria-label="Guides">${guides}<a href="/${escapeHtml(page.slug)}.md">Markdown</a><a href="/#pricing">Pricing</a><a href="https://github.com/getsotto/sotto">GitHub</a></nav><p class="muted">Sotto (getsotto): open-source zero-knowledge secret manager. Apache-2.0.</p></footer>`;
 }
 
 // The readable name of a cited source is the name of the document the URL
