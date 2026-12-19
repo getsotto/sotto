@@ -406,7 +406,9 @@ fn task_validate_can_show_the_discovered_manifest_from_a_nested_directory() {
         String::from_utf8(output.stdout).unwrap(),
         format!(
             "valid: 1 task ({})\n",
-            project.join("sotto.tasks.toml").display()
+            displayed_project_root(&project)
+                .join("sotto.tasks.toml")
+                .display()
         )
     );
     assert!(!data.exists());
