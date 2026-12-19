@@ -918,6 +918,74 @@ mod tests {
         });
     }
 
+    /// Type `query` into the search bar with the keyboard and press Enter to keep the filter.
+    fn search_with_keyboard(app: &mut TuiApp, query: &str) {
+        handle_key_event(app, key(KeyCode::Char('/'))).unwrap();
+        for c in query.chars() {
+            handle_key_event(app, key(KeyCode::Char(c))).unwrap();
+        }
+        handle_key_event(app, key(KeyCode::Enter)).unwrap();
+    }
+
+    #[test]
+    fn left_click_selects_the_clicked_filtered_result_and_full_list_after_clearing() {
+        with_drawn_app(30, |app, redraw| {
+            // "1" matches KEY_01, KEY_10..KEY_19 and KEY_21: the matches are not next to
+            // each other in the full list, so filtered and full positions differ.
+            search_with_keyboard(app, "1");
+            redraw(app);
+            assert_eq!(app.selected_secret().unwrap().name, "KEY_01");
+            let view = app.secret_list_view.get();
+            handle_mouse_event(app, left_click_at(view.area.x + 2, view.area.y + 2)).unwrap();
+            assert_eq!(app.selected_filtered_index, 2);
+            assert_eq!(app.selected_secret().unwrap().name, "KEY_11");
+
+            // A search with no results: a click in the list selects nothing and does not panic.
+            handle_key_event(app, key(KeyCode::Char('/'))).unwrap();
+            handle_key_event(app, key(KeyCode::Char('x'))).unwrap();
+            redraw(app);
+            assert!(app.filtered_indices.is_empty());
+            let view = app.secret_list_view.get();
+            handle_mouse_event(app, left_click_at(view.area.x, view.area.y)).unwrap();
+            assert!(app.selected_secret().is_none());
+
+            // Esc clears the filter; a click then maps to the restored full list.
+            handle_key_event(app, key(KeyCode::Esc)).unwrap();
+            assert!(app.search_query.is_empty());
+            redraw(app);
+            let view = app.secret_list_view.get();
+            handle_mouse_event(app, left_click_at(view.area.x, view.area.y + 3)).unwrap();
+            assert_eq!(app.selected_secret().unwrap().name, "KEY_03");
+        });
+    }
+
+    #[test]
+    fn left_click_on_a_scrolled_filtered_list_uses_the_rendered_offset() {
+        with_drawn_app(80, |app, redraw| {
+            let matching: Vec<String> = (0..80)
+                .map(|i| format!("KEY_{i:02}"))
+                .filter(|name| name.contains('1'))
+                .collect();
+            search_with_keyboard(app, "1");
+            assert_eq!(app.filtered_indices.len(), matching.len());
+            app.move_selection_end();
+            redraw(app);
+            let view = app.secret_list_view.get();
+            assert!(view.offset > 0, "the filtered list should have scrolled");
+
+            handle_mouse_event(app, left_click_at(view.area.x, view.area.y)).unwrap();
+            assert_eq!(app.selected_filtered_index, view.offset);
+            assert_eq!(app.selected_secret().unwrap().name, matching[view.offset]);
+
+            let row = view.area.y + 1;
+            handle_mouse_event(app, left_click_at(view.area.x, row)).unwrap();
+            assert_eq!(
+                app.selected_secret().unwrap().name,
+                matching[view.offset + 1]
+            );
+        });
+    }
+
     #[test]
     fn left_click_is_ignored_while_a_modal_is_open() {
         with_drawn_app(3, |app, _| {
