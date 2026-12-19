@@ -1661,3 +1661,24 @@ export async function disconnectAccessConnection(orgId: string): Promise<void> {
   const response = await request(accessConnectionPath(orgId), { ...CREDS, method: "DELETE" });
   if (!response.ok) throw new Error("Could not disconnect Access. Refresh the connection and try again.");
 }
+
+export async function authoriseGrantInventory(orgId: string, envId: string, campaignId: string): Promise<string> {
+  const path = `/integrations/access/v1/orgs/${encodeURIComponent(orgId)}/environments/${encodeURIComponent(envId)}/grant-inventory`;
+  const response = await request(path, {
+    ...CREDS,
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ campaign_id: campaignId }),
+  });
+  if (response.status === 401) throw new Error("Sign in to Sotto again to authorise this campaign.");
+  if (response.status === 403 || response.status === 404 || response.status === 402) {
+    throw new Error("An eligible organisation owner must authorise an opted-in environment.");
+  }
+  if (response.status === 409) throw new Error("Connect the organisation to Sotto Access and try again.");
+  if (!response.ok) throw new Error("Could not authorise grant inventory. Try again.");
+  const data = await readBody(() => response.json()) as { token?: string };
+  if (typeof data.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(data.token)) {
+    throw new Error("Sotto returned an invalid inventory token. Try again.");
+  }
+  return data.token;
+}

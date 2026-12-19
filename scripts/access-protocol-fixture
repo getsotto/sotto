@@ -1260,8 +1260,19 @@ def check_catalogue_eligibility_snapshot(container, query, org_id, admin_id):
 
 
 def check_grant_inventory(client, db, org_path, environment, owner, admin, member, outsider, credential,
-                          owner_id, member_id, admin_id, org_id, other_org):
+                          owner_id, member_id, admin_id, outsider_id, org_id, other_org):
     path = f"{org_path}/environments/{environment}/grant-inventory"
+    observation = f"{org_path}/environments/{environment}/members/{member_id}/grant-inventory-observation"
+
+    def observe(expected_status=200, target=observation, actor=credential):
+        headers, body = client.request(target, expected_status, headers=actor)
+        assert headers["Cache-Control"] == "no-store"
+        if expected_status == 401:
+            assert headers["WWW-Authenticate"] == "Bearer"
+        return json.loads(body) if expected_status == 200 else None
+
+    observe(401, actor=owner)
+    observe(403)
     client.request(path, 401, headers=credential)
     client.request(path, 403, headers=owner)
     client.request(path, 403, "PUT", {**admin, "Origin": client.origin})
@@ -1279,7 +1290,21 @@ def check_grant_inventory(client, db, org_path, environment, owner, admin, membe
         VALUES (:'env', :'org', decode('00', 'hex'));
     """, env=unlisted_environment, org=org_id)
     client.request(path.replace(environment, unlisted_environment), 403, headers=owner)
+    observe(403, target=observation.replace(environment, unlisted_environment))
+    observe(401, target=observation.replace(org_id, other_org))
     client.request(path + "?limit=101", 400, headers=admin)
+    campaign = str(uuid.uuid4())
+    issue = json.dumps({"campaign_id": campaign})
+    headers, issued = client.request(path, 200, "POST",
+                                     {**owner, "Origin": client.origin, "Content-Type": "application/json"}, issue)
+    assert headers["Cache-Control"] == "no-store"
+    delegated = {**credential, "X-Sotto-Inventory-Token": json.loads(issued)["token"]}
+    scope = urllib.parse.urlencode({"campaign_id": campaign, "expected_owner_id": owner_id, "limit": 1})
+    _, delegated_page = client.request(f"{path}?{scope}", 200, headers=delegated)
+    assert len(json.loads(delegated_page)["items"]) == 1
+    client.request(f"{path}?{scope.replace(campaign, str(uuid.uuid4()))}", 401, headers=delegated)
+    client.request(f"{path}?{scope.replace(owner_id, admin_id)}", 401, headers=delegated)
+    client.request(f"{path}?{scope}", 401, headers=credential)
     client.request(path, 403, headers=member)
     client.request(path.replace(org_id, other_org), 404, headers=outsider)
 
@@ -1302,6 +1327,13 @@ def check_grant_inventory(client, db, org_path, environment, owner, admin, membe
         assert row["environment_id"] == environment
         assert row["grant_generation"] > 0 and row["grant_revision"] == 1
 
+    member_row = next(row for row in rows if row["recipient_id"] == member_id)
+    assert observe() == {
+        "status": "present",
+        "grant_generation": member_row["grant_generation"],
+        "grant_revision": 1,
+    }
+
     before_rotation = page()
     owner_page = page(actor=owner)
     page(continuation(owner_page), status=409)
@@ -1315,6 +1347,8 @@ def check_grant_inventory(client, db, org_path, environment, owner, admin, membe
     member_row = next(row for row in refreshed_rows if row["recipient_id"] == member_id)
     assert member_row["grant_revision"] == 2
 
+    assert observe()["grant_revision"] == 2
+
     before_addition = page()
     db("""
         INSERT INTO environment_grants (env_id, user_id, enc_vault_key, granted_by)
@@ -1325,6 +1359,18 @@ def check_grant_inventory(client, db, org_path, environment, owner, admin, membe
     db("DELETE FROM environment_grants WHERE env_id = :'env' AND user_id = :'member';",
        env=environment, member=member_id)
     page(continuation(before_removal), status=409)
+
+    assert observe() == {"status": "absent", "grant_generation": None, "grant_revision": None}
+
+    non_member = observation.replace(member_id, outsider_id)
+    db("""
+        INSERT INTO environment_grants (env_id, user_id, enc_vault_key, granted_by)
+        VALUES (:'env', :'user', decode('112233', 'hex'), :'owner');
+    """, env=environment, user=outsider_id, owner=owner_id)
+    assert observe(target=non_member)["status"] == "present"
+    db("DELETE FROM environment_grants WHERE env_id = :'env' AND user_id = :'user';",
+       env=environment, user=outsider_id)
+    assert observe(target=non_member) == {"status": "absent", "grant_generation": None, "grant_revision": None}
 
     expired = page()
     db("""
@@ -1340,6 +1386,7 @@ def check_grant_inventory(client, db, org_path, environment, owner, admin, membe
        org=org_id, admin=admin_id)
     client.request(path, 204, "DELETE", {**owner, "Origin": client.origin})
     page(continuation(pending), status=409)
+    observe(403)
     print("passed: scoped grant inventory consent, pagination, revision, expiry and reviewer revocation")
 
 
@@ -1458,7 +1505,7 @@ def check_cloud_eligibility(client, container, restart_cloud):
         VALUES (:'env', :'org', decode('00', 'hex'));
     """, org=org_id, owner=owner_id, env=environment)
     check_grant_inventory(client, db, org, environment, owner, admin, member, outsider,
-                          credential, owner_id, member_id, admin_id, org_id, other_org)
+                          credential, owner_id, member_id, admin_id, outsider_id, org_id, other_org)
     threshold_path = f"{org}/environments/{environment}/members/{member_id}/reviewer-threshold"
 
     def threshold(expected, required, candidates=None, path=threshold_path, auth=credential, status=200):
