@@ -198,6 +198,7 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
+          pattern: sotto-*
           merge-multiple: true
 
       - name: Prepare the Access contract and release checksums
@@ -234,6 +235,24 @@ jobs:
               --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com "$f"
           done
+
+      - name: Check clearance for the recovery copy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check-publication
+
+      - name: Preserve the signed files for this upload attempt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-recovery-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: |
+            sotto-*.tar.gz
+            sotto-*.zip
+            sotto-workspace.spdx.json
+            sotto-access-v1.openapi.yaml
+            SHA256SUMS
+            *.sigstore.json
 
       - name: Publish release
         env:

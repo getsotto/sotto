@@ -75,23 +75,57 @@ def rehearse(work):
         )
 
     base = f"{REGISTRY}/{image}"
-    target = publisher["stage"](
-        base, image, "1", "1", archives, TAG,
-        "https://github.com/example/rehearsal/.github/workflows/images.yml@refs/tags/v1.0.0",
-    )
+    def stage(tag, attempt):
+        identity = f"https://github.com/example/rehearsal/.github/workflows/images.yml@refs/tags/{tag}"
+        return publisher["stage"](base, image, "1", attempt, archives, tag, identity)
+
+    def promote(tag, target):
+        if publisher["check_promotion"](base, tag, target):
+            publisher["promote_tag"](base, tag, target)
+        if publisher["should_move_latest"](base, tag, target):
+            publisher["promote_tag"](base, tag, target, latest=True)
+
+    def expect_tags(version_digest, latest_digest):
+        for tag, expected in ((TAG, version_digest), ("latest", latest_digest)):
+            actual = publisher["tag_digest"](base, tag)
+            if actual != expected:
+                raise RuntimeError(f"Expected {base}:{tag} at {expected}, got {actual}")
+
+    target = stage(TAG, "1")
+    if not publisher["check_promotion"](base, TAG, target):
+        raise RuntimeError(f"Expected a fresh version tag at {base}:{TAG}")
+    publisher["promote_tag"](base, TAG, target)
+    # Stop this publication attempt after writing the version tag.
+    expect_tags(target, None)
+
+    retry_target = stage(TAG, "2")
+    if retry_target != target:
+        raise RuntimeError(f"Restaging changed the digest from {target} to {retry_target}")
+    promote(TAG, retry_target)
+    expect_tags(target, target)
+    promote(TAG, retry_target)
+    expect_tags(target, target)
+
+    newer_tag = "v1.1.0"
+    newer_target = stage(newer_tag, "3")
+    try:
+        publisher["check_promotion"](base, TAG, newer_target)
+    except RuntimeError as error:
+        if not str(error).startswith(f"Refusing to replace {base}:{TAG} "):
+            raise
+    else:
+        raise RuntimeError(f"Expected a divergent digest to be rejected for {base}:{TAG}")
+
+    expect_tags(target, target)
+    promote(newer_tag, newer_target)
+    expect_tags(target, newer_target)
+    promote(TAG, retry_target)
+    expect_tags(target, newer_target)
+
     source = f"docker://{base}@{target}"
-    if publisher["check_promotion"](base, TAG, target):
-        publisher["promote_tag"](base, TAG, target)
-    if publisher["should_move_latest"](base, TAG, target):
-        publisher["promote_tag"](base, TAG, target, latest=True)
-
-    for tag in (TAG, "latest"):
-        if publisher["tag_digest"](base, tag) != target:
-            raise RuntimeError(f"Promotion to {tag} did not preserve the staged digest")
-
     index = json.loads(publisher["inspect"](source))
     publisher["check_predicates"](base, index)
-    print(f"Both promoted tags match {target} with SBOM and provenance for both platforms")
+    print(f"Recovered {target} with SBOM and provenance, and preserved the newer latest tag")
 
 
 def main():
