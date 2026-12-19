@@ -177,3 +177,40 @@ independent review remain part of [#296](release-readiness.md).
    back the promoted digest. GHCR writes can still race an external writer
    between the last read and the write. Investigate any divergence before
    resuming and keep consumers pinned to the verified digest.
+
+### Compare a draft with its original upload
+
+The release job keeps the signed files in an Actions artefact named
+`release-recovery-N` after clearance, where N is the run attempt. This
+copy has the repository's Actions visibility and retention. It can be
+downloaded before the release is public. Repeated signing produces new
+bundles, so use the precise attempt that created the draft.
+
+From a trusted checkout on Linux or macOS, confirm the repository, workflow,
+tag, SHA and attempt in Actions. Set `run`, `attempt` and `tag` accordingly.
+Use a fresh private directory and stop if any download fails.
+
+```sh
+set -eu
+work=$(mktemp -d)
+gh run download "$run" -R getsotto/sotto -n "release-recovery-$attempt" -D "$work/original"
+gh release view "$tag" -R getsotto/sotto --json isDraft,tagName,assets > "$work/draft.json"
+mkdir "$work/downloaded"
+if jq -e '.assets | length > 0' "$work/draft.json" >/dev/null; then
+  gh release download "$tag" -R getsotto/sotto -D "$work/downloaded"
+fi
+scripts/check-release-draft --tag "$tag" --metadata "$work/draft.json" \
+  --original "$work/original" --downloaded "$work/downloaded"
+```
+
+The offline check compares every available byte, including signature bundles,
+and checks the original payload hashes. A `matching_subset` result lists
+missing assets. It does not authenticate the original files or grant
+clearance. Verify signatures separately, preserve the evidence and repeat
+the draft check immediately before any recovery decision. A blocked result,
+expired artefact or changed draft requires investigation.
+
+Run `python3.12 -B -m unittest discover -s scripts/tests -p 'test_release_draft.py'`
+and repeat with `test_image_recovery.py` to rehearse interrupted writes offline.
+The image rehearsal workflow also retries promotion in a disposable registry
+and checks that an older retry leaves a newer `latest` intact.
