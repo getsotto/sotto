@@ -405,9 +405,11 @@ enum ThemeCommand {
     /// Set the active theme.
     Set { name: String },
     /// Check a theme file without installing or selecting it.
-    #[command(after_help = "Examples:\n  sotto theme validate ./themes/dusk.toml")]
+    #[command(
+        after_help = "Examples:\n  sotto theme validate ./themes/dusk.toml\n  sotto theme validate - < ./themes/dusk.toml\n\nUse - to validate standard input. A theme without a name uses `stdin`."
+    )]
     Validate {
-        /// Path to the theme TOML file to check.
+        /// Path to the theme TOML file to check, or - for standard input.
         path: PathBuf,
     },
     /// Show the current active theme.
@@ -2878,9 +2880,20 @@ fn theme_command(
             Ok(())
         }
         ThemeCommand::Validate { path } => {
-            let theme = sotto_cli::theme::parse_theme_file(path)
-                .map_err(|e| Error::Input(format!("{}: {e}", path.display())))?;
-            println!("{} is a valid theme (name: {})", path.display(), theme.name);
+            let (theme, source) = if path == Path::new("-") {
+                let mut input = String::new();
+                io::stdin()
+                    .read_to_string(&mut input)
+                    .map_err(|e| Error::Input(format!("standard input: cannot read: {e}")))?;
+                let theme = sotto_cli::theme::parse_theme_input(&input, "stdin")
+                    .map_err(|e| Error::Input(format!("standard input: {e}")))?;
+                (theme, "standard input".to_owned())
+            } else {
+                let theme = sotto_cli::theme::parse_theme_file(path)
+                    .map_err(|e| Error::Input(format!("{}: {e}", path.display())))?;
+                (theme, path.display().to_string())
+            };
+            println!("{source} is a valid theme (name: {})", theme.name);
             Ok(())
         }
         ThemeCommand::Current => {

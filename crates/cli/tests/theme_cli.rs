@@ -4,8 +4,9 @@
 //! at a fresh temp dir per test gives full isolation. Output is always piped here, which means
 //! styling is off and every assertion reads plain text.
 
+use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 /// A `sotto` invocation hermetic against the developer's shell: an isolated data dir, with no
 /// ambient theme/style/token overrides leaking in.
@@ -358,6 +359,42 @@ fn validate_accepts_a_theme_file_outside_the_themes_dir() {
     assert!(!dir.path().join("store.db").exists(), "store.db created");
     let current = run(dir.path(), &["theme", "current"], &[]);
     assert_eq!(stdout(&current), "nord\n");
+}
+
+#[test]
+fn validate_reads_standard_input_with_a_fallback_name_and_reports_invalid_input() {
+    let dir = tempfile::tempdir().unwrap();
+    for (input, valid) in [
+        (palette_with_accent("#ff007f"), true),
+        (palette_with_accent("lavendar"), false),
+    ] {
+        let mut child = sotto(dir.path())
+            .args(["theme", "validate", "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        if valid {
+            assert!(out.status.success(), "{}", stderr(&out));
+            assert_eq!(
+                stdout(&out),
+                "standard input is a valid theme (name: stdin)\n"
+            );
+        } else {
+            assert_eq!(out.status.code(), Some(1));
+            assert!(stderr(&out).contains("standard input"));
+            assert!(stderr(&out).contains("accent"));
+        }
+    }
+    assert!(!dir.path().join("store.db").exists());
 }
 
 #[test]
