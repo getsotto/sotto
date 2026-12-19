@@ -89,6 +89,14 @@ impl<'a> App<'a> {
         self.vault(config)?.list_names()
     }
 
+    /// List secret names in the configured environment that start with `prefix`, sorted.
+    /// The match is literal and case-sensitive.
+    pub fn list_with_prefix(&self, config: &Config, prefix: &str) -> Result<Vec<String>> {
+        let mut names = self.list(config)?;
+        names.retain(|name| name.starts_with(prefix));
+        Ok(names)
+    }
+
     /// List secret items (name and version) in the configured environment, sorted by name.
     pub fn list_items(&self, config: &Config) -> Result<Vec<crate::vault::SecretItem>> {
         self.vault(config)?.list_items()
@@ -321,6 +329,40 @@ mod tests {
             app.get(&config, "API_KEY"),
             Err(Error::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn list_with_prefix_matches_the_start_of_live_names_in_the_selected_environment() {
+        let (store, keychain, config) = unlocked();
+        let app = App::new(&store, &keychain);
+        let staging = Config {
+            environment: "staging".into(),
+            ..config.clone()
+        };
+        for name in [
+            "OLD_PAYMENTS_URL",
+            "PAYMENTS_REGION",
+            "PAYMENTS_URL",
+            "payments_mode",
+            "PAYMENTS_RETIRED",
+        ] {
+            app.set(&config, name, b"x").unwrap();
+        }
+        app.remove(&config, "PAYMENTS_RETIRED").unwrap();
+        app.set(&staging, "PAYMENTS_STAGE", b"x").unwrap();
+
+        assert_eq!(
+            app.list_with_prefix(&config, "PAYMENTS_").unwrap(),
+            vec!["PAYMENTS_REGION", "PAYMENTS_URL"]
+        );
+        assert_eq!(
+            app.list_with_prefix(&staging, "PAYMENTS_").unwrap(),
+            vec!["PAYMENTS_STAGE"]
+        );
+        assert!(app
+            .list_with_prefix(&config, "BILLING_")
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
