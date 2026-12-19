@@ -378,6 +378,43 @@ environments = ["dev"]
 }
 
 #[test]
+fn task_validate_can_show_the_discovered_manifest_from_a_nested_directory() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let nested = project.join("src");
+    let data = temp.path().join("sotto-data");
+    write_project_config(&project);
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        "version = 1\n\n[[task]]\nname = \"test\"\ndescription = \"Run tests\"\nexecutable = \"cargo\"\nargs = [\"test\"]\nenvironments = [\"dev\"]\n",
+    )
+    .unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .args(["task", "validate", "--show-path"])
+        .current_dir(&nested)
+        .env("SOTTO_DATA_DIR", &data)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "valid: 1 task ({})\n",
+            displayed_project_root(&project)
+                .join("sotto.tasks.toml")
+                .display()
+        )
+    );
+    assert!(!data.exists());
+}
+
+#[test]
 fn v2_project_task_file_with_permissions_can_be_validated_without_opening_the_store() {
     let temp = tempdir().unwrap();
     let project = temp.path().join("project");

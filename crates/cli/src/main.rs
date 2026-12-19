@@ -488,7 +488,11 @@ enum TaskCommand {
     /// Show one declared task's executable, arguments, working directory and timeout.
     Show { name: String },
     /// Validate `sotto.tasks.toml` without opening the local secret store.
-    Validate,
+    Validate {
+        /// Show the path of the manifest that was validated.
+        #[arg(long)]
+        show_path: bool,
+    },
     /// Check declared tasks against a required policy file.
     Policy {
         /// Policy file relative to the invocation directory (default: sotto.policy.toml at the project root).
@@ -833,12 +837,22 @@ fn run() -> Result<()> {
                 print_task_declaration(task, &project_root);
                 return Ok(());
             }
-            TaskCommand::Validate => {
+            TaskCommand::Validate { show_path } => {
                 let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
-                let (_, manifest) = sotto_cli::agent_tasks::TaskManifest::discover(&cwd)?;
+                let (project_root, manifest) =
+                    sotto_cli::agent_tasks::TaskManifest::discover(&cwd)?;
                 let count = manifest.tasks().len();
                 let noun = if count == 1 { "task" } else { "tasks" };
-                println!("valid: {count} {noun}");
+                if *show_path {
+                    println!(
+                        "valid: {count} {noun} ({})",
+                        project_root
+                            .join(sotto_cli::agent_tasks::TASKS_FILE)
+                            .display()
+                    );
+                } else {
+                    println!("valid: {count} {noun}");
+                }
                 return Ok(());
             }
             TaskCommand::Policy { policy, json } => {
@@ -911,7 +925,7 @@ fn run() -> Result<()> {
             }
             TaskCommand::Ls { .. }
             | TaskCommand::Show { .. }
-            | TaskCommand::Validate
+            | TaskCommand::Validate { .. }
             | TaskCommand::Policy { .. } => {}
         }
     }
@@ -1170,7 +1184,7 @@ fn run() -> Result<()> {
         Command::Task { command } => match command {
             TaskCommand::Ls { .. }
             | TaskCommand::Show { .. }
-            | TaskCommand::Validate
+            | TaskCommand::Validate { .. }
             | TaskCommand::Policy { .. }
             | TaskCommand::Approve { .. }
             | TaskCommand::Approvals { .. }
