@@ -105,6 +105,11 @@ export function VaultView({
   const [copyBusy, setCopyBusy] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
   const copyGeneration = useRef(0);
+  // Copying straight from a secret row: the value is decrypted for the clipboard only and
+  // never rendered. Feedback names the secret, never its value.
+  const [rowCopyBusyId, setRowCopyBusyId] = useState<string | null>(null);
+  const [rowCopyFeedback, setRowCopyFeedback] = useState<string | null>(null);
+  const rowCopyGeneration = useRef(0);
   const [linkCopyBusy, setLinkCopyBusy] = useState(false);
   const [linkCopyFeedback, setLinkCopyFeedback] = useState<string | null>(null);
   const linkCopyGeneration = useRef(0);
@@ -300,6 +305,9 @@ export function VaultView({
     setNotice(null);
     setOpenEnv(null);
     setRevealed(null);
+    ++rowCopyGeneration.current;
+    setRowCopyBusyId(null);
+    setRowCopyFeedback(null);
     setSecretQuery("");
     setMembers(null);
     setDeadlines(null);
@@ -543,6 +551,30 @@ export function VaultView({
       setRevealed({ id: ns.entry.id, name: ns.name, value, link: null });
     } catch (e) {
       setError(message(e));
+    }
+  }
+
+  async function copySecretFromRow(ns: NamedSecret) {
+    if (openEnv === null || rowCopyBusyId !== null) return;
+    const generation = ++rowCopyGeneration.current;
+    setRowCopyBusyId(ns.entry.id);
+    setRowCopyFeedback(null);
+    try {
+      if (navigator.clipboard?.writeText === undefined) {
+        throw new Error("clipboard unavailable");
+      }
+      await navigator.clipboard.writeText(
+        decryptSecretValue(openEnv.vaultKey, openEnv.envId, ns.entry),
+      );
+      if (generation === rowCopyGeneration.current) setRowCopyFeedback(`Copied ${ns.name}.`);
+    } catch {
+      if (generation === rowCopyGeneration.current) {
+        setRowCopyFeedback(
+          `Could not copy ${ns.name}. Try again, or open it to reveal and copy the value yourself.`,
+        );
+      }
+    } finally {
+      if (generation === rowCopyGeneration.current) setRowCopyBusyId(null);
     }
   }
 
@@ -806,7 +838,7 @@ export function VaultView({
               {filteredSecrets.length > 0 && (
                 <ul className="items">
               {filteredSecrets.map((s) => (
-                <li key={s.entry.id}>
+                <li key={s.entry.id} className="secret-row">
                   <button
                     ref={(node) => {
                       if (node === null) {
@@ -820,10 +852,23 @@ export function VaultView({
                   >
                     {s.name}
                   </button>
+                  <button
+                    className="row-copy"
+                    aria-label={`Copy ${s.name}`}
+                    // aria-disabled, not disabled: a disabled button loses
+                    // focus while the copy is pending. copySecretFromRow
+                    // ignores clicks while one is busy.
+                    aria-disabled={rowCopyBusyId !== null || undefined}
+                    onClick={() => void copySecretFromRow(s)}
+                  >
+                    {rowCopyBusyId === s.entry.id ? "Copying…" : "Copy"}
+                  </button>
                 </li>
               ))}
                 </ul>
               )}
+              {/* Mounted empty, so the result is announced as a change. */}
+              <p role="status" className="row-copy-status">{rowCopyFeedback ?? ""}</p>
             </>
           )}
           {members !== null && members.length > 0 && canManageGrants && (
