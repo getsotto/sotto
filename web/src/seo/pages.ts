@@ -740,7 +740,7 @@ export const guidePages: SeoPageData[] = [
       },
       {
         q: "Does this work with a self-hosted Sotto server?",
-        a: "Yes. Set `SOTTO_SERVER` to your self-hosted origin and `getsotto/sotto-action` or the standalone binary fetches and decrypts ciphertext from your own server.",
+        a: "Yes. Set `SOTTO_SERVER` to your self-hosted origin. The Setup action only verifies and installs the binary, so the later `sotto run` or `sotto export` command fetches and decrypts ciphertext from your own server.",
       },
     ],
     citations: [
