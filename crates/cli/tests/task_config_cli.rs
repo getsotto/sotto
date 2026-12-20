@@ -844,7 +844,7 @@ fn task_show_json_rejects_non_utf8_working_directory() {
     write_v2_approval_task(&project, "persistent");
 
     let output = task_cli(&project, &data, &["show", "test", "--json"]);
-    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(
