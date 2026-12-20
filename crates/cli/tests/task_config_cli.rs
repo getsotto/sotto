@@ -832,6 +832,27 @@ timeout_seconds = 45
     assert!(!data.exists(), "task show must not initialise local state");
 }
 
+#[cfg(unix)]
+#[test]
+fn task_show_json_rejects_non_utf8_working_directory() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let temp = tempdir().unwrap();
+    let project = temp.path().join(OsStr::from_bytes(b"project-\xff"));
+    let data = temp.path().join("data");
+    write_v2_approval_task(&project, "persistent");
+
+    let output = task_cli(&project, &data, &["show", "test", "--json"]);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("working directory is not valid UTF-8"),
+        "{stderr}"
+    );
+}
+
 #[test]
 fn task_show_uses_defaults_and_fails_clearly_for_an_unknown_task() {
     let temp = tempdir().unwrap();

@@ -1710,12 +1710,15 @@ fn print_task_declaration(task: &TaskDeclaration, project_root: &Path, json: boo
         .timeout_seconds()
         .unwrap_or(sotto_cli::agent_tasks::DEFAULT_TASK_TIMEOUT_SECONDS);
     if json {
+        let working_directory = working_directory.to_str().ok_or_else(|| {
+            Error::Input("cannot show task as JSON: working directory is not valid UTF-8".into())
+        })?;
         let value = serde_json::json!({
             "name": task.name(),
             "description": task.description(),
             "executable": task.executable(),
             "arguments": task.args(),
-            "working_directory": working_directory.display().to_string(),
+            "working_directory": working_directory,
             "timeout_seconds": timeout,
             "environments": task.environments(),
         });
