@@ -108,7 +108,14 @@ cosign verify-blob `
 
 Replace `<version>` with the full tag including `v`. Both installers check the
 checksum. Set `SOTTO_REQUIRE_SIGNATURE=1` to require Sigstore verification.
-Without that setting, a missing cosign executable or unavailable bundle
+To install the exact archive you have already verified, also set
+`SOTTO_VERSION` to its full tag and `SOTTO_ARCHIVE_SHA256` to its 64-character
+lowercase SHA-256 digest. Use the digest of the platform archive from the
+verified manifest. Both installers check the pin before extraction, even if a
+replacement archive matches the newly downloaded checksum file. Leave the
+pin unset for ordinary installs.
+
+Without `SOTTO_REQUIRE_SIGNATURE=1`, a missing cosign executable or unavailable bundle
 permits checksum-only installation. A failed verification always stops installation.
 
 For releases built with the new publication workflow, verify the GitHub build
