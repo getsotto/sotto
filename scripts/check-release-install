@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Install a verified release into a temporary directory on a native runner."""
+
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def check(target, tag, archives):
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+        raise ValueError("invalid version")
+    windows = target == "x86_64-pc-windows-msvc"
+    suffix = ".zip" if windows else ".tar.gz"
+    name = f"sotto-{tag}-{target}{suffix}"
+    pin = archives[name]
+    if not re.fullmatch(r"[a-f0-9]{64}", pin):
+        raise ValueError("missing or malformed archive digest")
+
+    with tempfile.TemporaryDirectory() as work:
+        home = Path(work)
+        directory = home / "bin"
+        env = dict(os.environ, HOME=work, USERPROFILE=work, SOTTO_VERSION=tag,
+                   SOTTO_INSTALL_DIR=str(directory), SOTTO_REQUIRE_SIGNATURE="1",
+                   SOTTO_ARCHIVE_SHA256=pin, SOTTO_DATA_DIR=str(home / "data"))
+        installer = (["pwsh", "-NoProfile", "-NonInteractive", "-File", ROOT / "install.ps1"]
+                     if windows else ["sh", ROOT / "install.sh"])
+        subprocess.run(installer, cwd=work, env=env, check=True)
+        binary = directory / ("sotto.exe" if windows else "sotto")
+        actual = subprocess.check_output([binary, "--version"], cwd=work, env=env, text=True)
+        if actual.strip() != f"sotto {tag[1:]}":
+            raise ValueError("installed CLI reported the wrong version")
+        print(f"Verified installation of {name} ({pin})")
+
+
+if __name__ == "__main__":
+    check(sys.argv[1], os.environ["SOTTO_VERSION"], json.loads(os.environ["ARCHIVE_HASHES"]))

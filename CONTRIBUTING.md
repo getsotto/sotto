@@ -272,8 +272,9 @@ Only a tag push can upload the archives, sign them and publish the release.
 Follow the [publication checklist](.ci/assurance.md#authorise-publication) for
 the nightly campaign and administrator clearance. Check the rehearsal and
 the PostgreSQL upgrade job before tagging the merged commit. The image workflow validates the tag independently. After publication,
-verify the [signed artefacts](SECURITY.md#verifying-releases), compare the
-server and web image manifests with their latest tags, then update
+run [Verify published release](SECURITY.md#check-installation-on-native-runners)
+with the reviewed merge commit and latest image checks enabled. Wait for
+all five native installations to pass, then update
 `SOTTO_TEST_VERSION` in the action consumer workflow.
 
 With PostgreSQL 16 binaries on your PATH, run `scripts/rehearse-upgrade`

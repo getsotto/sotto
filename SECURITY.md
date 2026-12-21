@@ -78,6 +78,31 @@ It never installs a binary or changes a release. Treat any non-zero exit as
 a failed check. The diagnostic on stderr identifies the step. Pin deployments
 to the returned digests because tags can change after verification.
 
+### Check installation on native runners
+
+Once both publishers finish, run **Verify published release** on `main`
+with the same independently selected tag and SHA. This read-only workflow
+checks the complete release before it starts any installer. For example,
+with the variables set as above, run the following command.
+
+```sh
+gh workflow run verify-release.yml -R getsotto/sotto --ref main \
+  -f tag="$tag" -f sha="$sha" -f require_latest=true
+```
+
+Use `require_latest=false` for an earlier release. The workflow adds
+`--include-archive-hashes` to the verifier. On success, the JSON `archives`
+map contains the five verified archive filenames and their SHA-256 digests.
+Each native runner requires both the matching digest and a valid signature.
+It installs into a temporary directory, invokes that exact binary and checks
+its version. Check all five jobs before recording a successful installation.
+
+Pull requests rehearse the installation jobs with the signed v0.15.0
+archives and the digests recorded in `scripts/tests/installer-baseline.json`.
+This older release predates the full inventory checks. A successful rehearsal
+only covers installation. Keep the fixture independent of the current
+release and review any digest updates against the signed checksums.
+
 ### Check individual artefacts
 
 Tagged releases ship archives (tarballs for macOS/Linux, a `.zip` for Windows), a `SHA256SUMS`
