@@ -194,6 +194,32 @@ ul.items li > button:hover {
   background: var(--paper-sunk);
 }
 
+/* A secret row: the name opens the secret, a trailing Copy button copies it unrevealed. */
+ul.items li.secret-row {
+  display: flex;
+  align-items: stretch;
+}
+
+ul.items li.secret-row > button:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+ul.items li.secret-row > button.row-copy {
+  flex: 0 0 auto;
+  width: auto;
+  color: var(--text-muted);
+}
+
+ul.items li.secret-row > button.row-copy[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.row-copy-status:empty {
+  margin: 0;
+}
+
 /* The active row, echoing the CLI's `*` for the active environment. */
 ul.items li > button[aria-current="true"] {
   background: var(--paper-sunk);
