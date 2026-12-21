@@ -396,6 +396,38 @@ msgid "Listing reads the local store. It does not contact the server or pull new
 msgstr "La liste est lue dans le stockage local. Elle ne contacte pas le serveur et ne récupère pas les changements récents. Consultez [la synchronisation d'un autre appareil](#un-autre-appareil) pour mettre à jour la copie locale."
 
 #: src/README.md
+msgid "Generate and check an environment template"
+msgstr ""
+
+#: src/README.md
+msgid "In a configured project with an unlocked local identity, suppose `staging` has `API_URL` and `REGION`, while `dev` has only `API_URL`. Starting with a new `.env.example` file, generate a blank template from `staging`:"
+msgstr ""
+
+#: src/README.md
+msgid "The generated file contains names with blank assignments, without stored values:"
+msgstr ""
+
+#: src/README.md
+msgid "Check which names are missing from `dev`:"
+msgstr ""
+
+#: src/README.md
+msgid "JSON on stdout:"
+msgstr ""
+
+#: src/README.md
+msgid "The check exits with status `1` and reports `error: missing required names` on stderr. Add `REGION` to `dev` using the hidden value prompt, then recheck:"
+msgstr ""
+
+#: src/README.md
+msgid "The recheck prints this JSON on stdout and exits with status `0`:"
+msgstr ""
+
+#: src/README.md
+msgid "Blank assignments such as `REGION=` still require the name to exist. The check does not compare values, and extra local names are allowed. Checking reads the local store without changing the template or stored values. The `--env` override applies only to that command and leaves the selected environment in `sotto.toml` unchanged."
+msgstr ""
+
+#: src/README.md
 msgid "Import a dotenv file"
 msgstr "Importer un fichier dotenv"
 
