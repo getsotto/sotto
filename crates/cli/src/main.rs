@@ -353,7 +353,10 @@ changes."#)]
     /// Import .env secrets or restore an encrypted Cloud bundle.
     #[command(after_help = r#"Examples:
   sotto import .env
+  sotto import --dry-run --env staging .env.staging
   sotto import --cloud ./example-export.json
+
+--dry-run lists, in file order, whether each assignment would add a name or update one that already exists in the environment, and writes nothing. A name assigned twice is reported as an add and then an update. It cannot be combined with --cloud.
 
 Cloud import reads the local encrypted bundle without server login. It requires the original Secret Key and master password. The bundle does not replace either. Cloud import refuses a local store that already has an identity. Use --cloud for an encrypted bundle. Ordinary dotenv import does not accept it.
 
@@ -364,6 +367,9 @@ Values are imported literally: $OTHER and ${OTHER} are not expanded, and an inli
         /// Restore an encrypted Cloud exit bundle instead of importing dotenv values.
         #[arg(long)]
         cloud: bool,
+        /// Show which names a dotenv import would add or update, without writing anything.
+        #[arg(long, conflicts_with = "cloud")]
+        dry_run: bool,
     },
     /// Check that all names in a dotenv template exist in the local environment.
     #[command(
@@ -1357,13 +1363,21 @@ fn run() -> Result<()> {
                 export_secrets(&app, &config, format, reveal)
             }
         }
-        Command::Import { file, cloud } => {
+        Command::Import {
+            file,
+            cloud,
+            dry_run,
+        } => {
             if cloud {
                 cloud_import(&store, &keychain, &file)
             } else {
                 let config = effective_config(&cwd, cli.env.as_deref())?;
                 ensure_unlocked(&store, &keychain)?;
-                import_dotenv(&app, &config, &file)
+                if dry_run {
+                    preview_dotenv_import(&app, &config, &file, &mut io::stdout().lock())
+                } else {
+                    import_dotenv(&app, &config, &file)
+                }
             }
         }
         Command::Env { command } => match command {
@@ -3169,13 +3183,67 @@ fn env_use(
     Ok(())
 }
 
-fn import_dotenv(app: &App, config: &Config, file: &Path) -> Result<()> {
+fn read_dotenv_pairs(file: &Path) -> Result<Vec<(String, String)>> {
     let text = std::fs::read_to_string(file)
         .map_err(|e| Error::Io(format!("reading {}: {e}", file.display())))?;
-    let pairs = dotenv::parse(&text).map_err(|error| match error {
+    dotenv::parse(&text).map_err(|error| match error {
         Error::Input(message) => Error::Input(format!("{}: {message}", file.display())),
         other => other,
-    })?;
+    })
+}
+
+/// What an ordinary dotenv import would do for one assignment.
+#[derive(Debug, PartialEq, Eq)]
+enum ImportAction {
+    Add,
+    Update,
+}
+
+/// Plan an import without writing: for each assignment, in file order, `Update` if the name is
+/// already in the environment (or was assigned earlier in the same file), otherwise `Add`.
+fn plan_dotenv_import<'a>(
+    existing: &[String],
+    pairs: &'a [(String, String)],
+) -> Vec<(ImportAction, &'a str)> {
+    let mut known: std::collections::HashSet<&str> = existing.iter().map(String::as_str).collect();
+    pairs
+        .iter()
+        .map(|(name, _)| {
+            let action = if known.insert(name.as_str()) {
+                ImportAction::Add
+            } else {
+                ImportAction::Update
+            };
+            (action, name.as_str())
+        })
+        .collect()
+}
+
+/// `sotto import --dry-run`: write the target environment and one planned write per assignment.
+/// Names only, never values. Parsing happens first, so a malformed file prints no partial plan.
+fn preview_dotenv_import(
+    app: &App,
+    config: &Config,
+    file: &Path,
+    out: &mut impl io::Write,
+) -> Result<()> {
+    let pairs = read_dotenv_pairs(file)?;
+    let existing = app.list(config)?;
+    let mut report = format!("{}\n", config.environment);
+    for (action, name) in plan_dotenv_import(&existing, &pairs) {
+        let label = match action {
+            ImportAction::Add => "add",
+            ImportAction::Update => "update",
+        };
+        report.push_str(&format!("{label:<8}{name}\n"));
+    }
+    out.write_all(report.as_bytes())
+        .and_then(|()| out.flush())
+        .map_err(|error| Error::Io(error.to_string()))
+}
+
+fn import_dotenv(app: &App, config: &Config, file: &Path) -> Result<()> {
+    let pairs = read_dotenv_pairs(file)?;
     let count = pairs.len();
     for (name, value) in pairs {
         app.set(config, &name, value.as_bytes())?;
@@ -3577,9 +3645,9 @@ mod tests {
 
     use super::{
         display_secret, env_diff_summary, env_list_json, history_json, history_line, import_dotenv,
-        local_version, login_config, machine_token_list_json, org_members_json,
-        render_env_diff_rows, set_confirmation, Cli, CloudCommand, Command, EnvCommand, OrgCommand,
-        SharesCommand, ThemeCommand, TokenCommand,
+        local_version, login_config, machine_token_list_json, org_members_json, plan_dotenv_import,
+        preview_dotenv_import, render_env_diff_rows, set_confirmation, Cli, CloudCommand, Command,
+        EnvCommand, OrgCommand, SharesCommand, ThemeCommand, TokenCommand,
     };
     use super::{exec_or_replace, run_with_entries, Error};
 
@@ -4021,6 +4089,161 @@ mod tests {
         );
         assert_eq!(error.exit_code(), 1);
         assert!(app.list(&config).expect("list secrets").is_empty());
+    }
+
+    fn dry_run_report(
+        app: &App,
+        config: &Config,
+        file: &std::path::Path,
+    ) -> (String, Result<(), Error>) {
+        let mut out = Vec::new();
+        let result = preview_dotenv_import(app, config, file, &mut out);
+        (String::from_utf8(out).expect("utf-8 report"), result)
+    }
+
+    #[test]
+    fn dotenv_import_dry_run_reports_planned_writes_in_file_order_and_writes_nothing() {
+        let (store, keychain, staging, dev) = seeded_import_environments();
+        let app = App::new(&store, &keychain);
+        let staging_before = raw_environment(&store, &staging);
+        let dev_before = raw_environment(&store, &dev);
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let file = dir.path().join("synthetic.env");
+        // IMPORT_UPDATED already holds this exact value; an import would still add a version.
+        let input = format!(
+            "{IMPORT_UPDATED}=staging-updated-v2\n{IMPORT_ADDED}=first-value\n{IMPORT_ADDED}=second-value\n"
+        );
+        std::fs::write(&file, &input).expect("write fixture");
+
+        let (report, result) = dry_run_report(&app, &staging, &file);
+
+        result.expect("dry run succeeds");
+        assert_eq!(
+            report,
+            format!("staging\nupdate  {IMPORT_UPDATED}\nadd     {IMPORT_ADDED}\nupdate  {IMPORT_ADDED}\n")
+        );
+        for value in ["staging-updated-v2", "first-value", "second-value"] {
+            assert!(
+                !report.contains(value),
+                "preview must not print values: {report}"
+            );
+        }
+        // Stored rows and every version history are byte for byte unchanged, in both environments.
+        assert_eq!(raw_environment(&store, &staging), staging_before);
+        assert_eq!(raw_environment(&store, &dev), dev_before);
+        assert_eq!(
+            std::fs::read(&file).expect("read input back"),
+            input.as_bytes()
+        );
+    }
+
+    #[test]
+    fn dotenv_import_dry_run_matches_what_the_real_import_then_does() {
+        let (store, keychain, staging, _dev) = seeded_import_environments();
+        let app = App::new(&store, &keychain);
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let file = dir.path().join("synthetic.env");
+        std::fs::write(&file, format!("{IMPORT_ADDED}=a\n{IMPORT_UPDATED}=b\n")).expect("write");
+        let before: Vec<String> = app.list(&staging).expect("names before");
+
+        let (report, result) = dry_run_report(&app, &staging, &file);
+        result.expect("dry run succeeds");
+        assert_eq!(app.list(&staging).expect("names after dry run"), before);
+
+        import_dotenv(&app, &staging, &file).expect("import succeeds");
+        let after = app.list(&staging).expect("names after import");
+        assert!(report.contains(&format!("add     {IMPORT_ADDED}")));
+        assert!(
+            !before.contains(&IMPORT_ADDED.to_string())
+                && after.contains(&IMPORT_ADDED.to_string())
+        );
+        assert!(report.contains(&format!("update  {IMPORT_UPDATED}")));
+        assert!(before.contains(&IMPORT_UPDATED.to_string()));
+    }
+
+    #[test]
+    fn dotenv_import_dry_run_parse_error_prints_no_partial_preview() {
+        let (store, keychain, config) = unlocked_project();
+        let app = App::new(&store, &keychain);
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let file = dir.path().join("broken dotenv.env");
+        std::fs::write(&file, "VALID=kept-out\nnot-an-assignment\n").expect("write fixture");
+
+        let (report, result) = dry_run_report(&app, &config, &file);
+
+        let error = result.expect_err("dry run must fail");
+        let rendered = error.to_string();
+        assert!(rendered.contains(&file.display().to_string()), "{rendered}");
+        assert!(
+            rendered.contains("invalid .env line 2: expected KEY=value"),
+            "{rendered}"
+        );
+        assert_eq!(error.exit_code(), 1);
+        assert!(
+            report.is_empty(),
+            "no partial preview expected, got: {report}"
+        );
+        assert!(app.list(&config).expect("list secrets").is_empty());
+    }
+
+    #[test]
+    fn dotenv_import_plan_treats_repeats_and_existing_names_as_updates() {
+        let existing = vec!["A".to_string()];
+        let pairs: Vec<(String, String)> = ["A", "B", "B", "C", "A"]
+            .iter()
+            .map(|name| (name.to_string(), "v".to_string()))
+            .collect();
+        let plan: Vec<(String, &str)> = plan_dotenv_import(&existing, &pairs)
+            .into_iter()
+            .map(|(action, name)| (format!("{action:?}"), name))
+            .collect();
+        assert_eq!(
+            plan,
+            [
+                ("Update", "A"),
+                ("Add", "B"),
+                ("Update", "B"),
+                ("Add", "C"),
+                ("Update", "A")
+            ]
+            .map(|(action, name)| (action.to_string(), name))
+        );
+        assert!(plan_dotenv_import(&existing, &[]).is_empty());
+    }
+
+    #[test]
+    fn import_dry_run_flag_is_documented_and_rejected_with_cloud() {
+        let parsed = Cli::try_parse_from(["sotto", "import", "--dry-run", ".env"]).expect("parses");
+        assert!(matches!(
+            parsed.command,
+            Some(Command::Import {
+                dry_run: true,
+                cloud: false,
+                ..
+            })
+        ));
+        let conflict =
+            match Cli::try_parse_from(["sotto", "import", "--dry-run", "--cloud", "bundle.json"]) {
+                Ok(_) => panic!("--dry-run must conflict with --cloud"),
+                Err(error) => error,
+            };
+        assert_eq!(conflict.kind(), clap::error::ErrorKind::ArgumentConflict);
+
+        let mut command = Cli::command();
+        let help = command
+            .find_subcommand_mut("import")
+            .expect("import subcommand should exist")
+            .render_long_help()
+            .to_string();
+        for expected in [
+            "--dry-run",
+            "sotto import --dry-run --env staging .env.staging",
+            "in file order",
+            "writes nothing",
+            "cannot be combined with --cloud",
+        ] {
+            assert!(help.contains(expected), "missing {expected:?} in:\n{help}");
+        }
     }
 
     #[test]
