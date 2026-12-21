@@ -140,9 +140,19 @@ exit 1
     }
 } finally {
     foreach ($name in $previousEnvironment.Keys) {
-        [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name])
+        if ($null -eq $previousEnvironment[$name]) {
+            Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+        } else {
+            [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name])
+        }
     }
     if (Test-Path -LiteralPath $fixture) {
         Remove-Item -LiteralPath $fixture -Recurse -Force
+    }
+}
+
+foreach ($name in $previousEnvironment.Keys) {
+    if ([Environment]::GetEnvironmentVariable($name) -cne $previousEnvironment[$name]) {
+        throw "The installer fixture did not restore $name"
     }
 }
