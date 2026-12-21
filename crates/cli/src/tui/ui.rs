@@ -1207,6 +1207,63 @@ mod tests {
     }
 
     #[test]
+    fn non_utf8_edit_is_refused_without_changing_the_stored_bytes() {
+        let (store, keychain, config) = unlocked();
+        let theme = Theme::default();
+        let app = App::new(&store, &keychain);
+        let binary: &[u8] = &[0xff, 0x00, 0xfe, 0x80];
+        app.set(&config, "BINARY", binary).unwrap();
+        app.set(&config, "TEXT", "café-old".as_bytes()).unwrap();
+        let binary_versions = app.secret_history(&config, "BINARY").unwrap().len();
+
+        let mut tui_app = TuiApp::new(&app, &store, config, &theme).unwrap();
+        assert_eq!(
+            tui_app.selected_secret().map(|s| s.name.as_str()),
+            Some("BINARY")
+        );
+        handle_key_event(&mut tui_app, key(KeyCode::Char('e'))).unwrap();
+
+        assert!(tui_app.running);
+        assert!(!tui_app.show_secret_modal);
+        let notice = tui_app.active_status().expect("rejection is visible");
+        assert_eq!(notice.kind, StatusKind::Failure);
+        assert_eq!(
+            notice.message,
+            "Cannot edit: secret contains non-UTF-8 bytes"
+        );
+        assert_eq!(app.get(&tui_app.config, "BINARY").unwrap(), binary);
+        assert_eq!(
+            app.secret_history(&tui_app.config, "BINARY").unwrap().len(),
+            binary_versions
+        );
+
+        let footer = footer_view(&tui_app);
+        assert!(footer
+            .text
+            .contains("Cannot edit: secret contains non-UTF-8 bytes"));
+        assert_eq!(footer.mark, "✗");
+        assert!(!footer.text.contains('✓'));
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|f| draw(f, &tui_app)).unwrap();
+        let screen = screen_text(&terminal);
+        assert!(!screen.contains("Edit Secret"), "{screen}");
+
+        // Editing still works for a text secret with a non-ASCII character.
+        handle_key_event(&mut tui_app, key(KeyCode::Down)).unwrap();
+        handle_key_event(&mut tui_app, key(KeyCode::Char('e'))).unwrap();
+        assert!(tui_app.show_secret_modal);
+        assert_eq!(tui_app.secret_modal_value.as_str(), "café-old");
+        tui_app.secret_modal_value = zeroize::Zeroizing::new("naïve-new".into());
+        handle_key_event(&mut tui_app, key(KeyCode::Enter)).unwrap();
+        assert!(!tui_app.show_secret_modal);
+        assert_eq!(
+            app.get(&tui_app.config, "TEXT").unwrap(),
+            "naïve-new".as_bytes()
+        );
+        assert_eq!(app.get(&tui_app.config, "BINARY").unwrap(), binary);
+    }
+
+    #[test]
     fn non_utf8_history_copy_does_not_render_a_success_mark() {
         let (store, keychain, config) = unlocked();
         let theme = Theme::default();
