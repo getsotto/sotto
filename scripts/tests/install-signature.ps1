@@ -12,6 +12,7 @@ $environment = @{
     SOTTO_INSTALL_DIR = (Join-Path $fixture 'install')
     SOTTO_VERSION = $version
     SOTTO_REQUIRE_SIGNATURE = '1'
+    SOTTO_ARCHIVE_SHA256 = $null
 }
 $previousEnvironment = @{}
 foreach ($name in $environment.Keys) {
@@ -50,7 +51,13 @@ try {
     $releaseHash = (Get-FileHash -LiteralPath $fixtureBinary).Hash
     $archive = Join-Path $fixture $asset
     Compress-Archive -LiteralPath $packageDir -DestinationPath $archive
-    Set-Content -LiteralPath (Join-Path $fixture 'SHA256SUMS') -Value "$((Get-FileHash -LiteralPath $archive).Hash)  $asset"
+    $archiveHash = (Get-FileHash -LiteralPath $archive).Hash
+    Set-Content -LiteralPath (Join-Path $fixture 'SHA256SUMS') -Value "$archiveHash  $asset"
+    $archivePin = $archiveHash.ToLowerInvariant()
+    $wrongPin = '0' * 64
+    if ($wrongPin -ceq $archivePin) {
+        $wrongPin = '1' * 64
+    }
 
     $cosignStub = Join-Path $fixture 'cosign.ps1'
     $cosignLog = Join-Path $fixture 'cosign-args.txt'
@@ -67,8 +74,27 @@ exit 1
         @{ Name = 'missing'; Error = 'error: could not download the Sigstore signature bundle - refusing to install' }
         @{ Name = 'invalid'; Error = 'error: Sigstore verification FAILED - refusing to install' }
         @{ Name = 'valid'; Error = $null }
+        @{ Name = 'valid'; Pin = $archivePin; Label = 'matching archive pin'; Error = $null }
+        @{
+            Name = 'valid'
+            Pin = $wrongPin
+            Label = 'mismatching archive pin'
+            Error = 'error: SOTTO_ARCHIVE_SHA256 does not match the downloaded archive - refusing to install'
+        }
+        @{
+            Name = 'valid'
+            Pin = "$archivePin`n"
+            Label = 'malformed archive pin'
+            Error = 'error: SOTTO_ARCHIVE_SHA256 must contain exactly 64 lowercase hexadecimal characters'
+        }
     )
     foreach ($case in $cases) {
+        $label = if ($case.Label) { $case.Label } else { "strict $($case.Name) signature" }
+        if ($case.ContainsKey('Pin')) {
+            $env:SOTTO_ARCHIVE_SHA256 = $case.Pin
+        } else {
+            Remove-Item Env:SOTTO_ARCHIVE_SHA256 -ErrorAction SilentlyContinue
+        }
         $downloads = @{}
         Remove-Item -LiteralPath $cosignLog -ErrorAction SilentlyContinue
         Set-Content -LiteralPath (Join-Path $fixture $bundle) -Value $case.Name
@@ -82,10 +108,10 @@ exit 1
             $actualError = $_.Exception.Message
         }
         if ($actualError -cne $case.Error) {
-            throw "$($case.Name) signature expected error '$($case.Error)', got '$actualError'"
+            throw "$label expected error '$($case.Error)', got '$actualError'"
         }
         if (-not $downloads.ContainsKey($bundle)) {
-            throw "$($case.Name) signature did not request the bundle"
+            throw "$label did not request the bundle"
         }
 
         if ($case.Name -eq 'missing') {
@@ -102,21 +128,31 @@ exit 1
             $actualArguments = @(Get-Content -LiteralPath $cosignLog)
             if ($actualArguments.Count -ne $expectedArguments.Count -or
                 ($actualArguments -join "`n") -cne ($expectedArguments -join "`n")) {
-                throw "$($case.Name) signature passed unexpected arguments to cosign: $actualArguments"
+                throw "$label passed unexpected arguments to cosign: $actualArguments"
             }
         }
 
-        $expectedHash = if ($case.Name -eq 'valid') { $releaseHash } else { $oldHash }
+        $expectedHash = if ($null -eq $case.Error) { $releaseHash } else { $oldHash }
         if ((Get-FileHash -LiteralPath $installedBinary).Hash -cne $expectedHash) {
-            throw "$($case.Name) signature left unexpected bytes in sotto.exe"
+            throw "$label left unexpected bytes in sotto.exe"
         }
-        Write-Host "PASS: strict $($case.Name) signature"
+        Write-Host "PASS: $label"
     }
 } finally {
     foreach ($name in $previousEnvironment.Keys) {
-        [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name])
+        if ($null -eq $previousEnvironment[$name]) {
+            Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+        } else {
+            [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name])
+        }
     }
     if (Test-Path -LiteralPath $fixture) {
         Remove-Item -LiteralPath $fixture -Recurse -Force
+    }
+}
+
+foreach ($name in $previousEnvironment.Keys) {
+    if ([Environment]::GetEnvironmentVariable($name) -cne $previousEnvironment[$name]) {
+        throw "The installer fixture did not restore $name"
     }
 }

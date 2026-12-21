@@ -8,6 +8,7 @@
 #   SOTTO_INSTALL_DIR  install directory        (default: $env:LOCALAPPDATA\sotto\bin)
 #   SOTTO_VERSION      tag to install, e.g. v0.1.0  (default: latest release)
 #   SOTTO_REQUIRE_SIGNATURE=1  require successful Sigstore verification
+#   SOTTO_ARCHIVE_SHA256  expected archive SHA-256 (64 lowercase hexadecimal characters)
 #
 # Does nothing that needs elevation and touches only the install directory.
 #
@@ -105,6 +106,16 @@
             Fail "cosign is required for Sigstore verification - refusing to install"
         } else {
             Write-Host "note: cosign not installed; skipping signature verification (see SECURITY.md)"
+        }
+
+        $ArchivePin = $env:SOTTO_ARCHIVE_SHA256
+        if ($null -ne $ArchivePin) {
+            if ($ArchivePin -cnotmatch '\A[0-9a-f]{64}\z') {
+                Fail "SOTTO_ARCHIVE_SHA256 must contain exactly 64 lowercase hexadecimal characters"
+            }
+            if ($ArchivePin -cne $Actual.ToLowerInvariant()) {
+                Fail "SOTTO_ARCHIVE_SHA256 does not match the downloaded archive - refusing to install"
+            }
         }
 
         # --- install -----------------------------------------------------------------------------------

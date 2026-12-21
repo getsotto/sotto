@@ -165,6 +165,7 @@ class InstallerPreservesExisting(unittest.TestCase):
         env = dict(os.environ)
         env["PATH"] = str(work / "bin")
         env.pop("SOTTO_REQUIRE_SIGNATURE", None)
+        env.pop("SOTTO_ARCHIVE_SHA256", None)
         env["HOME"] = str(work / "home")
         env["SOTTO_VERSION"] = VERSION
         env["SOTTO_INSTALL_DIR"] = str(install_dir)
@@ -239,6 +240,38 @@ class InstallerPreservesExisting(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("checksum verification FAILED", result.stderr)
         self.assertEqual(self._installed(install_dir), pre_existing, "existing bytes preserved")
+
+    def test_matching_archive_pin_still_requires_a_valid_manifest(self):
+        def prepare(work, env):
+            archive = work / "fixtures" / ASSET
+            env["SOTTO_ARCHIVE_SHA256"] = hashlib.sha256(archive.read_bytes()).hexdigest()
+
+        for wrong_digest in (False, True):
+            with self.subTest(wrong_digest=wrong_digest):
+                result, _, install_dir, previous = self.run_installer(
+                    wrong_digest=wrong_digest, prepare=prepare
+                )
+                self.assertEqual(result.returncode, int(wrong_digest), result.stderr)
+                if wrong_digest:
+                    self.assertIn("checksum verification FAILED", result.stderr)
+                self.assertEqual(self._installed(install_dir), previous if wrong_digest else FIXTURE_BINARY)
+
+    def test_invalid_archive_pins_fail_with_a_valid_manifest(self):
+        for pin, diagnostic in (
+            ("0" * 64, "SOTTO_ARCHIVE_SHA256 does not match"),
+            ("", "SOTTO_ARCHIVE_SHA256 must be"),
+            ("a" * 63, "SOTTO_ARCHIVE_SHA256 must be"),
+            ("A" * 64, "SOTTO_ARCHIVE_SHA256 must be"),
+            ("a" * 63 + "\n", "SOTTO_ARCHIVE_SHA256 must be"),
+        ):
+            with self.subTest(pin=pin):
+                def prepare(work, env):
+                    env["SOTTO_ARCHIVE_SHA256"] = pin
+
+                result, _, install_dir, previous = self.run_installer(prepare=prepare)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(diagnostic, result.stderr)
+                self.assertEqual(self._installed(install_dir), previous)
 
     def test_manifest_that_omits_the_archive_fails_without_installing(self):
         result, _, install_dir, pre_existing = self.run_installer(omit_asset=True)
