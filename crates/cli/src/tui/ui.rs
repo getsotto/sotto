@@ -155,10 +155,24 @@ fn draw_left_pane(f: &mut Frame, app: &TuiApp, area: Rect) {
         .title(Span::styled(list_title, styles.muted()));
 
     let items: Vec<ListItem> = if app.filtered_indices.is_empty() {
-        vec![ListItem::new(Line::from(Span::styled(
-            "  (no matching secrets)",
-            styles.muted(),
-        )))]
+        // Tell an empty environment apart from a search with no matches, with a hint that
+        // fits the current mode: while typing a search, `n` is text, not the New shortcut.
+        let (message, hint) = if app.secrets.is_empty() {
+            (
+                "  This environment is empty",
+                if app.search_mode {
+                    "  Esc, then n adds a secret"
+                } else {
+                    "  Press n to add a secret"
+                },
+            )
+        } else {
+            ("  No secrets match the search", "  Esc clears the search")
+        };
+        vec![ListItem::new(vec![
+            Line::from(Span::styled(message, styles.muted())),
+            Line::from(Span::styled(hint, styles.muted())),
+        ])]
     } else {
         app.filtered_indices
             .iter()
@@ -1688,6 +1702,57 @@ mod tests {
         assert!(content.contains("Search (typing... Esc to clear)"));
         assert!(content.contains("DATABASE_URL"));
         assert!(!content.contains("API_TOKEN"));
+    }
+
+    #[test]
+    fn render_empty_environment_and_no_match_messages() {
+        let (store, keychain, config) = unlocked();
+        let theme = Theme::default();
+        let app = App::new(&store, &keychain);
+        let render = |tui_app: &TuiApp| {
+            let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+            terminal.draw(|f| draw(f, tui_app)).unwrap();
+            screen_text(&terminal)
+        };
+
+        // Empty environment, with and without a search being typed.
+        let mut tui_app = TuiApp::new(&app, &store, config.clone(), &theme).unwrap();
+        let screen = render(&tui_app);
+        assert!(screen.contains("This environment is empty"), "{screen}");
+        assert!(screen.contains("Press n to add a secret"), "{screen}");
+        assert!(!screen.contains("No secrets match"), "{screen}");
+        assert!(screen.contains("Secrets (0/0)"), "{screen}");
+        tui_app.search_mode = true;
+        tui_app.search_query = "API".into();
+        tui_app.apply_filter();
+        let screen = render(&tui_app);
+        assert!(screen.contains("This environment is empty"), "{screen}");
+        assert!(screen.contains("Esc, then n adds a secret"), "{screen}");
+        assert!(!screen.contains("Press n to add"), "{screen}");
+        assert!(!screen.contains("No secrets match"), "{screen}");
+
+        // Secrets exist, but the search matches none.
+        app.set(&config, "DATABASE_URL", b"postgres://localhost")
+            .unwrap();
+        app.set(&config, "API_TOKEN", b"token").unwrap();
+        let mut tui_app = TuiApp::new(&app, &store, config, &theme).unwrap();
+        tui_app.search_query = "MISSING".into();
+        tui_app.apply_filter();
+        let screen = render(&tui_app);
+        assert!(screen.contains("No secrets match the search"), "{screen}");
+        assert!(screen.contains("Esc clears the search"), "{screen}");
+        assert!(!screen.contains("This environment is empty"), "{screen}");
+        assert!(screen.contains("Secrets (0/2)"), "{screen}");
+        assert!(tui_app.selected_secret().is_none());
+
+        // A matching search shows the row and neither message.
+        tui_app.search_query = "DATA".into();
+        tui_app.apply_filter();
+        let screen = render(&tui_app);
+        assert!(screen.contains("DATABASE_URL"), "{screen}");
+        assert!(screen.contains("Secrets (1/2)"), "{screen}");
+        assert!(!screen.contains("No secrets match"), "{screen}");
+        assert!(!screen.contains("This environment is empty"), "{screen}");
     }
 
     #[test]
