@@ -98,6 +98,7 @@ export function VaultView({
   const [projectQuery, setProjectQuery] = useState("");
   const [activeProject, setActiveProject] = useState<NamedProject | null>(null);
   const [envs, setEnvs] = useState<NamedEnv[] | null>(null);
+  const [envQuery, setEnvQuery] = useState("");
   const [openEnv, setOpenEnv] = useState<OpenEnv | null>(null);
   const [loadingEnvId, setLoadingEnvId] = useState<string | null>(null);
   const [loadingProjectId, setLoadingProjectId] = useState<string | null>(null);
@@ -260,6 +261,7 @@ export function VaultView({
     setActiveProject(np);
     setLoadingProjectId(np.project.id);
     setEnvs(null);
+    setEnvQuery(""); // a filter from the last project must not hide this one's environments
     setOpenEnv(null);
     setRevealed(null);
     setSecretQuery("");
@@ -624,6 +626,10 @@ export function VaultView({
   const filteredProjects = (projects ?? []).filter((project) =>
     project.name.toLocaleLowerCase().includes(normalizedProjectQuery),
   );
+  const normalizedEnvQuery = envQuery.trim().toLocaleLowerCase();
+  const filteredEnvs = (envs ?? []).filter((env) =>
+    env.name.toLocaleLowerCase().includes(normalizedEnvQuery),
+  );
   const normalizedSecretQuery = secretQuery.trim().toLocaleLowerCase();
   const filteredSecrets =
     openEnv?.secrets.filter((secret) =>
@@ -736,19 +742,34 @@ export function VaultView({
           {envs.length === 0 ? (
             <p className="muted">No environments are available in this project.</p>
           ) : (
-            <ul className="items">
-              {envs.map((e) => (
-                <li key={e.env.id}>
-                  <button
-                    onClick={() => void selectEnv(e)}
-                    aria-current={openEnv?.envId === e.env.id ? "true" : undefined}
-                    aria-busy={loadingEnvId === e.env.id ? "true" : undefined}
-                  >
-                    {e.name}
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <>
+              <label>
+                Filter environments by name
+                <input
+                  type="search"
+                  value={envQuery}
+                  onChange={(event) => setEnvQuery(event.target.value)}
+                  autoComplete="off"
+                />
+              </label>
+              {filteredEnvs.length === 0 ? (
+                <p className="muted" role="status">No environments match this filter.</p>
+              ) : (
+                <ul className="items">
+                  {filteredEnvs.map((e) => (
+                    <li key={e.env.id}>
+                      <button
+                        onClick={() => void selectEnv(e)}
+                        aria-current={openEnv?.envId === e.env.id ? "true" : undefined}
+                        aria-busy={loadingEnvId === e.env.id ? "true" : undefined}
+                      >
+                        {e.name}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
         </section>
       )}
