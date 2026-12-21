@@ -59,7 +59,12 @@ class VerifyReleaseTests(unittest.TestCase):
                 self.attestations[base, arch] = command
                 self.reply(command, self.attestation(PREDICATES))
             self.set_index(base, index)
-        self.asset_check = Mock()
+        self.archives = {
+            name: hashlib.sha256(name.encode()).hexdigest()
+            for name in self.namespace["expected_assets"](TAG)
+            if name.endswith((".tar.gz", ".zip"))
+        }
+        self.asset_check = Mock(return_value=self.archives)
         self.enterContext(patch.dict(self.namespace, {"verify_assets": self.asset_check}))
         self.enterContext(patch.object(subprocess, "run", side_effect=self.run_command))
 
@@ -129,10 +134,14 @@ class VerifyReleaseTests(unittest.TestCase):
         self.assertIn("Release verification failed", error)
 
     def assert_verified(self, *flags):
-        self.assertEqual(self.invoke(*flags), (0, {
+        latest = "--require-latest" in flags
+        expected = {
             "status": "verified", "tag": TAG, "sha": SHA, "images": self.digests,
-            "checked_latest": bool(flags),
-        }, ""))
+            "checked_latest": latest,
+        }
+        if "--include-archive-hashes" in flags:
+            expected["archives"] = self.archives
+        self.assertEqual(self.invoke(*flags), (0, expected, ""))
         directory, = self.downloads
         self.asset_check.assert_called_once_with(directory, TAG, SHA)
         self.assertFalse(directory.exists())
@@ -142,12 +151,15 @@ class VerifyReleaseTests(unittest.TestCase):
             self.assertEqual(self.commands.count(command), 1)
         for base in BASES:
             self.assertEqual(self.commands.count(self.inspect(f"{base}:{TAG}")), 2)
-            self.assertEqual(self.commands.count(self.inspect(f"{base}:latest")), int(bool(flags)))
+            self.assertEqual(self.commands.count(self.inspect(f"{base}:latest")), int(latest))
         self.assertEqual(self.commands.count(self.view), 2)
         self.assertEqual(self.commands.count(self.ref), 2)
 
     def test_lightweight_tag(self):
         self.assert_verified()
+
+    def test_includes_archive_hashes_after_complete_verification(self):
+        self.assert_verified("--require-latest", "--include-archive-hashes")
 
     def test_annotated_tag_and_latest(self):
         self.reply(self.ref, {"object": {"type": "tag", "sha": TAG_SHA}})
@@ -197,7 +209,7 @@ class VerifyReleaseTests(unittest.TestCase):
     def test_git_tag_moves_during_verification(self):
         self.reply(self.ref, {"object": {"type": "commit", "sha": SHA}},
                    {"object": {"type": "commit", "sha": TAG_SHA}})
-        self.assert_blocked()
+        self.assert_blocked("--include-archive-hashes")
         self.assertEqual(self.commands[-1], self.ref)
 
     def test_latest_mismatch_when_required(self):
@@ -207,7 +219,7 @@ class VerifyReleaseTests(unittest.TestCase):
 
     def test_failed_asset_verification(self):
         self.asset_check.side_effect = ValueError("asset digest mismatch")
-        self.assert_blocked()
+        self.assert_blocked("--include-archive-hashes")
         self.assertFalse(any(command[0] == "skopeo" for command in self.commands))
         directory, = self.downloads
         self.assertFalse(directory.exists())
