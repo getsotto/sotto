@@ -1,0 +1,10 @@
+{
+  "archives": {
+    "sotto-v0.15.0-aarch64-apple-darwin.tar.gz": "169eaf43d9811564beaa264de7a17a74c0b9402d1455e59b6f14a0fd59fc8ded",
+    "sotto-v0.15.0-aarch64-unknown-linux-gnu.tar.gz": "ad057e2f02c18dde6f424ade129bc15ceda2c385829807d145495fd240a388ae",
+    "sotto-v0.15.0-x86_64-apple-darwin.tar.gz": "67315681c533c0cbc0bbd09d9ecdbe2047fcac1fef0643a45b8c328f0e2ef881",
+    "sotto-v0.15.0-x86_64-pc-windows-msvc.zip": "93525604eba55aa7d176e0901aefa560d98ceeb2365134d1ff0a67eabc793257",
+    "sotto-v0.15.0-x86_64-unknown-linux-gnu.tar.gz": "c6c0c29d890d36792f5e13e5b6b317e54af5c13e1f6ab730d086fc282d4c7737"
+  },
+  "tag": "v0.15.0"
+}

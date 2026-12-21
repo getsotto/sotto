@@ -37,7 +37,7 @@ def expected_assets(tag: str) -> set[str]:
     return signed | {name + BUNDLE_SUFFIX for name in signed}
 
 
-def _verify_checksums(directory: Path, expected: set[str]) -> None:
+def _verify_checksums(directory: Path, expected: set[str]) -> dict[str, str]:
     # Each GNU sha256sum record contains a digest, two spaces, a name and a newline.
     size = sum(67 + len(name) for name in expected)
     with (directory / CHECKSUMS).open("rb") as source:
@@ -65,10 +65,11 @@ def _verify_checksums(directory: Path, expected: set[str]) -> None:
                 hasher.update(chunk)
         if hasher.hexdigest() != digest:
             raise ValueError(f"checksum mismatch: {name}")
+    return digests
 
 
-def verify_assets(directory: Path, tag: str, sha: str) -> None:
-    """Check the inventory, integrity and provenance of a fresh release download."""
+def verify_assets(directory: Path, tag: str, sha: str) -> dict[str, str]:
+    """Verify a fresh release download and return its archive checksums."""
     checksummed = _checksummed_assets(tag)
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError(f"invalid release commit SHA: {sha!r}")
@@ -86,7 +87,7 @@ def verify_assets(directory: Path, tag: str, sha: str) -> None:
             metadata = path.lstat()
             if not stat.S_ISREG(metadata.st_mode) or metadata.st_size == 0:
                 raise ValueError(f"expected a non-empty regular release asset: {path.name}")
-        _verify_checksums(directory, checksummed)
+        digests = _verify_checksums(directory, checksummed)
 
         for name in sorted(checksummed | {CHECKSUMS}):
             subprocess.run(
@@ -104,3 +105,5 @@ def verify_assets(directory: Path, tag: str, sha: str) -> None:
             )
     except OSError as error:
         raise ValueError(f"could not verify release assets: {error}") from error
+
+    return {name: digest for name, digest in digests.items() if name.endswith((".tar.gz", ".zip"))}

@@ -83,7 +83,7 @@ def checking(step):
         raise VerificationFailure(step) from error
 
 
-def verify(tag, sha, latest):
+def verify(tag, sha, latest, include_archive_hashes=False):
     with checking("release identity and inventory"):
         IMAGES["version"](tag)
         if not re.fullmatch("[0-9a-f]{40}", sha):
@@ -92,7 +92,7 @@ def verify(tag, sha, latest):
     with checking("release download, checksums and signatures"), tempfile.TemporaryDirectory() as directory:
         subprocess.run(["gh", "release", "download", tag, "--repo", REPO, "--dir", directory],
                        check=True, stdout=subprocess.DEVNULL)
-        verify_assets(Path(directory), tag, sha)
+        archives = verify_assets(Path(directory), tag, sha)
     images = {}
     for image in IMAGES["IMAGES"]:
         base = f"ghcr.io/getsotto/{image}"
@@ -106,8 +106,11 @@ def verify(tag, sha, latest):
     with checking("final release identity and inventory"):
         if check_release(tag, sha) != initial:
             raise ValueError("release changed during verification")
-    return {"status": "verified", "tag": tag, "sha": sha, "images": images,
-            "checked_latest": latest}
+    result = {"status": "verified", "tag": tag, "sha": sha, "images": images,
+              "checked_latest": latest}
+    if include_archive_hashes:
+        result["archives"] = archives
+    return result
 
 
 def main():
@@ -115,9 +118,11 @@ def main():
     parser.add_argument("--tag", required=True)
     parser.add_argument("--sha", required=True)
     parser.add_argument("--require-latest", action="store_true")
+    parser.add_argument("--include-archive-hashes", action="store_true",
+                        help="include verified SHA256 hashes for the release archives")
     args = parser.parse_args()
     try:
-        result = verify(args.tag, args.sha, args.require_latest)
+        result = verify(args.tag, args.sha, args.require_latest, args.include_archive_hashes)
     except VerificationFailure as error:
         print(f"Release verification failed at {error}", file=sys.stderr)
         print(json.dumps({"status": "blocked"}))

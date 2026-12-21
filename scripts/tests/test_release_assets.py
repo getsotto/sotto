@@ -47,11 +47,14 @@ class ReleaseAssetsTests(unittest.TestCase):
         self.run = runner.start()
 
     def verify(self):
-        verify_assets(self.directory, TAG, SHA)
+        return verify_assets(self.directory, TAG, SHA)
 
     def test_exact_inventory_and_verifier_commands(self):
         self.assertEqual(expected_assets(TAG), SIGNED | BUNDLES)
-        self.verify()
+        self.assertEqual(self.verify(), {
+            name: hashlib.sha256(name.encode()).hexdigest()
+            for name in SUBJECTS - {"sotto-workspace.spdx.json", "sotto-access-v1.openapi.yaml"}
+        })
         workflow = "getsotto/sotto/.github/workflows/release.yml"
         ref = "refs/tags/v1.2.3"
         self.assertEqual(self.run.call_args_list, [
