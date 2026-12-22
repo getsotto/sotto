@@ -89,6 +89,29 @@ Para una solicitud limitada por `sotto mcp --session <id>`, usa el mismo ID al t
 
 A través de MCP, pasa el booleano opcional `include_reason: true` a `run_task` para recibir un campo `reason` cuando el estado del resultado sea `error`. Los clientes existentes pueden omitir el argumento y seguir recibiendo el formato de resultado actual. Los resultados de ejecución, como `failed` y `timed_out`, ya tienen valores de estado distintos.
 
+## Comprobar una plantilla con un token de máquina
+
+`sotto check` compara una plantilla dotenv con tu entorno local. En un runner de CI o de despliegue que solo tiene un token de máquina, añade `--machine` para comparar la plantilla con el entorno del token:
+
+```sh
+sotto check --machine .env.example --json
+sotto check --machine --stdin --json < .env.example
+```
+
+Define `SOTTO_TOKEN` y `SOTTO_SERVER`. Nunca se usan un inicio de sesión guardado ni el servidor alojado predeterminado. El token fija el entorno, así que se rechaza `--env`. Sin `--machine`, `sotto check` comprueba el entorno local, aunque `SOTTO_TOKEN` esté definido. Las versiones hasta la 0.15.0 inclusive no tienen `--machine`.
+
+Lee el informe de stdout junto con el código de salida:
+
+|Salida estándar|Código de salida|Significado|
+|---------------|----------------|-----------|
+|`{"missing":[]}`|0|Están todos los nombres necesarios.|
+|`{"missing":["API_KEY"]}`|1|Faltan los nombres indicados.|
+|Vacía|Distinto de 0|La comparación no se ha realizado.|
+
+Un token rechazado o una plantilla mal formada también terminan con 1, así que considera que falta configuración solo cuando stdout contenga un informe. El diagnóstico va a stderr.
+
+Solo se comparan los nombres. Los valores de los secretos no se descifran, las entradas adicionales se ignoran y una comprobación superada no dice nada sobre si un valor es correcto o está al día. Un token próximo a caducar muestra un aviso en stderr sin cambiar el código de salida.
+
 ## Read Sotto Access workflow records
 
 Specify the Sotto organisation ID on every Access command. The CLI discovers the registered Access origin from your configured Sotto issuer. Use `--server https://sotto.example.org` after `sotto access` to select a different issuer. Each invocation opens browser consent for a short-lived read-only token. The token stays in memory for that invocation. These commands do not require a local vault.
