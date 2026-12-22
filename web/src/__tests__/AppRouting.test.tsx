@@ -6,7 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 
 vi.mock("../Landing", () => ({ Landing: () => <div>landing</div> }));
-vi.mock("../VaultApp", () => ({ VaultApp: () => <div>vault</div> }));
+vi.mock("../VaultApp", () => ({
+  VaultApp: ({ destination }: { destination?: { kind: string; orgId: string; envId?: string } }) => (
+    <div>vault:{destination === undefined ? "root" : JSON.stringify(destination)}</div>
+  ),
+}));
 vi.mock("../AccountApp", () => ({ AccountApp: () => <div>account</div> }));
 vi.mock("../AuthCallback", () => ({ AuthCallback: () => <div>callback</div> }));
 vi.mock("../seo/SeoPage", () => ({ SeoPage: () => <div>guide</div> }));
@@ -85,6 +89,17 @@ describe("App document titles", () => {
 });
 
 describe("App share-link routing", () => {
+  it.each([
+    ["/app/orgs/demo/members/", '{"kind":"members","orgId":"demo"}'],
+    ["/app/orgs/demo/environments/staging/", '{"kind":"environment","orgId":"demo","envId":"staging"}'],
+  ])("routes a trailing-slash organisation path %s to the vault", (path, destination) => {
+    visit(path);
+
+    render(<App />);
+
+    expect(screen.getByText(`vault:${destination}`)).toBeInTheDocument();
+  });
+
   it("routes the account surface separately from the vault", () => {
     visit("/cloud");
 
