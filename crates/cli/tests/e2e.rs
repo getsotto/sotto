@@ -631,6 +631,10 @@ fn machine_token_end_to_end_over_http() {
         fetched.expiry_warning, None,
         "90 days out is no cause for alarm"
     );
+    // The presence check reads the same environment by name alone.
+    let names = remote::machine::fetch_names(&server.url, &machine).unwrap();
+    assert_eq!(names.names, vec!["CI_KEY".to_string()]);
+    assert_eq!(names.expiry_warning, None);
 
     // It carries the server's default lifetime, and a custom one round-trips to the listing.
     let env = store.get_environment(&project.id, "dev").unwrap().unwrap();
