@@ -100,6 +100,18 @@ describe("App share-link routing", () => {
     expect(screen.getByText(`vault:${destination}`)).toBeInTheDocument();
   });
 
+  it.each([
+    "/app/orgs/demo/members/extra",
+    "/app/orgs/demo/environments/staging/extra",
+  ])("keeps an organisation path with an extra segment on the landing fallback: %s", (path) => {
+    visit(path);
+
+    render(<App />);
+
+    expect(screen.getByText("landing")).toBeInTheDocument();
+    expect(screen.queryByText(/^vault:/)).not.toBeInTheDocument();
+  });
+
   it("routes the account surface separately from the vault", () => {
     visit("/cloud");
 
