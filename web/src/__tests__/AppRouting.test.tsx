@@ -118,7 +118,7 @@ describe("App share-link routing", () => {
     render(<App />);
 
     expect(screen.getByText("account")).toBeInTheDocument();
-    expect(screen.queryByText("vault")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^vault:/)).not.toBeInTheDocument();
   });
 
   it.each(["/s/%", "/s/%FF", "/s/%/", "/s/%FF/"])("renders an invalid link for the malformed share path %s", (path) => {
