@@ -487,6 +487,11 @@ enum TaskCommand {
     },
     /// Show one declared task's executable, arguments, working directory and timeout.
     Show { name: String },
+    /// Compare two task manifests by name without opening a project or vault.
+    #[command(
+        after_help = "Before approving a task, compare the previous manifest with the proposed one:\n  sotto task diff before.toml sotto.tasks.toml\n\nReview the values in the files themselves. The comparison lists changed fields only."
+    )]
+    Diff { before: PathBuf, after: PathBuf },
     /// Validate `sotto.tasks.toml` without opening the local secret store.
     Validate {
         /// Show the path of the manifest that was validated.
@@ -902,6 +907,23 @@ fn run() -> Result<()> {
                 print_task_declaration(task, &project_root);
                 return Ok(());
             }
+            TaskCommand::Diff { before, after } => {
+                let read = |path: &Path| {
+                    let text = std::fs::read_to_string(path).map_err(|error| {
+                        Error::Io(format!("reading {}: {error}", path.display()))
+                    })?;
+                    sotto_cli::agent_tasks::TaskManifest::parse(path, &text)
+                };
+                let changes = read(before)?.diff(&read(after)?);
+                if changes.is_empty() {
+                    println!("No task changes.");
+                } else {
+                    for change in changes {
+                        println!("{change}");
+                    }
+                }
+                return Ok(());
+            }
             TaskCommand::Validate { show_path } => {
                 let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
                 let (project_root, manifest) =
@@ -994,6 +1016,7 @@ fn run() -> Result<()> {
             }
             TaskCommand::Ls { .. }
             | TaskCommand::Show { .. }
+            | TaskCommand::Diff { .. }
             | TaskCommand::Validate { .. }
             | TaskCommand::Policy { .. } => {}
         }
@@ -1267,6 +1290,7 @@ fn run() -> Result<()> {
         Command::Task { command } => match command {
             TaskCommand::Ls { .. }
             | TaskCommand::Show { .. }
+            | TaskCommand::Diff { .. }
             | TaskCommand::Validate { .. }
             | TaskCommand::Policy { .. }
             | TaskCommand::Approve { .. }

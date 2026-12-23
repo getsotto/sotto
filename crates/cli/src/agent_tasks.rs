@@ -3,7 +3,7 @@
 //! This module only parses and validates declarations. It never resolves secrets or starts a
 //! process; later approval and execution layers consume the validated task representation.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -172,6 +172,33 @@ impl TaskManifest {
         &self.tasks
     }
 
+    /// Compare task declarations by name, reporting changed field paths without values.
+    pub fn diff(&self, after: &Self) -> Vec<String> {
+        let mut tasks = BTreeMap::new();
+        for task in &self.tasks {
+            tasks.entry(task.name()).or_insert((None, None)).0 = Some(task);
+        }
+        for task in &after.tasks {
+            tasks.entry(task.name()).or_insert((None, None)).1 = Some(task);
+        }
+
+        let mut diff = Vec::new();
+        for (name, (before, after)) in tasks {
+            match (before, after) {
+                (None, Some(_)) => diff.push(format!("added: {name}")),
+                (Some(_), None) => diff.push(format!("removed: {name}")),
+                (Some(before), Some(after)) => {
+                    let fields = before.changed_fields(after);
+                    if !fields.is_empty() {
+                        diff.push(format!("changed: {name} ({})", fields.join(", ")));
+                    }
+                }
+                (None, None) => unreachable!("each entry comes from at least one manifest"),
+            }
+        }
+        diff
+    }
+
     /// Load the task manifest and enforce any policy in the same project root.
     pub fn load_from(project_root: &Path) -> Result<Self> {
         let path = project_root.join(TASKS_FILE);
@@ -264,6 +291,53 @@ impl TaskManifest {
 }
 
 impl TaskDeclaration {
+    fn changed_fields(&self, after: &Self) -> Vec<&'static str> {
+        let before_permissions = self.permissions.as_ref();
+        let after_permissions = after.permissions.as_ref();
+        [
+            ("args", self.args != after.args),
+            ("description", self.description != after.description),
+            ("environments", self.environments != after.environments),
+            ("executable", self.executable != after.executable),
+            (
+                "permissions.approval",
+                before_permissions.map(|permissions| permissions.approval)
+                    != after_permissions.map(|permissions| permissions.approval),
+            ),
+            (
+                "permissions.ephemeral_home",
+                before_permissions.map(|permissions| permissions.ephemeral_home)
+                    != after_permissions.map(|permissions| permissions.ephemeral_home),
+            ),
+            (
+                "permissions.inherit_environment",
+                before_permissions.map(|permissions| permissions.inherit_environment)
+                    != after_permissions.map(|permissions| permissions.inherit_environment),
+            ),
+            (
+                "permissions.secrets",
+                before_permissions.map(|permissions| &permissions.secrets)
+                    != after_permissions.map(|permissions| &permissions.secrets),
+            ),
+            (
+                "result.format",
+                self.result.as_ref().map(|result| &result.format)
+                    != after.result.as_ref().map(|result| &result.format),
+            ),
+            (
+                "timeout_seconds",
+                self.timeout_seconds != after.timeout_seconds,
+            ),
+            (
+                "working_directory",
+                self.working_directory != after.working_directory,
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(field, changed)| changed.then_some(field))
+        .collect()
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }
