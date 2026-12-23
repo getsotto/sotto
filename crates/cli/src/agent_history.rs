@@ -443,6 +443,35 @@ mod tests {
     }
 
     #[test]
+    fn history_limits_tied_completions_by_descending_id() {
+        let data = tempfile::tempdir().unwrap();
+        let finished_at = UNIX_EPOCH + Duration::from_millis(20);
+        for name in ["first", "second", "third"] {
+            record_at(
+                data.path(),
+                "project",
+                "root",
+                &outcome(name, "dev"),
+                1,
+                finished_at,
+                None,
+            )
+            .unwrap();
+        }
+
+        let all = list(data.path(), "project", "root", None, None, 3).unwrap();
+        let limited = list(data.path(), "project", "root", None, None, 2).unwrap();
+        assert_eq!(
+            all.iter().map(|entry| entry.id).collect::<Vec<_>>(),
+            [3, 2, 1]
+        );
+        assert_eq!(
+            limited.iter().map(|entry| entry.id).collect::<Vec<_>>(),
+            [3, 2]
+        );
+    }
+
+    #[test]
     fn history_filters_exact_scope_task_and_environment_before_limiting() {
         let data = tempfile::tempdir().unwrap();
         let other_data = tempfile::tempdir().unwrap();
