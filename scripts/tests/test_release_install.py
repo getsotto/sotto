@@ -1,9 +1,12 @@
 """Offline tests for verification of the native release installer."""
 
+import json
 import os
 from pathlib import Path
 import runpy
 import subprocess
+import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -69,6 +72,46 @@ class ReleaseInstallTests(unittest.TestCase):
             "sotto.exe",
         )
 
+    def run_cli(self, *args):
+        env = {"SOTTO_VERSION": TAG, "ARCHIVE_HASHES": json.dumps({POSIX_ARCHIVE: PIN})}
+        script = str(ROOT / "scripts/check-release-install")
+        with patch.dict(os.environ, env), patch.object(sys, "argv", [script, POSIX, *args]):
+            runpy.run_path(script, run_name="__main__")
+
+    def test_cli_writes_receipt_after_version_check(self):
+        with tempfile.TemporaryDirectory() as work:
+            receipt = Path(work) / "receipt.json"
+
+            def report_version(*args, **kwargs):
+                self.assertFalse(receipt.exists())
+                return "sotto 1.2.3\n"
+
+            self.version.side_effect = report_version
+            self.run_cli("--receipt", str(receipt))
+            self.assertEqual(list(Path(work).iterdir()), [receipt])
+            self.assertEqual(json.loads(receipt.read_text(encoding="utf-8")), {
+                "target": POSIX,
+                "tag": TAG,
+                "archive": POSIX_ARCHIVE,
+                "sha256": PIN,
+                "version": "sotto 1.2.3",
+            })
+
+    def test_cli_leaves_existing_receipt_unchanged(self):
+        with tempfile.TemporaryDirectory() as work:
+            receipt = Path(work) / "receipt.json"
+            receipt.write_bytes(b"existing receipt")
+            with self.assertRaises(FileExistsError):
+                self.run_cli("--receipt", str(receipt))
+            self.assertEqual(receipt.read_bytes(), b"existing receipt")
+            self.version.assert_called_once()
+
+    def test_cli_without_receipt_does_not_open_an_output_file(self):
+        with patch.object(Path, "open") as open_file:
+            self.run_cli()
+        open_file.assert_not_called()
+        self.report.assert_called_once()
+
     def test_missing_pin_is_rejected_before_install(self):
         with self.assertRaises(KeyError):
             self.check(POSIX, TAG, {WINDOWS_ARCHIVE: PIN})
@@ -88,8 +131,11 @@ class ReleaseInstallTests(unittest.TestCase):
 
     def test_wrong_version_is_rejected_and_temporary_files_removed(self):
         self.version.return_value = "sotto 1.2.4\n"
-        with self.assertRaisesRegex(ValueError, "wrong version"):
-            self.check(POSIX, TAG, {POSIX_ARCHIVE: PIN})
+        with tempfile.TemporaryDirectory() as work:
+            receipt = Path(work) / "receipt.json"
+            with self.assertRaisesRegex(ValueError, "wrong version"):
+                self.run_cli("--receipt", str(receipt))
+            self.assertFalse(receipt.exists())
         self.assertFalse(self.work.exists())
         self.report.assert_not_called()
 
@@ -99,8 +145,11 @@ class ReleaseInstallTests(unittest.TestCase):
             raise subprocess.CalledProcessError(1, command)
 
         self.install.side_effect = fail
-        with self.assertRaises(subprocess.CalledProcessError):
-            self.check(POSIX, TAG, {POSIX_ARCHIVE: PIN})
+        with tempfile.TemporaryDirectory() as work:
+            receipt = Path(work) / "receipt.json"
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.run_cli("--receipt", str(receipt))
+            self.assertFalse(receipt.exists())
         self.assertFalse(self.work.exists())
         self.version.assert_not_called()
         self.report.assert_not_called()

@@ -103,6 +103,26 @@ This older release predates the full inventory checks. A successful rehearsal
 only covers installation. Keep the fixture independent of the current
 release and review any digest updates against the signed checksums.
 
+### Retrieve the verification record
+
+After a successful manual run, download the Actions artefact for that
+attempt. Set `run` to the workflow run ID and `attempt` to its attempt number.
+
+```sh
+gh run download "$run" -R getsotto/sotto -n "published-release-$attempt" -D "verification-$run-$attempt"
+```
+
+Check `evidence.json` against the trusted workflow run on `main`. Its
+`workflow_sha` identifies the verifier, while `report.sha` identifies the
+release commit. The record includes the image digests, the latest-tag
+check setting, the archive hashes and five installation receipts. A receipt
+records the target, archive, digest, tag and CLI version after installation.
+
+Pull requests produce `installer-rehearsal-N` for attempt N. These records
+cover the historical installer baseline only. Neither kind of record grants
+publication clearance. Actions retention applies. If a job fails, rerun
+**all jobs** so the report and every receipt belong to the same attempt.
+
 ### Check individual artefacts
 
 Tagged releases ship archives (tarballs for macOS/Linux, a `.zip` for Windows), a `SHA256SUMS`
