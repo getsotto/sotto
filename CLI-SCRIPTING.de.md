@@ -151,6 +151,34 @@ Verwende `sotto task run <task> --env <environment> --json`, um das Ausführungs
 
 Das JSON-Feld `exit_code` enthält den Exit-Code des Kindprozesses, sofern er verfügbar ist. Bei der Ausführung mit JSON-Ausgabe wird die Ausgabe des Kindprozesses verworfen.
 
+### Ergebnisse der Aufgabenausführung verstehen
+
+Prüfe nach den Vorabprüfungen das Feld `status`, um zu sehen, was passiert ist. In diesem Beispiel hat die freigegebene Aufgabe `verify` das Zeitlimit von einer Sekunde überschritten. Sotto wurde mit Exit-Code 1 beendet.
+
+```console
+$ sotto task run verify --env dev --json
+{"environment":"dev","exit_code":null,"reason":"timed_out","status":"timed_out","task":"verify"}
+```
+
+In einem zweiten Testfall war das freigegebene Programm vorhanden, aber der zugehörige Interpreter fehlte. Sotto konnte den Kindprozess nicht starten und wurde erneut mit Exit-Code 1 beendet.
+
+```console
+$ sotto task run verify --env dev --json
+{"environment":"dev","exit_code":null,"reason":"could_not_start","status":"could_not_start","task":"verify"}
+```
+
+Endet der Kindprozess mit Exit-Code 17, enthält das Ergebnis dagegen `status: failed` und `exit_code: 17`. Der Sotto-Prozess endet weiterhin mit Exit-Code 1. Bei `wait_failed` wurde der Kindprozess gestartet, aber Sotto konnte nicht ermitteln, wie er endete. Prüfe vor einem erneuten Versuch, ob die Ausführung bereits Auswirkungen hatte. Die CLI meldet `wait_failed` sowohl in `status` als auch in `reason`. Das Feld `exit_code` hat den Wert null.
+
+Wenn du während der Ausführung in der CLI Strg+C drückst, kann der Status `cancelled` erscheinen. Das bedeutet, dass der Runner eine Abbruchanforderung erhalten hat. Die CLI endet mit Exit-Code 1 und meldet `cancelled` sowohl in `status` als auch in `reason`. Das Feld `exit_code` hat den Wert null.
+
+Wenn MCP eine laufende Anfrage abbricht, sendet es keine Antwort. Hat der Runner den Abbruch protokolliert, zeigt `sotto task history --source mcp --json` ihn an. Hier sind ausgewählte Felder aus einem Testlauf.
+
+```json
+{"task_name":"slow","environment":"dev","source":"mcp","status":"cancelled","exit_code":null}
+```
+
+Schlägt das Warten auf das Ende des Kindprozesses fehl, gibt MCP `isError: true` und ein `structuredContent`\-Objekt zurück. Es enthält `status: wait_failed`, den Wert null für `exit_code` und eine Zusammenfassung. Wird das Ergebnis im Aufgabenverlauf gespeichert, erscheint es dort ebenfalls mit dem Status `wait_failed`.
+
 Über MCP kannst du `run_task` den optionalen booleschen Wert `include_reason: true` übergeben, um bei einem Ergebnis mit dem Status `error` ein Feld `reason` zu erhalten. Bestehende Aufrufer können das Argument weglassen und erhalten weiterhin das bisherige Ergebnisformat. Ausführungsergebnisse wie `failed` und `timed_out` haben bereits eigene Statuswerte.
 
 ### Aufgabenverlauf lesen

@@ -240,6 +240,34 @@ msgid "The JSON field `exit_code` reports the child program's exit code when ava
 msgstr "Le champ JSON `exit_code` indique le code de sortie du programme enfant lorsqu’il est disponible. En mode JSON, la sortie du processus enfant est ignorée."
 
 #: src/CLI-SCRIPTING.md
+msgid "Interpret task execution outcomes"
+msgstr "Interpréter les résultats d’exécution des tâches"
+
+#: src/CLI-SCRIPTING.md
+msgid "After preflight, inspect `status` to find out what happened. For example, this approved `verify` task exceeded its one-second timeout. Sotto exited with status 1."
+msgstr "Après les vérifications préalables, consultez `status` pour savoir ce qui s’est passé. Par exemple, cette tâche `verify` approuvée a dépassé le délai d’une seconde qui lui était imparti. Sotto s’est terminé avec le code de sortie 1."
+
+#: src/CLI-SCRIPTING.md
+msgid "In a second fixture, the approved executable existed but its interpreter was missing. Sotto could not start the child and again exited with status 1."
+msgstr "Dans un deuxième scénario de test, l’exécutable approuvé était présent, mais son interpréteur était absent. Sotto n’a pas pu démarrer le processus enfant et s’est de nouveau terminé avec le code de sortie 1."
+
+#: src/CLI-SCRIPTING.md
+msgid "A child that exits with code 17 instead gives `status: failed` and `exit_code: 17`. The Sotto process still exits with status 1. With `wait_failed`, the child started but Sotto could not determine how it ended. Check for side effects before retrying. The CLI reports `wait_failed` in both `status` and `reason`, with a null `exit_code`."
+msgstr "Si le processus enfant se termine avec le code de sortie 17, le résultat contient `status: failed` et `exit_code: 17`. Le processus Sotto se termine tout de même avec le code de sortie 1. Avec `wait_failed`, le processus enfant a démarré, mais Sotto n’a pas pu déterminer comment il s’est terminé. Vérifiez les éventuels effets de bord avant de réessayer. La CLI indique `wait_failed` dans les champs `status` et `reason`, avec la valeur nulle dans `exit_code`."
+
+#: src/CLI-SCRIPTING.md
+msgid "Ctrl+C during a CLI run can produce `cancelled`. This means the runner received a cancellation request. The CLI exits with status 1 and reports `cancelled` in both `status` and `reason`, with a null `exit_code`."
+msgstr "Appuyer sur Ctrl+C pendant une exécution en ligne de commande peut donner le statut `cancelled`. Cela signifie que le moteur d’exécution a reçu une demande d’annulation. La CLI se termine avec le code de sortie 1 et indique `cancelled` dans les champs `status` et `reason`, avec la valeur nulle dans `exit_code`."
+
+#: src/CLI-SCRIPTING.md
+msgid "MCP suppresses the reply when it cancels an in-flight request. If the runner recorded the cancellation, `sotto task history --source mcp --json` shows it. These are selected fields from a synthetic run."
+msgstr "MCP n’envoie pas de réponse lorsqu’il annule une requête en cours. Si le moteur d’exécution a enregistré l’annulation, `sotto task history --source mcp --json` l’affiche. Voici quelques champs issus d’une exécution de test."
+
+#: src/CLI-SCRIPTING.md
+msgid "For a wait failure, MCP returns `isError: true` and a `structuredContent` object with `status: wait_failed`, a null `exit_code` and a summary. Task history also uses `wait_failed` when the outcome is recorded."
+msgstr "Si l’attente de la fin du processus échoue, MCP renvoie `isError: true` et un objet `structuredContent` contenant `status: wait_failed`, une valeur nulle pour `exit_code` et un résumé. Si le résultat est enregistré dans l’historique des tâches, il y figure également sous le statut `wait_failed`."
+
+#: src/CLI-SCRIPTING.md
 msgid "Through MCP, pass the optional boolean `include_reason: true` to `run_task` to receive a `reason` field on a result whose status is `error`. Existing callers can omit the argument and receive the existing result shape. Task execution outcomes such as `failed` and `timed_out` already have distinct status values."
 msgstr "Avec MCP, transmettez le booléen facultatif `include_reason: true` à `run_task` pour recevoir un champ `reason` dans un résultat dont le statut est `error`. Les appels existants peuvent omettre cet argument et continuer à recevoir le format de résultat actuel. Les résultats d’exécution tels que `failed` et `timed_out` ont déjà des valeurs de statut distinctes."
 

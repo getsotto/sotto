@@ -151,6 +151,34 @@ Exécutez `sotto task run <task> --env <environment> --json` pour obtenir le ré
 
 Le champ JSON `exit_code` indique le code de sortie du programme enfant lorsqu’il est disponible. En mode JSON, la sortie du processus enfant est ignorée.
 
+### Interpréter les résultats d’exécution des tâches
+
+Après les vérifications préalables, consultez `status` pour savoir ce qui s’est passé. Par exemple, cette tâche `verify` approuvée a dépassé le délai d’une seconde qui lui était imparti. Sotto s’est terminé avec le code de sortie 1.
+
+```console
+$ sotto task run verify --env dev --json
+{"environment":"dev","exit_code":null,"reason":"timed_out","status":"timed_out","task":"verify"}
+```
+
+Dans un deuxième scénario de test, l’exécutable approuvé était présent, mais son interpréteur était absent. Sotto n’a pas pu démarrer le processus enfant et s’est de nouveau terminé avec le code de sortie 1.
+
+```console
+$ sotto task run verify --env dev --json
+{"environment":"dev","exit_code":null,"reason":"could_not_start","status":"could_not_start","task":"verify"}
+```
+
+Si le processus enfant se termine avec le code de sortie 17, le résultat contient `status: failed` et `exit_code: 17`. Le processus Sotto se termine tout de même avec le code de sortie 1. Avec `wait_failed`, le processus enfant a démarré, mais Sotto n’a pas pu déterminer comment il s’est terminé. Vérifiez les éventuels effets de bord avant de réessayer. La CLI indique `wait_failed` dans les champs `status` et `reason`, avec la valeur nulle dans `exit_code`.
+
+Appuyer sur Ctrl+C pendant une exécution en ligne de commande peut donner le statut `cancelled`. Cela signifie que le moteur d’exécution a reçu une demande d’annulation. La CLI se termine avec le code de sortie 1 et indique `cancelled` dans les champs `status` et `reason`, avec la valeur nulle dans `exit_code`.
+
+MCP n’envoie pas de réponse lorsqu’il annule une requête en cours. Si le moteur d’exécution a enregistré l’annulation, `sotto task history --source mcp --json` l’affiche. Voici quelques champs issus d’une exécution de test.
+
+```json
+{"task_name":"slow","environment":"dev","source":"mcp","status":"cancelled","exit_code":null}
+```
+
+Si l’attente de la fin du processus échoue, MCP renvoie `isError: true` et un objet `structuredContent` contenant `status: wait_failed`, une valeur nulle pour `exit_code` et un résumé. Si le résultat est enregistré dans l’historique des tâches, il y figure également sous le statut `wait_failed`.
+
 Avec MCP, transmettez le booléen facultatif `include_reason: true` à `run_task` pour recevoir un champ `reason` dans un résultat dont le statut est `error`. Les appels existants peuvent omettre cet argument et continuer à recevoir le format de résultat actuel. Les résultats d’exécution tels que `failed` et `timed_out` ont déjà des valeurs de statut distinctes.
 
 ### Consulter l’historique des tâches

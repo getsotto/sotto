@@ -240,6 +240,34 @@ msgid "The JSON field `exit_code` reports the child program's exit code when ava
 msgstr "O campo JSON `exit_code` informa o código de saída do processo filho, quando disponível. Ao executar com saída em JSON, a saída do processo filho é descartada."
 
 #: src/CLI-SCRIPTING.md
+msgid "Interpret task execution outcomes"
+msgstr "Interpretar os resultados da execução de tarefas"
+
+#: src/CLI-SCRIPTING.md
+msgid "After preflight, inspect `status` to find out what happened. For example, this approved `verify` task exceeded its one-second timeout. Sotto exited with status 1."
+msgstr "Após as verificações preliminares, consulte `status` para saber o que aconteceu. Por exemplo, esta tarefa `verify` aprovada excedeu o limite de um segundo. O Sotto encerrou com código de saída 1."
+
+#: src/CLI-SCRIPTING.md
+msgid "In a second fixture, the approved executable existed but its interpreter was missing. Sotto could not start the child and again exited with status 1."
+msgstr "Em um segundo cenário de teste, o executável aprovado existia, mas seu interpretador estava ausente. O Sotto não conseguiu iniciar o processo filho e encerrou novamente com código de saída 1."
+
+#: src/CLI-SCRIPTING.md
+msgid "A child that exits with code 17 instead gives `status: failed` and `exit_code: 17`. The Sotto process still exits with status 1. With `wait_failed`, the child started but Sotto could not determine how it ended. Check for side effects before retrying. The CLI reports `wait_failed` in both `status` and `reason`, with a null `exit_code`."
+msgstr "Já um processo filho que termina com código 17 produz `status: failed` e `exit_code: 17`. O processo do Sotto ainda encerra com código de saída 1. Com `wait_failed`, o processo filho foi iniciado, mas o Sotto não conseguiu determinar como ele terminou. Verifique se houve efeitos colaterais antes de tentar novamente. A CLI informa `wait_failed` tanto em `status` quanto em `reason`, com valor nulo em `exit_code`."
+
+#: src/CLI-SCRIPTING.md
+msgid "Ctrl+C during a CLI run can produce `cancelled`. This means the runner received a cancellation request. The CLI exits with status 1 and reports `cancelled` in both `status` and `reason`, with a null `exit_code`."
+msgstr "Pressionar Ctrl+C durante uma execução da CLI pode resultar em `cancelled`. Isso significa que o executor recebeu uma solicitação de cancelamento. A CLI encerra com código de saída 1 e informa `cancelled` tanto em `status` quanto em `reason`, com valor nulo em `exit_code`."
+
+#: src/CLI-SCRIPTING.md
+msgid "MCP suppresses the reply when it cancels an in-flight request. If the runner recorded the cancellation, `sotto task history --source mcp --json` shows it. These are selected fields from a synthetic run."
+msgstr "O MCP não envia a resposta quando cancela uma solicitação em andamento. Se o executor registrou o cancelamento, `sotto task history --source mcp --json` o exibe. Aqui estão alguns campos de uma execução simulada."
+
+#: src/CLI-SCRIPTING.md
+msgid "For a wait failure, MCP returns `isError: true` and a `structuredContent` object with `status: wait_failed`, a null `exit_code` and a summary. Task history also uses `wait_failed` when the outcome is recorded."
+msgstr "Se houver uma falha ao aguardar o processo filho, o MCP retorna `isError: true` e um objeto `structuredContent` com `status: wait_failed`, valor nulo em `exit_code` e um resumo. O histórico de tarefas também usa `wait_failed` quando o resultado é registrado."
+
+#: src/CLI-SCRIPTING.md
 msgid "Through MCP, pass the optional boolean `include_reason: true` to `run_task` to receive a `reason` field on a result whose status is `error`. Existing callers can omit the argument and receive the existing result shape. Task execution outcomes such as `failed` and `timed_out` already have distinct status values."
 msgstr "Pelo MCP, passe o booleano opcional `include_reason: true` para `run_task` para receber o campo `reason` quando o status do resultado for `error`. Os chamadores atuais podem omitir o argumento e continuar recebendo o formato de resultado existente. Resultados de execução de tarefas, como `failed` e `timed_out`, já têm valores de status distintos."
 

@@ -151,6 +151,34 @@ Use `sotto task run <task> --env <environment> --json` para obter o resultado da
 
 O campo JSON `exit_code` informa o código de saída do processo filho, quando disponível. Ao executar com saída em JSON, a saída do processo filho é descartada.
 
+### Interpretar os resultados da execução de tarefas
+
+Após as verificações preliminares, consulte `status` para saber o que aconteceu. Por exemplo, esta tarefa `verify` aprovada excedeu o limite de um segundo. O Sotto encerrou com código de saída 1.
+
+```console
+$ sotto task run verify --env dev --json
+{"environment":"dev","exit_code":null,"reason":"timed_out","status":"timed_out","task":"verify"}
+```
+
+Em um segundo cenário de teste, o executável aprovado existia, mas seu interpretador estava ausente. O Sotto não conseguiu iniciar o processo filho e encerrou novamente com código de saída 1.
+
+```console
+$ sotto task run verify --env dev --json
+{"environment":"dev","exit_code":null,"reason":"could_not_start","status":"could_not_start","task":"verify"}
+```
+
+Já um processo filho que termina com código 17 produz `status: failed` e `exit_code: 17`. O processo do Sotto ainda encerra com código de saída 1. Com `wait_failed`, o processo filho foi iniciado, mas o Sotto não conseguiu determinar como ele terminou. Verifique se houve efeitos colaterais antes de tentar novamente. A CLI informa `wait_failed` tanto em `status` quanto em `reason`, com valor nulo em `exit_code`.
+
+Pressionar Ctrl+C durante uma execução da CLI pode resultar em `cancelled`. Isso significa que o executor recebeu uma solicitação de cancelamento. A CLI encerra com código de saída 1 e informa `cancelled` tanto em `status` quanto em `reason`, com valor nulo em `exit_code`.
+
+O MCP não envia a resposta quando cancela uma solicitação em andamento. Se o executor registrou o cancelamento, `sotto task history --source mcp --json` o exibe. Aqui estão alguns campos de uma execução simulada.
+
+```json
+{"task_name":"slow","environment":"dev","source":"mcp","status":"cancelled","exit_code":null}
+```
+
+Se houver uma falha ao aguardar o processo filho, o MCP retorna `isError: true` e um objeto `structuredContent` com `status: wait_failed`, valor nulo em `exit_code` e um resumo. O histórico de tarefas também usa `wait_failed` quando o resultado é registrado.
+
 Pelo MCP, passe o booleano opcional `include_reason: true` para `run_task` para receber o campo `reason` quando o status do resultado for `error`. Os chamadores atuais podem omitir o argumento e continuar recebendo o formato de resultado existente. Resultados de execução de tarefas, como `failed` e `timed_out`, já têm valores de status distintos.
 
 ### Consultar o histórico de tarefas
