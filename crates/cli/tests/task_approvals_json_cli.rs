@@ -196,6 +196,11 @@ secrets = []
             json!([production, staging, preview]),
         ),
         (
+            &["--env", "staging"],
+            "\"deploy\" --env \"staging\"\n\"deploy-preview\" --env \"staging\"\n",
+            json!([staging, preview]),
+        ),
+        (
             &["deploy"],
             "\"deploy\" --env \"production\"\n\"deploy\" --env \"staging\"\n",
             json!([production, staging]),
