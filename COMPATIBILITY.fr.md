@@ -4,6 +4,8 @@ Cette page indique la version de la CLI, les versions requises par les intégrat
 
 ## Version de référence de la CLI
 
+Sotto v0.16.0 permet de vérifier les fichiers dotenv avec des jetons machine. Consultez les [notes de version](release-notes/0.16.0.md).
+
 Sotto v0.15.0 ajoute des politiques pour les tâches de projet et des inventaires de sessions. Mettez à jour tous les runners avant de vous fier à la politique du projet. Consultez les [instructions de mise à jour](release-notes/0.15.0.md).
 
 Lors de la qualification d’Access, la dernière version publiée de la CLI était la [v0.11.1](https://github.com/getsotto/sotto/releases/tag/v0.11.1), sortie le 25 novembre 2026. Elle inclut les commandes MCP locales introduites dans la [PR nº 624](https://github.com/getsotto/sotto/pull/624).
