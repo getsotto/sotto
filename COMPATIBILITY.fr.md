@@ -4,7 +4,7 @@ Cette page indique la version de la CLI, les versions requises par les intégrat
 
 ## Version de référence de la CLI
 
-Sotto v0.16.0 permet de vérifier les fichiers dotenv avec des jetons machine. Consultez les [notes de version](release-notes/0.16.0.md).
+Sotto v0.16.0 (non publiée) permet de vérifier les fichiers dotenv avec des jetons machine. Consultez les [notes de version](release-notes/0.16.0.md).
 
 Sotto v0.15.0 ajoute des politiques pour les tâches de projet et des inventaires de sessions. Mettez à jour tous les runners avant de vous fier à la politique du projet. Consultez les [instructions de mise à jour](release-notes/0.15.0.md).
 

@@ -24,8 +24,8 @@ msgid "CLI release baseline"
 msgstr "Versão de referência da CLI"
 
 #: src/COMPATIBILITY.md
-msgid "Sotto v0.16.0 adds dotenv checks with machine tokens. See the [release notes](release-notes/0.16.0.md)."
-msgstr "O Sotto v0.16.0 permite verificar arquivos dotenv com tokens de máquina. Consulte as [notas da versão](release-notes/0.16.0.md)."
+msgid "Sotto v0.16.0 (unreleased) adds dotenv checks with machine tokens. See the [release notes](release-notes/0.16.0.md)."
+msgstr "O Sotto v0.16.0 (ainda não publicada) permite verificar arquivos dotenv com tokens de máquina. Consulte as [notas da versão](release-notes/0.16.0.md)."
 
 #: src/COMPATIBILITY.md
 msgid "Sotto v0.15.0 adds project task policies and session inventories. Upgrade every runner before relying on project policy. See the [upgrade instructions](release-notes/0.15.0.md)."

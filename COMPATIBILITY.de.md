@@ -4,7 +4,7 @@ Hier findest du die aktuelle CLI-Version, die Versionsanforderungen der von Sott
 
 ## Referenzversion der CLI
 
-Sotto v0.16.0 ermöglicht dotenv-Prüfungen mit Maschinentoken. Siehe die [Versionshinweise](release-notes/0.16.0.md).
+Sotto v0.16.0 (noch nicht veröffentlicht) ermöglicht dotenv-Prüfungen mit Maschinentoken. Siehe die [Versionshinweise](release-notes/0.16.0.md).
 
 Sotto v0.15.0 führt projektspezifische Aufgabenrichtlinien und Sitzungsinventare ein. Aktualisieren Sie alle Runner, bevor Sie sich auf die Projektrichtlinie verlassen. Siehe die [Anleitung zur Aktualisierung](release-notes/0.15.0.md).
 
