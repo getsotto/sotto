@@ -203,6 +203,45 @@ Argument parser errors can occur before JSON is available.
 The JSON field `exit_code` reports the child program's exit code when available.
 JSON execution discards child output.
 
+### Interpret task execution outcomes
+
+After preflight, inspect `status` to find out what happened. For example, this
+approved `verify` task exceeded its one-second timeout. Sotto exited with status 1.
+
+```console
+$ sotto task run verify --env dev --json
+{"environment":"dev","exit_code":null,"reason":"timed_out","status":"timed_out","task":"verify"}
+```
+
+In a second fixture, the approved executable existed but its interpreter was
+missing. Sotto could not start the child and again exited with status 1.
+
+```console
+$ sotto task run verify --env dev --json
+{"environment":"dev","exit_code":null,"reason":"could_not_start","status":"could_not_start","task":"verify"}
+```
+
+A child that exits with code 17 instead gives `status: failed` and `exit_code: 17`.
+The Sotto process still exits with status 1. With `wait_failed`, the child started
+but Sotto could not determine how it ended. Check for side effects before retrying.
+The CLI reports `wait_failed` in both `status` and `reason`, with a null `exit_code`.
+
+Ctrl+C during a CLI run can produce `cancelled`. This means the runner received
+a cancellation request. The CLI exits with status 1 and reports `cancelled` in
+both `status` and `reason`, with a null `exit_code`.
+
+MCP suppresses the reply when it cancels an in-flight request. If the runner
+recorded the cancellation, `sotto task history --source mcp --json` shows it.
+These are selected fields from a synthetic run.
+
+```json
+{"task_name":"slow","environment":"dev","source":"mcp","status":"cancelled","exit_code":null}
+```
+
+For a wait failure, MCP returns `isError: true` and a `structuredContent` object
+with `status: wait_failed`, a null `exit_code` and a summary. Task history also
+uses `wait_failed` when the outcome is recorded.
+
 Through MCP, pass the optional boolean `include_reason: true` to `run_task` to
 receive a `reason` field on a result whose status is `error`. Existing callers
 can omit the argument and receive the existing result shape. Task execution
