@@ -508,6 +508,7 @@ enum TaskCommand {
     #[command(after_help = r#"Examples:
   sotto task approvals --json
   sotto task approvals --json --env staging
+  sotto task approvals deploy --env staging --json
 
 --json prints one JSON array of stored approval records with task and environment fields.
 Without --env, all stored environments for this project are listed, not just its default.
@@ -516,6 +517,8 @@ An empty result prints []. Diagnostics stay on stderr.
 These records are not a guarantee that a task can currently run: a changed declaration
 or resolved executable can make an old approval unusable."#)]
     Approvals {
+        /// Restrict results to one exact task name.
+        name: Option<String>,
         /// Output stored approval records as a JSON array.
         #[arg(long)]
         json: bool,
@@ -926,8 +929,8 @@ fn run() -> Result<()> {
                 })?;
                 return approve_task(name, environment);
             }
-            TaskCommand::Approvals { json } => {
-                return list_task_approvals(cli.env.as_deref(), *json)
+            TaskCommand::Approvals { name, json } => {
+                return list_task_approvals(name.as_deref(), cli.env.as_deref(), *json);
             }
             TaskCommand::History {
                 name,
@@ -1955,7 +1958,7 @@ fn approve_task(name: &str, environment: &str) -> Result<()> {
     Ok(())
 }
 
-fn list_task_approvals(environment: Option<&str>, json: bool) -> Result<()> {
+fn list_task_approvals(name: Option<&str>, environment: Option<&str>, json: bool) -> Result<()> {
     if environment.is_some_and(str::is_empty) {
         return Err(Error::Input(
             "task approval environment filter must not be empty".into(),
@@ -1970,6 +1973,7 @@ fn list_task_approvals(environment: Option<&str>, json: bool) -> Result<()> {
     let rows = approvals.list(&config.project_id, &project_root_key)?;
     let rows = rows
         .into_iter()
+        .filter(|approval| name.is_none_or(|name| approval.task_name == name))
         .filter(|approval| environment.is_none_or(|env| approval.environment == env))
         .collect::<Vec<_>>();
     if json {
@@ -1986,7 +1990,11 @@ fn list_task_approvals(environment: Option<&str>, json: bool) -> Result<()> {
         return Ok(());
     }
     if rows.is_empty() {
-        println!("no task approvals for this project");
+        if name.is_some() {
+            println!("no task approvals match the filters");
+        } else {
+            println!("no task approvals for this project");
+        }
         return Ok(());
     }
     for approval in rows {
