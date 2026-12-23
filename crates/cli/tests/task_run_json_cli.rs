@@ -127,10 +127,11 @@ fn approved_task_run_json_reports_child_outcomes_without_leaking_output() {
         "task-fixture.sh"
     };
     fs::write(project.join(script_path), script).unwrap();
-    fs::write(
-        project.join("sotto.tasks.toml"),
-        format!(
-            r#"version = 2
+    let write_manifest = |executable: &str, args: &[&str], timeout_seconds: u64| {
+        fs::write(
+            project.join("sotto.tasks.toml"),
+            format!(
+                r#"version = 2
 
 [[task]]
 name = "{TASK}"
@@ -138,26 +139,18 @@ description = "Run the JSON fixture"
 executable = {executable:?}
 args = {args:?}
 environments = ["dev"]
-timeout_seconds = 10
+timeout_seconds = {timeout_seconds}
 
 [task.permissions]
 secrets = ["SOTTO_TASK_JSON_FIXTURE"]
 "#,
-        ),
-    )
-    .unwrap();
+            ),
+        )
+        .unwrap();
+    };
+    write_manifest(executable, args, 10);
 
-    let _session = FixtureSession::install(&memory);
-    for enabled in [false, true] {
-        if enabled {
-            let path = project.join("sotto.tasks.toml");
-            let declaration = fs::read_to_string(&path).unwrap();
-            fs::write(
-                path,
-                declaration + "\n[task.result]\nformat = \"test-summary\"\n",
-            )
-            .unwrap();
-        }
+    let approve = || {
         let root = project.canonicalize().unwrap();
         let manifest = TaskManifest::load_from(&root).unwrap();
         let executable = manifest.tasks()[0].resolve_executable(&root).unwrap();
@@ -173,6 +166,38 @@ secrets = ["SOTTO_TASK_JSON_FIXTURE"]
                 &fingerprint,
             )
             .unwrap();
+    };
+    let run_json = |status: &str, cli_code: i32| {
+        let output = Command::new(env!("CARGO_BIN_EXE_sotto"))
+            .args(["task", "run", TASK, "--env", "dev", "--json"])
+            .current_dir(&project)
+            .env("SOTTO_DATA_DIR", &data)
+            .env("PARENT_CANARY", "must-not-inherit")
+            .env_remove("SOTTO_TASK_JSON_FIXTURE")
+            .output()
+            .unwrap();
+        for stream in [&output.stdout, &output.stderr] {
+            let stream = String::from_utf8_lossy(stream);
+            for canary in [FIXTURE_VALUE, "child stdout:", "child stderr:"] {
+                assert!(!stream.contains(canary), "{status}: child output leaked");
+            }
+        }
+        assert_eq!(output.status.code(), Some(cli_code), "{status}: {output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+
+    let _session = FixtureSession::install(&memory);
+    for enabled in [false, true] {
+        if enabled {
+            let path = project.join("sotto.tasks.toml");
+            let declaration = fs::read_to_string(&path).unwrap();
+            fs::write(
+                path,
+                declaration + "\n[task.result]\nformat = \"test-summary\"\n",
+            )
+            .unwrap();
+        }
+        approve();
 
         let marker = project.join("fixture-ran");
         let newline = if cfg!(windows) { "\r\n" } else { "\n" };
@@ -184,27 +209,12 @@ secrets = ["SOTTO_TASK_JSON_FIXTURE"]
                 format!("{child_code}{newline}"),
             )
             .unwrap();
-            let output = Command::new(env!("CARGO_BIN_EXE_sotto"))
-                .args(["task", "run", TASK, "--env", "dev", "--json"])
-                .current_dir(&project)
-                .env("SOTTO_DATA_DIR", &data)
-                .env("PARENT_CANARY", "must-not-inherit")
-                .env_remove("SOTTO_TASK_JSON_FIXTURE")
-                .output()
-                .unwrap();
-            for stream in [&output.stdout, &output.stderr] {
-                let stream = String::from_utf8_lossy(stream);
-                for canary in [FIXTURE_VALUE, "child stdout:", "child stderr:"] {
-                    assert!(!stream.contains(canary), "{status}: child output leaked");
-                }
-            }
-            assert_eq!(output.status.code(), Some(cli_code), "{status}: {output:?}");
+            let mut payload = run_json(status, cli_code);
             assert_eq!(
                 fs::read_to_string(&marker).unwrap().trim(),
                 child_code.to_string()
             );
             fs::remove_file(&marker).unwrap();
-            let mut payload = serde_json::from_slice::<Value>(&output.stdout).unwrap();
             if enabled {
                 let mut report = payload
                     .as_object_mut()
@@ -277,6 +287,48 @@ secrets = ["SOTTO_TASK_JSON_FIXTURE"]
                 "agent_session_denied"
             );
             assert!(!marker.exists());
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        fs::write(
+            project.join("timeout-fixture.sh"),
+            r#"
+[ "$SOTTO_TASK_JSON_FIXTURE" = synthetic-task-json-value ] || exit 99
+printf 'child stdout: %s\n' "$SOTTO_TASK_JSON_FIXTURE"
+printf 'child stderr: %s\n' "$SOTTO_TASK_JSON_FIXTURE" >&2
+exec /bin/sleep 10
+"#,
+        )
+        .unwrap();
+        let unlaunchable = project.join("unlaunchable-fixture");
+        let missing_interpreter = project.join("missing-interpreter");
+        fs::write(
+            &unlaunchable,
+            format!("#!{}\n", missing_interpreter.display()),
+        )
+        .unwrap();
+        fs::set_permissions(&unlaunchable, fs::Permissions::from_mode(0o755)).unwrap();
+
+        for (status, executable, args) in [
+            ("timed_out", "/bin/sh", &["timeout-fixture.sh"][..]),
+            ("could_not_start", "./unlaunchable-fixture", &[][..]),
+        ] {
+            write_manifest(executable, args, 1);
+            approve();
+            assert_eq!(
+                run_json(status, 1),
+                json!({
+                    "task": TASK,
+                    "environment": "dev",
+                    "status": status,
+                    "reason": status,
+                    "exit_code": null,
+                }),
+            );
         }
     }
 }
