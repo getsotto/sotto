@@ -533,7 +533,10 @@ or resolved executable can make an old approval unusable."#)]
         /// Restrict results to one canonical session UUID.
         #[arg(long, value_parser = parse_history_session)]
         session: Option<String>,
-        /// Output an array of metadata records.
+        /// Summarise failures by task and environment in the selected runs.
+        #[arg(long)]
+        failure_summary: bool,
+        /// Output metadata records or the failure summary as JSON.
         #[arg(long)]
         json: bool,
     },
@@ -934,12 +937,14 @@ fn run() -> Result<()> {
                 limit,
                 source,
                 session,
+                failure_summary,
                 json,
             } => {
                 return task_history(
                     name.as_deref(),
                     cli.env.as_deref(),
                     *limit as usize,
+                    *failure_summary,
                     *json,
                     sotto_cli::agent_history::HistoryFilter {
                         source: source.as_deref(),
@@ -2020,6 +2025,7 @@ fn task_history(
     name: Option<&str>,
     environment: Option<&str>,
     limit: usize,
+    failure_summary: bool,
     json: bool,
     filter: sotto_cli::agent_history::HistoryFilter<'_>,
 ) -> Result<()> {
@@ -2036,6 +2042,9 @@ fn task_history(
         limit,
         filter,
     )?;
+    if failure_summary {
+        return print_task_failure_summary(&rows, json);
+    }
     if json {
         println!("{}", to_json(&rows)?);
     } else {
@@ -2051,6 +2060,39 @@ fn task_history(
                     .map_or_else(|| "-".to_owned(), |code| code.to_string()),
                 row.source.as_deref().unwrap_or("unknown"),
                 row.session_id.as_deref().unwrap_or("unknown"),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn print_task_failure_summary(
+    rows: &[sotto_cli::agent_history::HistoryEntry],
+    json: bool,
+) -> Result<()> {
+    let summary = sotto_cli::agent_history::summarise_failures(rows);
+    if json {
+        println!("{}", to_json(&summary)?);
+        return Ok(());
+    }
+
+    let run_label = if summary.examined == 1 { "run" } else { "runs" };
+    println!("Examined {} {run_label}.", summary.examined);
+    if summary.examined == 0 {
+        println!("No matching task runs.");
+    } else if summary.groups.is_empty() {
+        println!("No failures in the examined task runs.");
+    } else {
+        for group in summary.groups {
+            println!(
+                "{:?}  {:?}  failed {}  timed out {}  could not start {}  wait failed {}  latest failure {}",
+                group.task_name,
+                group.environment,
+                group.failed,
+                group.timed_out,
+                group.could_not_start,
+                group.wait_failed,
+                format_task_history_timestamp(group.latest_failure_at_ms)?,
             );
         }
     }
