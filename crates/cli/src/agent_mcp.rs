@@ -1393,6 +1393,30 @@ secrets = []
         server_task.await.unwrap().unwrap();
     }
 
+    #[test]
+    fn wait_failed_outcome_is_a_structured_mcp_error() {
+        let result = outcome_result(TaskRunOutcome {
+            task_name: "check".into(),
+            environment: "dev".into(),
+            status: TaskRunStatus::WaitFailed,
+            exit_code: None,
+            test_summary: None,
+        })
+        .wire();
+
+        assert_eq!(result["isError"], true);
+        assert_eq!(
+            result["structuredContent"],
+            json!({
+                "task": "check",
+                "environment": "dev",
+                "status": "wait_failed",
+                "exit_code": null,
+                "summary": "task \"check\" could not be monitored in environment \"dev\"",
+            })
+        );
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn request_cancellation_and_server_shutdown_stop_approved_children() {
@@ -1431,6 +1455,7 @@ secrets = []
         );
         std::fs::write(root.path().join("sotto.tasks.toml"), manifest).unwrap();
         let canonical_root = std::fs::canonicalize(root.path()).unwrap();
+        let root_key = project_root_key(&canonical_root);
         let manifest = TaskManifest::load_from(&canonical_root).unwrap();
         let approvals = ApprovalStore::open(data.path()).unwrap();
         for task in manifest.tasks() {
@@ -1441,7 +1466,7 @@ secrets = []
             approvals
                 .approve(
                     &config.project_id,
-                    &project_root_key(&canonical_root),
+                    &root_key,
                     task.name(),
                     "dev",
                     &fingerprint,
@@ -1483,6 +1508,12 @@ secrets = []
         .await
         .expect_err("cancelled task must not complete its post-sleep action");
         assert!(!marker.exists());
+        let history =
+            crate::agent_runner::wait_for_history(data.path(), &config.project_id, &root_key).await;
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].status, "cancelled");
+        assert_eq!(history[0].exit_code, None);
+        assert_eq!(history[0].source.as_deref(), Some("mcp"));
 
         let _active_run = client
             .send_request(
@@ -1504,6 +1535,11 @@ secrets = []
             .unwrap()
             .unwrap();
         assert!(!shutdown_marker.exists());
+        assert_eq!(
+            client.lines.next_line().await.unwrap(),
+            None,
+            "cancelled requests must not receive responses"
+        );
         client.close().await;
     }
 
