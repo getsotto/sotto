@@ -4,7 +4,7 @@ Esta página registra a versão atual da CLI, os requisitos de versão das integ
 
 ## Versão de referência da CLI
 
-O Sotto v0.16.0 (ainda não publicada) permite verificar arquivos dotenv com tokens de máquina. Consulte as [notas da versão](release-notes/0.16.0.md).
+O Sotto v0.16.0 permite verificar arquivos dotenv com tokens de máquina. Consulte as [notas da versão](release-notes/0.16.0.md).
 
 O Sotto v0.15.0 adiciona políticas de tarefas de projeto e inventários de sessões. Atualize todos os runners antes de confiar na política do projeto. Consulte as [instruções de atualização](release-notes/0.15.0.md).
 

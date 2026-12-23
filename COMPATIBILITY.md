@@ -7,7 +7,7 @@ the source record where possible.
 
 ## CLI release baseline
 
-Sotto v0.16.0 (unreleased) adds dotenv checks with machine tokens. See the [release notes](release-notes/0.16.0.md).
+Sotto v0.16.0 adds dotenv checks with machine tokens. See the [release notes](release-notes/0.16.0.md).
 
 Sotto v0.15.0 adds project task policies and session inventories. Upgrade every runner before relying on project policy. See the [upgrade instructions](release-notes/0.15.0.md).
 
