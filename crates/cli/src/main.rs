@@ -521,6 +521,9 @@ or resolved executable can make an old approval unusable."#)]
         json: bool,
     },
     /// Show recent local CLI and MCP outcomes for this checkout, newest first.
+    #[command(
+        after_help = "Examples:\n  sotto task history --min-duration-ms 60000 --limit 5\n  sotto task history --session 123e4567-e89b-42d3-a456-426614174000 --json"
+    )]
     History {
         /// Restrict results to one task name.
         name: Option<String>,
@@ -533,6 +536,9 @@ or resolved executable can make an old approval unusable."#)]
         /// Restrict results to one canonical session UUID.
         #[arg(long, value_parser = parse_history_session)]
         session: Option<String>,
+        /// Include runs that took at least this many milliseconds.
+        #[arg(long, value_parser = clap::value_parser!(i64).range(0..))]
+        min_duration_ms: Option<i64>,
         /// Output an array of metadata records.
         #[arg(long)]
         json: bool,
@@ -934,6 +940,7 @@ fn run() -> Result<()> {
                 limit,
                 source,
                 session,
+                min_duration_ms,
                 json,
             } => {
                 return task_history(
@@ -944,6 +951,7 @@ fn run() -> Result<()> {
                     sotto_cli::agent_history::HistoryFilter {
                         source: source.as_deref(),
                         session_id: session.as_deref(),
+                        min_duration_ms: *min_duration_ms,
                     },
                 );
             }
