@@ -86,6 +86,7 @@ pub(crate) struct RunContext<'a> {
 pub struct HistoryFilter<'a> {
     pub source: Option<&'a str>,
     pub session_id: Option<&'a str>,
+    pub min_duration_ms: Option<i64>,
 }
 
 pub fn record(
@@ -195,7 +196,8 @@ pub fn list_filtered(
            AND (?4 IS NULL OR environment = ?4)
            AND (?5 IS NULL OR source = ?5)
            AND (?6 IS NULL OR session_id = ?6)
-         ORDER BY finished_at_ms DESC, id DESC LIMIT ?7",
+           AND (?7 IS NULL OR duration_ms >= ?7)
+         ORDER BY finished_at_ms DESC, id DESC LIMIT ?8",
     )?;
     let rows = statement.query_map(
         params![
@@ -205,6 +207,7 @@ pub fn list_filtered(
             environment,
             filter.source,
             filter.session_id,
+            filter.min_duration_ms,
             limit.min(MAX_ENTRIES) as i64
         ],
         |row| {
@@ -380,7 +383,11 @@ mod tests {
                 Some("build"),
                 Some("dev"),
                 1,
-                HistoryFilter { source, session_id },
+                HistoryFilter {
+                    source,
+                    session_id,
+                    ..HistoryFilter::default()
+                },
             )
             .unwrap();
             assert_eq!(rows.len(), 1);

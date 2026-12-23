@@ -1388,7 +1388,7 @@ fn task_history_formats_utc_timestamp_without_changing_json_or_order() {
     write_project_config(&project);
     let root = project_root_key(&project.canonicalize().unwrap());
 
-    for (task_name, duration_ms) in [("test", 23), ("older", 12)] {
+    for (task_name, duration_ms) in [("test", 100), ("older", 1000)] {
         let outcome = TaskRunOutcome {
             task_name: task_name.into(),
             environment: "dev".into(),
@@ -1409,6 +1409,12 @@ fn task_history_formats_utc_timestamp_without_changing_json_or_order() {
             [1_704_067_200_123_i64, 1_704_067_199_000_i64],
         )
         .unwrap();
+    history_db
+        .execute(
+            "UPDATE history SET source = 'mcp', session_id = ?1 WHERE task_name = 'older'",
+            [PROJECT_ID],
+        )
+        .unwrap();
     drop(history_db);
 
     let output = task_cli(&project, &data, &["history"]);
@@ -1418,7 +1424,7 @@ fn task_history_formats_utc_timestamp_without_changing_json_or_order() {
     assert_eq!(lines.len(), 2);
     assert!(lines[0].starts_with(r#"2024-01-01T00:00:00.123Z  "test""#));
     assert!(
-        lines[0].ends_with(r#""completed"  23 ms  exit 0  source "unknown"  session "unknown""#)
+        lines[0].ends_with(r#""completed"  100 ms  exit 0  source "unknown"  session "unknown""#)
     );
     assert!(lines[1].starts_with(r#"2023-12-31T23:59:59.000Z  "older""#));
 
@@ -1426,11 +1432,118 @@ fn task_history_formats_utc_timestamp_without_changing_json_or_order() {
     assert!(output.status.success(), "{:?}", output.stderr);
     let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(rows[0]["finished_at_ms"], json!(1_704_067_200_123_i64));
-    assert_eq!(rows[0]["duration_ms"], json!(23));
+    assert_eq!(rows[0]["duration_ms"], json!(100));
     assert_eq!(rows[0]["task_name"], json!("test"));
     assert_eq!(rows[1]["finished_at_ms"], json!(1_704_067_199_000_i64));
-    assert_eq!(rows[1]["duration_ms"], json!(12));
+    assert_eq!(rows[1]["duration_ms"], json!(1000));
     assert_eq!(rows[1]["task_name"], json!("older"));
+
+    let duration_args = ["history", "--min-duration-ms", "1000", "--limit", "1"];
+    let output = task_cli(&project, &data, &duration_args);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim_end(),
+        lines[1]
+    );
+
+    let output = task_cli(
+        &project,
+        &data,
+        &[duration_args.as_slice(), &["--json"]].concat(),
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        json!([rows[1]])
+    );
+
+    for (name, minimum, expected) in [
+        ("older", "1000", json!([rows[1]])),
+        ("older", "1001", json!([])),
+        ("test", "1000", json!([])),
+    ] {
+        let output = task_cli(
+            &project,
+            &data,
+            &[
+                "history",
+                name,
+                "--env",
+                "dev",
+                "--source",
+                "mcp",
+                "--session",
+                PROJECT_ID,
+                "--min-duration-ms",
+                minimum,
+                "--limit",
+                "1",
+                "--json",
+            ],
+        );
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+            expected
+        );
+    }
+
+    for (minimum, expected) in [
+        ("0", json!(rows)),
+        ("1001", json!([])),
+        ("9223372036854775807", json!([])),
+    ] {
+        let output = task_cli(
+            &project,
+            &data,
+            &["history", "--min-duration-ms", minimum, "--json"],
+        );
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+            expected
+        );
+    }
+    for invalid in ["-1", "slow", "9223372036854775808"] {
+        let output = task_cli(
+            &project,
+            &data,
+            &["history", &format!("--min-duration-ms={invalid}")],
+        );
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+    }
+    assert!(!data.join("store.db").exists());
+}
+
+#[test]
+fn task_history_help_examples_run() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("data");
+    write_project_config(&project);
+
+    let output = task_cli(&project, &data, &["history", "--help"]);
+    assert!(output.status.success(), "{output:?}");
+    let help = String::from_utf8(output.stdout).unwrap();
+    for example in ["--min-duration-ms 60000 --limit 5", "--session "] {
+        let args = help
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("sotto task "))
+            .find(|line| line.starts_with(&format!("history {example}")))
+            .unwrap_or_else(|| panic!("missing example for {example} in {help}"));
+        let output = task_cli(
+            &project,
+            &data,
+            &args.split_whitespace().collect::<Vec<_>>(),
+        );
+        assert!(output.status.success(), "{output:?}");
+        if example == "--session " {
+            assert_eq!(
+                serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+                json!([])
+            );
+        }
+    }
 }
 
 fn open_test_history(data: &Path) -> rusqlite::Connection {
@@ -1481,7 +1594,7 @@ fn task_history_failure_summary_groups_and_limits_filtered_runs() {
             .execute(
                 "INSERT INTO history
                     (finished_at_ms, task_name, environment, status, project_id, project_root, source, session_id, duration_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?1)",
                 rusqlite::params![time, name, env, status, id, checkout, source, session],
             )
             .unwrap();
@@ -1546,6 +1659,10 @@ fn task_history_failure_summary_groups_and_limits_filtered_runs() {
             {"task_name": "test", "environment": "staging", "failed": 1, "timed_out": 0,
                 "could_not_start": 0, "wait_failed": 0, "latest_failure_at_ms": 2}
         ]})
+    );
+    assert_eq!(
+        summary_json(&["test", "--env", "staging", "--min-duration-ms", "3"]),
+        json!({"examined": 1, "groups": []})
     );
     let human = run(&filters);
     assert_eq!(human.lines().collect::<Vec<_>>(), [
