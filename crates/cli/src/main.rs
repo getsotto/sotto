@@ -704,7 +704,7 @@ impl CheckArgs {
         // Everything local is validated before the token goes anywhere.
         let required = self.required_names(cwd, input)?;
         let token = remote::machine::parse_token(&token)?;
-        let fetched = remote::machine::fetch_names(&server, &token).map_err(single_line)?;
+        let fetched = remote::machine::fetch_names(&server, &token)?;
         // stderr only, and never an error: a warning must not change what the job does.
         if let Some(warning) = fetched.expiry_warning {
             eprintln!("{warning}");
@@ -3585,15 +3585,6 @@ fn export_with_entries(
 }
 
 // --- machine (SOTTO_TOKEN) mode ---
-
-/// Keep a machine error on one line. A refusal can carry the server's own response body into a CI
-/// log, where a newline would let it start a line the runner reads as a command.
-fn single_line(error: Error) -> Error {
-    match error {
-        Error::Input(message) => Error::Input(message.replace(|c: char| c.is_control(), " ")),
-        other => other,
-    }
-}
 
 /// Resolve the server URL for machine mode: `SOTTO_SERVER` (the CI-friendly path), else the global
 /// config written by `sotto login`. Deliberately no hosted-instance fallback - a token must only

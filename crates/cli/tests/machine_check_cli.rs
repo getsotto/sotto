@@ -75,7 +75,7 @@ fn fixture(rows: &[Row]) -> Fixture {
         grant: serde_json::json!({
             "env_id": ENV_ID,
             "enc_vault_key": b64encode(&grant),
-            "name": "ci",
+            "name": "smt_api-canary",
             "expires_at": "2027-01-01T00:00:00Z",
             "expires_in_days": 3,
         })
@@ -364,7 +364,7 @@ fn a_failed_fetch_or_decryption_produces_no_report() {
     let fixture = fixture(&[row("PRESENT")]);
     // The same ciphertext under another row id fails authentication.
     let tampered = fixture.snapshot().replace("\"sec-0\"", "\"sec-9\"");
-    let forged = "renew your plan\n::add-mask::forged\r\u{1b}[2K".to_string();
+    let forged = "smt_api-canary\n::add-mask::forged\r\u{1b}[2K".to_string();
     let cases = [
         (
             "401 Unauthorized",
@@ -376,7 +376,7 @@ fn a_failed_fetch_or_decryption_produces_no_report() {
             "402 Payment Required",
             forged,
             1,
-            "renew your plan ::add-mask::forged",
+            "machine access requires an eligible Cloud account",
         ),
         (
             "500 Internal Server Error",

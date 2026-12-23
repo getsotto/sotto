@@ -140,12 +140,23 @@ struct OpenedSnapshot {
     expiry_warning: Option<String>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Diagnostics {
+    Detailed,
+    // CI logs must never echo response text, even if a server reflects the bearer token.
+    Check,
+}
+
 /// Fetch the machine's grant + env snapshot and open the vault key. Nothing is decrypted beyond
 /// that key.
 ///
 /// One request against a current server, whose snapshot carries the grant. An older server's
 /// snapshot does not, so the grant is fetched separately there.
-fn open_snapshot(server: &str, token: &MachineToken) -> Result<OpenedSnapshot> {
+fn open_snapshot(
+    server: &str,
+    token: &MachineToken,
+    diagnostics: Diagnostics,
+) -> Result<OpenedSnapshot> {
     let http = super::http::client_builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()
@@ -162,7 +173,10 @@ fn open_snapshot(server: &str, token: &MachineToken) -> Result<OpenedSnapshot> {
             ));
         }
         if resp.status() == reqwest::StatusCode::PAYMENT_REQUIRED {
-            let body = resp.text().unwrap_or_default();
+            let body = match diagnostics {
+                Diagnostics::Detailed => resp.text().unwrap_or_default(),
+                Diagnostics::Check => String::new(),
+            };
             return Err(Error::Input(if body.trim().is_empty() {
                 "machine access requires an eligible Cloud account".into()
             } else {
@@ -194,7 +208,12 @@ fn open_snapshot(server: &str, token: &MachineToken) -> Result<OpenedSnapshot> {
     )?);
 
     let expiry_warning = match (&grant.name, &grant.expires_at, grant.expires_in_days) {
-        (Some(name), Some(at), Some(days)) => expiry_warning(name, at, days),
+        (Some(name), Some(at), Some(days)) => match diagnostics {
+            Diagnostics::Detailed => expiry_warning(name, at, days),
+            Diagnostics::Check => (days < EXPIRY_WARNING_DAYS).then(|| format!(
+                "warning: machine token expires soon ({days}d left); issue a replacement with `sotto token create`"
+            )),
+        },
         _ => None,
     };
     let mut secrets = snapshot.secrets;
@@ -210,7 +229,7 @@ fn open_snapshot(server: &str, token: &MachineToken) -> Result<OpenedSnapshot> {
 /// Fetch the token's environment and decrypt every live secret in memory. The vault key and
 /// plaintexts never touch disk.
 pub fn fetch_entries(server: &str, token: &MachineToken) -> Result<MachineFetch> {
-    let snapshot = open_snapshot(server, token)?;
+    let snapshot = open_snapshot(server, token, Diagnostics::Detailed)?;
     let mut entries = Vec::new();
     for s in &snapshot.secrets {
         let (name, value) = vault::decrypt_secret(
@@ -235,7 +254,12 @@ pub fn fetch_entries(server: &str, token: &MachineToken) -> Result<MachineFetch>
 /// Fetch the token's environment and decrypt only the names of its live secrets. Values stay
 /// encrypted, so a binary value or one that cannot be opened does not affect the answer.
 pub fn fetch_names(server: &str, token: &MachineToken) -> Result<MachineNames> {
-    let snapshot = open_snapshot(server, token)?;
+    let snapshot =
+        open_snapshot(server, token, Diagnostics::Check).map_err(|error| match error {
+            Error::Network(_) => Error::Network("could not reach the machine API".into()),
+            Error::Server(_) => Error::Server("machine API error or invalid snapshot".into()),
+            other => other,
+        })?;
     let mut names = Vec::new();
     for s in &snapshot.secrets {
         let name = vault::decrypt_name(
