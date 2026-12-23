@@ -150,3 +150,91 @@ fn json_approvals_propagate_storage_failures_instead_of_returning_an_empty_array
     assert!(String::from_utf8_lossy(&output.stderr).contains("creating"));
     assert_eq!(fs::read(&data).unwrap(), b"obstructing file");
 }
+
+#[test]
+fn approvals_filter_by_exact_stored_task_name_and_environment() {
+    let (_temp, project, data) = project_fixture();
+    let root = project_root_key(&fs::canonicalize(&project).unwrap());
+    let approvals = ApprovalStore::open(&data).unwrap();
+    let fingerprint = "a".repeat(64);
+    for (task, environment) in [
+        ("deploy", "staging"),
+        ("deploy-preview", "staging"),
+        ("deploy", "production"),
+    ] {
+        approvals
+            .approve(PROJECT_ID, &root, task, environment, &fingerprint)
+            .unwrap();
+    }
+    let stored_records = approvals.list(PROJECT_ID, &root).unwrap();
+
+    // The current manifest only declares deploy-preview.
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        r#"version = 2
+
+[[task]]
+name = "deploy-preview"
+description = "Deploy a preview"
+executable = "cargo"
+args = ["--version"]
+environments = ["staging"]
+
+[task.permissions]
+secrets = []
+"#,
+    )
+    .unwrap();
+
+    let production = json!({"task": "deploy", "environment": "production"});
+    let staging = json!({"task": "deploy", "environment": "staging"});
+    let preview = json!({"task": "deploy-preview", "environment": "staging"});
+    for (args, expected_text, expected_json) in [
+        (
+            &[][..],
+            "\"deploy\" --env \"production\"\n\"deploy\" --env \"staging\"\n\"deploy-preview\" --env \"staging\"\n",
+            json!([production, staging, preview]),
+        ),
+        (
+            &["deploy"],
+            "\"deploy\" --env \"production\"\n\"deploy\" --env \"staging\"\n",
+            json!([production, staging]),
+        ),
+        (
+            &["deploy", "--env", "staging"],
+            "\"deploy\" --env \"staging\"\n",
+            json!([staging]),
+        ),
+        (
+            &["unknown"],
+            "no task approvals match the filters\n",
+            json!([]),
+        ),
+    ] {
+        let human = list_approvals(&project, &data, args);
+        assert!(human.status.success(), "{:?}", human.stderr);
+        assert!(human.stderr.is_empty());
+        assert_eq!(human.stdout, expected_text.as_bytes());
+
+        let mut json_args = args.to_vec();
+        json_args.push("--json");
+        assert_eq!(
+            json_output(list_approvals(&project, &data, &json_args)),
+            expected_json
+        );
+    }
+
+    assert_eq!(approvals.list(PROJECT_ID, &root).unwrap(), stored_records);
+    assert!(!data.join("store.db").exists());
+}
+
+#[test]
+fn approvals_help_shows_a_combined_filter_example() {
+    let (_temp, project, data) = project_fixture();
+    let help = list_approvals(&project, &data, &["--help"]);
+    assert!(help.status.success());
+    assert!(String::from_utf8(help.stdout)
+        .unwrap()
+        .contains("sotto task approvals deploy --env staging --json"));
+    assert!(!data.exists());
+}
