@@ -55,7 +55,7 @@ sotto task ls
 sotto task ls --json
 ```
 
-Le tableau JSON est trié par nom de tâche. Chaque élément contient `name`, `description` et `environments`. Les environnements gardent leur ordre de déclaration. Consultez les vérifications préalables et les résultats dans [Scripts en ligne de commande](CLI-SCRIPTING.fr.md).
+Le tableau JSON est trié par nom de tâche. Chaque élément contient le nom de la tâche (`name`), sa description (`description`) et les environnements autorisés (`environments`) dans leur ordre de déclaration. Consultez [Scripts en ligne de commande](CLI-SCRIPTING.fr.md#task-discovery-json) pour voir la commande et un exemple de sortie.
 
 ## Approuver et exécuter une tâche en ligne de commande
 

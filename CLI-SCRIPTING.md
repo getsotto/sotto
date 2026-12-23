@@ -99,9 +99,28 @@ Keep this distinction when handling failures in build scripts and CI jobs.
 
 ## Script project tasks
 
-Use `sotto task ls --json` to discover declarations. It returns an array ordered by
-task name. Each item contains `name`, `description` and `environments`. Discovery
-works without opening the vault or approval store.
+After checking out a Sotto project and installing the CLI, validate its manifest in CI
+from the project root.
+
+```sh
+sotto task validate
+```
+
+Malformed TOML, unsupported versions, unknown fields, missing or invalid values,
+duplicate task or environment names, and policy violations fail validation. A valid
+manifest exits with status 0. The check does not open the vault or approval store.
+
+<a id="task-discovery-json"></a>
+
+Run `sotto task ls --json` to discover declarations. It returns an array sorted by
+task name. Each item has `name` (the task name), `description` (what it does) and
+`environments` (the allowed environments, in declaration order). Discovery works
+without opening the vault or approval store.
+
+```console
+$ sotto task ls --json
+[{"description":"Build the documentation","environments":["dev","staging"],"name":"build-docs"},{"description":"Run the test suite","environments":["dev"],"name":"test"}]
+```
 
 Run `sotto task check <task> --env <environment> --json` to check the declaration,
 executable and current local approval before attempting execution. It never opens the vault or consumes an approval. Only `session` approvals require reading the current unlock identifier. A `ready` result means the approval checks passed.

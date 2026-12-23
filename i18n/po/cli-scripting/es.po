@@ -160,8 +160,20 @@ msgid "Script project tasks"
 msgstr "Crear scripts para tareas del proyecto"
 
 #: src/CLI-SCRIPTING.md
-msgid "Use `sotto task ls --json` to discover declarations. It returns an array ordered by task name. Each item contains `name`, `description` and `environments`. Discovery works without opening the vault or approval store."
-msgstr "Usa `sotto task ls --json` para descubrir las declaraciones. Devuelve una matriz ordenada por nombre de tarea. Cada elemento contiene `name`, `description` y `environments`. La búsqueda funciona sin abrir la bóveda ni el almacén de aprobaciones."
+msgid "After checking out a Sotto project and installing the CLI, validate its manifest in CI from the project root."
+msgstr "Una vez que tengas una copia local del proyecto Sotto y hayas instalado la CLI, valida el manifiesto en CI desde el directorio raíz del proyecto."
+
+#: src/CLI-SCRIPTING.md
+msgid "Malformed TOML, unsupported versions, unknown fields, missing or invalid values, duplicate task or environment names, and policy violations fail validation. A valid manifest exits with status 0. The check does not open the vault or approval store."
+msgstr "La validación falla si el TOML está mal formado, la versión es incompatible, hay campos desconocidos, faltan valores o son inválidos, se repiten nombres de tareas o entornos, o se incumple alguna política. Si el manifiesto es válido, el comando termina con el código de salida 0. La comprobación no abre la bóveda ni el almacén de aprobaciones."
+
+#: src/CLI-SCRIPTING.md
+msgid "<a id=\"task-discovery-json\"></a>"
+msgstr "<a id=\"task-discovery-json\"></a>"
+
+#: src/CLI-SCRIPTING.md
+msgid "Run `sotto task ls --json` to discover declarations. It returns an array sorted by task name. Each item has `name` (the task name), `description` (what it does) and `environments` (the allowed environments, in declaration order). Discovery works without opening the vault or approval store."
+msgstr "Ejecuta `sotto task ls --json` para consultar las tareas declaradas. El comando devuelve un array ordenado por nombre de tarea. Cada elemento incluye `name` (el nombre de la tarea), `description` (lo que hace) y `environments` (los entornos permitidos, en el orden en que se declararon). La consulta no abre la bóveda ni el almacén de aprobaciones."
 
 #: src/CLI-SCRIPTING.md
 msgid "Run `sotto task check <task> --env <environment> --json` to check the declaration, executable and current local approval before attempting execution. It never opens the vault or consumes an approval. Only `session` approvals require reading the current unlock identifier. A `ready` result means the approval checks passed. Execution rechecks them and can still fail if the vault is locked or the project changes."

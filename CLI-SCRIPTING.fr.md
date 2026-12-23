@@ -69,7 +69,22 @@ Si le lancement réussit, 42 est le code de sortie du programme. Il ne correspon
 
 ## Scriptifier les tâches du projet
 
-Utilisez `sotto task ls --json` pour découvrir les déclarations de tâches. La commande renvoie un tableau trié par nom de tâche. Chaque élément contient `name`, `description` et `environments`. La découverte fonctionne sans ouvrir le coffre-fort ni le magasin des approbations.
+Après avoir récupéré une copie de travail du projet Sotto et installé l’interface en ligne de commande, validez le manifeste dans votre pipeline d’intégration continue depuis la racine du projet.
+
+```sh
+sotto task validate
+```
+
+La validation échoue si la syntaxe TOML est incorrecte, si la version n’est pas prise en charge, si des champs sont inconnus, si des valeurs sont manquantes ou invalides, si des noms de tâches ou d’environnements sont en double, ou si des règles ne sont pas respectées. Si le manifeste est valide, la commande se termine avec le code 0. La vérification n’ouvre ni le coffre-fort ni le magasin des approbations.
+
+<a id="task-discovery-json"></a>
+
+Exécutez `sotto task ls --json` pour lister les tâches déclarées. La commande renvoie un tableau trié par nom de tâche. Chaque élément contient `name` (le nom de la tâche), `description` (ce qu’elle fait) et `environments` (les environnements autorisés, dans leur ordre de déclaration). La commande n’ouvre ni le coffre-fort ni le magasin des approbations.
+
+```console
+$ sotto task ls --json
+[{"description":"Build the documentation","environments":["dev","staging"],"name":"build-docs"},{"description":"Run the test suite","environments":["dev"],"name":"test"}]
+```
 
 Exécutez `sotto task check <task> --env <environment> --json` pour vérifier la déclaration, l’exécutable et l’approbation locale actuelle avant toute tentative d’exécution. La commande n’ouvre pas le coffre-fort et ne consomme aucune approbation. Seul le mode `session` nécessite de lire l’identifiant de session en cours. Un résultat `ready` signifie que les vérifications d’approbation ont réussi. L’exécution les vérifie à nouveau et peut tout de même échouer si le coffre-fort est verrouillé ou si le projet a changé.
 
