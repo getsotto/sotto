@@ -21,6 +21,8 @@ on:
       - scripts/verify-release
       - scripts/release_assets.py
       - scripts/check-release-install
+      - scripts/collect-release-evidence
+      - scripts/tests/test_release_evidence.py
       - scripts/tests/installer-baseline.json
       - install.sh
       - install.ps1
@@ -38,6 +40,8 @@ jobs:
       attestations: read
       packages: read
     outputs:
+      attempt: ${{ steps.select.outputs.attempt }}
+      report: ${{ steps.select.outputs.report }}
       tag: ${{ steps.select.outputs.tag }}
       archives: ${{ steps.select.outputs.archives }}
     steps:
@@ -77,8 +81,13 @@ jobs:
           jq -e '.archives | length == 5' "$report"
           tag=$(jq -er '.tag | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' "$report")
           archives=$(jq -ec '.archives' "$report")
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "archives=$archives" >> "$GITHUB_OUTPUT"
+          compact=$(jq -ec . "$report")
+          {
+            echo "attempt=$GITHUB_RUN_ATTEMPT"
+            echo "report=$compact"
+            echo "tag=$tag"
+            echo "archives=$archives"
+          } >> "$GITHUB_OUTPUT"
           cat "$report" >> "$GITHUB_STEP_SUMMARY"
 
   install:
@@ -107,4 +116,36 @@ jobs:
         env:
           SOTTO_VERSION: ${{ needs.verify.outputs.tag }}
           ARCHIVE_HASHES: ${{ needs.verify.outputs.archives }}
-        run: python scripts/check-release-install ${{ matrix.target }}
+        run: python scripts/check-release-install ${{ matrix.target }} --receipt receipt.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: installation-${{ github.run_attempt }}-${{ matrix.target }}
+          path: receipt.json
+          if-no-files-found: error
+
+  evidence:
+    name: Confirm all five installations
+    needs: [verify, install]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: installation-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/receipts
+      - name: Check the receipts against the selected archives
+        env:
+          VERIFICATION_ATTEMPT: ${{ needs.verify.outputs.attempt }}
+          VERIFICATION_REPORT: ${{ needs.verify.outputs.report }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_SHA: ${{ inputs.sha }}
+          REQUIRE_LATEST: ${{ inputs.require_latest }}
+        run: scripts/collect-release-evidence "$RUNNER_TEMP/receipts" > evidence.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ github.event_name == 'workflow_dispatch' && 'published-release' || 'installer-rehearsal' }}-${{ github.run_attempt }}
+          path: evidence.json
+          if-no-files-found: error
