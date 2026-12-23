@@ -158,6 +158,59 @@ receive a `reason` field on a result whose status is `error`. Existing callers
 can omit the argument and receive the existing result shape. Task execution
 outcomes such as `failed` and `timed_out` already have distinct status values.
 
+### Read task history
+
+Run `sotto task history --json` in a project checkout to read recent local runs.
+For example, these two synthetic runs finished in the same millisecond.
+
+```json
+[
+  {
+    "id": 2,
+    "finished_at_ms": 1704067200123,
+    "task_name": "build",
+    "environment": "dev",
+    "status": "timed_out",
+    "exit_code": null,
+    "duration_ms": 1000,
+    "source": "cli",
+    "session_id": null
+  },
+  {
+    "id": 1,
+    "finished_at_ms": 1704067200123,
+    "task_name": "test",
+    "environment": "dev",
+    "status": "completed",
+    "exit_code": 0,
+    "duration_ms": 100,
+    "source": "mcp",
+    "session_id": "123e4567-e89b-42d3-a456-426614174000"
+  }
+]
+```
+
+`finished_at_ms` counts milliseconds since the Unix epoch. Runs appear in order
+of completion, newest first. When timestamps match, the higher record `id` comes
+first. `duration_ms` is elapsed time in milliseconds. A null `exit_code` means no
+child exit code was available. Check `status` for the outcome.
+
+```sh
+sotto task history test --json
+sotto task history --source cli --json
+sotto task history --source mcp --json
+sotto task history --limit 5 --json
+```
+
+The first command selects the task named `test`. The next two select runs
+launched from the CLI and through MCP respectively. Older records with a null
+`source` match neither filter. `session_id` identifies the pinned session and
+is null for unpinned runs and older records without session metadata.
+
+Filters apply before the limit. By default, the command returns up to 20 runs.
+`--limit` accepts 1 to 1,000. With six matching runs, the last command returns
+the five most recent and omits the oldest. No matches produce `[]` in JSON.
+
 ## Check a template with a machine token
 
 `sotto check` compares a dotenv template with your local environment. On a CI or

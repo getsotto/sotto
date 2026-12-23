@@ -104,6 +104,50 @@ Verwende für eine mit `sotto mcp --session <id>` eingeschränkte Anfrage bei de
 
 Über MCP kannst du `run_task` den optionalen booleschen Wert `include_reason: true` übergeben, um bei einem Ergebnis mit dem Status `error` ein Feld `reason` zu erhalten. Bestehende Aufrufer können das Argument weglassen und erhalten weiterhin das bisherige Ergebnisformat. Ausführungsergebnisse wie `failed` und `timed_out` haben bereits eigene Statuswerte.
 
+### Aufgabenverlauf lesen
+
+Führe `sotto task history --json` in einer lokalen Arbeitskopie des Projekts aus, um die jüngsten lokalen Ausführungen anzuzeigen. In diesem Beispiel wurden die beiden synthetischen Ausführungen in derselben Millisekunde abgeschlossen.
+
+```json
+[
+  {
+    "id": 2,
+    "finished_at_ms": 1704067200123,
+    "task_name": "build",
+    "environment": "dev",
+    "status": "timed_out",
+    "exit_code": null,
+    "duration_ms": 1000,
+    "source": "cli",
+    "session_id": null
+  },
+  {
+    "id": 1,
+    "finished_at_ms": 1704067200123,
+    "task_name": "test",
+    "environment": "dev",
+    "status": "completed",
+    "exit_code": 0,
+    "duration_ms": 100,
+    "source": "mcp",
+    "session_id": "123e4567-e89b-42d3-a456-426614174000"
+  }
+]
+```
+
+`finished_at_ms` gibt die Anzahl der Millisekunden seit der Unix-Epoche an. Die Ausführungen sind nach Abschlusszeit sortiert, die jüngste zuerst. Bei gleichen Zeitstempeln steht der Datensatz mit der höheren `id` zuerst. `duration_ms` gibt die verstrichene Zeit in Millisekunden an. Ein Nullwert für `exit_code` bedeutet, dass kein Exit-Code des Kindprozesses verfügbar war. Das Ergebnis steht in `status`.
+
+```sh
+sotto task history test --json
+sotto task history --source cli --json
+sotto task history --source mcp --json
+sotto task history --limit 5 --json
+```
+
+Der erste Befehl wählt die Aufgabe namens `test` aus. Die nächsten beiden wählen Ausführungen aus, die über die CLI beziehungsweise über MCP gestartet wurden. Ältere Datensätze mit einem Nullwert für `source` entsprechen keinem der beiden Filter. `session_id` identifiziert die festgelegte Sitzung und hat bei Ausführungen ohne festgelegte Sitzung sowie bei älteren Datensätzen ohne Sitzungsmetadaten einen Nullwert.
+
+Die Filter werden vor der Begrenzung angewendet. Standardmäßig gibt der Befehl bis zu 20 Ausführungen zurück. `--limit` akzeptiert Werte von 1 bis 1.000. Bei sechs passenden Ausführungen gibt der letzte Befehl die fünf jüngsten zurück und lässt die älteste aus. Gibt es keine Treffer, lautet die JSON-Ausgabe `[]`.
+
 ## Eine Vorlage mit einem Maschinen-Token prüfen
 
 `sotto check` vergleicht eine dotenv-Vorlage mit deiner lokalen Umgebung. Auf einem CI- oder Deployment-Runner, der nur ein Maschinen-Token hat, ergänzt du `--machine`, um die Vorlage mit der Umgebung des Tokens zu vergleichen:
