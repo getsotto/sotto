@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Check live GitHub evidence immediately before a publication step."""
+
+from datetime import datetime, timezone
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import subprocess
+import sys
+
+from release_runs import collect_runs
+
+POLICY = runpy.run_path(str(Path(__file__).with_name("check-release-assurance")))
+REPO = "getsotto/sotto"
+CONTEXT = "sotto/release-clearance"
+
+
+def get(relative):
+    response = subprocess.run(
+        ["gh", "api", "--hostname", "github.com", f"repos/{REPO}/{relative}"],
+        check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30,
+    )
+    return json.loads(response.stdout)
+
+
+def snapshot(fetch):
+    """Capture eligible accounts before accepting decisions for this build."""
+    ids = []
+    for page in range(1, 101):
+        rows = fetch(f"collaborators?permission=admin&per_page=100&page={page}")
+        if not isinstance(rows, list):
+            raise ValueError
+        for row in rows:
+            if row["type"] == "User" and row["permissions"]["admin"] is True:
+                if type(row["id"]) is not int or row["id"] <= 0:
+                    raise ValueError
+                ids.append(row["id"])
+        if len(rows) < 100:
+            if not ids:
+                raise ValueError
+            return {"ids": ids, "after": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    raise ValueError
+
+
+def clearance(fetch, sha):
+    # GitHub lists commit statuses newest first. Stop at the first decision,
+    # including a hold, an invalid decision or one from a former administrator.
+    for page in range(1, 11):
+        rows = fetch(f"commits/{sha}/statuses?per_page=100&page={page}")
+        if not isinstance(rows, list):
+            raise ValueError
+        for row in rows:
+            if row["context"].casefold() != CONTEXT:
+                continue
+            if row["state"] != "success" or row["description"] != f"clear {sha}":
+                raise ValueError
+            creator = row["creator"]
+            login = creator["login"]
+            if creator["type"] != "User" or not re.fullmatch(r"[a-zA-Z0-9-]+", login):
+                raise ValueError
+            access = fetch(f"collaborators/{login}/permission")
+            if (access["permission"] != "admin" or access["user"]["id"] != creator["id"]
+                    or type(creator["id"]) is not int or creator["id"] <= 0):
+                raise ValueError
+            admins = json.loads(os.environ["RELEASE_ADMINS"])
+            if creator["id"] not in admins["ids"] or row["created_at"] <= admins["after"]:
+                raise ValueError
+            return {"checked_at": row["created_at"], "unresolved_critical": 0}
+        if len(rows) < 100:
+            break
+    raise ValueError
+
+
+def check_source(fetch, sha, event, ref):
+    if not re.fullmatch("[0-9a-f]{40}", sha):
+        raise ValueError
+    if event == "push" and re.fullmatch(r"refs/tags/v[0-9]+\.[0-9]+\.[0-9]+", ref):
+        target = fetch(f"git/ref/{ref[5:]}")["object"]
+        if target["type"] == "tag":
+            target = fetch(f"git/tags/{target['sha']}")["object"]
+        if target["type"] != "commit" or target["sha"] != sha:
+            raise ValueError
+    elif event != "workflow_dispatch" or ref != "refs/heads/main":
+        raise ValueError
+    comparison = fetch(f"compare/{sha}...main?per_page=1")
+    if comparison["merge_base_commit"]["sha"] != sha:
+        raise ValueError
+
+
+def main():
+    stage = "checkout"
+    try:
+        sha = os.environ["GITHUB_SHA"]
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        if os.environ["GITHUB_REPOSITORY"] != REPO or head != sha:
+            raise ValueError
+        stage = "workflow evidence"
+        raw = POLICY["MANIFEST"].read_bytes()
+        runs = collect_runs(get, sha, POLICY["release_manifest"](raw))
+        stage = "release ref"
+        check_source(get, sha, os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"])
+        stage = "administrator clearance"
+        evidence = {"version": 1, "manifest_sha256": sha256(raw).hexdigest(),
+                    "runs": runs, "holds": clearance(get, sha)}
+        verdict = POLICY["evaluate"](evidence, sha, datetime.now(timezone.utc))
+        if verdict["status"] != "passed":
+            stage = verdict["reason"]
+            raise ValueError
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, subprocess.SubprocessError):
+        print(f"Publication blocked at {stage}. See .ci/assurance.md", file=sys.stderr)
+        return 1
+    print(f"Publication checks passed for {sha}")
+    return 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--snapshot"]:
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            print("admins=" + json.dumps(snapshot(get)), file=output)
+    else:
+        sys.exit(main())

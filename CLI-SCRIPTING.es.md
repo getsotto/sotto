@@ -75,11 +75,42 @@ Ejecuta `sotto task check <task> --env <environment> --json` para comprobar la d
 
 Ejecuta `sotto task run <task> --env <environment> --json` para obtener el resultado de la ejecución. Ambos comandos emiten un objeto con `task`, `environment`, `status`, `reason` y `exit_code`. Comprueba también el estado del proceso. Pueden producirse errores al analizar los argumentos antes de que haya un resultado JSON disponible. Cuando está disponible, el código de salida del proceso hijo aparece en `exit_code`. La salida del proceso hijo se descarta.
 
+Both commands require `--env`. If it is omitted, the command exits with 2, prints a diagnostic to stderr and still emits a `blocked` result with the reason `environment_required`. For example, `sotto task check test --json` prints:
+
+```json
+{"environment":null,"exit_code":null,"reason":"environment_required","status":"blocked","task":"test"}
+```
+
+Nothing is checked or run. Repeat the command with `--env <environment>`, choosing one of the task's `environments` from `sotto task ls --json`.
+
 Usa `reason` para tomar decisiones automatizadas. Si recibes `approval_required`, comprueba el modo de aprobación de la tarea. Las tareas con `always-ask` requieren ejecutar `sotto task run <task> --env <environment>` en una terminal local interactiva sin `--json`. `sotto task approve` rechaza las tareas con `always-ask`. Los demás modos requieren una aprobación local vigente. `environment_not_allowed` significa que la declaración de la tarea no permite ese entorno y `locked` significa que la persona desarrolladora debe desbloquear la bóveda por separado.
 
 Para una solicitud limitada por `sotto mcp --session <id>`, usa el mismo ID al transferirla a una terminal interactiva. Ejecuta `sotto task run <task> --env <environment> --session <id>` en una terminal local interactiva, sin `--json`. No omitas nunca el ID. Si el resultado es `approval_unavailable`, comprueba la aprobación de la tarea y la sesión antes de volver a intentarlo con el mismo ID.
 
 A través de MCP, pasa el booleano opcional `include_reason: true` a `run_task` para recibir un campo `reason` cuando el estado del resultado sea `error`. Los clientes existentes pueden omitir el argumento y seguir recibiendo el formato de resultado actual. Los resultados de ejecución, como `failed` y `timed_out`, ya tienen valores de estado distintos.
+
+## Comprobar una plantilla con un token de máquina
+
+`sotto check` compara una plantilla dotenv con tu entorno local. En un runner de CI o de despliegue que solo tiene un token de máquina, añade `--machine` para comparar la plantilla con el entorno del token:
+
+```sh
+sotto check --machine .env.example --json
+sotto check --machine --stdin --json < .env.example
+```
+
+Define `SOTTO_TOKEN` y `SOTTO_SERVER`. Nunca se usan un inicio de sesión guardado ni el servidor alojado predeterminado. El token fija el entorno, así que se rechaza `--env`. Sin `--machine`, `sotto check` comprueba el entorno local, aunque `SOTTO_TOKEN` esté definido. Las versiones hasta la 0.15.0 inclusive no tienen `--machine`.
+
+Lee el informe de stdout junto con el código de salida:
+
+|Salida estándar|Código de salida|Significado|
+|---------------|----------------|-----------|
+|`{"missing":[]}`|0|Están todos los nombres necesarios.|
+|`{"missing":["API_KEY"]}`|1|Faltan los nombres indicados.|
+|Vacía|Distinto de 0|La comparación no se ha realizado.|
+
+Un token rechazado o una plantilla mal formada también terminan con 1, así que considera que falta configuración solo cuando stdout contenga un informe. El diagnóstico va a stderr.
+
+Solo se comparan los nombres. Los valores de los secretos no se descifran, las entradas adicionales se ignoran y una comprobación superada no dice nada sobre si un valor es correcto o está al día. Un token próximo a caducar muestra un aviso en stderr sin cambiar el código de salida.
 
 ## Read Sotto Access workflow records
 

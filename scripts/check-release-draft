@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Compare a release draft snapshot with trusted local release artefacts."""
+
+import argparse
+from contextlib import contextmanager, ExitStack
+from hashlib import sha256
+import json
+import os
+import re
+import stat
+
+
+class Blocked(ValueError):
+    """A fixed diagnostic safe to include in the result."""
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise Blocked("invalid arguments")
+
+
+def unique_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise Blocked("duplicate metadata key")
+    return result
+
+
+def invalid_constant(_value):
+    raise Blocked("invalid metadata constant")
+
+
+@contextmanager
+def directory(path):
+    fd = os.open(path.rstrip("/") or "/", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def regular_file(path, directory_fd=None):
+    fd = os.open(
+        path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd
+    )
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size == 0:
+            raise Blocked("expected a non-empty regular file without hard links")
+        yield stream, info.st_size
+
+
+def release_names(tag):
+    targets = (
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
+    )
+    payloads = {f"sotto-{tag}-{target}.tar.gz" for target in targets}
+    payloads.update({
+        f"sotto-{tag}-x86_64-pc-windows-msvc.zip",
+        "sotto-workspace.spdx.json",
+        "sotto-access-v1.openapi.yaml",
+    })
+    unsigned = payloads | {"SHA256SUMS"}
+    return payloads, unsigned | {name + ".sigstore.json" for name in unsigned}
+
+
+def draft_inventory(path, tag, expected):
+    with regular_file(path) as (stream, _):
+        metadata = json.load(
+            stream, object_pairs_hook=unique_object, parse_constant=invalid_constant
+        )
+    if (
+        not isinstance(metadata, dict)
+        or set(metadata) != {"isDraft", "tagName", "assets"}
+        or metadata["isDraft"] is not True
+        or metadata["tagName"] != tag
+        or not isinstance(metadata["assets"], list)
+    ):
+        raise Blocked("invalid draft identity or metadata")
+
+    sizes = {}
+    for asset in metadata["assets"]:
+        if not isinstance(asset, dict):
+            raise Blocked("invalid draft asset")
+        name, size = asset.get("name"), asset.get("size")
+        if (
+            not isinstance(name, str)
+            or name not in expected
+            or name in sizes
+            or type(size) is not int
+            or size <= 0
+            or asset.get("state") != "uploaded"
+        ):
+            raise Blocked("invalid or duplicate draft asset")
+        sizes[name] = size
+    return sizes
+
+
+def checksum_inventory(stream, payloads):
+    checksums = {}
+    # The workflow writes seven short GNU sha256sum records.
+    raw = stream.read(4097)
+    if len(raw) > 4096 or not raw.endswith(b"\n"):
+        raise Blocked("invalid original checksum manifest")
+    for line in raw[:-1].split(b"\n"):
+        record = re.fullmatch(rb"([0-9a-f]{64}) [ *]([A-Za-z0-9_.-]+)", line)
+        if record is None:
+            raise Blocked("invalid original checksum record")
+        digest, name = (part.decode("ascii") for part in record.groups())
+        if name not in payloads or name in checksums:
+            raise Blocked("unexpected or duplicate original checksum")
+        checksums[name] = digest
+    if checksums.keys() != payloads:
+        raise Blocked("incomplete original checksum manifest")
+    return checksums
+
+
+def check(args):
+    if re.fullmatch(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", args.tag) is None:
+        raise Blocked("invalid release tag")
+    payloads, expected = release_names(args.tag)
+    sizes = draft_inventory(args.metadata, args.tag, expected)
+    with directory(args.original) as original, directory(args.downloaded) as downloaded:
+        if set(os.listdir(original)) != expected:
+            raise Blocked("invalid original inventory")
+        if set(os.listdir(downloaded)) != sizes.keys():
+            raise Blocked("downloaded inventory differs from draft metadata")
+        with regular_file("SHA256SUMS", original) as (manifest, _):
+            checksums = checksum_inventory(manifest, payloads)
+
+        for name in sorted(expected):
+            with ExitStack() as stack:
+                source, source_size = stack.enter_context(regular_file(name, original))
+                copy = None
+                if name in sizes:
+                    copy, copy_size = stack.enter_context(regular_file(name, downloaded))
+                    if copy_size != sizes[name] or copy_size != source_size:
+                        raise Blocked("draft asset size differs")
+                if copy is None and name not in checksums:
+                    continue
+
+                digest = sha256()
+                while chunk := source.read(1024 * 1024):
+                    if copy is not None and copy.read(len(chunk)) != chunk:
+                        raise Blocked("draft asset bytes differ")
+                    digest.update(chunk)
+                if copy is not None and copy.read(1):
+                    raise Blocked("draft asset bytes differ")
+                if name in checksums and digest.hexdigest() != checksums[name]:
+                    raise Blocked("original asset checksum differs")
+
+    return sorted(expected - sizes.keys())
+
+
+def main():
+    parser = Parser(description=__doc__, allow_abbrev=False)
+    for option in ("tag", "metadata", "original", "downloaded"):
+        parser.add_argument(f"--{option}", required=True)
+    try:
+        missing = check(parser.parse_args())
+    except Blocked as error:
+        print(json.dumps({"result": "blocked", "reason": str(error)}))
+        return 1
+    except (OSError, ValueError, RecursionError):
+        print(json.dumps({"result": "blocked", "reason": "unreadable or invalid input"}))
+        return 1
+    print(json.dumps({"result": "matching_subset", "missing": missing}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

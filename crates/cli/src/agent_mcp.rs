@@ -15,7 +15,7 @@ use tokio::sync::{watch, Mutex as AsyncMutex};
 use tokio::task::JoinSet;
 
 use crate::agent_approvals::{approval_fingerprint, project_root_key, ApprovalStore};
-use crate::agent_runner::{run_approved_task_typed, TaskRunOutcome, TaskRunStatus};
+use crate::agent_runner::{run_from, RunOrigin, TaskRunOutcome, TaskRunStatus};
 use crate::agent_tasks::TaskManifest;
 use crate::commands::App;
 use crate::config::Config;
@@ -231,13 +231,14 @@ impl SottoMcpServer {
             }
         }
         let app = App::new(&state.store, state.keychain.as_ref());
-        run_approved_task_typed(
+        run_from(
             &app,
             &state.approvals,
             &state.project_root,
             task,
             environment,
             cancellation,
+            RunOrigin::Mcp,
         )
         .map_err(|failure| (safe_error_message(&failure.error), failure.reason.as_str()))
     }
@@ -1062,6 +1063,9 @@ args = ["-c", "exit 0"]
 environments = ["dev", "prod"]
 "#
             ));
+            if name == "outside" {
+                declaration.push_str("timeout_seconds = 601\n");
+            }
         }
         std::fs::write(&manifest_path, &declaration).unwrap();
         let manifest = TaskManifest::load_from(&root).unwrap();
@@ -1130,7 +1134,7 @@ environments = ["dev", "prod"]
 
         let pinned = ApprovalStore::open(data.path())
             .unwrap()
-            .with_agent_session(active.id);
+            .with_agent_session(active.id.clone());
         let server = SottoMcpServer::new(root, store, keychain, pinned);
         let (mut client, server_task) =
             start_test_server(server.clone(), std::future::pending()).await;
@@ -1151,6 +1155,24 @@ environments = ["dev", "prod"]
         assert_eq!(wrong_environment["isError"], true, "{wrong_environment}");
 
         let run_arguments = json!({"task":"allowed", "environment":"dev", "include_reason":true});
+        let policy = project_dir.path().join("sotto.policy.toml");
+        std::fs::write(&policy, "version = 1\nmax_timeout_seconds = 600").unwrap();
+        let blocked_list = client.call_tool(LIST_TASKS, json!({})).await;
+        let blocked_run = client.call_tool(RUN_TASK, run_arguments.clone()).await;
+        assert_eq!(
+            blocked_run["structuredContent"]["reason"],
+            "manifest_unavailable"
+        );
+        for response in [blocked_list, blocked_run] {
+            assert_eq!(response["isError"], true, "{response}");
+            assert!(!response.to_string().contains("outside"), "{response}");
+            assert!(
+                !response.to_string().contains("max_timeout_seconds"),
+                "{response}"
+            );
+        }
+        std::fs::write(&policy, "version = 1\nmax_timeout_seconds = 601").unwrap();
+
         let config_path = project_dir.path().join("sotto.toml");
         let saved = std::fs::read(&config_path).unwrap();
         std::fs::write(&config_path, "broken-project-marker = [").unwrap();
@@ -1173,6 +1195,11 @@ environments = ["dev", "prod"]
             completed["structuredContent"]["status"], "completed",
             "{completed}"
         );
+        let history =
+            crate::agent_runner::wait_for_history(data.path(), &config.project_id, &root_key).await;
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].source.as_deref(), Some("mcp"));
+        assert_eq!(history[0].session_id.as_deref(), Some(active.id.as_str()));
         let exhausted_run = client.call_tool(RUN_TASK, run_arguments.clone()).await;
         assert_eq!(exhausted_run["isError"], true, "{exhausted_run}");
         assert_eq!(
@@ -1300,6 +1327,32 @@ secrets = []
         let (mut client, server_task) = start_test_server(server, std::future::pending()).await;
         let listed = client.request("tools/list", json!({})).await;
         assert_eq!(listed["result"]["tools"].as_array().unwrap().len(), 2);
+
+        let policy_path = root.path().join("sotto.policy.toml");
+        std::fs::write(&policy_path, "version = 1\nallowed_environments = []\n").unwrap();
+        let listed = client.call_tool(LIST_TASKS, json!({})).await;
+        assert_eq!(listed["isError"], true, "{listed}");
+
+        let denied = client
+            .call_tool(
+                RUN_TASK,
+                json!({"task":"verify", "environment":"dev", "include_reason":true}),
+            )
+            .await;
+        assert_eq!(denied["isError"], true, "{denied}");
+        assert_eq!(
+            denied["structuredContent"]["reason"], "manifest_unavailable",
+            "{denied}"
+        );
+        assert!(!marker.exists(), "the denied task should not execute");
+
+        std::fs::write(
+            &policy_path,
+            "version = 1\nallowed_environments = [\"dev\"]\n",
+        )
+        .unwrap();
+        let listed = client.call_tool(LIST_TASKS, json!({})).await;
+        assert_eq!(listed["isError"], false, "{listed}");
 
         let result = client
             .call_tool(RUN_TASK, json!({"task":"verify", "environment":"dev"}))

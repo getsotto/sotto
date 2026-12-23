@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Bind a verification report to five installation receipts from one Actions attempt."""
+
+import json
+import os
+from pathlib import Path
+import re
+import sys
+
+from release_assets import expected_assets
+
+INDEXES = {"ghcr.io/getsotto/sotto-server", "ghcr.io/getsotto/sotto-web"}
+
+
+def require(condition):
+    if not condition:
+        raise ValueError("incomplete or inconsistent release evidence")
+
+
+def unique(pairs):
+    result = dict(pairs)
+    require(len(result) == len(pairs))
+    return result
+
+
+def collect(directory, env):
+    event = env["GITHUB_EVENT_NAME"]
+    run, attempt = env["GITHUB_RUN_ID"], env["GITHUB_RUN_ATTEMPT"]
+    require(env["VERIFICATION_ATTEMPT"] == attempt)
+    workflow_sha = env["GITHUB_SHA"]
+    require(re.fullmatch("[0-9a-f]{40}", workflow_sha))
+    require(all(re.fullmatch("[1-9][0-9]*", value) for value in (run, attempt)))
+    report = json.loads(env["VERIFICATION_REPORT"], object_pairs_hook=unique)
+    tag = report["tag"]
+    require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag))
+    if event == "workflow_dispatch":
+        kind = "published-release"
+        require(env["GITHUB_REF"] == "refs/heads/main")
+        require(set(report) == {"status", "sha", "tag", "archives", "images", "checked_latest"})
+        require(report["status"] == "verified" and tag == env["RELEASE_TAG"])
+        require(re.fullmatch("[0-9a-f]{40}", report["sha"]) and report["sha"] == env["RELEASE_SHA"])
+        require(env["REQUIRE_LATEST"] in ("true", "false"))
+        require(report["checked_latest"] is (env["REQUIRE_LATEST"] == "true"))
+        require(report["images"].keys() == INDEXES)
+        require(all(re.fullmatch("sha256:[0-9a-f]{64}", d) for d in report["images"].values()))
+    else:
+        kind = "installer-rehearsal"
+        require(event == "pull_request" and set(report) == {"tag", "archives"})
+        baseline = Path(__file__).parent / "tests" / "installer-baseline.json"
+        require(report == json.loads(baseline.read_text(), object_pairs_hook=unique))
+
+    archives = report["archives"]
+    require(archives.keys() == {name for name in expected_assets(tag) if name.endswith((".zip", ".tar.gz"))})
+    require(all(re.fullmatch("[0-9a-f]{64}", pin) for pin in archives.values()))
+    receipts = []
+    expected = set()
+    for name in sorted(archives):
+        target = name.removeprefix(f"sotto-{tag}-").removesuffix(".tar.gz").removesuffix(".zip")
+        folder = directory / f"installation-{attempt}-{target}"
+        expected.add(folder)
+        path = folder / "receipt.json"
+        require(not folder.is_symlink() and list(folder.iterdir()) == [path])
+        require(path.is_file() and not path.is_symlink())
+        receipt = json.loads(path.read_text(), object_pairs_hook=unique)
+        require(receipt == {"archive": name, "target": target, "tag": tag,
+                            "sha256": archives[name], "version": f"sotto {tag[1:]}"})
+        receipts.append(receipt)
+    require(set(directory.iterdir()) == expected)
+    return {"schema_version": 1, "kind": kind, "run_id": run, "attempt": attempt,
+            "workflow_sha": workflow_sha, "report": report, "installations": receipts}
+
+
+if __name__ == "__main__":
+    try:
+        evidence = collect(Path(sys.argv[1]), os.environ)
+    except (ValueError, TypeError, LookupError, OSError, AttributeError, RecursionError):
+        sys.exit("Cannot confirm complete release evidence for this attempt")
+    print(json.dumps(evidence, sort_keys=True, indent=2))

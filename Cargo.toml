@@ -9,7 +9,7 @@ members = [
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "0.14.0"
+version = "0.15.0"
 edition = "2021"
 license = "Apache-2.0"
 rust-version = "1.89"  # dryoc 2 requires Rust >= 1.89
@@ -29,6 +29,7 @@ thiserror = "2"
 
 # CLI
 clap = { version = "4", features = ["derive"] }
+time = { version = "0.3", features = ["formatting", "parsing"] }
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 rusqlite = { version = "0.41", features = ["bundled"] }

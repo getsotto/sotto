@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Evaluate local release evidence without contacting GitHub."""
+
+import argparse
+from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import runpy
+import sys
+
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+MANIFEST = SCRIPT_DIR.parent / ".ci" / "assurance-checks.json"
+
+
+class Blocked(ValueError):
+    """Carry a static reason code for a blocked verdict."""
+
+
+def require(condition, reason):
+    if not condition:
+        raise Blocked(reason)
+
+
+def shape(value, *keys):
+    require(type(value) is dict and value.keys() == set(keys), "invalid_shape")
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result, "invalid_json")
+        result[key] = value
+    return result
+
+
+def reject_constant(_):
+    raise Blocked("invalid_json")
+
+
+def release_manifest(raw):
+    """A matching digest alone cannot establish that the policy is complete."""
+    manifest = json.loads(raw, object_pairs_hook=unique_object, parse_constant=reject_constant)
+    reason = "invalid_local_config"
+    require(isinstance(manifest, dict), reason)
+    version = manifest.get("schema_version")
+    require(type(version) is int and version == 1, reason)
+    groups = manifest.get("groups")
+    require(isinstance(groups, dict), reason)
+    require({"ci", "kani", "coverage", "codec", "codec-nightly"} <= groups.keys(), reason)
+    for name, group in groups.items():
+        require(name and isinstance(group, dict), reason)
+        for key in ("workflow", "completion"):
+            require(isinstance(group.get(key), str) and group[key].strip(), reason)
+        required = group.get("required_jobs")
+        ignored = group.get("ignored_jobs", [])
+        require(required and isinstance(required, list) and isinstance(ignored, list), reason)
+        names = required + ignored + [group["completion"]]
+        require(all(isinstance(job, str) and job.strip() for job in names), reason)
+        require(len(names) == len(set(names)), reason)
+    return manifest
+
+
+def check_age(value, now, max_age, reason):
+    require(
+        isinstance(value, str)
+        and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", value),
+        "invalid_timestamp",
+    )
+    try:
+        timestamp = datetime.fromisoformat(value[:-1] + "+00:00")
+    except ValueError:
+        raise Blocked("invalid_timestamp") from None
+    age = now - timestamp
+    require(age >= timedelta(0), "future_timestamp")
+    require(age <= max_age, reason)
+
+
+def check_run(entry, expected_sha, now, manifest, validator, groups_seen, ids_seen):
+    shape(entry, "group", "run", "tested_sha", "completed_at", "jobs")
+    group = entry["group"]
+    require(isinstance(group, str) and group in manifest["groups"], "invalid_group")
+    require(group not in groups_seen, "duplicate_group")
+    groups_seen.add(group)
+
+    run = entry["run"]
+    shape(run, "id", "run_attempt", "head_sha", "workflow_path", "status", "conclusion")
+    for field in ("id", "run_attempt"):
+        require(type(run[field]) is int and run[field] > 0, "invalid_run_identity")
+    require(run["id"] not in ids_seen, "duplicate_run_id")
+    ids_seen.add(run["id"])
+    require(run["status"] == "completed" and run["conclusion"] == "success", "unsuccessful_run")
+    require(run["head_sha"] == expected_sha and entry["tested_sha"] == expected_sha, "sha_mismatch")
+    check_age(entry["completed_at"], now, timedelta(hours=24), "stale_run")
+
+    jobs = entry["jobs"]
+    require(type(jobs) is list, "invalid_shape")
+    group_config = manifest["groups"][group]
+    names = set()
+    for job in jobs:
+        shape(job, "name", "conclusion")
+        name, conclusion = job["name"], job["conclusion"]
+        require(isinstance(name, str) and name and isinstance(conclusion, str), "invalid_shape")
+        # Check before the shared validator filters out inactive profile jobs.
+        require(name not in names, "duplicate_job")
+        names.add(name)
+        if name == group_config["completion"]:
+            require(conclusion == "success", "invalid_completion")
+        if name in group_config.get("ignored_jobs", []):
+            require(conclusion == "skipped", "active_ignored_job")
+    require(group_config["completion"] in names, "invalid_completion")
+    try:
+        validator["validate_run"](
+            manifest, group, run, jobs, expected_sha=expected_sha, tested_sha=entry["tested_sha"]
+        )
+    except validator["AssuranceError"]:
+        raise Blocked("invalid_run_jobs") from None
+
+
+def evaluate(evidence, expected_sha, now):
+    """Return a verdict for decoded evidence using an aware UTC datetime."""
+    try:
+        require(isinstance(expected_sha, str) and re.fullmatch(r"[0-9a-f]{40}", expected_sha),
+                "invalid_expected_sha")
+        require(isinstance(now, datetime) and now.utcoffset() == timedelta(0), "invalid_clock")
+        shape(evidence, "version", "manifest_sha256", "runs", "holds")
+        require(type(evidence["version"]) is int and evidence["version"] == 1, "invalid_version")
+        try:
+            manifest_bytes = MANIFEST.read_bytes()
+            manifest = release_manifest(manifest_bytes)
+            validator = runpy.run_path(str(SCRIPT_DIR / "check-assurance"))
+        except (OSError, ValueError, ImportError, RecursionError, SyntaxError):
+            raise Blocked("invalid_local_config") from None
+        require(evidence["manifest_sha256"] == sha256(manifest_bytes).hexdigest(), "manifest_mismatch")
+
+        holds = evidence["holds"]
+        shape(holds, "checked_at", "unresolved_critical")
+        check_age(holds["checked_at"], now, timedelta(minutes=15), "stale_holds")
+        count = holds["unresolved_critical"]
+        require(type(count) is int and count >= 0, "invalid_hold_count")
+        require(count == 0, "unresolved_critical")
+
+        require(type(evidence["runs"]) is list, "invalid_shape")
+        groups_seen, ids_seen = set(), set()
+        for entry in evidence["runs"]:
+            check_run(entry, expected_sha, now, manifest, validator, groups_seen, ids_seen)
+        require(groups_seen == manifest["groups"].keys(), "missing_groups")
+    except Blocked as error:
+        return {"status": "blocked", "reason": str(error)}
+    return {"status": "passed", "commit": expected_sha}
+
+
+class ArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise Blocked("invalid_arguments")
+
+
+def main(argv=None):
+    parser = ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--expected-sha", required=True)
+    parser.add_argument("--evidence", required=True, type=Path)
+    try:
+        args = parser.parse_args(argv)
+        try:
+            content = args.evidence.read_text(encoding="utf-8")
+            evidence = json.loads(content, object_pairs_hook=unique_object, parse_constant=reject_constant)
+        except OSError:
+            raise Blocked("evidence_unreadable") from None
+        except (ValueError, RecursionError):
+            raise Blocked("invalid_json") from None
+        verdict = evaluate(evidence, args.expected_sha, datetime.now(timezone.utc))
+    except Blocked as error:
+        verdict = {"status": "blocked", "reason": str(error)}
+    print(json.dumps(verdict))
+    return 0 if verdict["status"] == "passed" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

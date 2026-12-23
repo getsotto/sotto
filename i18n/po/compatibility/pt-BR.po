@@ -24,8 +24,8 @@ msgid "CLI release baseline"
 msgstr "Versão de referência da CLI"
 
 #: src/COMPATIBILITY.md
-msgid "Sotto v0.14.0 adds delegated task sessions and `sotto mcp --worker-file`. Upgrade every broker host before using Access-backed delegation. See the [upgrade instructions](release-notes/0.14.0.md)."
-msgstr "O Sotto v0.14.0 inclui sessões de tarefas delegadas e `sotto mcp --worker-file`. Atualize todos os hosts do intermediário antes de usar a delegação via Access. Consulte as [instruções de atualização](release-notes/0.14.0.md)."
+msgid "Sotto v0.15.0 adds project task policies and session inventories. Upgrade every runner before relying on project policy. See the [upgrade instructions](release-notes/0.15.0.md)."
+msgstr "O Sotto v0.15.0 adiciona políticas de tarefas de projeto e inventários de sessões. Atualize todos os runners antes de confiar na política do projeto. Consulte as [instruções de atualização](release-notes/0.15.0.md)."
 
 #: src/COMPATIBILITY.md
 msgid "The latest published CLI at the time of Access qualification was [v0.11.1](https://github.com/getsotto/sotto/releases/tag/v0.11.1), published on 25 November 2026. It includes the local MCP commands introduced in [PR #624](https://github.com/getsotto/sotto/pull/624)."
@@ -184,16 +184,16 @@ msgid "[GitHub Action](https://github.com/getsotto/sotto-action)"
 msgstr "[GitHub Action](https://github.com/getsotto/sotto-action)"
 
 #: src/COMPATIBILITY.md
-msgid "The workflow author must choose an exact published `vX.Y.Z` CLI release. The action does not choose or float to the latest CLI automatically. Its CI currently tests with CLI v0.5.0; v0.4.0 was the first release with the full target set."
-msgstr "Quem configura o fluxo deve escolher uma versão publicada específica da CLI no formato `vX.Y.Z`. A ação não seleciona nem passa a usar automaticamente a versão mais recente. A CI da ação usa atualmente a CLI v0.5.0. A primeira versão que incluía todas as plataformas de destino foi a v0.4.0."
+msgid "The workflow author must choose an exact published `vX.Y.Z` CLI release. The action does not choose or float to the latest CLI automatically. Its CI currently tests with CLI v0.15.0; v0.4.0 was the first release with the full target set."
+msgstr "Quem configura o fluxo deve escolher uma versão publicada específica da CLI no formato `vX.Y.Z`. A ação não seleciona nem passa a usar automaticamente a versão mais recente. A CI da ação usa atualmente a CLI v0.15.0. A primeira versão que incluía todas as plataformas de destino foi a v0.4.0."
 
 #: src/COMPATIBILITY.md
 msgid "Linux x86_64 and ARM64, macOS x86_64 and ARM64, and Windows x86_64."
 msgstr "Linux em x86_64 e ARM64, macOS em x86_64 e ARM64 e Windows em x86_64."
 
 #: src/COMPATIBILITY.md
-msgid "The action test workflow exercises its install paths across the release target matrix and validates failure cases on Linux and Windows. This verifies installation behaviour for the pinned version, not every CLI runtime feature on every target. See the [action test workflow](https://github.com/getsotto/sotto-action/blob/main/.github/workflows/test.yml) and [platform documentation](https://github.com/getsotto/sotto-action#inputs-and-outputs)."
-msgstr "O fluxo de testes da ação verifica os métodos de instalação nas plataformas da matriz de publicação e testa casos de falha no Linux e no Windows. Esses testes verificam a instalação da versão fixada. Não cobrem todos os recursos da CLI em cada plataforma. Consulte o [fluxo de testes da ação](https://github.com/getsotto/sotto-action/blob/main/.github/workflows/test.yml) e a [documentação das plataformas](https://github.com/getsotto/sotto-action#inputs-and-outputs)."
+msgid "The action test workflow exercises its install paths across the release target matrix and validates failure cases on Linux and Windows. On 20 December 2026, [Action PR #60](https://github.com/getsotto/sotto-action/pull/60) verified CLI v0.15.0 through both the `PATH` entry and the returned `binary-path` output on all five targets, including native PowerShell on Windows ([run 50605023785](https://github.com/getsotto/sotto-action/actions/runs/50605023785)). Setup verifies and installs the binary only, so fetching and decryption happen in the later `sotto run` or `sotto export` step. This verifies installation behaviour for the pinned version, not every CLI runtime feature on every target. See the [action test workflow](https://github.com/getsotto/sotto-action/blob/main/.github/workflows/test.yml) and [platform documentation](https://github.com/getsotto/sotto-action#inputs-and-outputs)."
+msgstr "O fluxo de testes da ação verifica os métodos de instalação nas plataformas da matriz de publicação e testa casos de falha no Linux e no Windows. Em 20 de dezembro de 2026, [o PR #60 da Action](https://github.com/getsotto/sotto-action/pull/60) verificou a CLI v0.15.0 tanto pelo `PATH` quanto pela saída `binary-path` retornada nos cinco destinos, incluindo PowerShell nativo no Windows ([execução 50605023785](https://github.com/getsotto/sotto-action/actions/runs/50605023785)). O Setup apenas verifica e instala o binário, portanto a obtenção e a descriptografia acontecem na etapa posterior `sotto run` ou `sotto export`. Esses testes verificam a instalação da versão fixada. Não cobrem todos os recursos da CLI em cada plataforma. Consulte o [fluxo de testes da ação](https://github.com/getsotto/sotto-action/blob/main/.github/workflows/test.yml) e a [documentação das plataformas](https://github.com/getsotto/sotto-action#inputs-and-outputs)."
 
 #: src/COMPATIBILITY.md
 msgid "[Example repo](https://github.com/getsotto/sotto-example)"

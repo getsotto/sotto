@@ -57,6 +57,74 @@ payload to exactly those four fields.
 
 ## Verifying releases
 
+### Check a complete release
+
+For stable releases built with the signed workspace inventory and image
+workflow after v0.15.0, use a trusted checkout, Python 3.12, GitHub CLI,
+cosign and Skopeo. Take `sha` from the reviewed merge commit independently
+of the tag. Set `tag` to the full version including `v`.
+
+```sh
+scripts/verify-release --tag "$tag" --sha "$sha" --require-latest
+```
+
+Omit `--require-latest` for historical versions. The command downloads all
+16 assets into a temporary directory, checks seven hashes and eight Sigstore
+bundles and verifies GitHub build attestations for each checksummed file.
+It checks both signed image indexes by digest, including the version,
+architectures and linked SBOM and provenance descriptors. It rechecks the
+release inventory and tags before returning JSON with the verified digests.
+It never installs a binary or changes a release. Treat any non-zero exit as
+a failed check. The diagnostic on stderr identifies the step. Pin deployments
+to the returned digests because tags can change after verification.
+
+### Check installation on native runners
+
+Once both publishers finish, run **Verify published release** on `main`
+with the same independently selected tag and SHA. This read-only workflow
+checks the complete release before it starts any installer. For example,
+with the variables set as above, run the following command.
+
+```sh
+gh workflow run verify-release.yml -R getsotto/sotto --ref main \
+  -f tag="$tag" -f sha="$sha" -f require_latest=true
+```
+
+Use `require_latest=false` for an earlier release. The workflow adds
+`--include-archive-hashes` to the verifier. On success, the JSON `archives`
+map contains the five verified archive filenames and their SHA-256 digests.
+Each native runner requires both the matching digest and a valid signature.
+It installs into a temporary directory, invokes that exact binary and checks
+its version. Check all five jobs before recording a successful installation.
+
+Pull requests rehearse the installation jobs with the signed v0.15.0
+archives and the digests recorded in `scripts/tests/installer-baseline.json`.
+This older release predates the full inventory checks. A successful rehearsal
+only covers installation. Keep the fixture independent of the current
+release and review any digest updates against the signed checksums.
+
+### Retrieve the verification record
+
+After a successful manual run, download the Actions artefact for that
+attempt. Set `run` to the workflow run ID and `attempt` to its attempt number.
+
+```sh
+gh run download "$run" -R getsotto/sotto -n "published-release-$attempt" -D "verification-$run-$attempt"
+```
+
+Check `evidence.json` against the trusted workflow run on `main`. Its
+`workflow_sha` identifies the verifier, while `report.sha` identifies the
+release commit. The record includes the image digests, the latest-tag
+check setting, the archive hashes and five installation receipts. A receipt
+records the target, archive, digest, tag and CLI version after installation.
+
+Pull requests produce `installer-rehearsal-N` for attempt N. These records
+cover the historical installer baseline only. Neither kind of record grants
+publication clearance. Actions retention applies. If a job fails, rerun
+**all jobs** so the report and every receipt belong to the same attempt.
+
+### Check individual artefacts
+
 Tagged releases ship archives (tarballs for macOS/Linux, a `.zip` for Windows), a `SHA256SUMS`
 file, and Sigstore signatures. Signing is **keyless**: each artefact's `.sigstore.json` bundle
 binds it to this repository's release workflow identity via GitHub OIDC - there is no long-lived
@@ -66,7 +134,7 @@ signing key to steal. To verify, on macOS/Linux:
 sha256sum --check --ignore-missing SHA256SUMS
 cosign verify-blob \
   --bundle sotto-<version>-<target>.tar.gz.sigstore.json \
-  --certificate-identity-regexp '^https://github.com/getsotto/sotto/.github/workflows/release.yml@refs/tags/v' \
+  --certificate-identity 'https://github.com/getsotto/sotto/.github/workflows/release.yml@refs/tags/<version>' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   sotto-<version>-<target>.tar.gz
 ```
@@ -78,13 +146,55 @@ On Windows (PowerShell), the same checks against the `.zip` archive:
 # compare against the matching line in SHA256SUMS
 cosign verify-blob `
   --bundle sotto-<version>-x86_64-pc-windows-msvc.zip.sigstore.json `
-  --certificate-identity-regexp '^https://github.com/getsotto/sotto/.github/workflows/release.yml@refs/tags/v' `
+  --certificate-identity 'https://github.com/getsotto/sotto/.github/workflows/release.yml@refs/tags/<version>' `
   --certificate-oidc-issuer https://token.actions.githubusercontent.com `
   sotto-<version>-x86_64-pc-windows-msvc.zip
 ```
 
-`install.sh` and `install.ps1` (Windows) both do this automatically - checksum always, Sigstore
-signature when `cosign` is on `PATH` - before installing anything.
+Replace `<version>` with the full tag including `v`. Both installers check the
+checksum. Set `SOTTO_REQUIRE_SIGNATURE=1` to require Sigstore verification.
+To install the exact archive you have already verified, also set
+`SOTTO_VERSION` to its full tag and `SOTTO_ARCHIVE_SHA256` to its 64-character
+lowercase SHA-256 digest. Use the digest of the platform archive from the
+verified manifest. Both installers check the pin before extraction, even if a
+replacement archive matches the newly downloaded checksum file. Leave the
+pin unset for ordinary installs.
+
+Without `SOTTO_REQUIRE_SIGNATURE=1`, a missing cosign executable or unavailable bundle
+permits checksum-only installation. A failed verification always stops installation.
+
+For releases built with the new publication workflow, verify the GitHub build
+attestation against the expected source commit too. Use the same command for
+`sotto-workspace.spdx.json`, which inventories the Rust workspace lockfile
+including dependencies that may be absent from a particular binary.
+
+```sh
+gh attestation verify "$archive" --repo getsotto/sotto --source-digest "$sha" \
+  --signer-workflow getsotto/sotto/.github/workflows/release.yml
+```
+
+The build checks archive reproducibility from the same staged files on
+all targets. A second runner rebuilds the Linux x86-64 binary without
+the Rust cache and compares it byte for byte. Other targets only have the
+packaging check.
+
+Verify the published multi-platform index by immutable digest for each of
+`sotto-server` and `sotto-web`. The signed index includes BuildKit provenance
+and software bills of materials for Linux amd64 and arm64.
+
+```sh
+image="ghcr.io/getsotto/sotto-server@$digest"
+cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity "https://github.com/getsotto/sotto/.github/workflows/images.yml@refs/tags/$version" "$image"
+docker buildx imagetools inspect "$image"
+```
+
+For manual candidates use `refs/heads/main` in the identity. Both paths
+require [administrator clearance](.ci/assurance.md#authorise-publication).
+If promotion stops, inspect each version digest and rerun the failed job
+with fresh clearance. Reuse the original OCI archives. A different digest
+at an existing version blocks promotion. Check both versions before relying
+on `latest`, which moves last and can lag after interruption.
 
 The full threat model - adversaries, guarantees, and explicit non-goals - is published in
 [THREAT-MODEL.md](./THREAT-MODEL.md).

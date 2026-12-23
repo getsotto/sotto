@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""Publish signed multi-platform indexes from this workflow attempt's OCI archives."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tarfile
+import tempfile
+
+
+IMAGES = ("sotto-server", "sotto-web")
+ARCHITECTURES = ("amd64", "arm64")
+VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+VERSION_ANNOTATION = "org.opencontainers.image.version"
+
+
+def version(tag):
+    match = VERSION.fullmatch(tag)
+    if not match:
+        raise ValueError(f"Expected a stable version tag, got {tag!r}")
+    return tuple(map(int, match.groups()))
+
+
+def digest(raw):
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
+
+
+def write(*command, guard=None):
+    subprocess.run(["python3", "scripts/check-publication"], check=True)
+    if guard is None or guard():
+        subprocess.run(command, check=True)
+
+
+def inspect(reference, *, missing_ok=False):
+    result = subprocess.run(
+        ["skopeo", "inspect", "--raw", reference], capture_output=True
+    )
+    if result.returncode:
+        error = result.stderr.decode(errors="replace").strip()
+        if missing_ok and re.search(r'(?:^|: )manifest unknown(?::.*)?"?$', error, re.IGNORECASE):
+            return None
+        raise RuntimeError(f"Cannot inspect {reference}: {error}")
+    return result.stdout
+
+
+def copy(source, destination, guard=None):
+    write("skopeo", "copy", "--all", "--preserve-digests", source, f"docker://{destination}", guard=guard)
+
+
+def tag_digest(base, tag):
+    raw = inspect(f"docker://{base}:{tag}", missing_ok=True)
+    return digest(raw) if raw is not None else None
+
+
+def check_promotion(base, tag, target):
+    current = tag_digest(base, tag)
+    if current is not None and current != target:
+        raise RuntimeError(f"Refusing to replace {base}:{tag} ({current}) with {target}")
+    return current != target
+
+
+def latest_version(base, raw):
+    annotation = json.loads(raw).get("annotations", {}).get(VERSION_ANNOTATION)
+    if annotation is not None:
+        return version(annotation)
+
+    # Indexes published before version annotations can be identified by their stable tags.
+    tags = json.loads(subprocess.check_output(["skopeo", "list-tags", f"docker://{base}"]))
+    latest_digest = digest(raw)
+    matches = [
+        version(tag)
+        for tag in tags["Tags"]
+        if VERSION.fullmatch(tag) and tag_digest(base, tag) == latest_digest
+    ]
+    if not matches:
+        raise RuntimeError(f"Cannot establish the version of {base}:latest")
+    return max(matches)
+
+
+def should_move_latest(base, tag, target):
+    raw = inspect(f"docker://{base}:latest", missing_ok=True)
+    if raw is None:
+        return True
+    if digest(raw) == target:
+        return False
+    current = latest_version(base, raw)
+    if current == version(tag):
+        raise RuntimeError(f"{base}:latest already identifies {tag} with a different digest")
+    return current < version(tag)
+
+
+def promote_tag(base, tag, target, *, latest=False):
+    destination = "latest" if latest else tag
+
+    def guard():
+        if latest:
+            if check_promotion(base, tag, target):
+                raise RuntimeError(f"Missing version {base}:{tag}")
+            return should_move_latest(base, tag, target)
+        return check_promotion(base, tag, target)
+
+    copy(f"docker://{base}@{target}", f"{base}:{destination}", guard)
+    if tag_digest(base, destination) != target:
+        raise RuntimeError(f"Could not confirm {base}:{destination} at {target}")
+
+
+def find_archive(archives, attempt, image, arch):
+    for built_attempt in range(int(attempt), 0, -1):
+        archive = archives / f"image-{built_attempt}-{image}-{arch}" / "image.tar"
+        if archive.is_file():
+            return archive
+    raise FileNotFoundError(f"No OCI archive for {image} ({arch}) in this run")
+
+
+def unpack_layout(archive, layout):
+    with tarfile.open(archive) as source:
+        source.extractall(layout, filter="data")
+    root = layout / "index.json"
+    raw = root.read_bytes()
+    index = json.loads(raw)
+    manifests = index["manifests"]
+    if len(manifests) == 1 and manifests[0]["mediaType"] == "application/vnd.oci.image.index.v1+json":
+        return
+    # Skopeo needs one entry point. Store the complete original index as a blob.
+    index.setdefault("mediaType", "application/vnd.oci.image.index.v1+json")
+    raw = json.dumps(index).encode()
+    identifier = digest(raw)
+    (layout / "blobs" / "sha256" / identifier.split(":")[1]).write_bytes(raw)
+    root.write_text(json.dumps({
+        "schemaVersion": 2,
+        "manifests": [{"mediaType": index["mediaType"], "digest": identifier, "size": len(raw)}],
+    }))
+
+
+def platforms(index):
+    return {
+        (item["digest"], item.get("platform", {}).get("os"),
+         item.get("platform", {}).get("architecture"))
+        for item in index["manifests"]
+    }
+
+
+def check_architecture(index, arch):
+    runnable = [item for item in index["manifests"] if (
+        item.get("platform", {}).get("os") == "linux"
+        and item.get("platform", {}).get("architecture") == arch
+    )]
+    if len(runnable) != 1:
+        raise ValueError(f"Expected exactly one linux/{arch} image")
+    expected = runnable[0]["digest"]
+    attestations = [item for item in index["manifests"] if item != runnable[0]]
+    if not attestations or any(
+        item.get("platform", {}).get("os") != "unknown"
+        or item.get("platform", {}).get("architecture") != "unknown"
+        or item.get("annotations", {}).get("vnd.docker.reference.type") != "attestation-manifest"
+        or item.get("annotations", {}).get("vnd.docker.reference.digest") != expected
+        for item in attestations
+    ):
+        raise ValueError(f"Expected only attestations linked to the linux/{arch} image")
+
+
+def check_predicates(base, index):
+    for arch in ARCHITECTURES:
+        image_digest, = (
+            digest for digest, os_name, architecture in platforms(index)
+            if (os_name, architecture) == ("linux", arch)
+        )
+        predicates = set()
+        for item in index["manifests"]:
+            if item.get("annotations", {}).get("vnd.docker.reference.digest") == image_digest:
+                manifest = json.loads(inspect(f'docker://{base}@{item["digest"]}'))
+                predicates.update(
+                    layer.get("annotations", {}).get("in-toto.io/predicate-type", "")
+                    for layer in manifest["layers"]
+                )
+        if "https://spdx.dev/Document" not in predicates or not any(
+            predicate.startswith("https://slsa.dev/provenance/") for predicate in predicates
+        ):
+            raise RuntimeError(f"Missing SBOM or provenance for linux/{arch}")
+
+
+def stage(base, image, run, attempt, archives, tag, identity):
+    sources = []
+    descriptors = set()
+    for arch in ARCHITECTURES:
+        archive = find_archive(archives, attempt, image, arch)
+        with tempfile.TemporaryDirectory() as work:
+            unpack_layout(archive, Path(work))
+            source = f"oci:{work}"
+            raw = inspect(source)
+            index = json.loads(raw)
+            check_architecture(index, arch)
+            sources.append(f"{base}@{digest(raw)}")
+            descriptors.update(platforms(index))
+            copy(source, f"{base}:stage-{run}-{attempt}-{arch}")
+
+    staging = f"{base}:stage-{run}-{attempt}"
+    write(
+        "docker", "buildx", "imagetools", "create",
+        "--annotation", f"index:{VERSION_ANNOTATION}={tag}",
+        "--tag", staging, *sources,
+    )
+    raw = inspect(f"docker://{staging}")
+    index = json.loads(raw)
+    if platforms(index) != descriptors:
+        raise RuntimeError(f"Staging index {staging} changed the build descriptors")
+    if index.get("annotations", {}).get(VERSION_ANNOTATION) != tag:
+        raise RuntimeError(f"Staging index {staging} is missing the version annotation")
+    check_predicates(base, index)
+    target = digest(raw)
+    reference = f"{base}@{target}"
+    write("cosign", "sign", "--yes", reference)
+    subprocess.run(
+        [
+            "cosign", "verify", "--certificate-identity", identity,
+            "--certificate-oidc-issuer", "https://token.actions.githubusercontent.com",
+            reference,
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+    )
+    return target
+
+
+def main():
+    run = os.environ["GITHUB_RUN_ID"]
+    attempt = os.environ["GITHUB_RUN_ATTEMPT"]
+    archives = Path(os.environ["IMAGE_ARCHIVES"])
+    identity = f'https://github.com/{os.environ["GITHUB_WORKFLOW_REF"]}'
+    owner = os.environ["GITHUB_REPOSITORY_OWNER"].lower()
+    event = os.environ["GITHUB_EVENT_NAME"]
+    release = event == "push"
+    if release:
+        tag = os.environ["RELEASE_TAG"]
+        version(tag)
+        if os.environ["GITHUB_REF"] != f"refs/tags/{tag}":
+            raise ValueError("The release tag must match the source ref")
+    elif event == "workflow_dispatch" and os.environ["GITHUB_REF"] == "refs/heads/main":
+        tag = f'candidate-{os.environ["GITHUB_SHA"][:12]}-{run}'
+    else:
+        raise ValueError(f"Unsupported publication event {event!r}")
+
+    targets = {}
+    for image in IMAGES:
+        base = f"ghcr.io/{owner}/{image}"
+        targets[base] = stage(base, image, run, attempt, archives, tag, identity)
+
+    promote = [base for base, target in targets.items() if check_promotion(base, tag, target)]
+    latest = []
+    if release:
+        latest = [base for base, target in targets.items() if should_move_latest(base, tag, target)]
+    for base in promote:
+        promote_tag(base, tag, targets[base])
+    for base in latest:
+        promote_tag(base, tag, targets[base], latest=True)
+
+
+if __name__ == "__main__":
+    main()
