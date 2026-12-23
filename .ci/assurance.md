@@ -214,3 +214,20 @@ Run `python3.12 -B -m unittest discover -s scripts/tests -p 'test_release_draft.
 and repeat with `test_image_recovery.py` to rehearse interrupted writes offline.
 The image rehearsal workflow also retries promotion in a disposable registry
 and checks that an older retry leaves a newer `latest` intact.
+
+## Rehearse verification offline
+
+On Linux or macOS, run the following from the repository root.
+
+```sh
+python3.12 -B -m unittest discover -s scripts/tests -p 'test_release_rehearsal.py'
+```
+
+The rehearsal builds a temporary release with five archives, a workspace
+inventory, the Access contract, checksums and fixture bundles. It passes
+the verifier's archive hashes to the installation check and runs a disposable
+shell executable. It also checks that changed bytes, failed attestations,
+rejected image signatures and a moved latest tag block verification.
+The command stubs remote clients and signature decisions. Use the
+[native release checks](../SECURITY.md#check-installation-on-native-runners)
+to verify a real release.
