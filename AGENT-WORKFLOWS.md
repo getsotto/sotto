@@ -79,7 +79,7 @@ sotto task ls
 sotto task ls --json
 ```
 
-The JSON array is sorted by task name. Each item contains `name`, `description` and `environments` in declaration order. See [CLI scripting](CLI-SCRIPTING.md) for preflight checks and execution results.
+The JSON array is sorted by task name. Each item has a task `name`, a `description`, and allowed `environments` in declaration order. See [CLI scripting](CLI-SCRIPTING.md#task-discovery-json) for the command and output example.
 
 ## Approve and run from the CLI
 

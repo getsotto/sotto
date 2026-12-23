@@ -55,7 +55,7 @@ sotto task ls
 sotto task ls --json
 ```
 
-O array JSON é ordenado por nome da tarefa. Cada item contém `name`, `description` e `environments`. Os ambientes mantêm a ordem de declaração. Consulte as verificações prévias e os resultados em [Scripts da CLI](CLI-SCRIPTING.pt-BR.md).
+O array JSON é ordenado pelo nome da tarefa. Cada item inclui o nome da tarefa (`name`), sua descrição (`description`) e os ambientes permitidos (`environments`) na ordem em que foram declarados. Consulte o comando e um exemplo de saída em [Scripts da CLI](CLI-SCRIPTING.pt-BR.md#task-discovery-json).
 
 ## Aprove e execute tarefas pela CLI
 

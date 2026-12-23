@@ -160,8 +160,20 @@ msgid "Script project tasks"
 msgstr "Scriptifier les tâches du projet"
 
 #: src/CLI-SCRIPTING.md
-msgid "Use `sotto task ls --json` to discover declarations. It returns an array ordered by task name. Each item contains `name`, `description` and `environments`. Discovery works without opening the vault or approval store."
-msgstr "Utilisez `sotto task ls --json` pour découvrir les déclarations de tâches. La commande renvoie un tableau trié par nom de tâche. Chaque élément contient `name`, `description` et `environments`. La découverte fonctionne sans ouvrir le coffre-fort ni le magasin des approbations."
+msgid "After checking out a Sotto project and installing the CLI, validate its manifest in CI from the project root."
+msgstr "Après avoir récupéré une copie de travail du projet Sotto et installé l’interface en ligne de commande, validez le manifeste dans votre pipeline d’intégration continue depuis la racine du projet."
+
+#: src/CLI-SCRIPTING.md
+msgid "Malformed TOML, unsupported versions, unknown fields, missing or invalid values, duplicate task or environment names, and policy violations fail validation. A valid manifest exits with status 0. The check does not open the vault or approval store."
+msgstr "La validation échoue si la syntaxe TOML est incorrecte, si la version n’est pas prise en charge, si des champs sont inconnus, si des valeurs sont manquantes ou invalides, si des noms de tâches ou d’environnements sont en double, ou si des règles ne sont pas respectées. Si le manifeste est valide, la commande se termine avec le code 0. La vérification n’ouvre ni le coffre-fort ni le magasin des approbations."
+
+#: src/CLI-SCRIPTING.md
+msgid "<a id=\"task-discovery-json\"></a>"
+msgstr "<a id=\"task-discovery-json\"></a>"
+
+#: src/CLI-SCRIPTING.md
+msgid "Run `sotto task ls --json` to discover declarations. It returns an array sorted by task name. Each item has `name` (the task name), `description` (what it does) and `environments` (the allowed environments, in declaration order). Discovery works without opening the vault or approval store."
+msgstr "Exécutez `sotto task ls --json` pour lister les tâches déclarées. La commande renvoie un tableau trié par nom de tâche. Chaque élément contient `name` (le nom de la tâche), `description` (ce qu’elle fait) et `environments` (les environnements autorisés, dans leur ordre de déclaration). La commande n’ouvre ni le coffre-fort ni le magasin des approbations."
 
 #: src/CLI-SCRIPTING.md
 msgid "Run `sotto task check <task> --env <environment> --json` to check the declaration, executable and current local approval before attempting execution. It never opens the vault or consumes an approval. Only `session` approvals require reading the current unlock identifier. A `ready` result means the approval checks passed. Execution rechecks them and can still fail if the vault is locked or the project changes."

@@ -69,7 +69,22 @@ Nach erfolgreichem Start ist 42 der Exit-Code des Programms. Sotto definiert daf
 
 ## Projektaufgaben skripten
 
-Verwende `sotto task ls --json`, um Aufgabendeklarationen zu finden. Der Befehl gibt ein nach Aufgabennamen sortiertes Array zurück. Jedes Element enthält `name`, `description` und `environments`. Die Suche funktioniert, ohne den Tresor oder den Freigabespeicher zu öffnen.
+Nachdem du ein Sotto-Projekt ausgecheckt und die CLI installiert hast, prüfe das Manifest in der CI aus dem Stammverzeichnis des Projekts.
+
+```sh
+sotto task validate
+```
+
+Die Validierung schlägt bei fehlerhaftem TOML, nicht unterstützten Versionen, unbekannten Feldern, fehlenden oder ungültigen Werten, doppelten Aufgaben- oder Umgebungsnamen und Richtlinienverstößen fehl. Bei einem gültigen Manifest endet der Befehl mit Status 0. Die Prüfung öffnet weder den Tresor noch den Freigabespeicher.
+
+<a id="task-discovery-json"></a>
+
+Führe `sotto task ls --json` aus, um die deklarierten Aufgaben aufzulisten. Der Befehl gibt ein nach Aufgabennamen sortiertes Array zurück. Jeder Eintrag enthält `name` (den Aufgabennamen), `description` (was die Aufgabe tut) und `environments` (die zulässigen Umgebungen in der Reihenfolge ihrer Deklaration). Die Auflistung öffnet weder den Tresor noch den Freigabespeicher.
+
+```console
+$ sotto task ls --json
+[{"description":"Build the documentation","environments":["dev","staging"],"name":"build-docs"},{"description":"Run the test suite","environments":["dev"],"name":"test"}]
+```
 
 Führe `sotto task check <task> --env <environment> --json` aus, um vor einem Ausführungsversuch die Deklaration, das ausführbare Programm und die aktuelle lokale Freigabe zu prüfen. Der Befehl öffnet den Tresor nicht und verbraucht keine Freigabe. Nur bei `session` liest er die aktuelle Sitzungskennung. Das Ergebnis `ready` bedeutet, dass die Freigabeprüfungen bestanden wurden. Bei der Ausführung werden sie erneut geprüft; sie kann dennoch fehlschlagen, wenn der Tresor gesperrt ist oder sich das Projekt geändert hat.
 

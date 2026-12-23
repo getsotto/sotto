@@ -36,6 +36,7 @@ LOCALISED_LINKS = {
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.es.md",
     },
     "AGENT-WORKFLOWS.es.md": {
+        "CLI-SCRIPTING.md#task-discovery-json": "CLI-SCRIPTING.es.md#task-discovery-json",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.es.md",
     },
     "COMPATIBILITY.es.md": {
@@ -57,6 +58,7 @@ LOCALISED_LINKS = {
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.fr.md",
     },
     "AGENT-WORKFLOWS.fr.md": {
+        "CLI-SCRIPTING.md#task-discovery-json": "CLI-SCRIPTING.fr.md#task-discovery-json",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.fr.md",
     },
     "COMPATIBILITY.fr.md": {
@@ -82,6 +84,7 @@ LOCALISED_LINKS = {
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.de.md",
     },
     "AGENT-WORKFLOWS.de.md": {
+        "CLI-SCRIPTING.md#task-discovery-json": "CLI-SCRIPTING.de.md#task-discovery-json",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.de.md",
     },
     "COMPATIBILITY.de.md": {
@@ -107,6 +110,7 @@ LOCALISED_LINKS = {
         "LOCAL-HISTORY.md": "LOCAL-HISTORY.pt-BR.md",
     },
     "AGENT-WORKFLOWS.pt-BR.md": {
+        "CLI-SCRIPTING.md#task-discovery-json": "CLI-SCRIPTING.pt-BR.md#task-discovery-json",
         "CLI-SCRIPTING.md": "CLI-SCRIPTING.pt-BR.md",
     },
     "COMPATIBILITY.pt-BR.md": {

@@ -69,7 +69,22 @@ Se o programa iniciar com sucesso, 42 é o código de saída dele. Não existe u
 
 ## Crie scripts para tarefas do projeto
 
-Use `sotto task ls --json` para descobrir as declarações. O comando retorna um array ordenado pelo nome da tarefa. Cada item contém `name`, `description` e `environments`. A descoberta funciona sem abrir o cofre nem o armazenamento de aprovações.
+Depois de obter uma cópia local do projeto Sotto e instalar a CLI, valide o manifesto no CI a partir da raiz do projeto.
+
+```sh
+sotto task validate
+```
+
+A validação falha se o TOML estiver malformado, a versão não for compatível, houver campos desconhecidos, valores ausentes ou inválidos, nomes de tarefas ou ambientes duplicados ou violações de políticas. Se o manifesto for válido, o comando termina com código de saída 0. A verificação não abre o cofre nem o armazenamento de aprovações.
+
+<a id="task-discovery-json"></a>
+
+Execute `sotto task ls --json` para listar as tarefas declaradas. O comando retorna um array ordenado pelo nome da tarefa. Cada item inclui `name` (o nome da tarefa), `description` (o que ela faz) e `environments` (os ambientes permitidos, na ordem em que foram declarados). A consulta não abre o cofre nem o armazenamento de aprovações.
+
+```console
+$ sotto task ls --json
+[{"description":"Build the documentation","environments":["dev","staging"],"name":"build-docs"},{"description":"Run the test suite","environments":["dev"],"name":"test"}]
+```
 
 Execute `sotto task check <task> --env <environment> --json` para verificar a declaração, o executável e a aprovação local atual antes de tentar executar. O comando não abre o cofre nem consome aprovações. Apenas `session` exige a leitura do identificador da sessão atual. Um resultado `ready` indica que as verificações de aprovação passaram. A execução verifica tudo novamente e ainda pode falhar se o cofre estiver bloqueado ou se o projeto mudar.
 

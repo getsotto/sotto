@@ -69,7 +69,22 @@ Si el programa se inicia correctamente, 42 es su código de salida. Sotto no def
 
 ## Crear scripts para tareas del proyecto
 
-Usa `sotto task ls --json` para descubrir las declaraciones. Devuelve una matriz ordenada por nombre de tarea. Cada elemento contiene `name`, `description` y `environments`. La búsqueda funciona sin abrir la bóveda ni el almacén de aprobaciones.
+Una vez que tengas una copia local del proyecto Sotto y hayas instalado la CLI, valida el manifiesto en CI desde el directorio raíz del proyecto.
+
+```sh
+sotto task validate
+```
+
+La validación falla si el TOML está mal formado, la versión es incompatible, hay campos desconocidos, faltan valores o son inválidos, se repiten nombres de tareas o entornos, o se incumple alguna política. Si el manifiesto es válido, el comando termina con el código de salida 0. La comprobación no abre la bóveda ni el almacén de aprobaciones.
+
+<a id="task-discovery-json"></a>
+
+Ejecuta `sotto task ls --json` para consultar las tareas declaradas. El comando devuelve un array ordenado por nombre de tarea. Cada elemento incluye `name` (el nombre de la tarea), `description` (lo que hace) y `environments` (los entornos permitidos, en el orden en que se declararon). La consulta no abre la bóveda ni el almacén de aprobaciones.
+
+```console
+$ sotto task ls --json
+[{"description":"Build the documentation","environments":["dev","staging"],"name":"build-docs"},{"description":"Run the test suite","environments":["dev"],"name":"test"}]
+```
 
 Ejecuta `sotto task check <task> --env <environment> --json` para comprobar la declaración, el ejecutable y la aprobación local actual antes de intentar la ejecución. No abre la bóveda ni consume aprobaciones. Solo `session` requiere leer el identificador de sesión actual. Un resultado `ready` indica que se superaron las comprobaciones de aprobación. La ejecución las vuelve a comprobar y aun así puede fallar si la bóveda está bloqueada o el proyecto ha cambiado.
 

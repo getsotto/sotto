@@ -72,8 +72,8 @@ msgid "List declared tasks in the project:"
 msgstr "Affichez la liste des tâches déclarées dans le projet."
 
 #: src/AGENT-WORKFLOWS.md
-msgid "The JSON array is sorted by task name. Each item contains `name`, `description` and `environments` in declaration order. See [CLI scripting](CLI-SCRIPTING.md) for preflight checks and execution results."
-msgstr "Le tableau JSON est trié par nom de tâche. Chaque élément contient `name`, `description` et `environments`. Les environnements gardent leur ordre de déclaration. Consultez les vérifications préalables et les résultats dans [Scripts en ligne de commande](CLI-SCRIPTING.md)."
+msgid "The JSON array is sorted by task name. Each item has a task `name`, a `description`, and allowed `environments` in declaration order. See [CLI scripting](CLI-SCRIPTING.md#task-discovery-json) for the command and output example."
+msgstr "Le tableau JSON est trié par nom de tâche. Chaque élément contient le nom de la tâche (`name`), sa description (`description`) et les environnements autorisés (`environments`) dans leur ordre de déclaration. Consultez [Scripts en ligne de commande](CLI-SCRIPTING.md#task-discovery-json) pour voir la commande et un exemple de sortie."
 
 #: src/AGENT-WORKFLOWS.md
 msgid "Approve and run from the CLI"
