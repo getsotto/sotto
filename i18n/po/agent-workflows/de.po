@@ -112,6 +112,14 @@ msgid "`--json` prints one array of stored approval records with `task` and `env
 msgstr "Mit `--json` erhältst du ein Array der gespeicherten Freigaben mit den Feldern `task` und `environment`. Gibt es keine passenden Einträge, lautet die Ausgabe `[]`. Ohne `--env` werden die Freigaben aller für dieses Projekt gespeicherten Umgebungen aufgelistet, auch außerhalb der eingestellten Standardumgebung. Die Standardausgabe enthält ausschließlich JSON. Diagnosemeldungen erscheinen auf der Standardfehlerausgabe. Die Einträge sind an die Projekt-ID und den kanonischen Pfad des Projektstammverzeichnisses gebunden. Sie sind nach Aufgabenname und anschließend nach Umgebung sortiert. Ein Eintrag garantiert nicht, dass die Aufgabe gerade ausgeführt werden kann."
 
 #: src/AGENT-WORKFLOWS.md
+msgid "In this example, the project has three stored approvals across two environments."
+msgstr "In diesem Beispiel sind für das Projekt drei Freigaben in zwei Umgebungen gespeichert."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Filtering by staging returns both tasks approved for that environment."
+msgstr "Wenn du nach staging filterst, werden beide für diese Umgebung freigegebenen Aufgaben angezeigt."
+
+#: src/AGENT-WORKFLOWS.md
 msgid "Revoking an approval prevents further CLI or MCP runs for that task/environment until it is approved again. Changing the task declaration or resolved executable also makes the old approval unusable."
 msgstr "Wenn du die Freigabe widerrufst, lässt sich die Aufgabe in dieser Umgebung weder über die CLI noch über MCP starten, bis du sie erneut freigibst. Änderst du die Aufgabendeklaration oder den ermittelten Pfad zur ausführbaren Datei, verliert die bisherige Freigabe ebenfalls ihre Gültigkeit."
 

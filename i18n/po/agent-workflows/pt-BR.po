@@ -112,6 +112,14 @@ msgid "`--json` prints one array of stored approval records with `task` and `env
 msgstr "Com `--json`, a CLI exibe um único array das aprovações armazenadas, com os campos `task` e `environment`. Se nenhum registro corresponder aos filtros, o resultado será `[]`. Sem `--env`, a lista abrange todos os ambientes com registros neste projeto, inclusive os que não são o padrão. A saída padrão contém apenas JSON. As mensagens de diagnóstico são enviadas para a saída de erro. Os registros correspondem ao identificador do projeto e ao caminho canônico da sua raiz. A lista é ordenada pelo nome da tarefa e depois pelo ambiente. A presença de uma aprovação na lista não garante que a tarefa possa ser executada naquele momento."
 
 #: src/AGENT-WORKFLOWS.md
+msgid "In this example, the project has three stored approvals across two environments."
+msgstr "Neste exemplo, o projeto tem três aprovações armazenadas em dois ambientes."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Filtering by staging returns both tasks approved for that environment."
+msgstr "Ao filtrar pelo ambiente de homologação, o resultado inclui as duas tarefas aprovadas para esse ambiente."
+
+#: src/AGENT-WORKFLOWS.md
 msgid "Revoking an approval prevents further CLI or MCP runs for that task/environment until it is approved again. Changing the task declaration or resolved executable also makes the old approval unusable."
 msgstr "Ao revogar uma aprovação, você impede que a CLI ou o servidor MCP execute a tarefa naquele ambiente até que ela seja aprovada novamente. A aprovação anterior também perde a validade se a declaração da tarefa ou o caminho do executável mudar."
 

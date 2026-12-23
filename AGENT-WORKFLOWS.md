@@ -124,6 +124,33 @@ for this project, not just the configured default. Stdout contains only JSON; di
 remain on stderr. Records are scoped to the project ID and canonical project root and ordered
 by task name, then environment. They are not a guarantee that a task can currently run.
 
+In this example, the project has three stored approvals across two environments.
+
+```sh
+sotto task approvals --json
+```
+
+```json
+[
+  {"environment": "production", "task": "deploy"},
+  {"environment": "staging", "task": "deploy"},
+  {"environment": "staging", "task": "deploy-preview"}
+]
+```
+
+Filtering by staging returns both tasks approved for that environment.
+
+```sh
+sotto task approvals --json --env staging
+```
+
+```json
+[
+  {"environment": "staging", "task": "deploy"},
+  {"environment": "staging", "task": "deploy-preview"}
+]
+```
+
 Revoking an approval prevents further CLI or MCP runs for that task/environment until it is
 approved again. Changing the task declaration or resolved executable also makes the old approval
 unusable.

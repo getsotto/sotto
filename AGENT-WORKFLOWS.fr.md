@@ -92,6 +92,33 @@ sotto task revoke test --env dev
 
 L’option `--json` affiche un tableau des approbations enregistrées avec les champs `task` et `environment`. En l’absence de correspondance, elle affiche `[]`. Sans `--env`, la liste couvre tous les environnements enregistrés pour ce projet, y compris ceux qui ne sont pas configurés par défaut. La sortie standard contient uniquement du JSON. Les diagnostics sont écrits sur la sortie d’erreur. Les enregistrements se rapportent à l’identifiant du projet et au chemin canonique de sa racine. Ils sont triés par nom de tâche, puis par environnement. La présence d’une approbation dans la liste ne garantit pas que la tâche puisse s’exécuter à cet instant.
 
+Dans cet exemple, le projet compte trois approbations enregistrées réparties entre deux environnements.
+
+```sh
+sotto task approvals --json
+```
+
+```json
+[
+  {"environment": "production", "task": "deploy"},
+  {"environment": "staging", "task": "deploy"},
+  {"environment": "staging", "task": "deploy-preview"}
+]
+```
+
+En filtrant sur l’environnement de préproduction, on obtient les deux tâches approuvées pour cet environnement.
+
+```sh
+sotto task approvals --json --env staging
+```
+
+```json
+[
+  {"environment": "staging", "task": "deploy"},
+  {"environment": "staging", "task": "deploy-preview"}
+]
+```
+
 Révoquer une approbation empêche toute nouvelle exécution de la tâche dans cet environnement depuis la CLI ou via MCP, jusqu’à une nouvelle approbation. Modifier la déclaration de la tâche ou changer l’exécutable qu’elle désigne invalide également l’ancienne approbation.
 
 ## Connecter un hôte MCP
