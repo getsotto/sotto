@@ -1,5 +1,6 @@
 //! Private, bounded history of project task outcomes.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -25,6 +26,55 @@ pub struct HistoryEntry {
     pub duration_ms: u64,
     pub source: Option<String>,
     pub session_id: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FailureSummary<'a> {
+    pub examined: usize,
+    pub groups: Vec<FailureGroup<'a>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FailureGroup<'a> {
+    pub task_name: &'a str,
+    pub environment: &'a str,
+    pub failed: usize,
+    pub timed_out: usize,
+    pub could_not_start: usize,
+    pub wait_failed: usize,
+    pub latest_failure_at_ms: i64,
+}
+
+pub fn summarise_failures(rows: &[HistoryEntry]) -> FailureSummary<'_> {
+    let mut groups = BTreeMap::new();
+    for row in rows {
+        let task_name = row.task_name.as_str();
+        let environment = row.environment.as_str();
+        let count = match row.status.as_str() {
+            "failed" => |group: &mut FailureGroup<'_>| group.failed += 1,
+            "timed_out" => |group: &mut FailureGroup<'_>| group.timed_out += 1,
+            "could_not_start" => |group: &mut FailureGroup<'_>| group.could_not_start += 1,
+            "wait_failed" => |group: &mut FailureGroup<'_>| group.wait_failed += 1,
+            _ => continue,
+        };
+        let group = groups
+            .entry((task_name, environment))
+            .or_insert(FailureGroup {
+                task_name,
+                environment,
+                failed: 0,
+                timed_out: 0,
+                could_not_start: 0,
+                wait_failed: 0,
+                latest_failure_at_ms: row.finished_at_ms,
+            });
+        count(group);
+        group.latest_failure_at_ms = group.latest_failure_at_ms.max(row.finished_at_ms);
+    }
+    FailureSummary {
+        examined: rows.len(),
+        groups: groups.into_values().collect(),
+    }
 }
 
 pub(crate) struct RunContext<'a> {

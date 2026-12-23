@@ -1399,25 +1399,7 @@ fn task_history_formats_utc_timestamp_without_changing_json_or_order() {
         sotto_cli::agent_history::record(&data, PROJECT_ID, &root, &outcome, duration_ms).unwrap();
     }
 
-    #[cfg(windows)]
-    let history_root = {
-        use sha2::{Digest, Sha256};
-
-        // Match the per-store partition used by agent_history::record on Windows.
-        let key = project_root_key(&data.canonicalize().unwrap());
-        let partition = format!("{:x}", Sha256::digest(key.as_bytes()));
-        std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
-            .join("sotto")
-            .join("history-stores")
-            .join(partition)
-    };
-    #[cfg(not(windows))]
-    let history_root = &data;
-    let history_db = rusqlite::Connection::open_with_flags(
-        history_root.join("task-history/history.db"),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
-    )
-    .unwrap();
+    let history_db = open_test_history(&data);
     history_db
         .execute(
             "UPDATE history SET finished_at_ms = CASE task_name
@@ -1449,4 +1431,144 @@ fn task_history_formats_utc_timestamp_without_changing_json_or_order() {
     assert_eq!(rows[1]["finished_at_ms"], json!(1_704_067_199_000_i64));
     assert_eq!(rows[1]["duration_ms"], json!(12));
     assert_eq!(rows[1]["task_name"], json!("older"));
+}
+
+fn open_test_history(data: &Path) -> rusqlite::Connection {
+    #[cfg(windows)]
+    let history_root = {
+        use sha2::{Digest, Sha256};
+
+        // Match the per-store partition used by agent_history::record on Windows.
+        let key = project_root_key(&data.canonicalize().unwrap());
+        let partition = format!("{:x}", Sha256::digest(key.as_bytes()));
+        std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+            .join("sotto")
+            .join("history-stores")
+            .join(partition)
+    };
+    #[cfg(not(windows))]
+    let history_root = data;
+    rusqlite::Connection::open_with_flags(
+        history_root.join("task-history/history.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+    )
+    .unwrap()
+}
+
+#[test]
+fn task_history_failure_summary_groups_and_limits_filtered_runs() {
+    use sotto_cli::agent_runner::{TaskRunOutcome, TaskRunStatus};
+
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("data");
+    write_project_config(&project);
+    let root = project_root_key(&project.canonicalize().unwrap());
+    let seed = TaskRunOutcome {
+        task_name: "seed".into(),
+        environment: "dev".into(),
+        status: TaskRunStatus::Completed,
+        test_summary: None,
+        exit_code: Some(0),
+    };
+    sotto_cli::agent_history::record(&data, PROJECT_ID, &root, &seed, 0).unwrap();
+
+    let other_session = "22222222-2222-2222-2222-222222222222";
+    let database = open_test_history(&data);
+    database.execute("DELETE FROM history", []).unwrap();
+    let insert = |time, name, env, status, (id, checkout, source, session)| {
+        database
+            .execute(
+                "INSERT INTO history
+                    (finished_at_ms, task_name, environment, status, project_id, project_root, source, session_id, duration_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0)",
+                rusqlite::params![time, name, env, status, id, checkout, source, session],
+            )
+            .unwrap();
+    };
+    for (time, name, env, status) in [
+        (1, "test", "staging", "failed"),
+        (2, "test", "staging", "failed"),
+        (3, "test", "prod", "timed_out"),
+        (4, "test", "staging", "completed"),
+        (5, "build", "staging", "could_not_start"),
+        (6, "build", "staging", "wait_failed"),
+        (7, "lint", "dev", "cancelled"),
+    ] {
+        insert(
+            time,
+            name,
+            env,
+            status,
+            (PROJECT_ID, root.as_str(), "mcp", PROJECT_ID),
+        );
+    }
+    for (time, scope) in [
+        (8, (other_session, root.as_str(), "mcp", PROJECT_ID)),
+        (9, (PROJECT_ID, "different checkout", "mcp", PROJECT_ID)),
+        (10, (PROJECT_ID, root.as_str(), "cli", PROJECT_ID)),
+        (11, (PROJECT_ID, root.as_str(), "mcp", other_session)),
+    ] {
+        insert(time, "test", "staging", "failed", scope);
+    }
+    drop(database);
+
+    let run = |args: &[&str]| {
+        let output = task_cli(&project, &data, args);
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let filters = [
+        "history",
+        "--failure-summary",
+        "--source",
+        "mcp",
+        "--session",
+        PROJECT_ID,
+    ];
+    let summary_json = |args: &[&str]| -> Value {
+        serde_json::from_str(&run(&[&filters, args, &["--json"]].concat())).unwrap()
+    };
+    assert_eq!(
+        summary_json(&[]),
+        json!({"examined": 7, "groups": [
+            {"task_name": "build", "environment": "staging", "failed": 0, "timed_out": 0,
+                "could_not_start": 1, "wait_failed": 1, "latest_failure_at_ms": 6},
+            {"task_name": "test", "environment": "prod", "failed": 0, "timed_out": 1,
+                "could_not_start": 0, "wait_failed": 0, "latest_failure_at_ms": 3},
+            {"task_name": "test", "environment": "staging", "failed": 2, "timed_out": 0,
+                "could_not_start": 0, "wait_failed": 0, "latest_failure_at_ms": 2}
+        ]})
+    );
+    assert_eq!(
+        summary_json(&["test", "--env", "staging", "--limit", "2"]),
+        json!({"examined": 2, "groups": [
+            {"task_name": "test", "environment": "staging", "failed": 1, "timed_out": 0,
+                "could_not_start": 0, "wait_failed": 0, "latest_failure_at_ms": 2}
+        ]})
+    );
+    let human = run(&filters);
+    assert_eq!(human.lines().collect::<Vec<_>>(), [
+        "Examined 7 runs.",
+        "\"build\"  \"staging\"  failed 0  timed out 0  could not start 1  wait failed 1  latest failure 1970-01-01T00:00:00.006Z",
+        "\"test\"  \"prod\"  failed 0  timed out 1  could not start 0  wait failed 0  latest failure 1970-01-01T00:00:00.003Z",
+        "\"test\"  \"staging\"  failed 2  timed out 0  could not start 0  wait failed 0  latest failure 1970-01-01T00:00:00.002Z",
+    ]);
+    assert_eq!(
+        summary_json(&["missing"]),
+        json!({"examined": 0, "groups": []})
+    );
+    assert_eq!(
+        summary_json(&["lint"]),
+        json!({"examined": 1, "groups": []})
+    );
+    assert_eq!(
+        run(&["history", "--failure-summary", "missing"]),
+        "Examined 0 runs.\nNo matching task runs.\n"
+    );
+    assert_eq!(
+        run(&["history", "--failure-summary", "lint"]),
+        "Examined 1 run.\nNo failures in the examined task runs.\n"
+    );
+    assert!(!data.join("store.db").exists());
 }
