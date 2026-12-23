@@ -2087,6 +2087,8 @@ fn task_history(
     }
     if json {
         println!("{}", to_json(&rows)?);
+    } else if rows.is_empty() {
+        eprintln!("No matching task runs.");
     } else {
         for row in rows {
             println!(
