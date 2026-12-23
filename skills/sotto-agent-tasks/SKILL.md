@@ -129,6 +129,15 @@ worker's own ID. Filters apply before the limit. The JSON fields `source`
 and `session_id` are null for older records. New unpinned runs have a source
 and a null session ID. Keep this local metadata private.
 
+To find repeated failures across the last 50 matching runs, use
+`sotto task history --source mcp --limit 50 --failure-summary --json`.
+The result is an object. Check `examined` before interpreting an empty
+`groups` array. Zero means no runs matched. A positive count with no groups
+means the sample contained no failures. Completed and cancelled runs count
+towards the limit. Each affected task and environment has separate counts
+for `failed`, `timed_out`, `could_not_start` and `wait_failed`, plus the
+latest failure time in Unix milliseconds (`latest_failure_at_ms`).
+
 On Windows, history uses the local user profile under `LOCALAPPDATA`, partitioned
 by the canonical store path. It relies on the profile’s access controls. Removing
 a custom store does not remove its profile history.
