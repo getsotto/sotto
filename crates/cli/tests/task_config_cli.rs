@@ -1325,6 +1325,28 @@ mod interactive_approval_tests {
     }
 }
 
+fn assert_empty_task_history(project: &Path, data: &Path, args: &[&str]) {
+    let plain = task_cli(project, data, args);
+    let json = task_cli(project, data, &[args, &["--json"]].concat());
+
+    assert!(json.status.success(), "{args:?}: {json:?}");
+    assert_eq!(json.stdout, b"[]\n", "{args:?}");
+    assert!(json.stderr.is_empty(), "{args:?}: {json:?}");
+    assert!(plain.status.success(), "{args:?}: {plain:?}");
+    assert!(plain.stdout.is_empty(), "{args:?}: {plain:?}");
+    assert_eq!(plain.stderr, b"No matching task runs.\n", "{args:?}");
+}
+
+#[test]
+fn task_history_explains_empty_history_in_a_fresh_project() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("data");
+    write_project_config(&project);
+
+    assert_empty_task_history(&project, &data, &["history"]);
+}
+
 #[test]
 fn task_history_filters_before_limiting_without_opening_the_vault() {
     use sotto_cli::agent_runner::{TaskRunOutcome, TaskRunStatus};
@@ -1356,6 +1378,9 @@ fn task_history_filters_before_limiting_without_opening_the_vault() {
     assert_eq!(rows[0]["duration_ms"], 23);
     assert_eq!(rows[0].get("source"), Some(&Value::Null));
     assert_eq!(rows[0].get("session_id"), Some(&Value::Null));
+    assert!(output.stderr.is_empty(), "{:?}", output.stderr);
+    assert_empty_task_history(&project, &data, &["history", "missing"]);
+    assert_empty_task_history(&project, &data, &["history", "test", "--env", "staging"]);
     for (flag, valid, invalid) in [
         ("--source", "mcp", "unknown"),
         ("--session", PROJECT_ID, "not-a-session"),
@@ -1419,6 +1444,7 @@ fn task_history_formats_utc_timestamp_without_changing_json_or_order() {
 
     let output = task_cli(&project, &data, &["history"]);
     assert!(output.status.success(), "{:?}", output.stderr);
+    assert!(output.stderr.is_empty(), "{:?}", output.stderr);
     let plain = String::from_utf8(output.stdout).unwrap();
     let lines: Vec<_> = plain.lines().collect();
     assert_eq!(lines.len(), 2);
@@ -1629,6 +1655,7 @@ fn task_history_failure_summary_groups_and_limits_filtered_runs() {
     let run = |args: &[&str]| {
         let output = task_cli(&project, &data, args);
         assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
         String::from_utf8(output.stdout).unwrap()
     };
     let filters = [
