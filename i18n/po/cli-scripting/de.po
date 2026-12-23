@@ -181,7 +181,7 @@ msgstr "Prüfen, ob eine Aufgabe ausgeführt werden kann"
 
 #: src/CLI-SCRIPTING.md
 msgid "`sotto task check` checks the declaration, executable and local approval. It does not open the vault or consume an approval. Only `session` approvals require the current unlock identifier. Even a `ready` result starts no child process, so `exit_code` is null. Execution repeats the checks and can still fail if the vault is locked or the project changes."
-msgstr "`sotto task check` prüft die Aufgabendeklaration, das ausführbare Programm und die lokale Freigabe. Der Befehl öffnet den Tresor nicht und verbraucht keine Freigabe. Nur Freigaben mit `session` erfordern die aktuelle Sitzungskennung. Auch beim Ergebnis `ready` startet kein Kindprozess, daher hat `exit_code` den Wert null. Bei der Ausführung werden die Prüfungen wiederholt. Sie kann dennoch fehlschlagen, wenn der Tresor gesperrt ist oder sich das Projekt ändert."
+msgstr "`sotto task check` prüft die Aufgabendeklaration, das ausführbare Programm und die lokale Freigabe. Der Befehl öffnet den Tresor nicht und verbraucht keine Freigabe. Nur Freigaben mit `session` erfordern die Kennung der aktuellen Tresorentsperrung. Auch beim Ergebnis `ready` startet kein Kindprozess, daher hat `exit_code` den Wert null. Bei der Ausführung werden die Prüfungen wiederholt. Sie kann dennoch fehlschlagen, wenn der Tresor gesperrt ist oder sich das Projekt ändert."
 
 #: src/CLI-SCRIPTING.md
 msgid "**Current approval for `test` in `dev` · process status 0**"
@@ -208,8 +208,12 @@ msgid "**`always-ask` approval for `test` in `dev` · process status 1**"
 msgstr "**Freigabe mit `always-ask` für `test` in `dev` · Prozessstatus 1**"
 
 #: src/CLI-SCRIPTING.md
-msgid "For this mode, `sotto task run test --env dev --json` gives the same result without prompting. `sotto task approve` refuses `always-ask` tasks. Other modes require a current local approval."
-msgstr "In diesem Modus liefert `sotto task run test --env dev --json` ohne Rückfrage dasselbe Ergebnis. `sotto task approve` lehnt Aufgaben mit `always-ask` ab. Die übrigen Modi erfordern eine gültige lokale Freigabe."
+msgid "When you see `approval_required`, check the approval mode with `sotto task show test`. A missing local grant can produce the same response as `always-ask`."
+msgstr "Prüfe bei `approval_required` mit `sotto task show test` den Freigabemodus. Eine fehlende lokale Freigabe kann dieselbe Antwort auslösen wie `always-ask`."
+
+#: src/CLI-SCRIPTING.md
+msgid "For `always-ask`, `sotto task run test --env dev --json` gives the same result without prompting. `sotto task approve` refuses `always-ask` tasks. Other modes require a current local approval."
+msgstr "Bei `always-ask` liefert `sotto task run test --env dev --json` ohne Rückfrage dasselbe Ergebnis. `sotto task approve` lehnt Aufgaben mit `always-ask` ab. Die übrigen Modi erfordern eine gültige lokale Freigabe."
 
 #: src/CLI-SCRIPTING.md
 msgid "Stop automation at this handoff. A person runs the command below in a local interactive terminal without `--json`, reviews the prompt and decides whether to approve. Use this first command only for a request without a session ID."

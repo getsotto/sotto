@@ -168,7 +168,9 @@ $ sotto task check test --env dev --json
 {"environment":"dev","exit_code":null,"reason":"approval_required","status":"blocked","task":"test"}
 ```
 
-For this mode, `sotto task run test --env dev --json` gives the same result
+When you see `approval_required`, check the approval mode with `sotto task show test`. A missing local grant can produce the same response as `always-ask`.
+
+For `always-ask`, `sotto task run test --env dev --json` gives the same result
 without prompting. `sotto task approve` refuses `always-ask` tasks. Other modes
 require a current local approval.
 

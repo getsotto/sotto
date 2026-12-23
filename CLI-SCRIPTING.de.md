@@ -88,7 +88,7 @@ $ sotto task ls --json
 
 ### Prüfen, ob eine Aufgabe ausgeführt werden kann
 
-`sotto task check` prüft die Aufgabendeklaration, das ausführbare Programm und die lokale Freigabe. Der Befehl öffnet den Tresor nicht und verbraucht keine Freigabe. Nur Freigaben mit `session` erfordern die aktuelle Sitzungskennung. Auch beim Ergebnis `ready` startet kein Kindprozess, daher hat `exit_code` den Wert null. Bei der Ausführung werden die Prüfungen wiederholt. Sie kann dennoch fehlschlagen, wenn der Tresor gesperrt ist oder sich das Projekt ändert.
+`sotto task check` prüft die Aufgabendeklaration, das ausführbare Programm und die lokale Freigabe. Der Befehl öffnet den Tresor nicht und verbraucht keine Freigabe. Nur Freigaben mit `session` erfordern die Kennung der aktuellen Tresorentsperrung. Auch beim Ergebnis `ready` startet kein Kindprozess, daher hat `exit_code` den Wert null. Bei der Ausführung werden die Prüfungen wiederholt. Sie kann dennoch fehlschlagen, wenn der Tresor gesperrt ist oder sich das Projekt ändert.
 
 **Gültige Freigabe für `test` in `dev` · Prozessstatus 0**
 
@@ -127,7 +127,9 @@ $ sotto task check test --env dev --json
 {"environment":"dev","exit_code":null,"reason":"approval_required","status":"blocked","task":"test"}
 ```
 
-In diesem Modus liefert `sotto task run test --env dev --json` ohne Rückfrage dasselbe Ergebnis. `sotto task approve` lehnt Aufgaben mit `always-ask` ab. Die übrigen Modi erfordern eine gültige lokale Freigabe.
+Prüfe bei `approval_required` mit `sotto task show test` den Freigabemodus. Eine fehlende lokale Freigabe kann dieselbe Antwort auslösen wie `always-ask`.
+
+Bei `always-ask` liefert `sotto task run test --env dev --json` ohne Rückfrage dasselbe Ergebnis. `sotto task approve` lehnt Aufgaben mit `always-ask` ab. Die übrigen Modi erfordern eine gültige lokale Freigabe.
 
 Beende die Automatisierung bei dieser Übergabe. Eine Person führt den folgenden Befehl in einem lokalen interaktiven Terminal ohne `--json` aus, prüft die Freigabeaufforderung und entscheidet, ob sie die Freigabe erteilt. Verwende diesen ersten Befehl nur für Anfragen ohne Sitzungs-ID.
 

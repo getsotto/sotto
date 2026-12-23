@@ -127,7 +127,9 @@ $ sotto task check test --env dev --json
 {"environment":"dev","exit_code":null,"reason":"approval_required","status":"blocked","task":"test"}
 ```
 
-Nesse modo, `sotto task run test --env dev --json` retorna o mesmo resultado sem solicitar confirmação. `sotto task approve` recusa tarefas no modo `always-ask`. Os outros modos exigem uma aprovação local válida.
+Ao receber `approval_required`, verifique o modo de aprovação com `sotto task show test`. A falta de uma aprovação local pode gerar a mesma resposta que `always-ask`.
+
+Com `always-ask`, `sotto task run test --env dev --json` retorna o mesmo resultado sem solicitar confirmação. `sotto task approve` recusa tarefas no modo `always-ask`. Os outros modos exigem uma aprovação local válida.
 
 Interrompa a automação nesse ponto. Uma pessoa executa o comando abaixo em um terminal local interativo, sem `--json`, analisa a solicitação e decide se concede a aprovação. Use este primeiro comando apenas para solicitações sem ID de sessão.
 

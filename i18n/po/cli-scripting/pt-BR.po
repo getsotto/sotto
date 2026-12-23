@@ -208,8 +208,12 @@ msgid "**`always-ask` approval for `test` in `dev` · process status 1**"
 msgstr "**Aprovação no modo `always-ask` para `test` em `dev` · status do processo 1**"
 
 #: src/CLI-SCRIPTING.md
-msgid "For this mode, `sotto task run test --env dev --json` gives the same result without prompting. `sotto task approve` refuses `always-ask` tasks. Other modes require a current local approval."
-msgstr "Nesse modo, `sotto task run test --env dev --json` retorna o mesmo resultado sem solicitar confirmação. `sotto task approve` recusa tarefas no modo `always-ask`. Os outros modos exigem uma aprovação local válida."
+msgid "When you see `approval_required`, check the approval mode with `sotto task show test`. A missing local grant can produce the same response as `always-ask`."
+msgstr "Ao receber `approval_required`, verifique o modo de aprovação com `sotto task show test`. A falta de uma aprovação local pode gerar a mesma resposta que `always-ask`."
+
+#: src/CLI-SCRIPTING.md
+msgid "For `always-ask`, `sotto task run test --env dev --json` gives the same result without prompting. `sotto task approve` refuses `always-ask` tasks. Other modes require a current local approval."
+msgstr "Com `always-ask`, `sotto task run test --env dev --json` retorna o mesmo resultado sem solicitar confirmação. `sotto task approve` recusa tarefas no modo `always-ask`. Os outros modos exigem uma aprovação local válida."
 
 #: src/CLI-SCRIPTING.md
 msgid "Stop automation at this handoff. A person runs the command below in a local interactive terminal without `--json`, reviews the prompt and decides whether to approve. Use this first command only for a request without a session ID."
