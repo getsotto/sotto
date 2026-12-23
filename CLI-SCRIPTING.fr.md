@@ -104,6 +104,50 @@ Pour une requête limitée par `sotto mcp --session <id>`, utilisez le même ID 
 
 Avec MCP, transmettez le booléen facultatif `include_reason: true` à `run_task` pour recevoir un champ `reason` dans un résultat dont le statut est `error`. Les appels existants peuvent omettre cet argument et continuer à recevoir le format de résultat actuel. Les résultats d’exécution tels que `failed` et `timed_out` ont déjà des valeurs de statut distinctes.
 
+### Consulter l’historique des tâches
+
+Exécutez `sotto task history --json` dans une copie de travail du projet pour consulter les dernières exécutions locales. Dans cet exemple, les deux exécutions synthétiques se sont terminées à la même milliseconde.
+
+```json
+[
+  {
+    "id": 2,
+    "finished_at_ms": 1704067200123,
+    "task_name": "build",
+    "environment": "dev",
+    "status": "timed_out",
+    "exit_code": null,
+    "duration_ms": 1000,
+    "source": "cli",
+    "session_id": null
+  },
+  {
+    "id": 1,
+    "finished_at_ms": 1704067200123,
+    "task_name": "test",
+    "environment": "dev",
+    "status": "completed",
+    "exit_code": 0,
+    "duration_ms": 100,
+    "source": "mcp",
+    "session_id": "123e4567-e89b-42d3-a456-426614174000"
+  }
+]
+```
+
+`finished_at_ms` indique le nombre de millisecondes écoulées depuis l’époque Unix. Les exécutions sont triées par date de fin, de la plus récente à la plus ancienne. Si les horodatages sont identiques, l’enregistrement dont l’`id` est le plus élevé apparaît en premier. `duration_ms` indique le temps écoulé en millisecondes. Une valeur nulle pour `exit_code` signifie qu’aucun code de sortie du processus enfant n’était disponible. Consultez `status` pour connaître le résultat.
+
+```sh
+sotto task history test --json
+sotto task history --source cli --json
+sotto task history --source mcp --json
+sotto task history --limit 5 --json
+```
+
+La première commande sélectionne la tâche nommée `test`. Les deux suivantes sélectionnent respectivement les exécutions lancées depuis la CLI et via MCP. Les enregistrements plus anciens dont le champ `source` est nul ne correspondent à aucun des deux filtres. `session_id` identifie la session épinglée. Ce champ est nul pour les exécutions sans session épinglée et les enregistrements plus anciens dépourvus de métadonnées de session.
+
+Les filtres s’appliquent avant la limite. Par défaut, la commande renvoie jusqu’à 20 exécutions. `--limit` accepte les valeurs de 1 à 1 000. Si six exécutions correspondent aux filtres, la dernière commande renvoie les cinq plus récentes et omet la plus ancienne. En l’absence de correspondance, la sortie JSON est `[]`.
+
 ## Vérifier un modèle avec un token machine
 
 `sotto check` compare un modèle dotenv avec votre environnement local. Sur un runner de CI ou de déploiement qui ne dispose que d'un token machine, ajoutez `--machine` pour comparer le modèle avec l'environnement du token :

@@ -104,6 +104,50 @@ Para una solicitud limitada por `sotto mcp --session <id>`, usa el mismo ID al t
 
 A través de MCP, pasa el booleano opcional `include_reason: true` a `run_task` para recibir un campo `reason` cuando el estado del resultado sea `error`. Los clientes existentes pueden omitir el argumento y seguir recibiendo el formato de resultado actual. Los resultados de ejecución, como `failed` y `timed_out`, ya tienen valores de estado distintos.
 
+### Consultar el historial de tareas
+
+Ejecuta `sotto task history --json` en una copia de trabajo del proyecto para consultar las ejecuciones locales recientes. Por ejemplo, estas dos ejecuciones simuladas finalizaron en el mismo milisegundo.
+
+```json
+[
+  {
+    "id": 2,
+    "finished_at_ms": 1704067200123,
+    "task_name": "build",
+    "environment": "dev",
+    "status": "timed_out",
+    "exit_code": null,
+    "duration_ms": 1000,
+    "source": "cli",
+    "session_id": null
+  },
+  {
+    "id": 1,
+    "finished_at_ms": 1704067200123,
+    "task_name": "test",
+    "environment": "dev",
+    "status": "completed",
+    "exit_code": 0,
+    "duration_ms": 100,
+    "source": "mcp",
+    "session_id": "123e4567-e89b-42d3-a456-426614174000"
+  }
+]
+```
+
+`finished_at_ms` cuenta los milisegundos desde la época de Unix. Las ejecuciones se ordenan por momento de finalización, de la más reciente a la más antigua. Si las marcas de tiempo coinciden, aparece primero el registro con el `id` más alto. `duration_ms` indica el tiempo transcurrido en milisegundos. Si `exit_code` es nulo, no se dispone del código de salida del proceso hijo. Consulta `status` para conocer el resultado.
+
+```sh
+sotto task history test --json
+sotto task history --source cli --json
+sotto task history --source mcp --json
+sotto task history --limit 5 --json
+```
+
+El primer comando selecciona la tarea llamada `test`. Los dos siguientes seleccionan las ejecuciones iniciadas desde la CLI y a través de MCP, respectivamente. Los registros antiguos con un valor nulo en `source` no coinciden con ninguno de los dos filtros. `session_id` identifica la sesión fijada y es nulo para las ejecuciones sin sesión fijada y los registros antiguos sin metadatos de sesión.
+
+Los filtros se aplican antes del límite. De forma predeterminada, el comando devuelve hasta 20 ejecuciones. `--limit` acepta valores de 1 a 1000. Si hay seis ejecuciones que coinciden, el último comando devuelve las cinco más recientes y omite la más antigua. Si no hay coincidencias, el resultado en JSON es `[]`.
+
 ## Comprobar una plantilla con un token de máquina
 
 `sotto check` compara una plantilla dotenv con tu entorno local. En un runner de CI o de despliegue que solo tiene un token de máquina, añade `--machine` para comparar la plantilla con el entorno del token:

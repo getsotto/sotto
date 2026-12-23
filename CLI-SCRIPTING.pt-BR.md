@@ -104,6 +104,50 @@ Para uma solicitação limitada por `sotto mcp --session <id>`, use o mesmo ID a
 
 Pelo MCP, passe o booleano opcional `include_reason: true` para `run_task` para receber o campo `reason` quando o status do resultado for `error`. Os chamadores atuais podem omitir o argumento e continuar recebendo o formato de resultado existente. Resultados de execução de tarefas, como `failed` e `timed_out`, já têm valores de status distintos.
 
+### Consultar o histórico de tarefas
+
+Execute `sotto task history --json` em uma cópia de trabalho do projeto para consultar as execuções locais recentes. Por exemplo, estas duas execuções simuladas terminaram no mesmo milissegundo.
+
+```json
+[
+  {
+    "id": 2,
+    "finished_at_ms": 1704067200123,
+    "task_name": "build",
+    "environment": "dev",
+    "status": "timed_out",
+    "exit_code": null,
+    "duration_ms": 1000,
+    "source": "cli",
+    "session_id": null
+  },
+  {
+    "id": 1,
+    "finished_at_ms": 1704067200123,
+    "task_name": "test",
+    "environment": "dev",
+    "status": "completed",
+    "exit_code": 0,
+    "duration_ms": 100,
+    "source": "mcp",
+    "session_id": "123e4567-e89b-42d3-a456-426614174000"
+  }
+]
+```
+
+`finished_at_ms` conta os milissegundos desde a época Unix. As execuções aparecem em ordem de conclusão, da mais recente à mais antiga. Se os horários de conclusão forem iguais, o registro com o maior `id` aparece primeiro. `duration_ms` indica o tempo decorrido em milissegundos. Se `exit_code` for nulo, o código de saída do processo filho não estava disponível. Consulte `status` para saber o resultado.
+
+```sh
+sotto task history test --json
+sotto task history --source cli --json
+sotto task history --source mcp --json
+sotto task history --limit 5 --json
+```
+
+O primeiro comando seleciona a tarefa chamada `test`. Os dois seguintes selecionam as execuções iniciadas pela CLI e pelo MCP, respectivamente. Registros antigos com valor nulo em `source` não correspondem a nenhum dos dois filtros. `session_id` identifica a sessão fixada e é nulo para execuções sem sessão fixada e registros antigos sem metadados de sessão.
+
+Os filtros são aplicados antes do limite. Por padrão, o comando retorna até 20 execuções. `--limit` aceita valores de 1 a 1.000. Se houver seis execuções que correspondam aos filtros, o último comando retorna as cinco mais recentes e omite a mais antiga. Se não houver correspondências, o resultado em JSON é `[]`.
+
 ## Verificar um modelo com um token de máquina
 
 `sotto check` compara um modelo dotenv com o seu ambiente local. Em um runner de CI ou de implantação que tem apenas um token de máquina, adicione `--machine` para comparar o modelo com o ambiente do token:

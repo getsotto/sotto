@@ -204,6 +204,26 @@ msgid "Through MCP, pass the optional boolean `include_reason: true` to `run_tas
 msgstr "Avec MCP, transmettez le booléen facultatif `include_reason: true` à `run_task` pour recevoir un champ `reason` dans un résultat dont le statut est `error`. Les appels existants peuvent omettre cet argument et continuer à recevoir le format de résultat actuel. Les résultats d’exécution tels que `failed` et `timed_out` ont déjà des valeurs de statut distinctes."
 
 #: src/CLI-SCRIPTING.md
+msgid "Read task history"
+msgstr "Consulter l’historique des tâches"
+
+#: src/CLI-SCRIPTING.md
+msgid "Run `sotto task history --json` in a project checkout to read recent local runs. For example, these two synthetic runs finished in the same millisecond."
+msgstr "Exécutez `sotto task history --json` dans une copie de travail du projet pour consulter les dernières exécutions locales. Dans cet exemple, les deux exécutions synthétiques se sont terminées à la même milliseconde."
+
+#: src/CLI-SCRIPTING.md
+msgid "`finished_at_ms` counts milliseconds since the Unix epoch. Runs appear in order of completion, newest first. When timestamps match, the higher record `id` comes first. `duration_ms` is elapsed time in milliseconds. A null `exit_code` means no child exit code was available. Check `status` for the outcome."
+msgstr "`finished_at_ms` indique le nombre de millisecondes écoulées depuis l’époque Unix. Les exécutions sont triées par date de fin, de la plus récente à la plus ancienne. Si les horodatages sont identiques, l’enregistrement dont l’`id` est le plus élevé apparaît en premier. `duration_ms` indique le temps écoulé en millisecondes. Une valeur nulle pour `exit_code` signifie qu’aucun code de sortie du processus enfant n’était disponible. Consultez `status` pour connaître le résultat."
+
+#: src/CLI-SCRIPTING.md
+msgid "The first command selects the task named `test`. The next two select runs launched from the CLI and through MCP respectively. Older records with a null `source` match neither filter. `session_id` identifies the pinned session and is null for unpinned runs and older records without session metadata."
+msgstr "La première commande sélectionne la tâche nommée `test`. Les deux suivantes sélectionnent respectivement les exécutions lancées depuis la CLI et via MCP. Les enregistrements plus anciens dont le champ `source` est nul ne correspondent à aucun des deux filtres. `session_id` identifie la session épinglée. Ce champ est nul pour les exécutions sans session épinglée et les enregistrements plus anciens dépourvus de métadonnées de session."
+
+#: src/CLI-SCRIPTING.md
+msgid "Filters apply before the limit. By default, the command returns up to 20 runs. `--limit` accepts 1 to 1,000. With six matching runs, the last command returns the five most recent and omits the oldest. No matches produce `[]` in JSON."
+msgstr "Les filtres s’appliquent avant la limite. Par défaut, la commande renvoie jusqu’à 20 exécutions. `--limit` accepte les valeurs de 1 à 1 000. Si six exécutions correspondent aux filtres, la dernière commande renvoie les cinq plus récentes et omet la plus ancienne. En l’absence de correspondance, la sortie JSON est `[]`."
+
+#: src/CLI-SCRIPTING.md
 msgid "Check a template with a machine token"
 msgstr "Vérifier un modèle avec un token machine"
 
