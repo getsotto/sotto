@@ -86,21 +86,70 @@ $ sotto task ls --json
 [{"description":"Build the documentation","environments":["dev","staging"],"name":"build-docs"},{"description":"Run the test suite","environments":["dev"],"name":"test"}]
 ```
 
-Führe `sotto task check <task> --env <environment> --json` aus, um vor einem Ausführungsversuch die Deklaration, das ausführbare Programm und die aktuelle lokale Freigabe zu prüfen. Der Befehl öffnet den Tresor nicht und verbraucht keine Freigabe. Nur bei `session` liest er die aktuelle Sitzungskennung. Das Ergebnis `ready` bedeutet, dass die Freigabeprüfungen bestanden wurden. Bei der Ausführung werden sie erneut geprüft; sie kann dennoch fehlschlagen, wenn der Tresor gesperrt ist oder sich das Projekt geändert hat.
+### Prüfen, ob eine Aufgabe ausgeführt werden kann
 
-Führe `sotto task run <task> --env <environment> --json` aus, um das Ausführungsergebnis zu erhalten. Beide Befehle geben ein Objekt mit `task`, `environment`, `status`, `reason` und `exit_code` aus. Prüfe auch den Prozessstatus. Fehler des Argumentparsers können auftreten, bevor ein JSON-Ergebnis verfügbar ist. Der Exit-Code des Kindprozesses steht, sofern verfügbar, in `exit_code`. Die Ausgabe des Kindprozesses wird verworfen.
+`sotto task check` prüft die Aufgabendeklaration, das ausführbare Programm und die lokale Freigabe. Der Befehl öffnet den Tresor nicht und verbraucht keine Freigabe. Nur Freigaben mit `session` erfordern die Kennung der aktuellen Tresorentsperrung. Auch beim Ergebnis `ready` startet kein Kindprozess, daher hat `exit_code` den Wert null. Bei der Ausführung werden die Prüfungen wiederholt. Sie kann dennoch fehlschlagen, wenn der Tresor gesperrt ist oder sich das Projekt ändert.
 
-Both commands require `--env`. If it is omitted, the command exits with 2, prints a diagnostic to stderr and still emits a `blocked` result with the reason `environment_required`. For example, `sotto task check test --json` prints:
+**Gültige Freigabe für `test` in `dev` · Prozessstatus 0**
 
-```json
+```console
+$ sotto task check test --env dev --json
+{"environment":"dev","exit_code":null,"reason":null,"status":"ready","task":"test"}
+```
+
+**Nicht deklarierte Aufgabe `missing` · Prozessstatus 3**
+
+```console
+$ sotto task check missing --env dev --json
+{"environment":"dev","exit_code":null,"reason":"task_not_found","status":"blocked","task":"missing"}
+```
+
+**`prod` ist laut Aufgabendeklaration ausgeschlossen · Prozessstatus 1**
+
+```console
+$ sotto task check test --env prod --json
+{"environment":"prod","exit_code":null,"reason":"environment_not_allowed","status":"blocked","task":"test"}
+```
+
+**Erforderliche Option `--env` fehlt · Prozessstatus 2**
+
+```console
+$ sotto task check test --json
 {"environment":null,"exit_code":null,"reason":"environment_required","status":"blocked","task":"test"}
 ```
 
-Nothing is checked or run. Repeat the command with `--env <environment>`, choosing one of the task's `environments` from `sotto task ls --json`.
+Suche vor einem erneuten Versuch die Aufgabe in `sotto task ls --json` und wähle eine der unter `environments` aufgeführten Umgebungen.
 
-Verwende `reason` für automatisierte Entscheidungen. Prüfe bei `approval_required` den Freigabemodus der Aufgabe. Eine Aufgabe mit `always-ask` muss in einem lokalen interaktiven Terminal mit `sotto task run <task> --env <environment>` ohne `--json` ausgeführt werden. `sotto task approve` lehnt Aufgaben mit `always-ask` ab. Die übrigen Modi erfordern eine gültige lokale Freigabe. `environment_not_allowed` bedeutet, dass die Aufgabendeklaration diese Umgebung nicht zulässt, und `locked` bedeutet, dass die Entwicklerin oder der Entwickler den Tresor separat entsperren muss.
+**Freigabe mit `always-ask` für `test` in `dev` · Prozessstatus 1**
 
-Verwende für eine mit `sotto mcp --session <id>` eingeschränkte Anfrage bei der Übergabe an ein interaktives Terminal dieselbe ID. Führe `sotto task run <task> --env <environment> --session <id>` in einem lokalen interaktiven Terminal ohne `--json` aus. Lass die ID niemals weg. Lautet das Ergebnis `approval_unavailable`, prüfe vor einem erneuten Versuch mit derselben ID die Aufgabenfreigabe und die Sitzung.
+```console
+$ sotto task check test --env dev --json
+{"environment":"dev","exit_code":null,"reason":"approval_required","status":"blocked","task":"test"}
+```
+
+Prüfe bei `approval_required` mit `sotto task show test` den Freigabemodus. Eine fehlende lokale Freigabe kann dieselbe Antwort auslösen wie `always-ask`.
+
+Bei `always-ask` liefert `sotto task run test --env dev --json` ohne Rückfrage dasselbe Ergebnis. `sotto task approve` lehnt Aufgaben mit `always-ask` ab. Die übrigen Modi erfordern eine gültige lokale Freigabe.
+
+Beende die Automatisierung bei dieser Übergabe. Eine Person führt den folgenden Befehl in einem lokalen interaktiven Terminal ohne `--json` aus, prüft die Freigabeaufforderung und entscheidet, ob sie die Freigabe erteilt. Verwende diesen ersten Befehl nur für Anfragen ohne Sitzungs-ID.
+
+```sh
+sotto task run test --env dev
+```
+
+Verwende für eine mit `sotto mcp --session <id>` auf eine Sitzung beschränkte Anfrage dieselbe Sitzungs-ID. Setze `session_id` im lokalen Terminal auf diese ID, bevor du den folgenden Befehl ausführst.
+
+```sh
+sotto task run test --env dev --session "$session_id"
+```
+
+Lautet das Ergebnis `approval_unavailable`, prüfe vor einem erneuten Versuch mit derselben ID die Aufgabenfreigabe und die Sitzung.
+
+### Aufgabenergebnisse im JSON-Format lesen
+
+Verwende `sotto task run <task> --env <environment> --json`, um das Ausführungsergebnis zu erhalten. Beide JSON-Befehle erfordern `--env` und geben die fünf oben gezeigten Felder aus. Prüfe den Prozessstatus von Sotto und verwende `reason` für automatisierte Entscheidungen. Der Grund `locked` bedeutet, dass die Entwicklerin oder der Entwickler den Tresor separat entsperren muss. Diagnosemeldungen erscheinen auf der Standardfehlerausgabe. Fehler des Argumentparsers können auftreten, bevor JSON verfügbar ist.
+
+Das JSON-Feld `exit_code` enthält den Exit-Code des Kindprozesses, sofern er verfügbar ist. Bei der Ausführung mit JSON-Ausgabe wird die Ausgabe des Kindprozesses verworfen.
 
 Über MCP kannst du `run_task` den optionalen booleschen Wert `include_reason: true` übergeben, um bei einem Ergebnis mit dem Status `error` ein Feld `reason` zu erhalten. Bestehende Aufrufer können das Argument weglassen und erhalten weiterhin das bisherige Ergebnisformat. Ausführungsergebnisse wie `failed` und `timed_out` haben bereits eigene Statuswerte.
 

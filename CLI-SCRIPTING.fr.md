@@ -86,21 +86,70 @@ $ sotto task ls --json
 [{"description":"Build the documentation","environments":["dev","staging"],"name":"build-docs"},{"description":"Run the test suite","environments":["dev"],"name":"test"}]
 ```
 
-Exécutez `sotto task check <task> --env <environment> --json` pour vérifier la déclaration, l’exécutable et l’approbation locale actuelle avant toute tentative d’exécution. La commande n’ouvre pas le coffre-fort et ne consomme aucune approbation. Seul le mode `session` nécessite de lire l’identifiant de session en cours. Un résultat `ready` signifie que les vérifications d’approbation ont réussi. L’exécution les vérifie à nouveau et peut tout de même échouer si le coffre-fort est verrouillé ou si le projet a changé.
+### Vérifier si une tâche peut s’exécuter
 
-Exécutez `sotto task run <task> --env <environment> --json` pour obtenir le résultat de l’exécution. Les deux commandes émettent un objet contenant `task`, `environment`, `status`, `reason` et `exit_code`. Vérifiez également le statut du processus. Des erreurs d’analyse des arguments peuvent survenir avant qu’un résultat JSON soit disponible. Le code de sortie du processus enfant apparaît dans `exit_code`, s’il est disponible. La sortie du processus enfant est ignorée.
+La commande `sotto task check` vérifie la déclaration, l’exécutable et l’approbation locale. Elle n’ouvre pas le coffre-fort et ne consomme aucune approbation. Seules les approbations en mode `session` nécessitent l’identifiant de déverrouillage actuel. Même avec un résultat `ready`, aucun processus enfant ne démarre, donc `exit_code` vaut null. L’exécution répète les vérifications et peut encore échouer si le coffre-fort est verrouillé ou si le projet a changé.
 
-Both commands require `--env`. If it is omitted, the command exits with 2, prints a diagnostic to stderr and still emits a `blocked` result with the reason `environment_required`. For example, `sotto task check test --json` prints:
+**Approbation en cours de validité pour `test` dans `dev` · statut du processus 0**
 
-```json
+```console
+$ sotto task check test --env dev --json
+{"environment":"dev","exit_code":null,"reason":null,"status":"ready","task":"test"}
+```
+
+**Tâche `missing` non déclarée · statut du processus 3**
+
+```console
+$ sotto task check missing --env dev --json
+{"environment":"dev","exit_code":null,"reason":"task_not_found","status":"blocked","task":"missing"}
+```
+
+**`prod` exclu par la déclaration de la tâche · statut du processus 1**
+
+```console
+$ sotto task check test --env prod --json
+{"environment":"prod","exit_code":null,"reason":"environment_not_allowed","status":"blocked","task":"test"}
+```
+
+**Option obligatoire `--env` omise · statut du processus 2**
+
+```console
+$ sotto task check test --json
 {"environment":null,"exit_code":null,"reason":"environment_required","status":"blocked","task":"test"}
 ```
 
-Nothing is checked or run. Repeat the command with `--env <environment>`, choosing one of the task's `environments` from `sotto task ls --json`.
+Avant de réessayer, repérez la tâche dans `sotto task ls --json` et choisissez l’un de ses environnements dans `environments`.
 
-Utilisez `reason` pour les décisions automatisées. Pour `approval_required`, vérifiez le mode d’approbation de la tâche. Une tâche en mode `always-ask` exige d’exécuter `sotto task run <task> --env <environment>` dans un terminal local interactif, sans `--json`. `sotto task approve` refuse les tâches en mode `always-ask`. Les autres modes exigent une approbation locale en cours de validité. `environment_not_allowed` signifie que la déclaration de la tâche n’autorise pas cet environnement, et `locked` signifie que la personne chargée du développement doit déverrouiller le coffre-fort séparément.
+**Approbation en mode `always-ask` pour `test` dans `dev` · statut du processus 1**
 
-Pour une requête limitée par `sotto mcp --session <id>`, utilisez le même ID pour le relais vers un terminal interactif. Exécutez `sotto task run <task> --env <environment> --session <id>` dans un terminal local interactif, sans `--json`. N’omettez jamais l’ID. Si le résultat est `approval_unavailable`, vérifiez l’approbation de la tâche et la session avant de réessayer avec le même ID.
+```console
+$ sotto task check test --env dev --json
+{"environment":"dev","exit_code":null,"reason":"approval_required","status":"blocked","task":"test"}
+```
+
+Si vous obtenez `approval_required`, vérifiez le mode d’approbation avec `sotto task show test`. Une approbation locale manquante peut produire la même réponse que `always-ask`.
+
+Avec `always-ask`, `sotto task run test --env dev --json` donne le même résultat sans demander de confirmation. `sotto task approve` refuse les tâches en mode `always-ask`. Les autres modes exigent une approbation locale en cours de validité.
+
+Arrêtez l’automatisation au moment de passer le relais. Une personne exécute la commande ci-dessous dans un terminal local interactif, sans `--json`, examine la demande et décide de l’approuver ou non. Utilisez cette première commande uniquement pour une requête sans identifiant de session.
+
+```sh
+sotto task run test --env dev
+```
+
+Pour une requête limitée par `sotto mcp --session <id>`, conservez le même identifiant de session. Attribuez cet identifiant à `session_id` dans le terminal local avant d’exécuter cette commande.
+
+```sh
+sotto task run test --env dev --session "$session_id"
+```
+
+Si le résultat est `approval_unavailable`, vérifiez l’approbation de la tâche et la session avant de réessayer avec le même identifiant.
+
+### Lire les résultats JSON des tâches
+
+Exécutez `sotto task run <task> --env <environment> --json` pour obtenir le résultat de l’exécution. Les deux commandes en mode JSON exigent `--env` et renvoient les cinq champs présentés ci-dessus. Vérifiez le statut du processus Sotto et utilisez `reason` pour les décisions automatisées. La raison `locked` indique que la personne chargée du développement doit déverrouiller le coffre-fort séparément. Les diagnostics sont écrits sur la sortie d’erreur. Des erreurs d’analyse des arguments peuvent survenir avant qu’un résultat JSON soit disponible.
+
+Le champ JSON `exit_code` indique le code de sortie du programme enfant lorsqu’il est disponible. En mode JSON, la sortie du processus enfant est ignorée.
 
 Avec MCP, transmettez le booléen facultatif `include_reason: true` à `run_task` pour recevoir un champ `reason` dans un résultat dont le statut est `error`. Les appels existants peuvent omettre cet argument et continuer à recevoir le format de résultat actuel. Les résultats d’exécution tels que `failed` et `timed_out` ont déjà des valeurs de statut distinctes.
 
