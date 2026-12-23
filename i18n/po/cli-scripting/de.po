@@ -192,6 +192,66 @@ msgid "Through MCP, pass the optional boolean `include_reason: true` to `run_tas
 msgstr "Über MCP kannst du `run_task` den optionalen booleschen Wert `include_reason: true` übergeben, um bei einem Ergebnis mit dem Status `error` ein Feld `reason` zu erhalten. Bestehende Aufrufer können das Argument weglassen und erhalten weiterhin das bisherige Ergebnisformat. Ausführungsergebnisse wie `failed` und `timed_out` haben bereits eigene Statuswerte."
 
 #: src/CLI-SCRIPTING.md
+msgid "Check a template with a machine token"
+msgstr "Eine Vorlage mit einem Maschinen-Token prüfen"
+
+#: src/CLI-SCRIPTING.md
+msgid "`sotto check` compares a dotenv template with your local environment. On a CI or deployment runner that only has a machine token, add `--machine` to compare the template with the token's environment:"
+msgstr "`sotto check` vergleicht eine dotenv-Vorlage mit deiner lokalen Umgebung. Auf einem CI- oder Deployment-Runner, der nur ein Maschinen-Token hat, ergänzt du `--machine`, um die Vorlage mit der Umgebung des Tokens zu vergleichen:"
+
+#: src/CLI-SCRIPTING.md
+msgid "Set both `SOTTO_TOKEN` and `SOTTO_SERVER`. A saved login and the hosted default server are never used. The token fixes the environment, so `--env` is rejected. Without `--machine`, `sotto check` checks the local environment, even when `SOTTO_TOKEN` is set. Releases up to and including 0.15.0 do not have `--machine`."
+msgstr "Setze sowohl `SOTTO_TOKEN` als auch `SOTTO_SERVER`. Eine gespeicherte Anmeldung und der gehostete Standardserver werden nie verwendet. Das Token legt die Umgebung fest, daher wird `--env` abgelehnt. Ohne `--machine` prüft `sotto check` die lokale Umgebung, auch wenn `SOTTO_TOKEN` gesetzt ist. Releases bis einschließlich 0.15.0 kennen `--machine` nicht."
+
+#: src/CLI-SCRIPTING.md
+msgid "Read the report on stdout together with the exit status:"
+msgstr "Werte den Bericht auf stdout zusammen mit dem Exit-Code aus:"
+
+#: src/CLI-SCRIPTING.md
+msgid "Standard output"
+msgstr "Standardausgabe"
+
+#: src/CLI-SCRIPTING.md
+msgid "Exit status"
+msgstr "Exit-Code"
+
+#: src/CLI-SCRIPTING.md
+msgid "`{\"missing\":[]}`"
+msgstr "`{\"missing\":[]}`"
+
+#: src/CLI-SCRIPTING.md
+msgid "Every required name is present."
+msgstr "Alle benötigten Namen sind vorhanden."
+
+#: src/CLI-SCRIPTING.md
+msgid "`{\"missing\":[\"API_KEY\"]}`"
+msgstr "`{\"missing\":[\"API_KEY\"]}`"
+
+#: src/CLI-SCRIPTING.md
+msgid "The listed names are missing."
+msgstr "Die aufgeführten Namen fehlen."
+
+#: src/CLI-SCRIPTING.md
+msgid "Empty"
+msgstr "Leer"
+
+#: src/CLI-SCRIPTING.md
+msgid "Not 0"
+msgstr "Nicht 0"
+
+#: src/CLI-SCRIPTING.md
+msgid "The comparison did not happen."
+msgstr "Der Vergleich hat nicht stattgefunden."
+
+#: src/CLI-SCRIPTING.md
+msgid "A rejected token or a malformed template also exits with 1, so treat a run as missing configuration only when stdout holds a report. The diagnostic goes to stderr."
+msgstr "Ein abgelehntes Token oder eine fehlerhafte Vorlage endet ebenfalls mit 1. Werte einen Lauf deshalb nur dann als fehlende Konfiguration, wenn stdout einen Bericht enthält. Die Diagnosemeldung geht an stderr."
+
+#: src/CLI-SCRIPTING.md
+msgid "Only names are compared. Secret values are not decrypted, extra entries are ignored, and a passing check says nothing about whether a value is correct or current. A token close to expiry prints a warning on stderr without changing the exit status."
+msgstr "Verglichen werden nur Namen. Secret-Werte werden nicht entschlüsselt, zusätzliche Einträge werden ignoriert, und eine bestandene Prüfung sagt nichts darüber aus, ob ein Wert richtig oder aktuell ist. Ein bald ablaufendes Token gibt eine Warnung auf stderr aus, ohne den Exit-Code zu ändern."
+
+#: src/CLI-SCRIPTING.md
 msgid "Read Sotto Access workflow records"
 msgstr ""
 

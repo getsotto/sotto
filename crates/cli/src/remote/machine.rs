@@ -11,6 +11,7 @@
 use serde::Deserialize;
 use zeroize::{Zeroize, Zeroizing};
 
+use sotto_core::vault::KEY_LEN;
 use sotto_core::{format, vault, wrap};
 
 use crate::error::{Error, Result};
@@ -123,12 +124,39 @@ pub fn expiry_warning(name: &str, expires_at: &str, days_left: i64) -> Option<St
     })
 }
 
-/// Fetch the machine's grant + env snapshot and decrypt every live secret in memory. The vault
-/// key and plaintexts never touch disk.
+/// The names of the token's live secrets, for a presence check that never needs a value.
+pub struct MachineNames {
+    /// Sorted names.
+    pub names: Vec<String>,
+    pub expiry_warning: Option<String>,
+}
+
+/// What both machine reads start from: the environment's vault key, its live rows (still
+/// encrypted) and any expiry warning.
+struct OpenedSnapshot {
+    env_id: String,
+    vault_key: Zeroizing<[u8; KEY_LEN]>,
+    secrets: Vec<SecretEntry>,
+    expiry_warning: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Diagnostics {
+    Detailed,
+    // CI logs must never echo response text, even if a server reflects the bearer token.
+    Check,
+}
+
+/// Fetch the machine's grant + env snapshot and open the vault key. Nothing is decrypted beyond
+/// that key.
 ///
 /// One request against a current server, whose snapshot carries the grant. An older server's
 /// snapshot does not, so the grant is fetched separately there.
-pub fn fetch_entries(server: &str, token: &MachineToken) -> Result<MachineFetch> {
+fn open_snapshot(
+    server: &str,
+    token: &MachineToken,
+    diagnostics: Diagnostics,
+) -> Result<OpenedSnapshot> {
     let http = super::http::client_builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()
@@ -145,7 +173,10 @@ pub fn fetch_entries(server: &str, token: &MachineToken) -> Result<MachineFetch>
             ));
         }
         if resp.status() == reqwest::StatusCode::PAYMENT_REQUIRED {
-            let body = resp.text().unwrap_or_default();
+            let body = match diagnostics {
+                Diagnostics::Detailed => resp.text().unwrap_or_default(),
+                Diagnostics::Check => String::new(),
+            };
             return Err(Error::Input(if body.trim().is_empty() {
                 "machine access requires an eligible Cloud account".into()
             } else {
@@ -176,11 +207,34 @@ pub fn fetch_entries(server: &str, token: &MachineToken) -> Result<MachineFetch>
         &b64decode(&grant.enc_vault_key)?,
     )?);
 
+    let expiry_warning = match (&grant.name, &grant.expires_at, grant.expires_in_days) {
+        (Some(name), Some(at), Some(days)) => match diagnostics {
+            Diagnostics::Detailed => expiry_warning(name, at, days),
+            Diagnostics::Check => (days < EXPIRY_WARNING_DAYS).then(|| format!(
+                "warning: machine token expires soon ({days}d left); issue a replacement with `sotto token create`"
+            )),
+        },
+        _ => None,
+    };
+    let mut secrets = snapshot.secrets;
+    secrets.retain(|s| !s.deleted);
+    Ok(OpenedSnapshot {
+        env_id: grant.env_id,
+        vault_key,
+        secrets,
+        expiry_warning,
+    })
+}
+
+/// Fetch the token's environment and decrypt every live secret in memory. The vault key and
+/// plaintexts never touch disk.
+pub fn fetch_entries(server: &str, token: &MachineToken) -> Result<MachineFetch> {
+    let snapshot = open_snapshot(server, token, Diagnostics::Detailed)?;
     let mut entries = Vec::new();
-    for s in snapshot.secrets.iter().filter(|s| !s.deleted) {
+    for s in &snapshot.secrets {
         let (name, value) = vault::decrypt_secret(
-            &vault_key,
-            &grant.env_id,
+            &snapshot.vault_key,
+            &snapshot.env_id,
             &s.id,
             s.version,
             &b64decode(&s.enc_name)?,
@@ -191,13 +245,37 @@ pub fn fetch_entries(server: &str, token: &MachineToken) -> Result<MachineFetch>
         entries.push((name, value));
     }
     entries.sort_by(|a, b| a.0.cmp(&b.0));
-    let expiry_warning = match (&grant.name, &grant.expires_at, grant.expires_in_days) {
-        (Some(name), Some(at), Some(days)) => expiry_warning(name, at, days),
-        _ => None,
-    };
     Ok(MachineFetch {
         entries,
-        expiry_warning,
+        expiry_warning: snapshot.expiry_warning,
+    })
+}
+
+/// Fetch the token's environment and decrypt only the names of its live secrets. Values stay
+/// encrypted, so a binary value or one that cannot be opened does not affect the answer.
+pub fn fetch_names(server: &str, token: &MachineToken) -> Result<MachineNames> {
+    let snapshot =
+        open_snapshot(server, token, Diagnostics::Check).map_err(|error| match error {
+            Error::Network(_) => Error::Network("could not reach the machine API".into()),
+            Error::Server(_) => Error::Server("machine API error or invalid snapshot".into()),
+            other => other,
+        })?;
+    let mut names = Vec::new();
+    for s in &snapshot.secrets {
+        let name = vault::decrypt_name(
+            &snapshot.vault_key,
+            &snapshot.env_id,
+            &s.id,
+            s.version,
+            &b64decode(&s.enc_name)?,
+            &b64decode(&s.enc_data_key)?,
+        )?;
+        names.push(String::from_utf8(name).map_err(|_| Error::Crypto)?);
+    }
+    names.sort();
+    Ok(MachineNames {
+        names,
+        expiry_warning: snapshot.expiry_warning,
     })
 }
 

@@ -139,6 +139,37 @@ receive a `reason` field on a result whose status is `error`. Existing callers
 can omit the argument and receive the existing result shape. Task execution
 outcomes such as `failed` and `timed_out` already have distinct status values.
 
+## Check a template with a machine token
+
+`sotto check` compares a dotenv template with your local environment. On a CI or
+deployment runner that only has a machine token, add `--machine` to compare the template
+with the token's environment:
+
+```sh
+sotto check --machine .env.example --json
+sotto check --machine --stdin --json < .env.example
+```
+
+Set both `SOTTO_TOKEN` and `SOTTO_SERVER`. A saved login and the hosted default server are
+never used. The token fixes the environment, so `--env` is rejected. Without `--machine`,
+`sotto check` checks the local environment, even when `SOTTO_TOKEN` is set. Releases up to
+and including 0.15.0 do not have `--machine`.
+
+Read the report on stdout together with the exit status:
+
+| Standard output | Exit status | Meaning |
+| --- | --- | --- |
+| `{"missing":[]}` | 0 | Every required name is present. |
+| `{"missing":["API_KEY"]}` | 1 | The listed names are missing. |
+| Empty | Not 0 | The comparison did not happen. |
+
+A rejected token or a malformed template also exits with 1, so treat a run as missing
+configuration only when stdout holds a report. The diagnostic goes to stderr.
+
+Only names are compared. Secret values are not decrypted, extra entries are ignored, and a
+passing check says nothing about whether a value is correct or current. A token close to
+expiry prints a warning on stderr without changing the exit status.
+
 ## Read Sotto Access workflow records
 
 Specify the Sotto organisation ID on every Access command. The CLI discovers the registered Access

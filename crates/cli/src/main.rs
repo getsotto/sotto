@@ -365,9 +365,9 @@ Values are imported literally: $OTHER and ${OTHER} are not expanded, and an inli
         #[arg(long)]
         cloud: bool,
     },
-    /// Check that all names in a dotenv template exist in the local environment.
+    /// Check that all names in a dotenv template exist in an environment.
     #[command(
-        after_help = "Examples:\n  sotto check .env.example\n  sotto env template --env dev | sotto check --stdin --env staging\n\nExits 0 when all required names exist, or nonzero when names are missing or an error occurs. Empty assignments declare required names. Extra vault entries are allowed."
+        after_help = "Examples:\n  sotto check .env.example\n  sotto env template --env dev | sotto check --stdin --env staging\n  sotto check --machine .env.example --json\n\nExits 0 when all required names exist, or nonzero when names are missing or an error occurs. Empty assignments declare required names. Extra vault entries are allowed.\n\nWith --machine, set both SOTTO_TOKEN and SOTTO_SERVER. The token fixes the environment, so --env is rejected, and no saved login, default server or local vault is used. Without --machine the local environment is checked, even when SOTTO_TOKEN is set. A missing report on stdout means the comparison did not happen."
     )]
     Check(CheckArgs),
     /// Manage the metadata of links created by `sotto share` (ciphertext and fragment keys are never listed).
@@ -652,6 +652,9 @@ struct CheckArgs {
     /// Print a JSON object with a sorted `missing` array.
     #[arg(long)]
     json: bool,
+    /// Compare with the environment of SOTTO_TOKEN on SOTTO_SERVER instead of the local store.
+    #[arg(long)]
+    machine: bool,
 }
 
 impl CheckArgs {
@@ -661,9 +664,56 @@ impl CheckArgs {
         env_override: Option<&str>,
         store_path: &Path,
         keychain: &dyn Keychain,
-        mut input: impl Read,
-        mut output: impl Write,
+        input: impl Read,
+        output: impl Write,
     ) -> Result<()> {
+        let required = self.required_names(cwd, input)?;
+        let config = effective_config(cwd, env_override)?;
+        let store = Store::open_read_only(store_path)?;
+        ensure_unlocked(&store, keychain)?;
+        let stored = App::new(&store, keychain).list(&config)?;
+        // App::list returns sorted names.
+        self.report(required, &stored, output)
+    }
+
+    /// Compare the template with a machine token's environment. It reads no project file, store,
+    /// keychain or saved configuration, so its only settings are the two variables.
+    fn run_machine(
+        &self,
+        cwd: &Path,
+        env_override: Option<&str>,
+        token: Option<String>,
+        server: Option<String>,
+        input: impl Read,
+        output: impl Write,
+    ) -> Result<()> {
+        if env_override.is_some() {
+            return Err(Error::Input(
+                "--env cannot be used with --machine; the machine token fixes the environment"
+                    .into(),
+            ));
+        }
+        let token = Zeroizing::new(token.unwrap_or_default());
+        if token.trim().is_empty() {
+            return Err(Error::Input(
+                "set SOTTO_TOKEN to use check --machine".into(),
+            ));
+        }
+        let server = server
+            .ok_or_else(|| Error::Input("set SOTTO_SERVER to your sync server URL".into()))?;
+        // Everything local is validated before the token goes anywhere.
+        let required = self.required_names(cwd, input)?;
+        let token = remote::machine::parse_token(&token)?;
+        let fetched = remote::machine::fetch_names(&server, &token)?;
+        // stderr only, and never an error: a warning must not change what the job does.
+        if let Some(warning) = fetched.expiry_warning {
+            eprintln!("{warning}");
+        }
+        self.report(required, &fetched.names, output)
+    }
+
+    /// Read the template and return the names it requires. Values are scrubbed immediately.
+    fn required_names(&self, cwd: &Path, mut input: impl Read) -> Result<BTreeSet<String>> {
         let (source, text) = match &self.file {
             Some(path) => {
                 let file = cwd.join(path);
@@ -685,19 +735,22 @@ impl CheckArgs {
                 .map_err(|_| Error::Input(format!("{source} is a malformed dotenv template")))?,
         );
         drop(text);
-        let required: BTreeSet<_> = assignments
+        Ok(assignments
             .iter_mut()
             .map(|(name, value)| {
                 value.zeroize();
                 std::mem::take(name)
             })
-            .collect();
+            .collect())
+    }
 
-        let config = effective_config(cwd, env_override)?;
-        let store = Store::open_read_only(store_path)?;
-        ensure_unlocked(&store, keychain)?;
-        let stored = App::new(&store, keychain).list(&config)?;
-        // App::list returns sorted names.
+    /// Report which of the required names are absent from `stored`, which must be sorted.
+    fn report(
+        &self,
+        required: BTreeSet<String>,
+        stored: &[String],
+        mut output: impl Write,
+    ) -> Result<()> {
         let missing: Vec<_> = required
             .into_iter()
             .filter(|name| stored.binary_search(name).is_err())
@@ -933,6 +986,20 @@ fn run() -> Result<()> {
     // Machine mode: with SOTTO_TOKEN set, `run`/`export` decrypt entirely in memory - no store,
     // keychain, config, or password. This is the CI path, so it returns before theme
     // resolution: machine output is never styled and must not depend on the config file.
+    // `check` takes this path only on request: without --machine it stays a local check, so a
+    // token left in a developer's shell cannot change which environment it compares.
+    if let Some(Command::Check(args)) = &cli.command {
+        if args.machine {
+            return args.run_machine(
+                &std::env::current_dir()?,
+                cli.env.as_deref(),
+                std::env::var("SOTTO_TOKEN").ok(),
+                remote::config::server_url_override(None),
+                io::stdin().lock(),
+                io::stdout(),
+            );
+        }
+    }
     if let Ok(token) = std::env::var("SOTTO_TOKEN") {
         match &cli.command {
             Some(Command::Run { args }) => return machine_run(&token, args.clone()),
