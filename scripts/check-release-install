@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """Install a verified release into a temporary directory on a native runner."""
 
+import argparse
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
-import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def check(target, tag, archives):
+def check(target, tag, archives, *, receipt=None):
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
         raise ValueError("invalid version")
     windows = target == "x86_64-pc-windows-msvc"
@@ -33,10 +33,27 @@ def check(target, tag, archives):
         subprocess.run(installer, cwd=work, env=env, check=True)
         binary = directory / ("sotto.exe" if windows else "sotto")
         actual = subprocess.check_output([binary, "--version"], cwd=work, env=env, text=True)
-        if actual.strip() != f"sotto {tag[1:]}":
+        version = actual.strip()
+        if version != f"sotto {tag[1:]}":
             raise ValueError("installed CLI reported the wrong version")
-        print(f"Verified installation of {name} ({pin})")
+
+    if receipt is not None:
+        with Path(receipt).open("x", encoding="utf-8") as output:
+            json.dump({
+                "target": target,
+                "tag": tag,
+                "archive": name,
+                "sha256": pin,
+                "version": version,
+            }, output)
+            output.write("\n")
+    print(f"Verified installation of {name} ({pin})")
 
 
 if __name__ == "__main__":
-    check(sys.argv[1], os.environ["SOTTO_VERSION"], json.loads(os.environ["ARCHIVE_HASHES"]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target")
+    parser.add_argument("--receipt", type=Path, help="write a new JSON verification receipt")
+    args = parser.parse_args()
+    check(args.target, os.environ["SOTTO_VERSION"], json.loads(os.environ["ARCHIVE_HASHES"]),
+          receipt=args.receipt)
