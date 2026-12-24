@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
@@ -81,6 +82,99 @@ impl Drop for FixtureSession {
     }
 }
 
+fn assert_env_diff_summary(app: &App<'_>, config: &Config, project: &Path, data: &Path) {
+    let secrets = [
+        ("dev", "SUMMARY_CANARY_EQUAL", "synthetic-summary-equal"),
+        ("staging", "SUMMARY_CANARY_EQUAL", "synthetic-summary-equal"),
+        ("dev", "SUMMARY_CANARY_CHANGED", "synthetic-summary-before"),
+        (
+            "staging",
+            "SUMMARY_CANARY_CHANGED",
+            "synthetic-summary-after",
+        ),
+        (
+            "dev",
+            "SUMMARY_CANARY_DEV_FIRST",
+            "synthetic-summary-dev-first",
+        ),
+        (
+            "dev",
+            "SUMMARY_CANARY_DEV_SECOND",
+            "synthetic-summary-dev-second",
+        ),
+        (
+            "staging",
+            "SUMMARY_CANARY_STAGING",
+            "synthetic-summary-staging",
+        ),
+    ];
+    let assert_summary = |left, right, expected: [&str; 4]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_sotto"))
+            .args(["env", "diff", left, right, "--summary-only"])
+            .current_dir(project)
+            .env("SOTTO_DATA_DIR", data)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        for (stream_name, stream) in [("stdout", &stdout), ("stderr", &stderr)] {
+            for (_, name, value) in secrets {
+                assert!(
+                    !stream.contains(name) && !stream.contains(value),
+                    "{left} vs {right}: fixture secret leaked to {stream_name}"
+                );
+            }
+        }
+        assert!(output.status.success(), "{left} vs {right}: {stderr}");
+        assert_eq!(stdout.lines().collect::<Vec<_>>(), expected);
+    };
+
+    assert_summary(
+        "dev",
+        "staging",
+        [
+            "Equal: 0",
+            "Different: 0",
+            "Only in dev: 0",
+            "Only in staging: 0",
+        ],
+    );
+
+    let staging = Config {
+        environment: "staging".into(),
+        ..config.clone()
+    };
+    for (environment, name, value) in secrets {
+        let target = if environment == "dev" {
+            config
+        } else {
+            &staging
+        };
+        app.set(target, name, value.as_bytes()).unwrap();
+    }
+
+    assert_summary(
+        "dev",
+        "staging",
+        [
+            "Equal: 1",
+            "Different: 1",
+            "Only in dev: 2",
+            "Only in staging: 1",
+        ],
+    );
+    assert_summary(
+        "staging",
+        "dev",
+        [
+            "Equal: 1",
+            "Different: 1",
+            "Only in staging: 1",
+            "Only in dev: 2",
+        ],
+    );
+}
+
 #[test]
 #[ignore = "requires a disposable OS keychain for the real CLI session"]
 fn approved_task_run_json_reports_child_outcomes_without_leaking_output() {
@@ -115,8 +209,10 @@ fn approved_task_run_json_reports_child_outcomes_without_leaking_output() {
         org_id: None,
     };
     config.save_to(&project).unwrap();
-    App::new(&store, &memory)
-        .set(&config, "SOTTO_TASK_JSON_FIXTURE", FIXTURE_VALUE.as_bytes())
+    let _session = FixtureSession::install(&memory);
+    let app = App::new(&store, &memory);
+    assert_env_diff_summary(&app, &config, &project, &data);
+    app.set(&config, "SOTTO_TASK_JSON_FIXTURE", FIXTURE_VALUE.as_bytes())
         .unwrap();
     drop(store);
 
@@ -186,7 +282,6 @@ secrets = ["SOTTO_TASK_JSON_FIXTURE"]
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
 
-    let _session = FixtureSession::install(&memory);
     for enabled in [false, true] {
         if enabled {
             let path = project.join("sotto.tasks.toml");
