@@ -128,6 +128,38 @@ msgid "Do not retry automatically solely because the status is 5 or 7. Code 5 in
 msgstr "Un estado de salida de 5 o 7 por sí solo no justifica un reintento automático. El código 5 abarca errores de permisos y de almacenamiento local, además de fallos de transporte. El 7 también puede indicar que no se cumplen los requisitos del servicio, aunque no se haya superado ningún límite de solicitudes. Decide cómo proceder según la operación y el diagnóstico. Si corresponde reintentar, define una política explícita."
 
 #: src/CLI-SCRIPTING.md
+msgid "Parse JSON after checking Sotto's status"
+msgstr "Analiza el JSON tras comprobar el código de salida de Sotto"
+
+#: src/CLI-SCRIPTING.md
+msgid "`sotto env ls --json` writes an array of environment metadata to stdout. Each entry has a string `name` and a boolean `active`. An empty list is `[]`. The listing contains no secret values."
+msgstr "`sotto env ls --json` escribe un array de metadatos de los entornos en la salida estándar. Cada entrada tiene un campo de texto `name` y un campo booleano `active`. Una lista vacía se representa como `[]`. La lista no contiene valores secretos."
+
+#: src/CLI-SCRIPTING.md
+msgid "This POSIX shell script uses `jq` to print the environment names. It leaves Sotto's stderr visible and runs the parser only after Sotto succeeds."
+msgstr "Este script de shell POSIX usa `jq` para imprimir los nombres de los entornos. Deja visible la salida de error estándar de Sotto y solo ejecuta el analizador si Sotto termina correctamente."
+
+#: src/CLI-SCRIPTING.md
+msgid "**Synthetic success (exit 0).** Sotto returns `[{\"active\":true,\"name\":\"dev\"},{\"active\":false,\"name\":\"staging\"}]`. The script prints `dev` and `staging` on separate lines."
+msgstr "**Ejemplo simulado de éxito (código de salida 0).** Sotto devuelve `[{\"active\":true,\"name\":\"dev\"},{\"active\":false,\"name\":\"staging\"}]`. El script imprime `dev` y `staging` en líneas separadas."
+
+#: src/CLI-SCRIPTING.md
+msgid "**Synthetic failure (exit 3).** Sotto reports a missing project configuration on stderr. The script reports `sotto env ls failed (exit 3).` on stderr and exits with 3 without invoking `jq`."
+msgstr "**Ejemplo simulado de fallo (código de salida 3).** Sotto informa por la salida de error estándar de que falta la configuración del proyecto. El script imprime `sotto env ls failed (exit 3).` en la salida de error estándar y termina con el código 3 sin invocar `jq`."
+
+#: src/CLI-SCRIPTING.md
+msgid "A direct pipeline from Sotto to `jq` gives the last command's status in POSIX shell. Checking the assignment first preserves Sotto's failure status. After Sotto succeeds, the parser's status becomes the script's status."
+msgstr "En un shell POSIX, una tubería directa de Sotto a `jq` devuelve el código de salida del último comando. Comprobar primero el código de salida de la asignación permite conservar el código de error de Sotto. Si Sotto termina correctamente, el código de salida del analizador pasa a ser el del script."
+
+#: src/CLI-SCRIPTING.md
+msgid "Plain terminal output"
+msgstr "Salida del terminal sin formato"
+
+#: src/CLI-SCRIPTING.md
+msgid "Use `sotto --plain env ls` to suppress colour and decoration for one command. For all Sotto commands in a shell, set a non-empty `NO_COLOR` with `export NO_COLOR=1`. Piping stdout also suppresses styling automatically. See [Output themes](README.md#output-themes) for styling details."
+msgstr "Usa `sotto --plain env ls` para desactivar el color y los adornos en un solo comando. Para todos los comandos de Sotto en un shell, asigna a `NO_COLOR` un valor no vacío con `export NO_COLOR=1`. Pasar la salida estándar por una tubería también desactiva el formato automáticamente. Consulta [Temas de salida](README.md#output-themes) para más detalles sobre el formato."
+
+#: src/CLI-SCRIPTING.md
 msgid "`sotto run` and the launched program"
 msgstr "`sotto run` y el programa que ejecuta"
 

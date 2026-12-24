@@ -50,6 +50,31 @@ Sichere `$?`, bevor du einen weiteren Befehl ausführst, denn dieser überschrei
 
 Ein Exit-Code von 5 oder 7 allein rechtfertigt keinen automatischen Wiederholungsversuch. Code 5 umfasst neben Übertragungsfehlern auch fehlende Berechtigungen und lokale Speicherfehler. Code 7 kann sowohl auf eine fehlende Cloud-Berechtigung als auch auf eine begrenzte Anfragerate hinweisen. Entscheide anhand des Vorgangs und der Diagnose, wie du fortfährst. Wenn Wiederholungsversuche sinnvoll sind, lege die Regeln dafür ausdrücklich fest.
 
+## JSON nach Prüfung des Sotto-Exit-Codes auswerten
+
+`sotto env ls --json` gibt ein Array mit Metadaten der Umgebungen auf der Standardausgabe aus. Jeder Eintrag enthält das Textfeld `name` und das boolesche Feld `active`. Eine leere Liste wird als `[]` ausgegeben. Die Liste enthält keine geheimen Werte.
+
+Dieses POSIX-Shell-Skript verwendet `jq`, um die Namen der Umgebungen auszugeben. Die Standardfehlerausgabe von Sotto bleibt sichtbar. Das Skript startet den Parser erst, wenn Sotto erfolgreich war.
+
+```sh
+if metadata=$(sotto env ls --json); then
+    printf '%s\n' "$metadata" | jq -r '.[].name'
+else
+    status=$?
+    printf 'sotto env ls failed (exit %s).\n' "$status" >&2
+    exit "$status"
+fi
+```
+
+- **Simulierter Erfolg (Exit-Code 0).** Sotto gibt `[{"active":true,"name":"dev"},{"active":false,"name":"staging"}]` zurück. Das Skript gibt `dev` und `staging` auf getrennten Zeilen aus.
+- **Simulierter Fehler (Exit-Code 3).** Sotto meldet auf der Standardfehlerausgabe, dass die Projektkonfiguration fehlt. Das Skript gibt `sotto env ls failed (exit 3).` auf der Standardfehlerausgabe aus und endet mit Exit-Code 3, ohne `jq` aufzurufen.
+
+Eine direkte Pipeline von Sotto zu `jq` liefert in einer POSIX-Shell den Exit-Code des letzten Befehls. Wenn du zuerst den Exit-Code der Zuweisung prüfst, bleibt der Fehlercode von Sotto erhalten. Bei erfolgreichem Sotto-Aufruf übernimmt das Skript den Exit-Code des Parsers.
+
+## Terminalausgabe ohne Formatierung
+
+Verwende `sotto --plain env ls`, um Farben und Verzierungen für einen einzelnen Befehl zu unterdrücken. Setze für alle Sotto-Befehle in einer Shell die Variable `NO_COLOR` mit `export NO_COLOR=1` auf einen nicht leeren Wert. Wenn du die Standardausgabe durch eine Pipe weiterleitest, entfällt die Formatierung automatisch. Einzelheiten zur Formatierung findest du unter [Ausgabethemen](README.md#output-themes).
+
 ## `sotto run` und das gestartete Programm
 
 `sotto run -- <command> [args...]` bereitet zunächst die Umgebung mit den Secrets vor und startet dann das angeforderte Programm. Für Fehler bei der Konfiguration, beim Entsperren, beim Vorbereiten der Umgebung oder beim Programmstart gelten die oben aufgeführten Sotto-Codes. Beispielsweise führt ein Ein-/Ausgabefehler beim Start zu Code 5.

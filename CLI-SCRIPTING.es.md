@@ -50,6 +50,31 @@ Guarda `$?` antes de ejecutar otro comando, ya que el siguiente comando sustitui
 
 Un estado de salida de 5 o 7 por sí solo no justifica un reintento automático. El código 5 abarca errores de permisos y de almacenamiento local, además de fallos de transporte. El 7 también puede indicar que no se cumplen los requisitos del servicio, aunque no se haya superado ningún límite de solicitudes. Decide cómo proceder según la operación y el diagnóstico. Si corresponde reintentar, define una política explícita.
 
+## Analiza el JSON tras comprobar el código de salida de Sotto
+
+`sotto env ls --json` escribe un array de metadatos de los entornos en la salida estándar. Cada entrada tiene un campo de texto `name` y un campo booleano `active`. Una lista vacía se representa como `[]`. La lista no contiene valores secretos.
+
+Este script de shell POSIX usa `jq` para imprimir los nombres de los entornos. Deja visible la salida de error estándar de Sotto y solo ejecuta el analizador si Sotto termina correctamente.
+
+```sh
+if metadata=$(sotto env ls --json); then
+    printf '%s\n' "$metadata" | jq -r '.[].name'
+else
+    status=$?
+    printf 'sotto env ls failed (exit %s).\n' "$status" >&2
+    exit "$status"
+fi
+```
+
+- **Ejemplo simulado de éxito (código de salida 0).** Sotto devuelve `[{"active":true,"name":"dev"},{"active":false,"name":"staging"}]`. El script imprime `dev` y `staging` en líneas separadas.
+- **Ejemplo simulado de fallo (código de salida 3).** Sotto informa por la salida de error estándar de que falta la configuración del proyecto. El script imprime `sotto env ls failed (exit 3).` en la salida de error estándar y termina con el código 3 sin invocar `jq`.
+
+En un shell POSIX, una tubería directa de Sotto a `jq` devuelve el código de salida del último comando. Comprobar primero el código de salida de la asignación permite conservar el código de error de Sotto. Si Sotto termina correctamente, el código de salida del analizador pasa a ser el del script.
+
+## Salida del terminal sin formato
+
+Usa `sotto --plain env ls` para desactivar el color y los adornos en un solo comando. Para todos los comandos de Sotto en un shell, asigna a `NO_COLOR` un valor no vacío con `export NO_COLOR=1`. Pasar la salida estándar por una tubería también desactiva el formato automáticamente. Consulta [Temas de salida](README.md#output-themes) para más detalles sobre el formato.
+
 ## `sotto run` y el programa que ejecuta
 
 `sotto run -- <command> [args...]` prepara el entorno con los secretos y lanza el programa solicitado. Si falla la configuración, el desbloqueo, la preparación del entorno o el lanzamiento del programa, se aplican los códigos de Sotto descritos arriba. Por ejemplo, un error de entrada/salida al lanzar el programa devuelve 5.
