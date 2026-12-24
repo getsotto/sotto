@@ -99,8 +99,11 @@ impl Color {
             _ => {}
         }
 
-        // Try hex RGB
+        // Try hex RGB (reject non-ASCII / non-hex before byte slicing)
         let hex = trimmed.strip_prefix('#').unwrap_or(trimmed);
+        if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
         if hex.len() == 6 {
             let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
             let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
@@ -1010,5 +1013,12 @@ mod tests {
         assert_eq!(back.theme.as_deref(), Some("monochrome"));
         assert_eq!(back.server_url.as_deref(), Some("https://api.sotto.dev"));
         assert_eq!(back.web_url.as_deref(), Some("https://app.sotto.dev"));
+    }
+
+    #[test]
+    fn parse_rejects_non_ascii_hex_without_panicking() {
+        assert_eq!(Color::parse("#éa"), None);
+        assert_eq!(Color::parse("#éabcde"), None);
+        assert_eq!(Color::parse("éé"), None);
     }
 }
