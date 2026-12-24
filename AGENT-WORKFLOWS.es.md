@@ -55,7 +55,7 @@ sotto task ls
 sotto task ls --json
 ```
 
-El array JSON se ordena por nombre de tarea. Cada elemento contiene `name`, `description` y `environments`. Los entornos conservan el orden de declaración. Consulta las comprobaciones previas y los resultados en [Scripts de la CLI](CLI-SCRIPTING.es.md).
+El array JSON se ordena por nombre de tarea. Cada elemento incluye el nombre de la tarea (`name`), su descripción (`description`) y los entornos permitidos (`environments`) en el orden en que se declararon. Consulta el comando y un ejemplo de su salida en [Scripts de la CLI](CLI-SCRIPTING.es.md#task-discovery-json).
 
 ## Aprobar y ejecutar tareas desde la CLI
 
@@ -91,6 +91,33 @@ sotto task revoke test --env dev
 ```
 
 Con `--json` obtienes una lista de aprobaciones guardadas con los campos `task` y `environment`. Si no hay coincidencias, el resultado es `[]`. Si omites `--env`, la lista incluye todos los entornos guardados para el proyecto, incluido el predeterminado si tiene registros. La salida estándar contiene solo JSON. Los diagnósticos se envían a la salida de error. Los registros corresponden al identificador del proyecto y a la ruta canónica de su directorio raíz. Se ordenan por nombre de tarea y, después, por entorno. Que una aprobación figure en la lista no garantiza que la tarea pueda ejecutarse en ese momento.
+
+En este ejemplo, el proyecto tiene tres aprobaciones guardadas repartidas entre dos entornos.
+
+```sh
+sotto task approvals --json
+```
+
+```json
+[
+  {"environment": "production", "task": "deploy"},
+  {"environment": "staging", "task": "deploy"},
+  {"environment": "staging", "task": "deploy-preview"}
+]
+```
+
+Al filtrar por staging se muestran las dos tareas aprobadas para ese entorno.
+
+```sh
+sotto task approvals --json --env staging
+```
+
+```json
+[
+  {"environment": "staging", "task": "deploy"},
+  {"environment": "staging", "task": "deploy-preview"}
+]
+```
 
 Si revocas una aprobación, ni la CLI ni el servidor MCP podrán ejecutar esa tarea en ese entorno hasta que vuelvas a aprobarla. La aprobación anterior también deja de servir si cambias la declaración de la tarea o el ejecutable al que apunta.
 

@@ -72,16 +72,21 @@ case "$name" in
   *)          [ -n "${SOTTO_ARCHIVE_FAIL:-}" ]  && exit 22 ;;
 esac
 src="${SOTTO_FIXTURE_DIR:?}/$name"
-[ -f "$src" ] || exit 22          # the .sigstore.json bundle is never present: checksum-only path
+[ -f "$src" ] || exit 22
 cp "$src" "$dest"
 """
 
-# cosign discovery is made deterministic: this stub shadows whatever the developer has installed, and
-# fails loudly if the installer ever calls it. Because the bundle fetch above always fails, the
-# signature branch is skipped and this stub is never actually invoked.
-COSIGN_STUB = """#!/bin/sh
-echo "cosign stub must not be invoked by the offline tests" >&2
-exit 1
+# A signed fixture is accepted only with the exact identity, issuer and asset arguments.
+COSIGN_STUB = f"""#!/bin/sh
+[ "$#" -eq 8 ] &&
+[ "$1" = verify-blob ] &&
+[ "$2" = --bundle ] &&
+[ "$3" = "$8.sigstore.json" ] &&
+[ "$4" = --certificate-identity ] &&
+[ "$5" = "https://github.com/getsotto/sotto/.github/workflows/release.yml@refs/tags/{VERSION}" ] &&
+[ "$6" = --certificate-oidc-issuer ] &&
+[ "$7" = https://token.actions.githubusercontent.com ] &&
+[ "$(cat "$3")" = valid ]
 """
 
 
@@ -151,12 +156,16 @@ class InstallerPreservesExisting(unittest.TestCase):
             pre_existing = b"THE PREVIOUS RELEASE - A FAILED INSTALL MUST NOT TOUCH THIS\n"
             (install_dir / "sotto").write_bytes(pre_existing)
 
-        path_parts = [str(work / "bin")]
-        if parent_path := os.environ.get("PATH"):
-            path_parts.append(parent_path)
+        # Restrict PATH to the installer dependencies so cosign can be reliably absent.
+        for name in ("cat", "cp", "grep", "install", "mkdir", "mktemp", "rm", "tar", "gzip",
+                     "sha256sum", "shasum"):
+            if executable := shutil.which(name):
+                (work / "bin" / name).symlink_to(executable)
 
         env = dict(os.environ)
-        env["PATH"] = os.pathsep.join(path_parts)
+        env["PATH"] = str(work / "bin")
+        env.pop("SOTTO_REQUIRE_SIGNATURE", None)
+        env.pop("SOTTO_ARCHIVE_SHA256", None)
         env["HOME"] = str(work / "home")
         env["SOTTO_VERSION"] = VERSION
         env["SOTTO_INSTALL_DIR"] = str(install_dir)
@@ -189,11 +198,80 @@ class InstallerPreservesExisting(unittest.TestCase):
         # Nothing was written into the fake HOME: no completions land outside the disposable dir.
         self.assertEqual(list((work / "home").iterdir()), [], "no writes to the user HOME")
 
+    def test_missing_cosign_or_bundle_only_allows_default_install(self):
+        for strict in (False, True):
+            for missing, diagnostic in (
+                ("cosign", "cosign is required" if strict else "cosign not installed"),
+                ("bundle", "could not download" if strict else "no signature bundle found"),
+            ):
+                with self.subTest(strict=strict, missing=missing):
+                    def prepare(work, env):
+                        if strict:
+                            env["SOTTO_REQUIRE_SIGNATURE"] = "1"
+                        if missing == "cosign":
+                            (work / "bin" / "cosign").unlink()
+
+                    result, _, install_dir, previous = self.run_installer(prepare=prepare)
+                    self.assertEqual(result.returncode, int(strict), result.stderr)
+                    self.assertIn(diagnostic, result.stderr)
+                    self.assertEqual(self._installed(install_dir), previous if strict else FIXTURE_BINARY)
+
+    def test_bundle_requires_exact_identity_and_successful_verification(self):
+        for strict in (False, True):
+            for bundle in ("valid", "invalid"):
+                with self.subTest(strict=strict, bundle=bundle):
+                    def prepare(work, env):
+                        if strict:
+                            env["SOTTO_REQUIRE_SIGNATURE"] = "1"
+                        (work / "fixtures" / f"{ASSET}.sigstore.json").write_text(bundle)
+
+                    result, _, install_dir, previous = self.run_installer(prepare=prepare)
+                    if bundle == "valid":
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn("signature verified", result.stderr)
+                        self.assertEqual(self._installed(install_dir), FIXTURE_BINARY)
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("Sigstore verification FAILED", result.stderr)
+                        self.assertEqual(self._installed(install_dir), previous)
+
     def test_mismatched_checksum_fails_and_leaves_the_existing_install_unchanged(self):
         result, _, install_dir, pre_existing = self.run_installer(wrong_digest=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("checksum verification FAILED", result.stderr)
         self.assertEqual(self._installed(install_dir), pre_existing, "existing bytes preserved")
+
+    def test_matching_archive_pin_still_requires_a_valid_manifest(self):
+        def prepare(work, env):
+            archive = work / "fixtures" / ASSET
+            env["SOTTO_ARCHIVE_SHA256"] = hashlib.sha256(archive.read_bytes()).hexdigest()
+
+        for wrong_digest in (False, True):
+            with self.subTest(wrong_digest=wrong_digest):
+                result, _, install_dir, previous = self.run_installer(
+                    wrong_digest=wrong_digest, prepare=prepare
+                )
+                self.assertEqual(result.returncode, int(wrong_digest), result.stderr)
+                if wrong_digest:
+                    self.assertIn("checksum verification FAILED", result.stderr)
+                self.assertEqual(self._installed(install_dir), previous if wrong_digest else FIXTURE_BINARY)
+
+    def test_invalid_archive_pins_fail_with_a_valid_manifest(self):
+        for pin, diagnostic in (
+            ("0" * 64, "SOTTO_ARCHIVE_SHA256 does not match"),
+            ("", "SOTTO_ARCHIVE_SHA256 must be"),
+            ("a" * 63, "SOTTO_ARCHIVE_SHA256 must be"),
+            ("A" * 64, "SOTTO_ARCHIVE_SHA256 must be"),
+            ("a" * 63 + "\n", "SOTTO_ARCHIVE_SHA256 must be"),
+        ):
+            with self.subTest(pin=pin):
+                def prepare(work, env):
+                    env["SOTTO_ARCHIVE_SHA256"] = pin
+
+                result, _, install_dir, previous = self.run_installer(prepare=prepare)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(diagnostic, result.stderr)
+                self.assertEqual(self._installed(install_dir), previous)
 
     def test_manifest_that_omits_the_archive_fails_without_installing(self):
         result, _, install_dir, pre_existing = self.run_installer(omit_asset=True)

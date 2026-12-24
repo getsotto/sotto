@@ -55,7 +55,7 @@ sotto task ls
 sotto task ls --json
 ```
 
-O array JSON é ordenado por nome da tarefa. Cada item contém `name`, `description` e `environments`. Os ambientes mantêm a ordem de declaração. Consulte as verificações prévias e os resultados em [Scripts da CLI](CLI-SCRIPTING.pt-BR.md).
+O array JSON é ordenado pelo nome da tarefa. Cada item inclui o nome da tarefa (`name`), sua descrição (`description`) e os ambientes permitidos (`environments`) na ordem em que foram declarados. Consulte o comando e um exemplo de saída em [Scripts da CLI](CLI-SCRIPTING.pt-BR.md#task-discovery-json).
 
 ## Aprove e execute tarefas pela CLI
 
@@ -91,6 +91,33 @@ sotto task revoke test --env dev
 ```
 
 Com `--json`, a CLI exibe um único array das aprovações armazenadas, com os campos `task` e `environment`. Se nenhum registro corresponder aos filtros, o resultado será `[]`. Sem `--env`, a lista abrange todos os ambientes com registros neste projeto, inclusive os que não são o padrão. A saída padrão contém apenas JSON. As mensagens de diagnóstico são enviadas para a saída de erro. Os registros correspondem ao identificador do projeto e ao caminho canônico da sua raiz. A lista é ordenada pelo nome da tarefa e depois pelo ambiente. A presença de uma aprovação na lista não garante que a tarefa possa ser executada naquele momento.
+
+Neste exemplo, o projeto tem três aprovações armazenadas em dois ambientes.
+
+```sh
+sotto task approvals --json
+```
+
+```json
+[
+  {"environment": "production", "task": "deploy"},
+  {"environment": "staging", "task": "deploy"},
+  {"environment": "staging", "task": "deploy-preview"}
+]
+```
+
+Ao filtrar pelo ambiente de homologação, o resultado inclui as duas tarefas aprovadas para esse ambiente.
+
+```sh
+sotto task approvals --json --env staging
+```
+
+```json
+[
+  {"environment": "staging", "task": "deploy"},
+  {"environment": "staging", "task": "deploy-preview"}
+]
+```
 
 Ao revogar uma aprovação, você impede que a CLI ou o servidor MCP execute a tarefa naquele ambiente até que ela seja aprovada novamente. A aprovação anterior também perde a validade se a declaração da tarefa ou o caminho do executável mudar.
 

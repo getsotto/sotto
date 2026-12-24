@@ -160,36 +160,196 @@ msgid "Script project tasks"
 msgstr "Crear scripts para tareas del proyecto"
 
 #: src/CLI-SCRIPTING.md
-msgid "Use `sotto task ls --json` to discover declarations. It returns an array ordered by task name. Each item contains `name`, `description` and `environments`. Discovery works without opening the vault or approval store."
-msgstr "Usa `sotto task ls --json` para descubrir las declaraciones. Devuelve una matriz ordenada por nombre de tarea. Cada elemento contiene `name`, `description` y `environments`. La búsqueda funciona sin abrir la bóveda ni el almacén de aprobaciones."
+msgid "After checking out a Sotto project and installing the CLI, validate its manifest in CI from the project root."
+msgstr "Una vez que tengas una copia local del proyecto Sotto y hayas instalado la CLI, valida el manifiesto en CI desde el directorio raíz del proyecto."
 
 #: src/CLI-SCRIPTING.md
-msgid "Run `sotto task check <task> --env <environment> --json` to check the declaration, executable and current local approval before attempting execution. It never opens the vault or consumes an approval. Only `session` approvals require reading the current unlock identifier. A `ready` result means the approval checks passed. Execution rechecks them and can still fail if the vault is locked or the project changes."
-msgstr "Ejecuta `sotto task check <task> --env <environment> --json` para comprobar la declaración, el ejecutable y la aprobación local actual antes de intentar la ejecución. No abre la bóveda ni consume aprobaciones. Solo `session` requiere leer el identificador de sesión actual. Un resultado `ready` indica que se superaron las comprobaciones de aprobación. La ejecución las vuelve a comprobar y aun así puede fallar si la bóveda está bloqueada o el proyecto ha cambiado."
+msgid "Malformed TOML, unsupported versions, unknown fields, missing or invalid values, duplicate task or environment names, and policy violations fail validation. A valid manifest exits with status 0. The check does not open the vault or approval store."
+msgstr "La validación falla si el TOML está mal formado, la versión es incompatible, hay campos desconocidos, faltan valores o son inválidos, se repiten nombres de tareas o entornos, o se incumple alguna política. Si el manifiesto es válido, el comando termina con el código de salida 0. La comprobación no abre la bóveda ni el almacén de aprobaciones."
 
 #: src/CLI-SCRIPTING.md
-msgid "Run `sotto task run <task> --env <environment> --json` for the execution outcome. Both commands emit an object with `task`, `environment`, `status`, `reason` and `exit_code`. Check the process status as well. Argument parser errors can occur before a JSON result is available. The child exit code, when available, appears in `exit_code`. Child output is discarded."
-msgstr "Ejecuta `sotto task run <task> --env <environment> --json` para obtener el resultado de la ejecución. Ambos comandos emiten un objeto con `task`, `environment`, `status`, `reason` y `exit_code`. Comprueba también el estado del proceso. Pueden producirse errores al analizar los argumentos antes de que haya un resultado JSON disponible. Cuando está disponible, el código de salida del proceso hijo aparece en `exit_code`. La salida del proceso hijo se descarta."
+msgid "<a id=\"task-discovery-json\"></a>"
+msgstr "<a id=\"task-discovery-json\"></a>"
 
 #: src/CLI-SCRIPTING.md
-msgid "Both commands require `--env`. If it is omitted, the command exits with 2, prints a diagnostic to stderr and still emits a `blocked` result with the reason `environment_required`. For example, `sotto task check test --json` prints:"
-msgstr ""
+msgid "Run `sotto task ls --json` to discover declarations. It returns an array sorted by task name. Each item has `name` (the task name), `description` (what it does) and `environments` (the allowed environments, in declaration order). Discovery works without opening the vault or approval store."
+msgstr "Ejecuta `sotto task ls --json` para consultar las tareas declaradas. El comando devuelve un array ordenado por nombre de tarea. Cada elemento incluye `name` (el nombre de la tarea), `description` (lo que hace) y `environments` (los entornos permitidos, en el orden en que se declararon). La consulta no abre la bóveda ni el almacén de aprobaciones."
 
 #: src/CLI-SCRIPTING.md
-msgid "Nothing is checked or run. Repeat the command with `--env <environment>`, choosing one of the task's `environments` from `sotto task ls --json`."
-msgstr ""
+msgid "Check whether a task can run"
+msgstr "Comprobar si una tarea puede ejecutarse"
 
 #: src/CLI-SCRIPTING.md
-msgid "Use `reason` for automated decisions. For `approval_required`, check the task's approval mode. An `always-ask` task requires `sotto task run <task> --env <environment>` in a local interactive terminal without `--json`. `sotto task approve` refuses `always-ask` tasks. Other modes require a current local approval. `environment_not_allowed` means the task declaration disallows that environment, and `locked` means the developer needs to unlock the vault separately."
-msgstr "Usa `reason` para tomar decisiones automatizadas. Si recibes `approval_required`, comprueba el modo de aprobación de la tarea. Las tareas con `always-ask` requieren ejecutar `sotto task run <task> --env <environment>` en una terminal local interactiva sin `--json`. `sotto task approve` rechaza las tareas con `always-ask`. Los demás modos requieren una aprobación local vigente. `environment_not_allowed` significa que la declaración de la tarea no permite ese entorno y `locked` significa que la persona desarrolladora debe desbloquear la bóveda por separado."
+msgid "`sotto task check` checks the declaration, executable and local approval. It does not open the vault or consume an approval. Only `session` approvals require the current unlock identifier. Even a `ready` result starts no child process, so `exit_code` is null. Execution repeats the checks and can still fail if the vault is locked or the project changes."
+msgstr "`sotto task check` comprueba la declaración, el ejecutable y la aprobación local. No abre la bóveda ni consume ninguna aprobación. Solo las aprobaciones de tipo `session` requieren el identificador del desbloqueo actual. Ni siquiera un resultado `ready` inicia un proceso hijo, por lo que `exit_code` es nulo. La ejecución repite las comprobaciones y aún puede fallar si la bóveda está bloqueada o si el proyecto cambia."
 
 #: src/CLI-SCRIPTING.md
-msgid "For a request scoped by `sotto mcp --session <id>`, use the same ID for an interactive handoff. Run `sotto task run <task> --env <environment> --session <id>` in a local interactive terminal without `--json`. Never omit the ID. If the result is `approval_unavailable`, check the task approval and session before retrying with the same ID."
-msgstr "Para una solicitud limitada por `sotto mcp --session <id>`, usa el mismo ID al transferirla a una terminal interactiva. Ejecuta `sotto task run <task> --env <environment> --session <id>` en una terminal local interactiva, sin `--json`. No omitas nunca el ID. Si el resultado es `approval_unavailable`, comprueba la aprobación de la tarea y la sesión antes de volver a intentarlo con el mismo ID."
+msgid "**Current approval for `test` in `dev` · process status 0**"
+msgstr "**Aprobación vigente para `test` en `dev` · estado del proceso 0**"
+
+#: src/CLI-SCRIPTING.md
+msgid "**Undeclared task `missing` · process status 3**"
+msgstr "**Tarea `missing` sin declarar · estado del proceso 3**"
+
+#: src/CLI-SCRIPTING.md
+msgid "**`prod` excluded by the task declaration · process status 1**"
+msgstr "**La declaración de la tarea excluye `prod` · estado del proceso 1**"
+
+#: src/CLI-SCRIPTING.md
+msgid "**Required `--env` omitted · process status 2**"
+msgstr "**Se ha omitido la opción obligatoria `--env` · estado del proceso 2**"
+
+#: src/CLI-SCRIPTING.md
+msgid "Before retrying, find the task in `sotto task ls --json` and choose one of its `environments`."
+msgstr "Antes de volver a intentarlo, busca la tarea con `sotto task ls --json` y elige uno de sus `environments`."
+
+#: src/CLI-SCRIPTING.md
+msgid "**`always-ask` approval for `test` in `dev` · process status 1**"
+msgstr "**Aprobación de tipo `always-ask` para `test` en `dev` · estado del proceso 1**"
+
+#: src/CLI-SCRIPTING.md
+msgid "When you see `approval_required`, check the approval mode with `sotto task show test`. A missing local grant can produce the same response as `always-ask`."
+msgstr "Si recibes `approval_required`, comprueba el modo de aprobación con `sotto task show test`. La falta de una aprobación local puede producir la misma respuesta que `always-ask`."
+
+#: src/CLI-SCRIPTING.md
+msgid "For `always-ask`, `sotto task run test --env dev --json` gives the same result without prompting. `sotto task approve` refuses `always-ask` tasks. Other modes require a current local approval."
+msgstr "Con `always-ask`, `sotto task run test --env dev --json` devuelve el mismo resultado sin pedir confirmación. `sotto task approve` rechaza las tareas con `always-ask`. Los demás modos requieren una aprobación local vigente."
+
+#: src/CLI-SCRIPTING.md
+msgid "Stop automation at this handoff. A person runs the command below in a local interactive terminal without `--json`, reviews the prompt and decides whether to approve. Use this first command only for a request without a session ID."
+msgstr "Detén la automatización en este punto. Una persona ejecuta el siguiente comando en una terminal local interactiva sin `--json`, revisa la solicitud de aprobación y decide si la aprueba. Usa este primer comando solo para solicitudes sin ID de sesión."
+
+#: src/CLI-SCRIPTING.md
+msgid "For a request scoped by `sotto mcp --session <id>`, keep the same session ID. Set `session_id` to that ID in the local terminal before running this command."
+msgstr "Si la solicitud está limitada por `sotto mcp --session <id>`, conserva el mismo ID de sesión. Asigna ese ID a `session_id` en la terminal local antes de ejecutar este comando."
+
+#: src/CLI-SCRIPTING.md
+msgid "If the result is `approval_unavailable`, check the task approval and session before retrying with the same ID."
+msgstr "Si el resultado es `approval_unavailable`, comprueba la aprobación de la tarea y la sesión antes de volver a intentarlo con el mismo ID."
+
+#: src/CLI-SCRIPTING.md
+msgid "Read JSON task results"
+msgstr "Consultar los resultados de las tareas en JSON"
+
+#: src/CLI-SCRIPTING.md
+msgid "Use `sotto task run <task> --env <environment> --json` for the execution outcome. Both JSON commands require `--env` and share the five fields shown above. Check the Sotto process status and use `reason` for automated decisions. A `locked` reason means the developer needs to unlock the vault separately. Diagnostics go to stderr. Argument parser errors can occur before JSON is available."
+msgstr "Usa `sotto task run <task> --env <environment> --json` para obtener el resultado de la ejecución. Ambos comandos con salida JSON requieren `--env` y comparten los cinco campos indicados arriba. Comprueba el estado del proceso de Sotto y usa `reason` para tomar decisiones automatizadas. El motivo `locked` indica que la persona desarrolladora debe desbloquear la bóveda por separado. Los diagnósticos se envían a la salida de error. Pueden producirse errores al analizar los argumentos antes de que haya un resultado JSON disponible."
+
+#: src/CLI-SCRIPTING.md
+msgid "The JSON field `exit_code` reports the child program's exit code when available. JSON execution discards child output."
+msgstr "El campo JSON `exit_code` indica el código de salida del programa hijo cuando está disponible. En las ejecuciones con salida JSON se descarta la salida del proceso hijo."
+
+#: src/CLI-SCRIPTING.md
+msgid "Interpret task execution outcomes"
+msgstr "Interpretar los resultados de la ejecución de tareas"
+
+#: src/CLI-SCRIPTING.md
+msgid "After preflight, inspect `status` to find out what happened. For example, this approved `verify` task exceeded its one-second timeout. Sotto exited with status 1."
+msgstr "Tras las comprobaciones previas, consulta `status` para saber qué ocurrió. Por ejemplo, esta tarea `verify` aprobada superó su límite de un segundo. Sotto terminó con el código de salida 1."
+
+#: src/CLI-SCRIPTING.md
+msgid "In a second fixture, the approved executable existed but its interpreter was missing. Sotto could not start the child and again exited with status 1."
+msgstr "En un segundo escenario de prueba, el ejecutable aprobado existía, pero faltaba su intérprete. Sotto no pudo iniciar el proceso hijo y volvió a terminar con el código de salida 1."
+
+#: src/CLI-SCRIPTING.md
+msgid "A child that exits with code 17 instead gives `status: failed` and `exit_code: 17`. The Sotto process still exits with status 1. With `wait_failed`, the child started but Sotto could not determine how it ended. Check for side effects before retrying. The CLI reports `wait_failed` in both `status` and `reason`, with a null `exit_code`."
+msgstr "En cambio, si el proceso hijo termina con el código 17, el resultado contiene `status: failed` y `exit_code: 17`. El proceso de Sotto sigue terminando con el código de salida 1. Con `wait_failed`, el proceso hijo se inició, pero Sotto no pudo determinar cómo terminó. Comprueba si hubo efectos secundarios antes de volver a intentarlo. La CLI indica `wait_failed` tanto en `status` como en `reason`, con un valor nulo en `exit_code`."
+
+#: src/CLI-SCRIPTING.md
+msgid "Ctrl+C during a CLI run can produce `cancelled`. This means the runner received a cancellation request. The CLI exits with status 1 and reports `cancelled` in both `status` and `reason`, with a null `exit_code`."
+msgstr "Si pulsas Ctrl+C durante una ejecución de la CLI, el resultado puede ser `cancelled`. Esto significa que el ejecutor recibió una solicitud de cancelación. La CLI termina con el código de salida 1 e indica `cancelled` tanto en `status` como en `reason`, con un valor nulo en `exit_code`."
+
+#: src/CLI-SCRIPTING.md
+msgid "MCP suppresses the reply when it cancels an in-flight request. If the runner recorded the cancellation, `sotto task history --source mcp --json` shows it. These are selected fields from a synthetic run."
+msgstr "MCP no envía la respuesta si cancela una solicitud en curso. Si el ejecutor registró la cancelación, `sotto task history --source mcp --json` la muestra. Aquí se muestran algunos campos de una ejecución simulada."
+
+#: src/CLI-SCRIPTING.md
+msgid "For a wait failure, MCP returns `isError: true` and a `structuredContent` object with `status: wait_failed`, a null `exit_code` and a summary. Task history also uses `wait_failed` when the outcome is recorded."
+msgstr "Si falla la espera del proceso hijo, MCP devuelve `isError: true` y un objeto `structuredContent` con `status: wait_failed`, un valor nulo en `exit_code` y un resumen. El historial de tareas también usa `wait_failed` cuando se registra el resultado."
 
 #: src/CLI-SCRIPTING.md
 msgid "Through MCP, pass the optional boolean `include_reason: true` to `run_task` to receive a `reason` field on a result whose status is `error`. Existing callers can omit the argument and receive the existing result shape. Task execution outcomes such as `failed` and `timed_out` already have distinct status values."
 msgstr "A través de MCP, pasa el booleano opcional `include_reason: true` a `run_task` para recibir un campo `reason` cuando el estado del resultado sea `error`. Los clientes existentes pueden omitir el argumento y seguir recibiendo el formato de resultado actual. Los resultados de ejecución, como `failed` y `timed_out`, ya tienen valores de estado distintos."
+
+#: src/CLI-SCRIPTING.md
+msgid "Read task history"
+msgstr "Consultar el historial de tareas"
+
+#: src/CLI-SCRIPTING.md
+msgid "Run `sotto task history --json` in a project checkout to read recent local runs. For example, these two synthetic runs finished in the same millisecond."
+msgstr "Ejecuta `sotto task history --json` en una copia de trabajo del proyecto para consultar las ejecuciones locales recientes. Por ejemplo, estas dos ejecuciones simuladas finalizaron en el mismo milisegundo."
+
+#: src/CLI-SCRIPTING.md
+msgid "`finished_at_ms` counts milliseconds since the Unix epoch. Runs appear in order of completion, newest first. When timestamps match, the higher record `id` comes first. `duration_ms` is elapsed time in milliseconds. A null `exit_code` means no child exit code was available. Check `status` for the outcome."
+msgstr "`finished_at_ms` cuenta los milisegundos desde la época de Unix. Las ejecuciones se ordenan por momento de finalización, de la más reciente a la más antigua. Si las marcas de tiempo coinciden, aparece primero el registro con el `id` más alto. `duration_ms` indica el tiempo transcurrido en milisegundos. Si `exit_code` es nulo, no se dispone del código de salida del proceso hijo. Consulta `status` para conocer el resultado."
+
+#: src/CLI-SCRIPTING.md
+msgid "The first command selects the task named `test`. The next two select runs launched from the CLI and through MCP respectively. Older records with a null `source` match neither filter. `session_id` identifies the pinned session and is null for unpinned runs and older records without session metadata."
+msgstr "El primer comando selecciona la tarea llamada `test`. Los dos siguientes seleccionan las ejecuciones iniciadas desde la CLI y a través de MCP, respectivamente. Los registros antiguos con un valor nulo en `source` no coinciden con ninguno de los dos filtros. `session_id` identifica la sesión fijada y es nulo para las ejecuciones sin sesión fijada y los registros antiguos sin metadatos de sesión."
+
+#: src/CLI-SCRIPTING.md
+msgid "Filters apply before the limit. By default, the command returns up to 20 runs. `--limit` accepts 1 to 1,000. With six matching runs, the last command returns the five most recent and omits the oldest. No matches produce `[]` in JSON."
+msgstr "Los filtros se aplican antes del límite. De forma predeterminada, el comando devuelve hasta 20 ejecuciones. `--limit` acepta valores de 1 a 1000. Si hay seis ejecuciones que coinciden, el último comando devuelve las cinco más recientes y omite la más antigua. Si no hay coincidencias, el resultado en JSON es `[]`."
+
+#: src/CLI-SCRIPTING.md
+msgid "Check a template with a machine token"
+msgstr "Comprobar una plantilla con un token de máquina"
+
+#: src/CLI-SCRIPTING.md
+msgid "`sotto check` compares a dotenv template with your local environment. On a CI or deployment runner that only has a machine token, add `--machine` to compare the template with the token's environment:"
+msgstr "`sotto check` compara una plantilla dotenv con tu entorno local. En un runner de CI o de despliegue que solo tiene un token de máquina, añade `--machine` para comparar la plantilla con el entorno del token:"
+
+#: src/CLI-SCRIPTING.md
+msgid "Set both `SOTTO_TOKEN` and `SOTTO_SERVER`. A saved login and the hosted default server are never used. The token fixes the environment, so `--env` is rejected. Without `--machine`, `sotto check` checks the local environment, even when `SOTTO_TOKEN` is set. Releases up to and including 0.15.0 do not have `--machine`."
+msgstr "Define `SOTTO_TOKEN` y `SOTTO_SERVER`. Nunca se usan un inicio de sesión guardado ni el servidor alojado predeterminado. El token fija el entorno, así que se rechaza `--env`. Sin `--machine`, `sotto check` comprueba el entorno local, aunque `SOTTO_TOKEN` esté definido. Las versiones hasta la 0.15.0 inclusive no tienen `--machine`."
+
+#: src/CLI-SCRIPTING.md
+msgid "Read the report on stdout together with the exit status:"
+msgstr "Lee el informe de stdout junto con el código de salida:"
+
+#: src/CLI-SCRIPTING.md
+msgid "Standard output"
+msgstr "Salida estándar"
+
+#: src/CLI-SCRIPTING.md
+msgid "Exit status"
+msgstr "Código de salida"
+
+#: src/CLI-SCRIPTING.md
+msgid "`{\"missing\":[]}`"
+msgstr "`{\"missing\":[]}`"
+
+#: src/CLI-SCRIPTING.md
+msgid "Every required name is present."
+msgstr "Están todos los nombres necesarios."
+
+#: src/CLI-SCRIPTING.md
+msgid "`{\"missing\":[\"API_KEY\"]}`"
+msgstr "`{\"missing\":[\"API_KEY\"]}`"
+
+#: src/CLI-SCRIPTING.md
+msgid "The listed names are missing."
+msgstr "Faltan los nombres indicados."
+
+#: src/CLI-SCRIPTING.md
+msgid "Empty"
+msgstr "Vacía"
+
+#: src/CLI-SCRIPTING.md
+msgid "Not 0"
+msgstr "Distinto de 0"
+
+#: src/CLI-SCRIPTING.md
+msgid "The comparison did not happen."
+msgstr "La comparación no se ha realizado."
+
+#: src/CLI-SCRIPTING.md
+msgid "A rejected token or a malformed template also exits with 1, so treat a run as missing configuration only when stdout holds a report. The diagnostic goes to stderr."
+msgstr "Un token rechazado o una plantilla mal formada también terminan con 1, así que considera que falta configuración solo cuando stdout contenga un informe. El diagnóstico va a stderr."
+
+#: src/CLI-SCRIPTING.md
+msgid "Only names are compared. Secret values are not decrypted, extra entries are ignored, and a passing check says nothing about whether a value is correct or current. A token close to expiry prints a warning on stderr without changing the exit status."
+msgstr "Solo se comparan los nombres. Los valores de los secretos no se descifran, las entradas adicionales se ignoran y una comprobación superada no dice nada sobre si un valor es correcto o está al día. Un token próximo a caducar muestra un aviso en stderr sin cambiar el código de salida."
 
 #: src/CLI-SCRIPTING.md
 msgid "Read Sotto Access workflow records"

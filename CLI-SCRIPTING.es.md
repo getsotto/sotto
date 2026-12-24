@@ -69,25 +69,184 @@ Si el programa se inicia correctamente, 42 es su código de salida. Sotto no def
 
 ## Crear scripts para tareas del proyecto
 
-Usa `sotto task ls --json` para descubrir las declaraciones. Devuelve una matriz ordenada por nombre de tarea. Cada elemento contiene `name`, `description` y `environments`. La búsqueda funciona sin abrir la bóveda ni el almacén de aprobaciones.
+Una vez que tengas una copia local del proyecto Sotto y hayas instalado la CLI, valida el manifiesto en CI desde el directorio raíz del proyecto.
 
-Ejecuta `sotto task check <task> --env <environment> --json` para comprobar la declaración, el ejecutable y la aprobación local actual antes de intentar la ejecución. No abre la bóveda ni consume aprobaciones. Solo `session` requiere leer el identificador de sesión actual. Un resultado `ready` indica que se superaron las comprobaciones de aprobación. La ejecución las vuelve a comprobar y aun así puede fallar si la bóveda está bloqueada o el proyecto ha cambiado.
+```sh
+sotto task validate
+```
 
-Ejecuta `sotto task run <task> --env <environment> --json` para obtener el resultado de la ejecución. Ambos comandos emiten un objeto con `task`, `environment`, `status`, `reason` y `exit_code`. Comprueba también el estado del proceso. Pueden producirse errores al analizar los argumentos antes de que haya un resultado JSON disponible. Cuando está disponible, el código de salida del proceso hijo aparece en `exit_code`. La salida del proceso hijo se descarta.
+La validación falla si el TOML está mal formado, la versión es incompatible, hay campos desconocidos, faltan valores o son inválidos, se repiten nombres de tareas o entornos, o se incumple alguna política. Si el manifiesto es válido, el comando termina con el código de salida 0. La comprobación no abre la bóveda ni el almacén de aprobaciones.
 
-Both commands require `--env`. If it is omitted, the command exits with 2, prints a diagnostic to stderr and still emits a `blocked` result with the reason `environment_required`. For example, `sotto task check test --json` prints:
+<a id="task-discovery-json"></a>
 
-```json
+Ejecuta `sotto task ls --json` para consultar las tareas declaradas. El comando devuelve un array ordenado por nombre de tarea. Cada elemento incluye `name` (el nombre de la tarea), `description` (lo que hace) y `environments` (los entornos permitidos, en el orden en que se declararon). La consulta no abre la bóveda ni el almacén de aprobaciones.
+
+```console
+$ sotto task ls --json
+[{"description":"Build the documentation","environments":["dev","staging"],"name":"build-docs"},{"description":"Run the test suite","environments":["dev"],"name":"test"}]
+```
+
+### Comprobar si una tarea puede ejecutarse
+
+`sotto task check` comprueba la declaración, el ejecutable y la aprobación local. No abre la bóveda ni consume ninguna aprobación. Solo las aprobaciones de tipo `session` requieren el identificador del desbloqueo actual. Ni siquiera un resultado `ready` inicia un proceso hijo, por lo que `exit_code` es nulo. La ejecución repite las comprobaciones y aún puede fallar si la bóveda está bloqueada o si el proyecto cambia.
+
+**Aprobación vigente para `test` en `dev` · estado del proceso 0**
+
+```console
+$ sotto task check test --env dev --json
+{"environment":"dev","exit_code":null,"reason":null,"status":"ready","task":"test"}
+```
+
+**Tarea `missing` sin declarar · estado del proceso 3**
+
+```console
+$ sotto task check missing --env dev --json
+{"environment":"dev","exit_code":null,"reason":"task_not_found","status":"blocked","task":"missing"}
+```
+
+**La declaración de la tarea excluye `prod` · estado del proceso 1**
+
+```console
+$ sotto task check test --env prod --json
+{"environment":"prod","exit_code":null,"reason":"environment_not_allowed","status":"blocked","task":"test"}
+```
+
+**Se ha omitido la opción obligatoria `--env` · estado del proceso 2**
+
+```console
+$ sotto task check test --json
 {"environment":null,"exit_code":null,"reason":"environment_required","status":"blocked","task":"test"}
 ```
 
-Nothing is checked or run. Repeat the command with `--env <environment>`, choosing one of the task's `environments` from `sotto task ls --json`.
+Antes de volver a intentarlo, busca la tarea con `sotto task ls --json` y elige uno de sus `environments`.
 
-Usa `reason` para tomar decisiones automatizadas. Si recibes `approval_required`, comprueba el modo de aprobación de la tarea. Las tareas con `always-ask` requieren ejecutar `sotto task run <task> --env <environment>` en una terminal local interactiva sin `--json`. `sotto task approve` rechaza las tareas con `always-ask`. Los demás modos requieren una aprobación local vigente. `environment_not_allowed` significa que la declaración de la tarea no permite ese entorno y `locked` significa que la persona desarrolladora debe desbloquear la bóveda por separado.
+**Aprobación de tipo `always-ask` para `test` en `dev` · estado del proceso 1**
 
-Para una solicitud limitada por `sotto mcp --session <id>`, usa el mismo ID al transferirla a una terminal interactiva. Ejecuta `sotto task run <task> --env <environment> --session <id>` en una terminal local interactiva, sin `--json`. No omitas nunca el ID. Si el resultado es `approval_unavailable`, comprueba la aprobación de la tarea y la sesión antes de volver a intentarlo con el mismo ID.
+```console
+$ sotto task check test --env dev --json
+{"environment":"dev","exit_code":null,"reason":"approval_required","status":"blocked","task":"test"}
+```
+
+Si recibes `approval_required`, comprueba el modo de aprobación con `sotto task show test`. La falta de una aprobación local puede producir la misma respuesta que `always-ask`.
+
+Con `always-ask`, `sotto task run test --env dev --json` devuelve el mismo resultado sin pedir confirmación. `sotto task approve` rechaza las tareas con `always-ask`. Los demás modos requieren una aprobación local vigente.
+
+Detén la automatización en este punto. Una persona ejecuta el siguiente comando en una terminal local interactiva sin `--json`, revisa la solicitud de aprobación y decide si la aprueba. Usa este primer comando solo para solicitudes sin ID de sesión.
+
+```sh
+sotto task run test --env dev
+```
+
+Si la solicitud está limitada por `sotto mcp --session <id>`, conserva el mismo ID de sesión. Asigna ese ID a `session_id` en la terminal local antes de ejecutar este comando.
+
+```sh
+sotto task run test --env dev --session "$session_id"
+```
+
+Si el resultado es `approval_unavailable`, comprueba la aprobación de la tarea y la sesión antes de volver a intentarlo con el mismo ID.
+
+### Consultar los resultados de las tareas en JSON
+
+Usa `sotto task run <task> --env <environment> --json` para obtener el resultado de la ejecución. Ambos comandos con salida JSON requieren `--env` y comparten los cinco campos indicados arriba. Comprueba el estado del proceso de Sotto y usa `reason` para tomar decisiones automatizadas. El motivo `locked` indica que la persona desarrolladora debe desbloquear la bóveda por separado. Los diagnósticos se envían a la salida de error. Pueden producirse errores al analizar los argumentos antes de que haya un resultado JSON disponible.
+
+El campo JSON `exit_code` indica el código de salida del programa hijo cuando está disponible. En las ejecuciones con salida JSON se descarta la salida del proceso hijo.
+
+### Interpretar los resultados de la ejecución de tareas
+
+Tras las comprobaciones previas, consulta `status` para saber qué ocurrió. Por ejemplo, esta tarea `verify` aprobada superó su límite de un segundo. Sotto terminó con el código de salida 1.
+
+```console
+$ sotto task run verify --env dev --json
+{"environment":"dev","exit_code":null,"reason":"timed_out","status":"timed_out","task":"verify"}
+```
+
+En un segundo escenario de prueba, el ejecutable aprobado existía, pero faltaba su intérprete. Sotto no pudo iniciar el proceso hijo y volvió a terminar con el código de salida 1.
+
+```console
+$ sotto task run verify --env dev --json
+{"environment":"dev","exit_code":null,"reason":"could_not_start","status":"could_not_start","task":"verify"}
+```
+
+En cambio, si el proceso hijo termina con el código 17, el resultado contiene `status: failed` y `exit_code: 17`. El proceso de Sotto sigue terminando con el código de salida 1. Con `wait_failed`, el proceso hijo se inició, pero Sotto no pudo determinar cómo terminó. Comprueba si hubo efectos secundarios antes de volver a intentarlo. La CLI indica `wait_failed` tanto en `status` como en `reason`, con un valor nulo en `exit_code`.
+
+Si pulsas Ctrl+C durante una ejecución de la CLI, el resultado puede ser `cancelled`. Esto significa que el ejecutor recibió una solicitud de cancelación. La CLI termina con el código de salida 1 e indica `cancelled` tanto en `status` como en `reason`, con un valor nulo en `exit_code`.
+
+MCP no envía la respuesta si cancela una solicitud en curso. Si el ejecutor registró la cancelación, `sotto task history --source mcp --json` la muestra. Aquí se muestran algunos campos de una ejecución simulada.
+
+```json
+{"task_name":"slow","environment":"dev","source":"mcp","status":"cancelled","exit_code":null}
+```
+
+Si falla la espera del proceso hijo, MCP devuelve `isError: true` y un objeto `structuredContent` con `status: wait_failed`, un valor nulo en `exit_code` y un resumen. El historial de tareas también usa `wait_failed` cuando se registra el resultado.
 
 A través de MCP, pasa el booleano opcional `include_reason: true` a `run_task` para recibir un campo `reason` cuando el estado del resultado sea `error`. Los clientes existentes pueden omitir el argumento y seguir recibiendo el formato de resultado actual. Los resultados de ejecución, como `failed` y `timed_out`, ya tienen valores de estado distintos.
+
+### Consultar el historial de tareas
+
+Ejecuta `sotto task history --json` en una copia de trabajo del proyecto para consultar las ejecuciones locales recientes. Por ejemplo, estas dos ejecuciones simuladas finalizaron en el mismo milisegundo.
+
+```json
+[
+  {
+    "id": 2,
+    "finished_at_ms": 1704067200123,
+    "task_name": "build",
+    "environment": "dev",
+    "status": "timed_out",
+    "exit_code": null,
+    "duration_ms": 1000,
+    "source": "cli",
+    "session_id": null
+  },
+  {
+    "id": 1,
+    "finished_at_ms": 1704067200123,
+    "task_name": "test",
+    "environment": "dev",
+    "status": "completed",
+    "exit_code": 0,
+    "duration_ms": 100,
+    "source": "mcp",
+    "session_id": "123e4567-e89b-42d3-a456-426614174000"
+  }
+]
+```
+
+`finished_at_ms` cuenta los milisegundos desde la época de Unix. Las ejecuciones se ordenan por momento de finalización, de la más reciente a la más antigua. Si las marcas de tiempo coinciden, aparece primero el registro con el `id` más alto. `duration_ms` indica el tiempo transcurrido en milisegundos. Si `exit_code` es nulo, no se dispone del código de salida del proceso hijo. Consulta `status` para conocer el resultado.
+
+```sh
+sotto task history test --json
+sotto task history --source cli --json
+sotto task history --source mcp --json
+sotto task history --limit 5 --json
+```
+
+El primer comando selecciona la tarea llamada `test`. Los dos siguientes seleccionan las ejecuciones iniciadas desde la CLI y a través de MCP, respectivamente. Los registros antiguos con un valor nulo en `source` no coinciden con ninguno de los dos filtros. `session_id` identifica la sesión fijada y es nulo para las ejecuciones sin sesión fijada y los registros antiguos sin metadatos de sesión.
+
+Los filtros se aplican antes del límite. De forma predeterminada, el comando devuelve hasta 20 ejecuciones. `--limit` acepta valores de 1 a 1000. Si hay seis ejecuciones que coinciden, el último comando devuelve las cinco más recientes y omite la más antigua. Si no hay coincidencias, el resultado en JSON es `[]`.
+
+## Comprobar una plantilla con un token de máquina
+
+`sotto check` compara una plantilla dotenv con tu entorno local. En un runner de CI o de despliegue que solo tiene un token de máquina, añade `--machine` para comparar la plantilla con el entorno del token:
+
+```sh
+sotto check --machine .env.example --json
+sotto check --machine --stdin --json < .env.example
+```
+
+Define `SOTTO_TOKEN` y `SOTTO_SERVER`. Nunca se usan un inicio de sesión guardado ni el servidor alojado predeterminado. El token fija el entorno, así que se rechaza `--env`. Sin `--machine`, `sotto check` comprueba el entorno local, aunque `SOTTO_TOKEN` esté definido. Las versiones hasta la 0.15.0 inclusive no tienen `--machine`.
+
+Lee el informe de stdout junto con el código de salida:
+
+|Salida estándar|Código de salida|Significado|
+|---------------|----------------|-----------|
+|`{"missing":[]}`|0|Están todos los nombres necesarios.|
+|`{"missing":["API_KEY"]}`|1|Faltan los nombres indicados.|
+|Vacía|Distinto de 0|La comparación no se ha realizado.|
+
+Un token rechazado o una plantilla mal formada también terminan con 1, así que considera que falta configuración solo cuando stdout contenga un informe. El diagnóstico va a stderr.
+
+Solo se comparan los nombres. Los valores de los secretos no se descifran, las entradas adicionales se ignoran y una comprobación superada no dice nada sobre si un valor es correcto o está al día. Un token próximo a caducar muestra un aviso en stderr sin cambiar el código de salida.
 
 ## Read Sotto Access workflow records
 

@@ -1,12 +1,14 @@
 #Requires -Version 5.1
 # Sotto installer (Windows): download the latest release, verify its checksum (and its Sigstore
-# signature when `cosign` is installed), and install the `sotto` binary.
+# signature when `cosign` and a bundle are available), and install the `sotto` binary.
 #
 #   irm https://raw.githubusercontent.com/getsotto/sotto/main/install.ps1 | iex
 #
 # Options (environment variables - same names as install.sh):
 #   SOTTO_INSTALL_DIR  install directory        (default: $env:LOCALAPPDATA\sotto\bin)
 #   SOTTO_VERSION      tag to install, e.g. v0.1.0  (default: latest release)
+#   SOTTO_REQUIRE_SIGNATURE=1  require successful Sigstore verification
+#   SOTTO_ARCHIVE_SHA256  expected archive SHA-256 (64 lowercase hexadecimal characters)
 #
 # Does nothing that needs elevation and touches only the install directory.
 #
@@ -73,11 +75,9 @@
         }
         Write-Host "checksum verified"
 
-        # Signature check: keyless Sigstore signatures bind the artefact to the release workflow's
-        # identity. Opportunistic - run when cosign is available; SECURITY.md has the manual steps.
-        # Only the bundle *download* is soft-fail (no bundle published yet is a normal state); a
-        # download that succeeds but then fails verification must NOT be caught by the same
-        # handler, or a genuinely bad signature would silently downgrade to "checksum-only".
+        # Verify the release workflow identity for the selected tag. Keep verification outside
+        # the download handler so a bad signature always stops the install.
+        $RequireSignature = $env:SOTTO_REQUIRE_SIGNATURE -eq "1"
         $Cosign = Get-Command cosign -ErrorAction SilentlyContinue
         if ($Cosign) {
             $BundlePath = Join-Path $Tmp "$Asset.sigstore.json"
@@ -90,18 +90,32 @@
             if ($BundleDownloaded) {
                 & cosign verify-blob `
                     --bundle $BundlePath `
-                    --certificate-identity-regexp "^https://github.com/$Repo/.github/workflows/release.yml@refs/tags/v" `
+                    --certificate-identity "https://github.com/$Repo/.github/workflows/release.yml@refs/tags/$Version" `
                     --certificate-oidc-issuer https://token.actions.githubusercontent.com `
                     $AssetPath *> $null
                 if ($LASTEXITCODE -ne 0) {
                     Fail "Sigstore verification FAILED - refusing to install"
                 }
                 Write-Host "signature verified (Sigstore)"
+            } elseif ($RequireSignature) {
+                Fail "could not download the Sigstore signature bundle - refusing to install"
             } else {
                 Write-Host "note: no signature bundle found for this release; checksum-only install"
             }
+        } elseif ($RequireSignature) {
+            Fail "cosign is required for Sigstore verification - refusing to install"
         } else {
             Write-Host "note: cosign not installed; skipping signature verification (see SECURITY.md)"
+        }
+
+        $ArchivePin = $env:SOTTO_ARCHIVE_SHA256
+        if ($null -ne $ArchivePin) {
+            if ($ArchivePin -cnotmatch '\A[0-9a-f]{64}\z') {
+                Fail "SOTTO_ARCHIVE_SHA256 must contain exactly 64 lowercase hexadecimal characters"
+            }
+            if ($ArchivePin -cne $Actual.ToLowerInvariant()) {
+                Fail "SOTTO_ARCHIVE_SHA256 does not match the downloaded archive - refusing to install"
+            }
         }
 
         # --- install -----------------------------------------------------------------------------------

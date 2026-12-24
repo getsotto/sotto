@@ -79,7 +79,7 @@ sotto task ls
 sotto task ls --json
 ```
 
-The JSON array is sorted by task name. Each item contains `name`, `description` and `environments` in declaration order. See [CLI scripting](CLI-SCRIPTING.md) for preflight checks and execution results.
+The JSON array is sorted by task name. Each item has a task `name`, a `description`, and allowed `environments` in declaration order. See [CLI scripting](CLI-SCRIPTING.md#task-discovery-json) for the command and output example.
 
 ## Approve and run from the CLI
 
@@ -123,6 +123,33 @@ or `[]` when there are no matching records. Without `--env`, it lists all stored
 for this project, not just the configured default. Stdout contains only JSON; diagnostics
 remain on stderr. Records are scoped to the project ID and canonical project root and ordered
 by task name, then environment. They are not a guarantee that a task can currently run.
+
+In this example, the project has three stored approvals across two environments.
+
+```sh
+sotto task approvals --json
+```
+
+```json
+[
+  {"environment": "production", "task": "deploy"},
+  {"environment": "staging", "task": "deploy"},
+  {"environment": "staging", "task": "deploy-preview"}
+]
+```
+
+Filtering by staging returns both tasks approved for that environment.
+
+```sh
+sotto task approvals --json --env staging
+```
+
+```json
+[
+  {"environment": "staging", "task": "deploy"},
+  {"environment": "staging", "task": "deploy-preview"}
+]
+```
 
 Revoking an approval prevents further CLI or MCP runs for that task/environment until it is
 approved again. Changing the task declaration or resolved executable also makes the old approval

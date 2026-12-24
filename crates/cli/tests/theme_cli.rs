@@ -421,3 +421,39 @@ fn theme_set_rejects_malformed_global_config_without_overwriting_it() {
         );
     }
 }
+
+#[test]
+fn invalid_non_ascii_custom_themes_are_skipped() {
+    let dir = tempfile::tempdir().unwrap();
+    let themes = dir.path().join("themes");
+    std::fs::create_dir(&themes).unwrap();
+
+    let theme = |fg: &str| {
+        format!(
+            "name = \"probe-{fg}\"\n\
+             fg = \"{fg}\"\n\
+             accent = \"#ffffff\"\n\
+             success = \"#ffffff\"\n\
+             warning = \"#ffffff\"\n\
+             error = \"#ffffff\"\n\
+             muted = \"#ffffff\"\n\
+             border = \"#ffffff\"\n"
+        )
+    };
+    std::fs::write(themes.join("short.toml"), theme("#éa")).unwrap();
+    std::fs::write(themes.join("long.toml"), theme("#aé000")).unwrap();
+
+    let ls = run(dir.path(), &["theme", "ls"], &[]);
+
+    assert!(ls.status.success(), "stderr: {}", stderr(&ls));
+    assert!(
+        !stdout(&ls).contains("probe-#éa"),
+        "stdout: {}",
+        stdout(&ls)
+    );
+    assert!(
+        !stdout(&ls).contains("probe-#aé000"),
+        "stdout: {}",
+        stdout(&ls)
+    );
+}

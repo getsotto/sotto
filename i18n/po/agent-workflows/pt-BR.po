@@ -72,8 +72,8 @@ msgid "List declared tasks in the project:"
 msgstr "Liste as tarefas declaradas no projeto."
 
 #: src/AGENT-WORKFLOWS.md
-msgid "The JSON array is sorted by task name. Each item contains `name`, `description` and `environments` in declaration order. See [CLI scripting](CLI-SCRIPTING.md) for preflight checks and execution results."
-msgstr "O array JSON é ordenado por nome da tarefa. Cada item contém `name`, `description` e `environments`. Os ambientes mantêm a ordem de declaração. Consulte as verificações prévias e os resultados em [Scripts da CLI](CLI-SCRIPTING.md)."
+msgid "The JSON array is sorted by task name. Each item has a task `name`, a `description`, and allowed `environments` in declaration order. See [CLI scripting](CLI-SCRIPTING.md#task-discovery-json) for the command and output example."
+msgstr "O array JSON é ordenado pelo nome da tarefa. Cada item inclui o nome da tarefa (`name`), sua descrição (`description`) e os ambientes permitidos (`environments`) na ordem em que foram declarados. Consulte o comando e um exemplo de saída em [Scripts da CLI](CLI-SCRIPTING.md#task-discovery-json)."
 
 #: src/AGENT-WORKFLOWS.md
 msgid "Approve and run from the CLI"
@@ -110,6 +110,14 @@ msgstr "No diretório do projeto, você pode consultar e revogar as aprovações
 #: src/AGENT-WORKFLOWS.md
 msgid "`--json` prints one array of stored approval records with `task` and `environment` fields, or `[]` when there are no matching records. Without `--env`, it lists all stored environments for this project, not just the configured default. Stdout contains only JSON; diagnostics remain on stderr. Records are scoped to the project ID and canonical project root and ordered by task name, then environment. They are not a guarantee that a task can currently run."
 msgstr "Com `--json`, a CLI exibe um único array das aprovações armazenadas, com os campos `task` e `environment`. Se nenhum registro corresponder aos filtros, o resultado será `[]`. Sem `--env`, a lista abrange todos os ambientes com registros neste projeto, inclusive os que não são o padrão. A saída padrão contém apenas JSON. As mensagens de diagnóstico são enviadas para a saída de erro. Os registros correspondem ao identificador do projeto e ao caminho canônico da sua raiz. A lista é ordenada pelo nome da tarefa e depois pelo ambiente. A presença de uma aprovação na lista não garante que a tarefa possa ser executada naquele momento."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "In this example, the project has three stored approvals across two environments."
+msgstr "Neste exemplo, o projeto tem três aprovações armazenadas em dois ambientes."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Filtering by staging returns both tasks approved for that environment."
+msgstr "Ao filtrar pelo ambiente de homologação, o resultado inclui as duas tarefas aprovadas para esse ambiente."
 
 #: src/AGENT-WORKFLOWS.md
 msgid "Revoking an approval prevents further CLI or MCP runs for that task/environment until it is approved again. Changing the task declaration or resolved executable also makes the old approval unusable."

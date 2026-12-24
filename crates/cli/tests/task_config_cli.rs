@@ -378,6 +378,43 @@ environments = ["dev"]
 }
 
 #[test]
+fn task_validate_can_show_the_discovered_manifest_from_a_nested_directory() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let nested = project.join("src");
+    let data = temp.path().join("sotto-data");
+    write_project_config(&project);
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        "version = 1\n\n[[task]]\nname = \"test\"\ndescription = \"Run tests\"\nexecutable = \"cargo\"\nargs = [\"test\"]\nenvironments = [\"dev\"]\n",
+    )
+    .unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .args(["task", "validate", "--show-path"])
+        .current_dir(&nested)
+        .env("SOTTO_DATA_DIR", &data)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!(
+            "valid: 1 task ({})\n",
+            displayed_project_root(&project)
+                .join("sotto.tasks.toml")
+                .display()
+        )
+    );
+    assert!(!data.exists());
+}
+
+#[test]
 fn v2_project_task_file_with_permissions_can_be_validated_without_opening_the_store() {
     let temp = tempdir().unwrap();
     let project = temp.path().join("project");
@@ -1367,6 +1404,28 @@ mod interactive_approval_tests {
     }
 }
 
+fn assert_empty_task_history(project: &Path, data: &Path, args: &[&str]) {
+    let plain = task_cli(project, data, args);
+    let json = task_cli(project, data, &[args, &["--json"]].concat());
+
+    assert!(json.status.success(), "{args:?}: {json:?}");
+    assert_eq!(json.stdout, b"[]\n", "{args:?}");
+    assert!(json.stderr.is_empty(), "{args:?}: {json:?}");
+    assert!(plain.status.success(), "{args:?}: {plain:?}");
+    assert!(plain.stdout.is_empty(), "{args:?}: {plain:?}");
+    assert_eq!(plain.stderr, b"No matching task runs.\n", "{args:?}");
+}
+
+#[test]
+fn task_history_explains_empty_history_in_a_fresh_project() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("data");
+    write_project_config(&project);
+
+    assert_empty_task_history(&project, &data, &["history"]);
+}
+
 #[test]
 fn task_history_filters_before_limiting_without_opening_the_vault() {
     use sotto_cli::agent_runner::{TaskRunOutcome, TaskRunStatus};
@@ -1398,6 +1457,9 @@ fn task_history_filters_before_limiting_without_opening_the_vault() {
     assert_eq!(rows[0]["duration_ms"], 23);
     assert_eq!(rows[0].get("source"), Some(&Value::Null));
     assert_eq!(rows[0].get("session_id"), Some(&Value::Null));
+    assert!(output.stderr.is_empty(), "{:?}", output.stderr);
+    assert_empty_task_history(&project, &data, &["history", "missing"]);
+    assert_empty_task_history(&project, &data, &["history", "test", "--env", "staging"]);
     for (flag, valid, invalid) in [
         ("--source", "mcp", "unknown"),
         ("--session", PROJECT_ID, "not-a-session"),
@@ -1430,7 +1492,7 @@ fn task_history_formats_utc_timestamp_without_changing_json_or_order() {
     write_project_config(&project);
     let root = project_root_key(&project.canonicalize().unwrap());
 
-    for (task_name, duration_ms) in [("test", 23), ("older", 12)] {
+    for (task_name, duration_ms) in [("test", 100), ("older", 1000)] {
         let outcome = TaskRunOutcome {
             task_name: task_name.into(),
             environment: "dev".into(),
@@ -1441,6 +1503,155 @@ fn task_history_formats_utc_timestamp_without_changing_json_or_order() {
         sotto_cli::agent_history::record(&data, PROJECT_ID, &root, &outcome, duration_ms).unwrap();
     }
 
+    let history_db = open_test_history(&data);
+    history_db
+        .execute(
+            "UPDATE history SET finished_at_ms = CASE task_name
+                WHEN 'test' THEN ?1
+                WHEN 'older' THEN ?2
+            END",
+            [1_704_067_200_123_i64, 1_704_067_199_000_i64],
+        )
+        .unwrap();
+    history_db
+        .execute(
+            "UPDATE history SET source = 'mcp', session_id = ?1 WHERE task_name = 'older'",
+            [PROJECT_ID],
+        )
+        .unwrap();
+    drop(history_db);
+
+    let output = task_cli(&project, &data, &["history"]);
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert!(output.stderr.is_empty(), "{:?}", output.stderr);
+    let plain = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<_> = plain.lines().collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].starts_with(r#"2024-01-01T00:00:00.123Z  "test""#));
+    assert!(
+        lines[0].ends_with(r#""completed"  100 ms  exit 0  source "unknown"  session "unknown""#)
+    );
+    assert!(lines[1].starts_with(r#"2023-12-31T23:59:59.000Z  "older""#));
+
+    let output = task_cli(&project, &data, &["history", "--json"]);
+    assert!(output.status.success(), "{:?}", output.stderr);
+    let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(rows[0]["finished_at_ms"], json!(1_704_067_200_123_i64));
+    assert_eq!(rows[0]["duration_ms"], json!(100));
+    assert_eq!(rows[0]["task_name"], json!("test"));
+    assert_eq!(rows[1]["finished_at_ms"], json!(1_704_067_199_000_i64));
+    assert_eq!(rows[1]["duration_ms"], json!(1000));
+    assert_eq!(rows[1]["task_name"], json!("older"));
+
+    let duration_args = ["history", "--min-duration-ms", "1000", "--limit", "1"];
+    let output = task_cli(&project, &data, &duration_args);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim_end(),
+        lines[1]
+    );
+
+    let output = task_cli(
+        &project,
+        &data,
+        &[duration_args.as_slice(), &["--json"]].concat(),
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        json!([rows[1]])
+    );
+
+    for (name, minimum, expected) in [
+        ("older", "1000", json!([rows[1]])),
+        ("older", "1001", json!([])),
+        ("test", "1000", json!([])),
+    ] {
+        let output = task_cli(
+            &project,
+            &data,
+            &[
+                "history",
+                name,
+                "--env",
+                "dev",
+                "--source",
+                "mcp",
+                "--session",
+                PROJECT_ID,
+                "--min-duration-ms",
+                minimum,
+                "--limit",
+                "1",
+                "--json",
+            ],
+        );
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+            expected
+        );
+    }
+
+    for (minimum, expected) in [
+        ("0", json!(rows)),
+        ("1001", json!([])),
+        ("9223372036854775807", json!([])),
+    ] {
+        let output = task_cli(
+            &project,
+            &data,
+            &["history", "--min-duration-ms", minimum, "--json"],
+        );
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+            expected
+        );
+    }
+    for invalid in ["-1", "slow", "9223372036854775808"] {
+        let output = task_cli(
+            &project,
+            &data,
+            &["history", &format!("--min-duration-ms={invalid}")],
+        );
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+    }
+    assert!(!data.join("store.db").exists());
+}
+
+#[test]
+fn task_history_help_examples_run() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("data");
+    write_project_config(&project);
+
+    let output = task_cli(&project, &data, &["history", "--help"]);
+    assert!(output.status.success(), "{output:?}");
+    let help = String::from_utf8(output.stdout).unwrap();
+    for example in ["--min-duration-ms 60000 --limit 5", "--session "] {
+        let args = help
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("sotto task "))
+            .find(|line| line.starts_with(&format!("history {example}")))
+            .unwrap_or_else(|| panic!("missing example for {example} in {help}"));
+        let output = task_cli(
+            &project,
+            &data,
+            &args.split_whitespace().collect::<Vec<_>>(),
+        );
+        assert!(output.status.success(), "{output:?}");
+        if example == "--session " {
+            assert_eq!(
+                serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+                json!([])
+            );
+        }
+    }
+}
+
+fn open_test_history(data: &Path) -> rusqlite::Connection {
     #[cfg(windows)]
     let history_root = {
         use sha2::{Digest, Sha256};
@@ -1454,41 +1665,133 @@ fn task_history_formats_utc_timestamp_without_changing_json_or_order() {
             .join(partition)
     };
     #[cfg(not(windows))]
-    let history_root = &data;
-    let history_db = rusqlite::Connection::open_with_flags(
+    let history_root = data;
+    rusqlite::Connection::open_with_flags(
         history_root.join("task-history/history.db"),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
     )
-    .unwrap();
-    history_db
-        .execute(
-            "UPDATE history SET finished_at_ms = CASE task_name
-                WHEN 'test' THEN ?1
-                WHEN 'older' THEN ?2
-            END",
-            [1_704_067_200_123_i64, 1_704_067_199_000_i64],
-        )
-        .unwrap();
-    drop(history_db);
+    .unwrap()
+}
 
-    let output = task_cli(&project, &data, &["history"]);
-    assert!(output.status.success(), "{:?}", output.stderr);
-    let plain = String::from_utf8(output.stdout).unwrap();
-    let lines: Vec<_> = plain.lines().collect();
-    assert_eq!(lines.len(), 2);
-    assert!(lines[0].starts_with(r#"2024-01-01T00:00:00.123Z  "test""#));
-    assert!(
-        lines[0].ends_with(r#""completed"  23 ms  exit 0  source "unknown"  session "unknown""#)
+#[test]
+fn task_history_failure_summary_groups_and_limits_filtered_runs() {
+    use sotto_cli::agent_runner::{TaskRunOutcome, TaskRunStatus};
+
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("data");
+    write_project_config(&project);
+    let root = project_root_key(&project.canonicalize().unwrap());
+    let seed = TaskRunOutcome {
+        task_name: "seed".into(),
+        environment: "dev".into(),
+        status: TaskRunStatus::Completed,
+        test_summary: None,
+        exit_code: Some(0),
+    };
+    sotto_cli::agent_history::record(&data, PROJECT_ID, &root, &seed, 0).unwrap();
+
+    let other_session = "22222222-2222-2222-2222-222222222222";
+    let database = open_test_history(&data);
+    database.execute("DELETE FROM history", []).unwrap();
+    let insert = |time, name, env, status, (id, checkout, source, session)| {
+        database
+            .execute(
+                "INSERT INTO history
+                    (finished_at_ms, task_name, environment, status, project_id, project_root, source, session_id, duration_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?1)",
+                rusqlite::params![time, name, env, status, id, checkout, source, session],
+            )
+            .unwrap();
+    };
+    for (time, name, env, status) in [
+        (1, "test", "staging", "failed"),
+        (2, "test", "staging", "failed"),
+        (3, "test", "prod", "timed_out"),
+        (4, "test", "staging", "completed"),
+        (5, "build", "staging", "could_not_start"),
+        (6, "build", "staging", "wait_failed"),
+        (7, "lint", "dev", "cancelled"),
+    ] {
+        insert(
+            time,
+            name,
+            env,
+            status,
+            (PROJECT_ID, root.as_str(), "mcp", PROJECT_ID),
+        );
+    }
+    for (time, scope) in [
+        (8, (other_session, root.as_str(), "mcp", PROJECT_ID)),
+        (9, (PROJECT_ID, "different checkout", "mcp", PROJECT_ID)),
+        (10, (PROJECT_ID, root.as_str(), "cli", PROJECT_ID)),
+        (11, (PROJECT_ID, root.as_str(), "mcp", other_session)),
+    ] {
+        insert(time, "test", "staging", "failed", scope);
+    }
+    drop(database);
+
+    let run = |args: &[&str]| {
+        let output = task_cli(&project, &data, args);
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let filters = [
+        "history",
+        "--failure-summary",
+        "--source",
+        "mcp",
+        "--session",
+        PROJECT_ID,
+    ];
+    let summary_json = |args: &[&str]| -> Value {
+        serde_json::from_str(&run(&[&filters, args, &["--json"]].concat())).unwrap()
+    };
+    assert_eq!(
+        summary_json(&[]),
+        json!({"examined": 7, "groups": [
+            {"task_name": "build", "environment": "staging", "failed": 0, "timed_out": 0,
+                "could_not_start": 1, "wait_failed": 1, "latest_failure_at_ms": 6},
+            {"task_name": "test", "environment": "prod", "failed": 0, "timed_out": 1,
+                "could_not_start": 0, "wait_failed": 0, "latest_failure_at_ms": 3},
+            {"task_name": "test", "environment": "staging", "failed": 2, "timed_out": 0,
+                "could_not_start": 0, "wait_failed": 0, "latest_failure_at_ms": 2}
+        ]})
     );
-    assert!(lines[1].starts_with(r#"2023-12-31T23:59:59.000Z  "older""#));
-
-    let output = task_cli(&project, &data, &["history", "--json"]);
-    assert!(output.status.success(), "{:?}", output.stderr);
-    let rows: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(rows[0]["finished_at_ms"], json!(1_704_067_200_123_i64));
-    assert_eq!(rows[0]["duration_ms"], json!(23));
-    assert_eq!(rows[0]["task_name"], json!("test"));
-    assert_eq!(rows[1]["finished_at_ms"], json!(1_704_067_199_000_i64));
-    assert_eq!(rows[1]["duration_ms"], json!(12));
-    assert_eq!(rows[1]["task_name"], json!("older"));
+    assert_eq!(
+        summary_json(&["test", "--env", "staging", "--limit", "2"]),
+        json!({"examined": 2, "groups": [
+            {"task_name": "test", "environment": "staging", "failed": 1, "timed_out": 0,
+                "could_not_start": 0, "wait_failed": 0, "latest_failure_at_ms": 2}
+        ]})
+    );
+    assert_eq!(
+        summary_json(&["test", "--env", "staging", "--min-duration-ms", "3"]),
+        json!({"examined": 1, "groups": []})
+    );
+    let human = run(&filters);
+    assert_eq!(human.lines().collect::<Vec<_>>(), [
+        "Examined 7 runs.",
+        "\"build\"  \"staging\"  failed 0  timed out 0  could not start 1  wait failed 1  latest failure 1970-01-01T00:00:00.006Z",
+        "\"test\"  \"prod\"  failed 0  timed out 1  could not start 0  wait failed 0  latest failure 1970-01-01T00:00:00.003Z",
+        "\"test\"  \"staging\"  failed 2  timed out 0  could not start 0  wait failed 0  latest failure 1970-01-01T00:00:00.002Z",
+    ]);
+    assert_eq!(
+        summary_json(&["missing"]),
+        json!({"examined": 0, "groups": []})
+    );
+    assert_eq!(
+        summary_json(&["lint"]),
+        json!({"examined": 1, "groups": []})
+    );
+    assert_eq!(
+        run(&["history", "--failure-summary", "missing"]),
+        "Examined 0 runs.\nNo matching task runs.\n"
+    );
+    assert_eq!(
+        run(&["history", "--failure-summary", "lint"]),
+        "Examined 1 run.\nNo failures in the examined task runs.\n"
+    );
+    assert!(!data.join("store.db").exists());
 }

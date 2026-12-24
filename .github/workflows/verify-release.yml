@@ -1,0 +1,151 @@
+name: Verify published release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable release tag including v
+        required: true
+        type: string
+      sha:
+        description: Full reviewed merge commit from the release PR
+        required: true
+        type: string
+      require_latest:
+        description: Require both latest image tags to match this release
+        default: true
+        type: boolean
+  pull_request:
+    paths:
+      - .github/workflows/verify-release.yml
+      - scripts/verify-release
+      - scripts/release_assets.py
+      - scripts/check-release-install
+      - scripts/collect-release-evidence
+      - scripts/tests/test_release_evidence.py
+      - scripts/tests/installer-baseline.json
+      - install.sh
+      - install.ps1
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Select verified archives
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      attestations: read
+      packages: read
+    outputs:
+      attempt: ${{ steps.select.outputs.attempt }}
+      report: ${{ steps.select.outputs.report }}
+      tag: ${{ steps.select.outputs.tag }}
+      archives: ${{ steps.select.outputs.archives }}
+    steps:
+      - name: Require a trusted workflow revision for live verification
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        run: exit 1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
+        if: github.event_name == 'workflow_dispatch'
+      - name: Verify the full release before installation
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_SHA: ${{ inputs.sha }}
+          REQUIRE_LATEST: ${{ inputs.require_latest }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y skopeo
+          flags=(--include-archive-hashes)
+          if [[ "$REQUIRE_LATEST" == true ]]; then
+            flags+=(--require-latest)
+          fi
+          scripts/verify-release --tag="$RELEASE_TAG" --sha="$RELEASE_SHA" "${flags[@]}" > "$RUNNER_TEMP/verified.json"
+          jq -e '.status == "verified"' "$RUNNER_TEMP/verified.json"
+      - name: Rehearse installation with pinned historical archives
+        if: github.event_name == 'pull_request'
+        run: cp scripts/tests/installer-baseline.json "$RUNNER_TEMP/verified.json"
+      - name: Pass the selected digests to native runners
+        id: select
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/verified.json"
+          jq -e '.archives | length == 5' "$report"
+          tag=$(jq -er '.tag | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' "$report")
+          archives=$(jq -ec '.archives' "$report")
+          compact=$(jq -ec . "$report")
+          {
+            echo "attempt=$GITHUB_RUN_ATTEMPT"
+            echo "report=$compact"
+            echo "tag=$tag"
+            echo "archives=$archives"
+          } >> "$GITHUB_OUTPUT"
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+
+  install:
+    name: Install on ${{ matrix.target }}
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: macos-15-intel, target: x86_64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
+      - name: Install and check the exact signed archive
+        env:
+          SOTTO_VERSION: ${{ needs.verify.outputs.tag }}
+          ARCHIVE_HASHES: ${{ needs.verify.outputs.archives }}
+        run: python scripts/check-release-install ${{ matrix.target }} --receipt receipt.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: installation-${{ github.run_attempt }}-${{ matrix.target }}
+          path: receipt.json
+          if-no-files-found: error
+
+  evidence:
+    name: Confirm all five installations
+    needs: [verify, install]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: installation-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/receipts
+      - name: Check the receipts against the selected archives
+        env:
+          VERIFICATION_ATTEMPT: ${{ needs.verify.outputs.attempt }}
+          VERIFICATION_REPORT: ${{ needs.verify.outputs.report }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_SHA: ${{ inputs.sha }}
+          REQUIRE_LATEST: ${{ inputs.require_latest }}
+        run: scripts/collect-release-evidence "$RUNNER_TEMP/receipts" > evidence.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ github.event_name == 'workflow_dispatch' && 'published-release' || 'installer-rehearsal' }}-${{ github.run_attempt }}
+          path: evidence.json
+          if-no-files-found: error

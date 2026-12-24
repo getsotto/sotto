@@ -1,5 +1,6 @@
 //! Private, bounded history of project task outcomes.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -27,6 +28,55 @@ pub struct HistoryEntry {
     pub session_id: Option<String>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct FailureSummary<'a> {
+    pub examined: usize,
+    pub groups: Vec<FailureGroup<'a>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FailureGroup<'a> {
+    pub task_name: &'a str,
+    pub environment: &'a str,
+    pub failed: usize,
+    pub timed_out: usize,
+    pub could_not_start: usize,
+    pub wait_failed: usize,
+    pub latest_failure_at_ms: i64,
+}
+
+pub fn summarise_failures(rows: &[HistoryEntry]) -> FailureSummary<'_> {
+    let mut groups = BTreeMap::new();
+    for row in rows {
+        let task_name = row.task_name.as_str();
+        let environment = row.environment.as_str();
+        let count = match row.status.as_str() {
+            "failed" => |group: &mut FailureGroup<'_>| group.failed += 1,
+            "timed_out" => |group: &mut FailureGroup<'_>| group.timed_out += 1,
+            "could_not_start" => |group: &mut FailureGroup<'_>| group.could_not_start += 1,
+            "wait_failed" => |group: &mut FailureGroup<'_>| group.wait_failed += 1,
+            _ => continue,
+        };
+        let group = groups
+            .entry((task_name, environment))
+            .or_insert(FailureGroup {
+                task_name,
+                environment,
+                failed: 0,
+                timed_out: 0,
+                could_not_start: 0,
+                wait_failed: 0,
+                latest_failure_at_ms: row.finished_at_ms,
+            });
+        count(group);
+        group.latest_failure_at_ms = group.latest_failure_at_ms.max(row.finished_at_ms);
+    }
+    FailureSummary {
+        examined: rows.len(),
+        groups: groups.into_values().collect(),
+    }
+}
+
 pub(crate) struct RunContext<'a> {
     pub source: &'a str,
     pub session_id: Option<&'a str>,
@@ -36,6 +86,7 @@ pub(crate) struct RunContext<'a> {
 pub struct HistoryFilter<'a> {
     pub source: Option<&'a str>,
     pub session_id: Option<&'a str>,
+    pub min_duration_ms: Option<i64>,
 }
 
 pub fn record(
@@ -145,7 +196,8 @@ pub fn list_filtered(
            AND (?4 IS NULL OR environment = ?4)
            AND (?5 IS NULL OR source = ?5)
            AND (?6 IS NULL OR session_id = ?6)
-         ORDER BY finished_at_ms DESC, id DESC LIMIT ?7",
+           AND (?7 IS NULL OR duration_ms >= ?7)
+         ORDER BY finished_at_ms DESC, id DESC LIMIT ?8",
     )?;
     let rows = statement.query_map(
         params![
@@ -155,6 +207,7 @@ pub fn list_filtered(
             environment,
             filter.source,
             filter.session_id,
+            filter.min_duration_ms,
             limit.min(MAX_ENTRIES) as i64
         ],
         |row| {
@@ -330,7 +383,11 @@ mod tests {
                 Some("build"),
                 Some("dev"),
                 1,
-                HistoryFilter { source, session_id },
+                HistoryFilter {
+                    source,
+                    session_id,
+                    ..HistoryFilter::default()
+                },
             )
             .unwrap();
             assert_eq!(rows.len(), 1);
@@ -383,6 +440,35 @@ mod tests {
         let latest = list(data.path(), "project", "root", None, None, 1).unwrap();
         assert_eq!(latest[0].task_name, "recent");
         assert_eq!(latest[0].finished_at_ms, 20);
+    }
+
+    #[test]
+    fn history_limits_tied_completions_by_descending_id() {
+        let data = tempfile::tempdir().unwrap();
+        let finished_at = UNIX_EPOCH + Duration::from_millis(20);
+        for name in ["first", "second", "third"] {
+            record_at(
+                data.path(),
+                "project",
+                "root",
+                &outcome(name, "dev"),
+                1,
+                finished_at,
+                None,
+            )
+            .unwrap();
+        }
+
+        let all = list(data.path(), "project", "root", None, None, 3).unwrap();
+        let limited = list(data.path(), "project", "root", None, None, 2).unwrap();
+        assert_eq!(
+            all.iter().map(|entry| entry.id).collect::<Vec<_>>(),
+            [3, 2, 1]
+        );
+        assert_eq!(
+            limited.iter().map(|entry| entry.id).collect::<Vec<_>>(),
+            [3, 2]
+        );
     }
 
     #[test]

@@ -1,12 +1,14 @@
 #!/bin/sh
 # Sotto installer: download the latest release for this machine, verify its checksum (and its
-# Sigstore signature when `cosign` is installed), and install the `sotto` binary.
+# Sigstore signature when `cosign` and a bundle are available), and install the `sotto` binary.
 #
 #   curl -fsSL https://raw.githubusercontent.com/getsotto/sotto/main/install.sh | sh
 #
 # Options (environment variables):
 #   SOTTO_INSTALL_DIR  install directory        (default: ~/.local/bin)
 #   SOTTO_VERSION      tag to install, e.g. v0.1.0  (default: latest release)
+#   SOTTO_ARCHIVE_SHA256  expected archive digest (64 lowercase hexadecimal characters)
+#   SOTTO_REQUIRE_SIGNATURE=1  require successful Sigstore verification
 #
 # The script is POSIX sh, does nothing as root, and touches only the install directory.
 
@@ -61,19 +63,39 @@ curl -fsSL -o "$tmp/SHA256SUMS" "$base/SHA256SUMS" || fail "download failed: $ba
 ) || fail "checksum verification FAILED - refusing to install"
 say "checksum verified"
 
+if [ "${SOTTO_ARCHIVE_SHA256+x}" = x ]; then
+    case "$SOTTO_ARCHIVE_SHA256" in
+        *[!0123456789abcdef]*) fail "SOTTO_ARCHIVE_SHA256 must be 64 lowercase hexadecimal characters" ;;
+    esac
+    [ "${#SOTTO_ARCHIVE_SHA256}" -eq 64 ] ||
+        fail "SOTTO_ARCHIVE_SHA256 must be 64 lowercase hexadecimal characters"
+
+    if command -v sha256sum >/dev/null 2>&1; then
+        archive_digest="$(sha256sum < "$tmp/$asset")" || fail "could not hash the release archive"
+    else
+        archive_digest="$(shasum -a 256 < "$tmp/$asset")" || fail "could not hash the release archive"
+    fi
+    [ "${archive_digest%% *}" = "$SOTTO_ARCHIVE_SHA256" ] ||
+        fail "SOTTO_ARCHIVE_SHA256 does not match the release archive - refusing to install"
+fi
+
 # Signature check: keyless Sigstore signatures bind the artefact to the release workflow's
-# identity. Opportunistic - run when cosign is available; SECURITY.md has the manual steps.
+# identity for the selected tag. Strict mode requires both cosign and the bundle.
 if command -v cosign >/dev/null 2>&1; then
     if curl -fsSL -o "$tmp/$asset.sigstore.json" "$base/$asset.sigstore.json"; then
         cosign verify-blob \
             --bundle "$tmp/$asset.sigstore.json" \
-            --certificate-identity-regexp "^https://github.com/$REPO/.github/workflows/release.yml@refs/tags/v" \
+            --certificate-identity "https://github.com/$REPO/.github/workflows/release.yml@refs/tags/$version" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             "$tmp/$asset" >/dev/null 2>&1 || fail "Sigstore verification FAILED - refusing to install"
         say "signature verified (Sigstore)"
+    elif [ "${SOTTO_REQUIRE_SIGNATURE:-}" = 1 ]; then
+        fail "could not download the Sigstore signature bundle - refusing to install"
     else
         say "note: no signature bundle found for this release; checksum-only install"
     fi
+elif [ "${SOTTO_REQUIRE_SIGNATURE:-}" = 1 ]; then
+    fail "cosign is required for Sigstore verification - refusing to install"
 else
     say "note: cosign not installed; skipping signature verification (see SECURITY.md)"
 fi

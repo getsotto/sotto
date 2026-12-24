@@ -72,8 +72,8 @@ msgid "List declared tasks in the project:"
 msgstr "So listest du die im Projekt deklarierten Aufgaben auf."
 
 #: src/AGENT-WORKFLOWS.md
-msgid "The JSON array is sorted by task name. Each item contains `name`, `description` and `environments` in declaration order. See [CLI scripting](CLI-SCRIPTING.md) for preflight checks and execution results."
-msgstr "Das JSON-Array ist nach Aufgabennamen sortiert. Jeder Eintrag enthält `name`, `description` und `environments`. Die Umgebungen stehen in der Reihenfolge der Deklaration. Hinweise zu Vorabprüfungen und Ergebnissen findest du unter [CLI-Skripte](CLI-SCRIPTING.md)."
+msgid "The JSON array is sorted by task name. Each item has a task `name`, a `description`, and allowed `environments` in declaration order. See [CLI scripting](CLI-SCRIPTING.md#task-discovery-json) for the command and output example."
+msgstr "Das JSON-Array ist nach Aufgabennamen sortiert. Jeder Eintrag enthält den Aufgabennamen (`name`), eine Beschreibung (`description`) und die zulässigen Umgebungen (`environments`) in der Reihenfolge ihrer Deklaration. Den Befehl und eine Beispielausgabe findest du unter [CLI-Skripte](CLI-SCRIPTING.md#task-discovery-json)."
 
 #: src/AGENT-WORKFLOWS.md
 msgid "Approve and run from the CLI"
@@ -110,6 +110,14 @@ msgstr "Im Projektverzeichnis kannst du lokale Freigaben einsehen und widerrufen
 #: src/AGENT-WORKFLOWS.md
 msgid "`--json` prints one array of stored approval records with `task` and `environment` fields, or `[]` when there are no matching records. Without `--env`, it lists all stored environments for this project, not just the configured default. Stdout contains only JSON; diagnostics remain on stderr. Records are scoped to the project ID and canonical project root and ordered by task name, then environment. They are not a guarantee that a task can currently run."
 msgstr "Mit `--json` erhältst du ein Array der gespeicherten Freigaben mit den Feldern `task` und `environment`. Gibt es keine passenden Einträge, lautet die Ausgabe `[]`. Ohne `--env` werden die Freigaben aller für dieses Projekt gespeicherten Umgebungen aufgelistet, auch außerhalb der eingestellten Standardumgebung. Die Standardausgabe enthält ausschließlich JSON. Diagnosemeldungen erscheinen auf der Standardfehlerausgabe. Die Einträge sind an die Projekt-ID und den kanonischen Pfad des Projektstammverzeichnisses gebunden. Sie sind nach Aufgabenname und anschließend nach Umgebung sortiert. Ein Eintrag garantiert nicht, dass die Aufgabe gerade ausgeführt werden kann."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "In this example, the project has three stored approvals across two environments."
+msgstr "In diesem Beispiel sind für das Projekt drei Freigaben in zwei Umgebungen gespeichert."
+
+#: src/AGENT-WORKFLOWS.md
+msgid "Filtering by staging returns both tasks approved for that environment."
+msgstr "Wenn du nach staging filterst, werden beide für diese Umgebung freigegebenen Aufgaben angezeigt."
 
 #: src/AGENT-WORKFLOWS.md
 msgid "Revoking an approval prevents further CLI or MCP runs for that task/environment until it is approved again. Changing the task declaration or resolved executable also makes the old approval unusable."

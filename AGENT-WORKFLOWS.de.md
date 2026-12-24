@@ -55,7 +55,7 @@ sotto task ls
 sotto task ls --json
 ```
 
-Das JSON-Array ist nach Aufgabennamen sortiert. Jeder Eintrag enthält `name`, `description` und `environments`. Die Umgebungen stehen in der Reihenfolge der Deklaration. Hinweise zu Vorabprüfungen und Ergebnissen findest du unter [CLI-Skripte](CLI-SCRIPTING.de.md).
+Das JSON-Array ist nach Aufgabennamen sortiert. Jeder Eintrag enthält den Aufgabennamen (`name`), eine Beschreibung (`description`) und die zulässigen Umgebungen (`environments`) in der Reihenfolge ihrer Deklaration. Den Befehl und eine Beispielausgabe findest du unter [CLI-Skripte](CLI-SCRIPTING.de.md#task-discovery-json).
 
 ## Aufgaben über die CLI freigeben und ausführen
 
@@ -91,6 +91,33 @@ sotto task revoke test --env dev
 ```
 
 Mit `--json` erhältst du ein Array der gespeicherten Freigaben mit den Feldern `task` und `environment`. Gibt es keine passenden Einträge, lautet die Ausgabe `[]`. Ohne `--env` werden die Freigaben aller für dieses Projekt gespeicherten Umgebungen aufgelistet, auch außerhalb der eingestellten Standardumgebung. Die Standardausgabe enthält ausschließlich JSON. Diagnosemeldungen erscheinen auf der Standardfehlerausgabe. Die Einträge sind an die Projekt-ID und den kanonischen Pfad des Projektstammverzeichnisses gebunden. Sie sind nach Aufgabenname und anschließend nach Umgebung sortiert. Ein Eintrag garantiert nicht, dass die Aufgabe gerade ausgeführt werden kann.
+
+In diesem Beispiel sind für das Projekt drei Freigaben in zwei Umgebungen gespeichert.
+
+```sh
+sotto task approvals --json
+```
+
+```json
+[
+  {"environment": "production", "task": "deploy"},
+  {"environment": "staging", "task": "deploy"},
+  {"environment": "staging", "task": "deploy-preview"}
+]
+```
+
+Wenn du nach staging filterst, werden beide für diese Umgebung freigegebenen Aufgaben angezeigt.
+
+```sh
+sotto task approvals --json --env staging
+```
+
+```json
+[
+  {"environment": "staging", "task": "deploy"},
+  {"environment": "staging", "task": "deploy-preview"}
+]
+```
 
 Wenn du die Freigabe widerrufst, lässt sich die Aufgabe in dieser Umgebung weder über die CLI noch über MCP starten, bis du sie erneut freigibst. Änderst du die Aufgabendeklaration oder den ermittelten Pfad zur ausführbaren Datei, verliert die bisherige Freigabe ebenfalls ihre Gültigkeit.
 

@@ -289,6 +289,9 @@ changes."#)]
         json: bool,
     },
     /// Remove a secret.
+    #[command(
+        after_help = "Selection and confirmation:\n  Omitting NAME opens a picker when stdin, stdout, and stderr are terminals, TERM is not dumb, and CI is not active. Scripts must supply NAME. When prompting is available, under those same conditions, removal asks for confirmation, with No as the default. --yes (-y) skips only that confirmation: it does not skip the picker for an omitted NAME or an unlock prompt. When prompting is not available, a named removal goes ahead without asking, with or without --yes.\n\nScope:\n  The secret is removed from the selected environment in the local store; sotto push sends the removal, unless another device saved a newer version of the secret first: push then keeps that version and the secret stays. This does not revoke the credential at its provider or securely erase earlier versions.\n\nExamples:\n  sotto rm DEMO_OBSOLETE_KEY\n  sotto rm DEMO_OBSOLETE_KEY --env staging --yes\n  sotto push --env staging"
+    )]
     Rm {
         name: Option<String>,
         /// Skip the interactive confirmation.
@@ -362,9 +365,9 @@ Values are imported literally: $OTHER and ${OTHER} are not expanded, and an inli
         #[arg(long)]
         cloud: bool,
     },
-    /// Check that all names in a dotenv template exist in the local environment.
+    /// Check that all names in a dotenv template exist in an environment.
     #[command(
-        after_help = "Examples:\n  sotto check .env.example\n  sotto env template --env dev | sotto check --stdin --env staging\n\nExits 0 when all required names exist, or nonzero when names are missing or an error occurs. Empty assignments declare required names. Extra vault entries are allowed."
+        after_help = "Examples:\n  sotto check .env.example\n  sotto env template --env dev | sotto check --stdin --env staging\n  sotto check --machine .env.example --json\n\nExits 0 when all required names exist, or nonzero when names are missing or an error occurs. Empty assignments declare required names. Extra vault entries are allowed.\n\nWith --machine, set both SOTTO_TOKEN and SOTTO_SERVER. The token fixes the environment, so --env is rejected, and no saved login, default server or local vault is used. Without --machine the local environment is checked, even when SOTTO_TOKEN is set. A missing report on stdout means the comparison did not happen."
     )]
     Check(CheckArgs),
     /// Manage the metadata of links created by `sotto share` (ciphertext and fragment keys are never listed).
@@ -489,8 +492,17 @@ enum TaskCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Compare two task manifests by name without opening a project or vault.
+    #[command(
+        after_help = "Before approving a task, compare the previous manifest with the proposed one:\n  sotto task diff before.toml sotto.tasks.toml\n\nReview the values in the files themselves. The comparison lists changed fields only."
+    )]
+    Diff { before: PathBuf, after: PathBuf },
     /// Validate `sotto.tasks.toml` without opening the local secret store.
-    Validate,
+    Validate {
+        /// Show the path of the manifest that was validated.
+        #[arg(long)]
+        show_path: bool,
+    },
     /// Check declared tasks against a required policy file.
     Policy {
         /// Policy file relative to the invocation directory (default: sotto.policy.toml at the project root).
@@ -506,6 +518,7 @@ enum TaskCommand {
     #[command(after_help = r#"Examples:
   sotto task approvals --json
   sotto task approvals --json --env staging
+  sotto task approvals deploy --env staging --json
 
 --json prints one JSON array of stored approval records with task and environment fields.
 Without --env, all stored environments for this project are listed, not just its default.
@@ -514,11 +527,16 @@ An empty result prints []. Diagnostics stay on stderr.
 These records are not a guarantee that a task can currently run: a changed declaration
 or resolved executable can make an old approval unusable."#)]
     Approvals {
+        /// Restrict results to one exact task name.
+        name: Option<String>,
         /// Output stored approval records as a JSON array.
         #[arg(long)]
         json: bool,
     },
     /// Show recent local CLI and MCP outcomes for this checkout, newest first.
+    #[command(
+        after_help = "Examples:\n  sotto task history --min-duration-ms 60000 --limit 5\n  sotto task history --session 123e4567-e89b-42d3-a456-426614174000 --json"
+    )]
     History {
         /// Restrict results to one task name.
         name: Option<String>,
@@ -531,7 +549,13 @@ or resolved executable can make an old approval unusable."#)]
         /// Restrict results to one canonical session UUID.
         #[arg(long, value_parser = parse_history_session)]
         session: Option<String>,
-        /// Output an array of metadata records.
+        /// Include runs that took at least this many milliseconds.
+        #[arg(long, value_parser = clap::value_parser!(i64).range(0..))]
+        min_duration_ms: Option<i64>,
+        /// Summarise failures by task and environment in the selected runs.
+        #[arg(long)]
+        failure_summary: bool,
+        /// Output metadata records or the failure summary as JSON.
         #[arg(long)]
         json: bool,
     },
@@ -650,6 +674,9 @@ struct CheckArgs {
     /// Print a JSON object with a sorted `missing` array.
     #[arg(long)]
     json: bool,
+    /// Compare with the environment of SOTTO_TOKEN on SOTTO_SERVER instead of the local store.
+    #[arg(long)]
+    machine: bool,
 }
 
 impl CheckArgs {
@@ -659,9 +686,56 @@ impl CheckArgs {
         env_override: Option<&str>,
         store_path: &Path,
         keychain: &dyn Keychain,
-        mut input: impl Read,
-        mut output: impl Write,
+        input: impl Read,
+        output: impl Write,
     ) -> Result<()> {
+        let required = self.required_names(cwd, input)?;
+        let config = effective_config(cwd, env_override)?;
+        let store = Store::open_read_only(store_path)?;
+        ensure_unlocked(&store, keychain)?;
+        let stored = App::new(&store, keychain).list(&config)?;
+        // App::list returns sorted names.
+        self.report(required, &stored, output)
+    }
+
+    /// Compare the template with a machine token's environment. It reads no project file, store,
+    /// keychain or saved configuration, so its only settings are the two variables.
+    fn run_machine(
+        &self,
+        cwd: &Path,
+        env_override: Option<&str>,
+        token: Option<String>,
+        server: Option<String>,
+        input: impl Read,
+        output: impl Write,
+    ) -> Result<()> {
+        if env_override.is_some() {
+            return Err(Error::Input(
+                "--env cannot be used with --machine; the machine token fixes the environment"
+                    .into(),
+            ));
+        }
+        let token = Zeroizing::new(token.unwrap_or_default());
+        if token.trim().is_empty() {
+            return Err(Error::Input(
+                "set SOTTO_TOKEN to use check --machine".into(),
+            ));
+        }
+        let server = server
+            .ok_or_else(|| Error::Input("set SOTTO_SERVER to your sync server URL".into()))?;
+        // Everything local is validated before the token goes anywhere.
+        let required = self.required_names(cwd, input)?;
+        let token = remote::machine::parse_token(&token)?;
+        let fetched = remote::machine::fetch_names(&server, &token)?;
+        // stderr only, and never an error: a warning must not change what the job does.
+        if let Some(warning) = fetched.expiry_warning {
+            eprintln!("{warning}");
+        }
+        self.report(required, &fetched.names, output)
+    }
+
+    /// Read the template and return the names it requires. Values are scrubbed immediately.
+    fn required_names(&self, cwd: &Path, mut input: impl Read) -> Result<BTreeSet<String>> {
         let (source, text) = match &self.file {
             Some(path) => {
                 let file = cwd.join(path);
@@ -683,19 +757,22 @@ impl CheckArgs {
                 .map_err(|_| Error::Input(format!("{source} is a malformed dotenv template")))?,
         );
         drop(text);
-        let required: BTreeSet<_> = assignments
+        Ok(assignments
             .iter_mut()
             .map(|(name, value)| {
                 value.zeroize();
                 std::mem::take(name)
             })
-            .collect();
+            .collect())
+    }
 
-        let config = effective_config(cwd, env_override)?;
-        let store = Store::open_read_only(store_path)?;
-        ensure_unlocked(&store, keychain)?;
-        let stored = App::new(&store, keychain).list(&config)?;
-        // App::list returns sorted names.
+    /// Report which of the required names are absent from `stored`, which must be sorted.
+    fn report(
+        &self,
+        required: BTreeSet<String>,
+        stored: &[String],
+        mut output: impl Write,
+    ) -> Result<()> {
         let missing: Vec<_> = required
             .into_iter()
             .filter(|name| stored.binary_search(name).is_err())
@@ -834,12 +911,39 @@ fn run() -> Result<()> {
                     .ok_or_else(|| Error::NotFound(format!("agent task `{name}`")))?;
                 return print_task_declaration(task, &project_root, *json);
             }
-            TaskCommand::Validate => {
+            TaskCommand::Diff { before, after } => {
+                let read = |path: &Path| {
+                    let text = std::fs::read_to_string(path).map_err(|error| {
+                        Error::Io(format!("reading {}: {error}", path.display()))
+                    })?;
+                    sotto_cli::agent_tasks::TaskManifest::parse(path, &text)
+                };
+                let changes = read(before)?.diff(&read(after)?);
+                if changes.is_empty() {
+                    println!("No task changes.");
+                } else {
+                    for change in changes {
+                        println!("{change}");
+                    }
+                }
+                return Ok(());
+            }
+            TaskCommand::Validate { show_path } => {
                 let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
-                let (_, manifest) = sotto_cli::agent_tasks::TaskManifest::discover(&cwd)?;
+                let (project_root, manifest) =
+                    sotto_cli::agent_tasks::TaskManifest::discover(&cwd)?;
                 let count = manifest.tasks().len();
                 let noun = if count == 1 { "task" } else { "tasks" };
-                println!("valid: {count} {noun}");
+                if *show_path {
+                    println!(
+                        "valid: {count} {noun} ({})",
+                        project_root
+                            .join(sotto_cli::agent_tasks::TASKS_FILE)
+                            .display()
+                    );
+                } else {
+                    println!("valid: {count} {noun}");
+                }
                 return Ok(());
             }
             TaskCommand::Policy { policy, json } => {
@@ -860,24 +964,28 @@ fn run() -> Result<()> {
                 })?;
                 return approve_task(name, environment);
             }
-            TaskCommand::Approvals { json } => {
-                return list_task_approvals(cli.env.as_deref(), *json)
+            TaskCommand::Approvals { name, json } => {
+                return list_task_approvals(name.as_deref(), cli.env.as_deref(), *json);
             }
             TaskCommand::History {
                 name,
                 limit,
                 source,
                 session,
+                min_duration_ms,
+                failure_summary,
                 json,
             } => {
                 return task_history(
                     name.as_deref(),
                     cli.env.as_deref(),
                     *limit as usize,
+                    *failure_summary,
                     *json,
                     sotto_cli::agent_history::HistoryFilter {
                         source: source.as_deref(),
                         session_id: session.as_deref(),
+                        min_duration_ms: *min_duration_ms,
                     },
                 );
             }
@@ -912,7 +1020,8 @@ fn run() -> Result<()> {
             }
             TaskCommand::Ls { .. }
             | TaskCommand::Show { .. }
-            | TaskCommand::Validate
+            | TaskCommand::Diff { .. }
+            | TaskCommand::Validate { .. }
             | TaskCommand::Policy { .. } => {}
         }
     }
@@ -920,6 +1029,20 @@ fn run() -> Result<()> {
     // Machine mode: with SOTTO_TOKEN set, `run`/`export` decrypt entirely in memory - no store,
     // keychain, config, or password. This is the CI path, so it returns before theme
     // resolution: machine output is never styled and must not depend on the config file.
+    // `check` takes this path only on request: without --machine it stays a local check, so a
+    // token left in a developer's shell cannot change which environment it compares.
+    if let Some(Command::Check(args)) = &cli.command {
+        if args.machine {
+            return args.run_machine(
+                &std::env::current_dir()?,
+                cli.env.as_deref(),
+                std::env::var("SOTTO_TOKEN").ok(),
+                remote::config::server_url_override(None),
+                io::stdin().lock(),
+                io::stdout(),
+            );
+        }
+    }
     if let Ok(token) = std::env::var("SOTTO_TOKEN") {
         match &cli.command {
             Some(Command::Run { args }) => return machine_run(&token, args.clone()),
@@ -1171,7 +1294,8 @@ fn run() -> Result<()> {
         Command::Task { command } => match command {
             TaskCommand::Ls { .. }
             | TaskCommand::Show { .. }
-            | TaskCommand::Validate
+            | TaskCommand::Diff { .. }
+            | TaskCommand::Validate { .. }
             | TaskCommand::Policy { .. }
             | TaskCommand::Approve { .. }
             | TaskCommand::Approvals { .. }
@@ -1891,7 +2015,7 @@ fn approve_task(name: &str, environment: &str) -> Result<()> {
     Ok(())
 }
 
-fn list_task_approvals(environment: Option<&str>, json: bool) -> Result<()> {
+fn list_task_approvals(name: Option<&str>, environment: Option<&str>, json: bool) -> Result<()> {
     if environment.is_some_and(str::is_empty) {
         return Err(Error::Input(
             "task approval environment filter must not be empty".into(),
@@ -1906,6 +2030,7 @@ fn list_task_approvals(environment: Option<&str>, json: bool) -> Result<()> {
     let rows = approvals.list(&config.project_id, &project_root_key)?;
     let rows = rows
         .into_iter()
+        .filter(|approval| name.is_none_or(|name| approval.task_name == name))
         .filter(|approval| environment.is_none_or(|env| approval.environment == env))
         .collect::<Vec<_>>();
     if json {
@@ -1922,7 +2047,11 @@ fn list_task_approvals(environment: Option<&str>, json: bool) -> Result<()> {
         return Ok(());
     }
     if rows.is_empty() {
-        println!("no task approvals for this project");
+        if name.is_some() {
+            println!("no task approvals match the filters");
+        } else {
+            println!("no task approvals for this project");
+        }
         return Ok(());
     }
     for approval in rows {
@@ -1956,6 +2085,7 @@ fn task_history(
     name: Option<&str>,
     environment: Option<&str>,
     limit: usize,
+    failure_summary: bool,
     json: bool,
     filter: sotto_cli::agent_history::HistoryFilter<'_>,
 ) -> Result<()> {
@@ -1972,8 +2102,13 @@ fn task_history(
         limit,
         filter,
     )?;
+    if failure_summary {
+        return print_task_failure_summary(&rows, json);
+    }
     if json {
         println!("{}", to_json(&rows)?);
+    } else if rows.is_empty() {
+        eprintln!("No matching task runs.");
     } else {
         for row in rows {
             println!(
@@ -1987,6 +2122,39 @@ fn task_history(
                     .map_or_else(|| "-".to_owned(), |code| code.to_string()),
                 row.source.as_deref().unwrap_or("unknown"),
                 row.session_id.as_deref().unwrap_or("unknown"),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn print_task_failure_summary(
+    rows: &[sotto_cli::agent_history::HistoryEntry],
+    json: bool,
+) -> Result<()> {
+    let summary = sotto_cli::agent_history::summarise_failures(rows);
+    if json {
+        println!("{}", to_json(&summary)?);
+        return Ok(());
+    }
+
+    let run_label = if summary.examined == 1 { "run" } else { "runs" };
+    println!("Examined {} {run_label}.", summary.examined);
+    if summary.examined == 0 {
+        println!("No matching task runs.");
+    } else if summary.groups.is_empty() {
+        println!("No failures in the examined task runs.");
+    } else {
+        for group in summary.groups {
+            println!(
+                "{:?}  {:?}  failed {}  timed out {}  could not start {}  wait failed {}  latest failure {}",
+                group.task_name,
+                group.environment,
+                group.failed,
+                group.timed_out,
+                group.could_not_start,
+                group.wait_failed,
+                format_task_history_timestamp(group.latest_failure_at_ms)?,
             );
         }
     }
@@ -4582,6 +4750,33 @@ mod tests {
             "sotto get DATABASE_URL --reveal",
         ] {
             assert!(help.contains(expected), "missing get help text: {expected}");
+        }
+    }
+
+    #[test]
+    fn rm_help_explains_selection_and_confirmation() {
+        use clap::CommandFactory;
+
+        let mut command = Cli::command();
+        let rm = command
+            .find_subcommand_mut("rm")
+            .expect("rm subcommand should exist");
+        let help = rm.render_long_help().to_string();
+
+        for expected in [
+            "Omitting NAME opens a picker",
+            "Scripts must supply NAME",
+            "with No as the default",
+            "--yes (-y) skips only that confirmation",
+            "a named removal goes ahead without asking, with or without --yes",
+            "sotto push sends the removal",
+            "push then keeps that version and the secret stays",
+            "does not revoke the credential at its provider",
+            "sotto rm DEMO_OBSOLETE_KEY",
+            "sotto rm DEMO_OBSOLETE_KEY --env staging --yes",
+            "sotto push --env staging",
+        ] {
+            assert!(help.contains(expected), "missing rm help text: {expected}");
         }
     }
 

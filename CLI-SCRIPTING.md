@@ -99,45 +99,237 @@ Keep this distinction when handling failures in build scripts and CI jobs.
 
 ## Script project tasks
 
-Use `sotto task ls --json` to discover declarations. It returns an array ordered by
-task name. Each item contains `name`, `description` and `environments`. Discovery
-works without opening the vault or approval store.
+After checking out a Sotto project and installing the CLI, validate its manifest in CI
+from the project root.
 
-Run `sotto task check <task> --env <environment> --json` to check the declaration,
-executable and current local approval before attempting execution. It never opens the vault or consumes an approval. Only `session` approvals require reading the current unlock identifier. A `ready` result means the approval checks passed.
-Execution rechecks them and can still fail if the vault is locked or the project
-changes.
+```sh
+sotto task validate
+```
 
-Run `sotto task run <task> --env <environment> --json` for the execution outcome.
-Both commands emit an object with `task`, `environment`, `status`, `reason` and
-`exit_code`. Check the process status as well. Argument parser errors can occur
-before a JSON result is available. The child exit code, when available, appears in
-`exit_code`. Child output is discarded.
+Malformed TOML, unsupported versions, unknown fields, missing or invalid values,
+duplicate task or environment names, and policy violations fail validation. A valid
+manifest exits with status 0. The check does not open the vault or approval store.
 
-Both commands require `--env`. If it is omitted, the command exits with 2, prints a
-diagnostic to stderr and still emits a `blocked` result with the reason
-`environment_required`. For example, `sotto task check test --json` prints:
+<a id="task-discovery-json"></a>
 
-```json
+Run `sotto task ls --json` to discover declarations. It returns an array sorted by
+task name. Each item has `name` (the task name), `description` (what it does) and
+`environments` (the allowed environments, in declaration order). Discovery works
+without opening the vault or approval store.
+
+```console
+$ sotto task ls --json
+[{"description":"Build the documentation","environments":["dev","staging"],"name":"build-docs"},{"description":"Run the test suite","environments":["dev"],"name":"test"}]
+```
+
+### Check whether a task can run
+
+`sotto task check` checks the declaration, executable and local approval. It
+does not open the vault or consume an approval. Only `session` approvals require
+the current unlock identifier. Even a `ready` result starts no child process,
+so `exit_code` is null. Execution repeats the checks and can still fail
+if the vault is locked or the project changes.
+
+**Current approval for `test` in `dev` · process status 0**
+
+```console
+$ sotto task check test --env dev --json
+{"environment":"dev","exit_code":null,"reason":null,"status":"ready","task":"test"}
+```
+
+**Undeclared task `missing` · process status 3**
+
+```console
+$ sotto task check missing --env dev --json
+{"environment":"dev","exit_code":null,"reason":"task_not_found","status":"blocked","task":"missing"}
+```
+
+**`prod` excluded by the task declaration · process status 1**
+
+```console
+$ sotto task check test --env prod --json
+{"environment":"prod","exit_code":null,"reason":"environment_not_allowed","status":"blocked","task":"test"}
+```
+
+**Required `--env` omitted · process status 2**
+
+```console
+$ sotto task check test --json
 {"environment":null,"exit_code":null,"reason":"environment_required","status":"blocked","task":"test"}
 ```
 
-Nothing is checked or run. Repeat the command with `--env <environment>`, choosing
-one of the task's `environments` from `sotto task ls --json`.
+Before retrying, find the task in `sotto task ls --json` and choose one of its
+`environments`.
 
-Use `reason` for automated decisions. For `approval_required`, check the task's
-approval mode. An `always-ask` task requires `sotto task run <task> --env <environment>`
-in a local interactive terminal without `--json`. `sotto task approve` refuses
-`always-ask` tasks. Other modes require a current local approval.
-`environment_not_allowed` means the task declaration disallows that environment,
-and `locked` means the developer needs to unlock the vault separately.
+**`always-ask` approval for `test` in `dev` · process status 1**
 
-For a request scoped by `sotto mcp --session <id>`, use the same ID for an interactive handoff. Run `sotto task run <task> --env <environment> --session <id>` in a local interactive terminal without `--json`. Never omit the ID. If the result is `approval_unavailable`, check the task approval and session before retrying with the same ID.
+```console
+$ sotto task check test --env dev --json
+{"environment":"dev","exit_code":null,"reason":"approval_required","status":"blocked","task":"test"}
+```
+
+When you see `approval_required`, check the approval mode with `sotto task show test`. A missing local grant can produce the same response as `always-ask`.
+
+For `always-ask`, `sotto task run test --env dev --json` gives the same result
+without prompting. `sotto task approve` refuses `always-ask` tasks. Other modes
+require a current local approval.
+
+Stop automation at this handoff. A person runs the command below in a local
+interactive terminal without `--json`, reviews the prompt and decides whether
+to approve. Use this first command only for a request without a session ID.
+
+```sh
+sotto task run test --env dev
+```
+
+For a request scoped by `sotto mcp --session <id>`, keep the same session ID.
+Set `session_id` to that ID in the local terminal before running this command.
+
+```sh
+sotto task run test --env dev --session "$session_id"
+```
+
+If the result is `approval_unavailable`, check the task approval and session
+before retrying with the same ID.
+
+### Read JSON task results
+
+Use `sotto task run <task> --env <environment> --json` for the execution outcome.
+Both JSON commands require `--env` and share the five fields shown above. Check the Sotto
+process status and use `reason` for automated decisions. A `locked` reason means
+the developer needs to unlock the vault separately. Diagnostics go to stderr.
+Argument parser errors can occur before JSON is available.
+
+The JSON field `exit_code` reports the child program's exit code when available.
+JSON execution discards child output.
+
+### Interpret task execution outcomes
+
+After preflight, inspect `status` to find out what happened. For example, this
+approved `verify` task exceeded its one-second timeout. Sotto exited with status 1.
+
+```console
+$ sotto task run verify --env dev --json
+{"environment":"dev","exit_code":null,"reason":"timed_out","status":"timed_out","task":"verify"}
+```
+
+In a second fixture, the approved executable existed but its interpreter was
+missing. Sotto could not start the child and again exited with status 1.
+
+```console
+$ sotto task run verify --env dev --json
+{"environment":"dev","exit_code":null,"reason":"could_not_start","status":"could_not_start","task":"verify"}
+```
+
+A child that exits with code 17 instead gives `status: failed` and `exit_code: 17`.
+The Sotto process still exits with status 1. With `wait_failed`, the child started
+but Sotto could not determine how it ended. Check for side effects before retrying.
+The CLI reports `wait_failed` in both `status` and `reason`, with a null `exit_code`.
+
+Ctrl+C during a CLI run can produce `cancelled`. This means the runner received
+a cancellation request. The CLI exits with status 1 and reports `cancelled` in
+both `status` and `reason`, with a null `exit_code`.
+
+MCP suppresses the reply when it cancels an in-flight request. If the runner
+recorded the cancellation, `sotto task history --source mcp --json` shows it.
+These are selected fields from a synthetic run.
+
+```json
+{"task_name":"slow","environment":"dev","source":"mcp","status":"cancelled","exit_code":null}
+```
+
+For a wait failure, MCP returns `isError: true` and a `structuredContent` object
+with `status: wait_failed`, a null `exit_code` and a summary. Task history also
+uses `wait_failed` when the outcome is recorded.
 
 Through MCP, pass the optional boolean `include_reason: true` to `run_task` to
 receive a `reason` field on a result whose status is `error`. Existing callers
 can omit the argument and receive the existing result shape. Task execution
 outcomes such as `failed` and `timed_out` already have distinct status values.
+
+### Read task history
+
+Run `sotto task history --json` in a project checkout to read recent local runs.
+For example, these two synthetic runs finished in the same millisecond.
+
+```json
+[
+  {
+    "id": 2,
+    "finished_at_ms": 1704067200123,
+    "task_name": "build",
+    "environment": "dev",
+    "status": "timed_out",
+    "exit_code": null,
+    "duration_ms": 1000,
+    "source": "cli",
+    "session_id": null
+  },
+  {
+    "id": 1,
+    "finished_at_ms": 1704067200123,
+    "task_name": "test",
+    "environment": "dev",
+    "status": "completed",
+    "exit_code": 0,
+    "duration_ms": 100,
+    "source": "mcp",
+    "session_id": "123e4567-e89b-42d3-a456-426614174000"
+  }
+]
+```
+
+`finished_at_ms` counts milliseconds since the Unix epoch. Runs appear in order
+of completion, newest first. When timestamps match, the higher record `id` comes
+first. `duration_ms` is elapsed time in milliseconds. A null `exit_code` means no
+child exit code was available. Check `status` for the outcome.
+
+```sh
+sotto task history test --json
+sotto task history --source cli --json
+sotto task history --source mcp --json
+sotto task history --limit 5 --json
+```
+
+The first command selects the task named `test`. The next two select runs
+launched from the CLI and through MCP respectively. Older records with a null
+`source` match neither filter. `session_id` identifies the pinned session and
+is null for unpinned runs and older records without session metadata.
+
+Filters apply before the limit. By default, the command returns up to 20 runs.
+`--limit` accepts 1 to 1,000. With six matching runs, the last command returns
+the five most recent and omits the oldest. No matches produce `[]` in JSON.
+
+## Check a template with a machine token
+
+`sotto check` compares a dotenv template with your local environment. On a CI or
+deployment runner that only has a machine token, add `--machine` to compare the template
+with the token's environment:
+
+```sh
+sotto check --machine .env.example --json
+sotto check --machine --stdin --json < .env.example
+```
+
+Set both `SOTTO_TOKEN` and `SOTTO_SERVER`. A saved login and the hosted default server are
+never used. The token fixes the environment, so `--env` is rejected. Without `--machine`,
+`sotto check` checks the local environment, even when `SOTTO_TOKEN` is set. Releases up to
+and including 0.15.0 do not have `--machine`.
+
+Read the report on stdout together with the exit status:
+
+| Standard output | Exit status | Meaning |
+| --- | --- | --- |
+| `{"missing":[]}` | 0 | Every required name is present. |
+| `{"missing":["API_KEY"]}` | 1 | The listed names are missing. |
+| Empty | Not 0 | The comparison did not happen. |
+
+A rejected token or a malformed template also exits with 1, so treat a run as missing
+configuration only when stdout holds a report. The diagnostic goes to stderr.
+
+Only names are compared. Secret values are not decrypted, extra entries are ignored, and a
+passing check says nothing about whether a value is correct or current. A token close to
+expiry prints a warning on stderr without changing the exit status.
 
 ## Read Sotto Access workflow records
 
