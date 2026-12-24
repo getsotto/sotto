@@ -192,12 +192,20 @@ msgid "GitHub Actions"
 msgstr "GitHub Actions"
 
 #: src/README.md
-msgid "For GitHub Actions, use the [Sotto Setup action](https://github.com/getsotto/sotto-action) to install an exact CLI release and verify its checksum and Sigstore bundles before making `sotto` available to later steps:"
-msgstr "Para GitHub Actions, use a [action Sotto Setup](https://github.com/getsotto/sotto-action) para instalar uma versão exata da CLI e verificar sua soma de verificação e bundles Sigstore antes de deixar o `sotto` disponível para as etapas seguintes:"
+msgid "[Sotto Setup](https://github.com/getsotto/sotto-action) verifies the checksum and Sigstore bundles for the exact CLI release you select. Pin the Action and CLI separately. Pass Setup’s absolute `binary-path` to each companion."
+msgstr "[Sotto Setup](https://github.com/getsotto/sotto-action) verifica a soma de verificação e os pacotes Sigstore da versão exata da CLI escolhida. Fixe as versões da ação e da CLI separadamente. Passe o caminho absoluto de `binary-path` para cada ação complementar."
 
 #: src/README.md
-msgid "The action ref and `sotto-version` are independent. Keep `sotto-version` as an exact `vX.Y.Z` release. Set the `SOTTO_SERVER` repository variable to your server's URL, including `https://getsotto.co.uk` for Sotto Cloud: with `SOTTO_TOKEN` set, `sotto run` and `sotto export` never fall back to a default server, so the token only goes to a server you named. See the [action documentation](https://github.com/getsotto/sotto-action#readme) for matrix, Windows, and reusable-workflow examples."
-msgstr "A referência da action e `sotto-version` são independentes. Mantenha `sotto-version` como uma versão exata `vX.Y.Z`. Defina a variável de repositório `SOTTO_SERVER` com a URL do seu servidor, inclusive `https://getsotto.co.uk` para o Sotto Cloud: com `SOTTO_TOKEN` definido, `sotto run` e `sotto export` nunca recorrem a um servidor padrão, então o token só vai para um servidor que você indicou. Consulte a [documentação da action](https://github.com/getsotto/sotto-action#readme) para exemplos de matriz, Windows e workflows reutilizáveis."
+msgid "On pull requests, Tasks validates `sotto.tasks.toml` alongside `sotto.toml` at the repository root. It needs no Sotto credentials and never runs or approves tasks."
+msgstr "Nas pull requests, Tasks valida `sotto.tasks.toml` junto de `sotto.toml` na raiz do repositório. Não precisa de credenciais do Sotto e não executa nem aprova tarefas."
+
+#: src/README.md
+msgid "In a separate workflow, restrict the `production` environment to protected `main` and require deployment approval. Set its `SOTTO_SERVER` variable to your HTTPS origin (`https://getsotto.co.uk` for Sotto Cloud) and store the machine token in its `SOTTO_TOKEN` secret. Only Check receives these credentials."
+msgstr "Em outro fluxo de trabalho, restrinja o ambiente `production` à branch protegida `main` e exija aprovação para implantar. Defina a variável `SOTTO_SERVER` do ambiente com o endereço HTTPS do servidor (`https://getsotto.co.uk` para o Sotto Cloud) e guarde o token de máquina no segredo `SOTTO_TOKEN` do ambiente. Apenas Check recebe essas credenciais."
+
+#: src/README.md
+msgid "Check requires CLI v0.16.0. It checks names in the token’s environment without validating or exporting values. Missing names or a failed comparison stop `./deploy.sh`. Replace that command with your deployment step. See the [Action guide](https://github.com/getsotto/sotto-action#readme) for Windows and matrix examples."
+msgstr "Check requer a CLI v0.16.0. A ação verifica os nomes no ambiente do token sem validar nem exportar valores. Se faltarem nomes ou a comparação falhar, `./deploy.sh` não será executado. Substitua esse comando pela sua etapa de implantação. Consulte o [guia da ação](https://github.com/getsotto/sotto-action#readme) para ver exemplos de Windows e matrizes."
 
 #: src/README.md
 msgid "Quick start"
