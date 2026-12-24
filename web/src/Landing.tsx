@@ -334,6 +334,7 @@ function communitySummary(stats: Community | null): string | null {
 
 function CopyButton({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const accessibleName = copied ? label.replace(/^Copy /, "Copied ") : label;
 
   useEffect(() => {
@@ -345,16 +346,31 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   }, [copied]);
 
   return (
-    <button
-      className="sm"
-      aria-label={accessibleName}
-      aria-live="polite"
-      onClick={() => {
-        void navigator.clipboard.writeText(text).then(() => setCopied(true));
-      }}
-    >
-      {copied ? "Copied" : "Copy"}
-    </button>
+    <>
+      <button
+        className="sm"
+        aria-label={accessibleName}
+        aria-live="polite"
+        onClick={() => {
+          setCopied(false);
+          setCopyFailed(false);
+          void (async () => {
+            try {
+              if (navigator.clipboard?.writeText === undefined) {
+                throw new Error("clipboard unavailable");
+              }
+              await navigator.clipboard.writeText(text);
+              setCopied(true);
+            } catch {
+              setCopyFailed(true);
+            }
+          })();
+        }}
+      >
+        {copied ? "Copied" : "Copy"}
+      </button>
+      {copyFailed && <p role="alert">Copy failed. Select the command above and copy it manually.</p>}
+    </>
   );
 }
 

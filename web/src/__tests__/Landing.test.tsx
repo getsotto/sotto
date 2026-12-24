@@ -158,4 +158,34 @@ describe("Landing install copy buttons", () => {
     expect(writeText).toHaveBeenNthCalledWith(2, POWERSHELL_INSTALL_CMD);
     expect(writeText).toHaveBeenCalledTimes(2);
   });
+
+  it("explains how to copy manually when a clipboard write rejects", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error("permission denied")) },
+    });
+    const fetchStub = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await renderLanding(fetchStub);
+    fireEvent.click(screen.getByRole("button", { name: "Copy macOS/Linux install command" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Copy failed. Select the command above and copy it manually.",
+    );
+  });
+
+  it("explains how to copy manually when the clipboard API is unavailable", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: undefined,
+    });
+    const fetchStub = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await renderLanding(fetchStub);
+    fireEvent.click(screen.getByRole("button", { name: "Copy Windows PowerShell install command" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Copy failed. Select the command above and copy it manually.",
+    );
+  });
 });
