@@ -99,9 +99,9 @@ impl Color {
             _ => {}
         }
 
-        // Try hex RGB (reject non-ASCII / non-hex before byte slicing)
+        // Try hex RGB (reject non-ASCII before byte slicing)
         let hex = trimmed.strip_prefix('#').unwrap_or(trimmed);
-        if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if !hex.is_ascii() {
             return None;
         }
         if hex.len() == 6 {
@@ -1020,5 +1020,6 @@ mod tests {
         assert_eq!(Color::parse("#éa"), None);
         assert_eq!(Color::parse("#éabcde"), None);
         assert_eq!(Color::parse("éé"), None);
+        assert_eq!(Color::parse("+12345"), Some(Color::Rgb(1, 35, 69)));
     }
 }
