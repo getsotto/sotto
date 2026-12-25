@@ -465,6 +465,57 @@ pub fn find_theme(name: &str, themes_dir: Option<&Path>) -> Option<Theme> {
         .find(|t| t.name.eq_ignore_ascii_case(name.trim()))
 }
 
+/// The one available theme whose name is a likely typo of `name`, for a "did you mean"
+/// hint. Names are compared case-insensitively, allowing one edit per three characters
+/// (at least one). Returns `None` when no name is that close or when several tie.
+pub fn suggest_theme(name: &str, themes_dir: Option<&Path>) -> Option<String> {
+    let wanted: Vec<char> = name.trim().to_lowercase().chars().collect();
+    let limit = (wanted.len() / 3).max(1);
+    let mut best: Option<(usize, String)> = None;
+    let mut tied = false;
+    for theme in available_themes(themes_dir) {
+        let candidate: Vec<char> = theme.name.to_lowercase().chars().collect();
+        let distance = edit_distance(&wanted, &candidate);
+        if distance > limit {
+            continue;
+        }
+        match &best {
+            Some((closest, _)) if distance > *closest => {}
+            Some((closest, _)) if distance == *closest => tied = true,
+            _ => {
+                best = Some((distance, theme.name));
+                tied = false;
+            }
+        }
+    }
+    best.filter(|_| !tied).map(|(_, name)| name)
+}
+
+/// Edits (insertions, deletions, substitutions and swaps of adjacent characters) needed to
+/// turn `a` into `b`, without editing a swapped pair again.
+fn edit_distance(a: &[char], b: &[char]) -> usize {
+    let mut rows = vec![vec![0; b.len() + 1]; a.len() + 1];
+    for (i, row) in rows.iter_mut().enumerate() {
+        row[0] = i;
+    }
+    for (j, cell) in rows[0].iter_mut().enumerate() {
+        *cell = j;
+    }
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let substitution = usize::from(a[i - 1] != b[j - 1]);
+            let mut distance = (rows[i - 1][j] + 1)
+                .min(rows[i][j - 1] + 1)
+                .min(rows[i - 1][j - 1] + substitution);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                distance = distance.min(rows[i - 2][j - 2] + 1);
+            }
+            rows[i][j] = distance;
+        }
+    }
+    rows[a.len()][b.len()]
+}
+
 /// Pick the requested theme name by precedence: the explicit CLI override (`--theme <name>`)
 /// beats the `SOTTO_THEME` environment variable, which beats the saved configuration.
 /// Empty names fall through to the next source; `None` means no source named a theme.
@@ -930,6 +981,23 @@ mod tests {
             "tokyo-night"
         );
         assert!(find_theme("does-not-exist", None).is_none());
+    }
+
+    #[test]
+    fn suggest_theme_names_the_single_close_match() {
+        assert_eq!(suggest_theme("nordd", None).as_deref(), Some("nord"));
+        assert_eq!(suggest_theme("NROD", None).as_deref(), Some("nord"));
+        assert_eq!(
+            suggest_theme("tokyonight", None).as_deref(),
+            Some("tokyo-night")
+        );
+        assert_eq!(
+            suggest_theme("monochrom", None).as_deref(),
+            Some("monochrome")
+        );
+        assert_eq!(suggest_theme("nope", None), None);
+        assert_eq!(suggest_theme("solarized", None), None);
+        assert_eq!(suggest_theme("", None), None);
     }
 
     #[test]
