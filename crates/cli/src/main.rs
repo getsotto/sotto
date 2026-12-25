@@ -483,10 +483,16 @@ Selection does not copy secrets or push/pull data."#)]
 #[derive(Subcommand)]
 enum TaskCommand {
     /// List declared tasks from the current project's manifest.
+    #[command(
+        after_help = "Examples:\n  sotto task ls\n  sotto task ls --search migration\n  sotto task ls --search migration --json"
+    )]
     Ls {
         /// Output task names, descriptions and environments as a JSON array.
         #[arg(long)]
         json: bool,
+        /// Only list tasks whose name or description contains this text (case-insensitive).
+        #[arg(long, value_name = "TEXT")]
+        search: Option<String>,
     },
     /// Show one declared task's executable, arguments, working directory and timeout.
     Show { name: String },
@@ -873,10 +879,20 @@ fn run() -> Result<()> {
     // them before opening local state or the keychain, so they cannot prompt or initialise secret data.
     if let Some(Command::Task { command }) = &cli.command {
         match command {
-            TaskCommand::Ls { json } => {
+            TaskCommand::Ls { json, search } => {
                 let cwd = std::env::current_dir().map_err(|error| Error::Io(error.to_string()))?;
                 let (_, manifest) = sotto_cli::agent_tasks::TaskManifest::discover(&cwd)?;
-                let mut tasks = manifest.tasks().to_vec();
+                let needle = search.as_deref().map(str::to_lowercase);
+                let mut tasks: Vec<_> = manifest
+                    .tasks()
+                    .iter()
+                    .filter(|task| {
+                        needle.as_deref().is_none_or(|needle| {
+                            task.name().to_lowercase().contains(needle)
+                                || task.description().to_lowercase().contains(needle)
+                        })
+                    })
+                    .collect();
                 tasks.sort_by(|a, b| a.name().cmp(b.name()));
                 if *json {
                     let records: Vec<_> = tasks

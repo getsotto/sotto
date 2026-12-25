@@ -680,6 +680,112 @@ environments = ["dev"]
 }
 
 #[test]
+fn task_ls_search_filters_name_and_description_case_insensitively() {
+    let temp = tempdir().unwrap();
+    let project = temp.path().join("project");
+    let data = temp.path().join("sotto-data");
+    write_project_config(&project);
+    fs::write(
+        project.join("sotto.tasks.toml"),
+        r#"version = 1
+
+[[task]]
+name = "workspace-sync"
+description = "Sync the workspace"
+executable = "cargo"
+args = ["--version"]
+environments = ["dev"]
+
+[[task]]
+name = "db-verify"
+description = "Check pending migration status"
+executable = "cargo"
+args = ["--version"]
+environments = ["dev"]
+
+[[task]]
+name = "migration-check"
+description = "Run migration checks"
+executable = "cargo"
+args = ["--version"]
+environments = ["dev"]
+
+[[task]]
+name = "schema-dot"
+description = "Inspect migration.check overrides"
+executable = "cargo"
+args = ["--version"]
+environments = ["dev"]
+
+[[task]]
+name = "deploy"
+description = "Deploy the service"
+executable = "cargo"
+args = ["migration"]
+environments = ["migration"]
+"#,
+    )
+    .unwrap();
+
+    let output = task_cli(&project, &data, &["ls", "--search", "MIGRATION"]);
+    assert!(output.status.success(), "{:?}", output.stderr);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        stdout,
+        [
+            "db-verify: Check pending migration status",
+            "  environments: dev",
+            "migration-check: Run migration checks",
+            "  environments: dev",
+            "schema-dot: Inspect migration.check overrides",
+            "  environments: dev",
+            "",
+        ]
+        .join("\n")
+    );
+    assert!(stdout.matches("migration-check:").count() == 1);
+    assert!(!stdout.contains("deploy:"));
+    assert!(!data.exists());
+
+    let output = task_cli(&project, &data, &["ls", "--search", "WorkSpace", "--json"]);
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        json!([
+            {"name": "workspace-sync", "description": "Sync the workspace", "environments": ["dev"]},
+        ])
+    );
+
+    let output = task_cli(&project, &data, &["ls", "--search", "migration.check"]);
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "schema-dot: Inspect migration.check overrides\n  environments: dev\n"
+    );
+
+    let output = task_cli(&project, &data, &["ls", "--search", "no-such-task"]);
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert!(output.stdout.is_empty());
+    let output = task_cli(
+        &project,
+        &data,
+        &["ls", "--search", "no-such-task", "--json"],
+    );
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        json!([])
+    );
+
+    let help = task_cli(&project, &data, &["ls", "--help"]);
+    assert!(help.status.success(), "{:?}", help.stderr);
+    let help = String::from_utf8(help.stdout).unwrap();
+    assert!(help.contains("--search"));
+    assert!(help.contains("sotto task ls --search migration"));
+    assert!(!data.exists());
+}
+
+#[test]
 fn task_ls_lists_tasks_even_when_executable_is_unavailable() {
     let temp = tempdir().unwrap();
     let project = temp.path().join("project");
