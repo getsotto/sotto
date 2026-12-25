@@ -1,0 +1,15 @@
+version = 2
+
+[[task]]
+name = "companion-task-canary"
+description = "Creates a file if anything runs it"
+executable = "python3"
+args = ["-c", "open('task-ran', 'w').close()"]
+environments = ["prod"]
+timeout_seconds = 10
+
+[task.permissions]
+secrets = []
+inherit_environment = false
+ephemeral_home = true
+approval = "persistent"
