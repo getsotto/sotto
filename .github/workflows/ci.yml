@@ -101,6 +101,147 @@ jobs:
     with:
       os: ${{ matrix.os }}
 
+  action-companions:
+    name: action companions (${{ matrix.os }})
+    # The consumer job above follows the moving v1 tag. This one uses the exact released commit, the
+    # way a reviewed workflow would, so a companion missing from a release fails here first.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      # Check accepts one exact CLI version. Keep this apart from SOTTO_TEST_VERSION, and move it
+      # together with the action commit once a released action supports a newer CLI.
+      COMPANION_CLI_VERSION: v0.16.0
+      FIXTURES: scripts/tests/fixtures/action-companions
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install the CLI
+        id: setup
+        uses: getsotto/sotto-action@1a47b594c904fb636519939a86ae5591e9cb4739 # v1.2.0
+        with:
+          sotto-version: ${{ env.COMPANION_CLI_VERSION }}
+      - name: Copy the trusted policy out of the checkout
+        run: cp "$FIXTURES/trusted-policy.toml" "$RUNNER_TEMP/trusted-policy.toml"
+
+      - name: Validate a harmless task
+        id: harmless
+        uses: getsotto/sotto-action/tasks@1a47b594c904fb636519939a86ae5591e9cb4739 # v1.2.0
+        with:
+          binary-path: ${{ steps.setup.outputs.binary-path }}
+          working-directory: ${{ env.FIXTURES }}/harmless
+      - name: Accept the harmless task under the trusted policy
+        id: allowed
+        uses: getsotto/sotto-action/tasks@1a47b594c904fb636519939a86ae5591e9cb4739 # v1.2.0
+        with:
+          binary-path: ${{ steps.setup.outputs.binary-path }}
+          working-directory: ${{ env.FIXTURES }}/harmless
+          mode: policy
+          policy-file: ${{ runner.temp }}/trusted-policy.toml
+      - name: Reject a forbidden environment despite the project's own policy
+        id: forbidden
+        continue-on-error: true
+        uses: getsotto/sotto-action/tasks@1a47b594c904fb636519939a86ae5591e9cb4739 # v1.2.0
+        with:
+          binary-path: ${{ steps.setup.outputs.binary-path }}
+          working-directory: ${{ env.FIXTURES }}/forbidden
+          mode: policy
+          policy-file: ${{ runner.temp }}/trusted-policy.toml
+      - name: Verify the task results and that no task ran
+        env:
+          HARMLESS_TASKS: ${{ steps.harmless.outputs.task-count }}
+          ALLOWED_VIOLATIONS: ${{ steps.allowed.outputs.violation-count }}
+          FORBIDDEN_OUTCOME: ${{ steps.forbidden.outcome }}
+          FORBIDDEN_VIOLATIONS: ${{ steps.forbidden.outputs.violation-count }}
+        run: |
+          test "$HARMLESS_TASKS" = 1
+          test "$ALLOWED_VIOLATIONS" = 0
+          test "$FORBIDDEN_OUTCOME" = failure
+          test "$FORBIDDEN_VIOLATIONS" = 1
+          # Each task would create a file in its project.
+          test -z "$(git status --porcelain)"
+
+      # Check is exercised on Linux only. The service stays on loopback with made-up credentials, so
+      # these steps also run for forks. Skipping them there would fail the assurance job.
+      - name: Start a disposable machine service
+        id: service
+        if: runner.os == 'Linux'
+        run: |
+          outputs="$RUNNER_TEMP/service-outputs"
+          python3 -I "$FIXTURES/service.py" "$outputs" "$RUNNER_TEMP/statuses" </dev/null >/dev/null 2>&1 &
+          for _ in {1..50}; do
+            if grep -qs '^rejected-token=' "$outputs"; then
+              # The runner prints each step's environment, so mask both tokens before using them.
+              sed -n 's/^\(rejected-\)\{0,1\}token=/::add-mask::/p' "$outputs"
+              cat "$outputs" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 0.1
+          done
+          echo "the machine service did not start" >&2
+          exit 1
+      - name: Check with a rejected token
+        id: rejected
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        uses: getsotto/sotto-action/check@1a47b594c904fb636519939a86ae5591e9cb4739 # v1.2.0
+        with:
+          binary-path: ${{ steps.setup.outputs.binary-path }}
+          template: ${{ env.FIXTURES }}/harmless/.env.example
+        env:
+          SOTTO_SERVER: ${{ steps.service.outputs.server }}
+          SOTTO_TOKEN: ${{ steps.service.outputs.rejected-token }}
+      - name: Deploy after the rejected token
+        if: runner.os == 'Linux' && steps.rejected.outcome == 'success'
+        run: touch "$RUNNER_TEMP/deployed-rejected"
+      - name: Check an environment with a missing name
+        id: incomplete
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        uses: getsotto/sotto-action/check@1a47b594c904fb636519939a86ae5591e9cb4739 # v1.2.0
+        with:
+          binary-path: ${{ steps.setup.outputs.binary-path }}
+          template: ${{ env.FIXTURES }}/forbidden/.env.example
+        env:
+          SOTTO_SERVER: ${{ steps.service.outputs.server }}
+          SOTTO_TOKEN: ${{ steps.service.outputs.token }}
+      - name: Deploy after the missing name
+        if: runner.os == 'Linux' && steps.incomplete.outcome == 'success'
+        run: touch "$RUNNER_TEMP/deployed-incomplete"
+      # Last, so its success also proves the service was still answering for the failures above.
+      - name: Check a complete environment
+        id: complete
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        uses: getsotto/sotto-action/check@1a47b594c904fb636519939a86ae5591e9cb4739 # v1.2.0
+        with:
+          binary-path: ${{ steps.setup.outputs.binary-path }}
+          template: ${{ env.FIXTURES }}/harmless/.env.example
+        env:
+          SOTTO_SERVER: ${{ steps.service.outputs.server }}
+          SOTTO_TOKEN: ${{ steps.service.outputs.token }}
+      - name: Deploy after the complete environment
+        if: runner.os == 'Linux' && steps.complete.outcome == 'success'
+        run: touch "$RUNNER_TEMP/deployed-complete"
+      - name: Verify only the complete environment was deployed
+        if: runner.os == 'Linux'
+        env:
+          REJECTED_COUNT: ${{ steps.rejected.outputs.missing-count }}
+          INCOMPLETE_COUNT: ${{ steps.incomplete.outputs.missing-count }}
+          COMPLETE_COUNT: ${{ steps.complete.outputs.missing-count }}
+        run: |
+          test "$(paste -sd ' ' "$RUNNER_TEMP/statuses")" = "401 200 200"
+          test -z "$REJECTED_COUNT"
+          test "$INCOMPLETE_COUNT" = 1
+          test "$COMPLETE_COUNT" = 0
+          test "$(basename "$RUNNER_TEMP"/deployed-*)" = deployed-complete
+
   wasm:
     # jetli/wasm-pack-action installs by renaming from /tmp into ~/.cargo/bin;
     # the Ubuntu 26 runner image puts those paths on separate filesystems.
@@ -448,7 +589,7 @@ jobs:
   assurance-complete:
     name: ci assurance complete
     if: always()
-    needs: [test, core-platform, readme-i18n, action-consumer, wasm, web, server, cloud-scenarios, funnel-e2e, supply-chain]
+    needs: [test, core-platform, readme-i18n, action-consumer, action-companions, wasm, web, server, cloud-scenarios, funnel-e2e, supply-chain]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

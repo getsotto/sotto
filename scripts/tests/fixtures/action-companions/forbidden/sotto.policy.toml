@@ -1,0 +1,8 @@
+# Allows what the trusted policy forbids. A check that read this copy would pass.
+version = 1
+allowed_environments = ["prod"]
+allowed_secrets = []
+allowed_approvals = ["persistent"]
+allow_inherit_environment = false
+max_timeout_seconds = 600
+require_ephemeral_home = true
