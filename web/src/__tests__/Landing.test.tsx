@@ -188,4 +188,31 @@ describe("Landing install copy buttons", () => {
       "Copy failed. Select the command above and copy it manually.",
     );
   });
+
+  it("prevents overlapping writes and clears failure feedback after a successful retry", async () => {
+    let rejectWrite!: (reason: Error) => void;
+    const firstWrite = new Promise<void>((_, reject) => { rejectWrite = reject; });
+    const writeText = vi.fn()
+      .mockReturnValueOnce(firstWrite)
+      .mockResolvedValueOnce(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    await renderLanding(vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+
+    const button = screen.getByRole("button", { name: "Copy macOS/Linux install command" });
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(writeText).toHaveBeenCalledTimes(1);
+    await act(async () => { rejectWrite(new Error("permission denied")); });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Copy failed.");
+    expect(button).toBeEnabled();
+
+    fireEvent.click(button);
+    expect(await screen.findByRole("button", { name: "Copied macOS/Linux install command" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledTimes(2);
+  });
 });

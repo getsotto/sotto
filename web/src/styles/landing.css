@@ -103,6 +103,18 @@
   flex: 0 0 auto;
 }
 
+/* Failure feedback must not squeeze the otherwise selectable command. */
+.landing .install:has(> .copy-error) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.landing .install > .copy-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
 /* ---- Sections: hairline rhythm, full column ------------------------------- */
 
 .landing section {
