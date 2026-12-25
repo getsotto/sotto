@@ -158,4 +158,61 @@ describe("Landing install copy buttons", () => {
     expect(writeText).toHaveBeenNthCalledWith(2, POWERSHELL_INSTALL_CMD);
     expect(writeText).toHaveBeenCalledTimes(2);
   });
+
+  it("explains how to copy manually when a clipboard write rejects", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn().mockRejectedValue(new Error("permission denied")) },
+    });
+    const fetchStub = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await renderLanding(fetchStub);
+    fireEvent.click(screen.getByRole("button", { name: "Copy macOS/Linux install command" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Copy failed. Select the command above and copy it manually.",
+    );
+  });
+
+  it("explains how to copy manually when the clipboard API is unavailable", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: undefined,
+    });
+    const fetchStub = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await renderLanding(fetchStub);
+    fireEvent.click(screen.getByRole("button", { name: "Copy Windows PowerShell install command" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Copy failed. Select the command above and copy it manually.",
+    );
+  });
+
+  it("prevents overlapping writes and clears failure feedback after a successful retry", async () => {
+    let rejectWrite!: (reason: Error) => void;
+    const firstWrite = new Promise<void>((_, reject) => { rejectWrite = reject; });
+    const writeText = vi.fn()
+      .mockReturnValueOnce(firstWrite)
+      .mockResolvedValueOnce(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    await renderLanding(vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+
+    const button = screen.getByRole("button", { name: "Copy macOS/Linux install command" });
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(writeText).toHaveBeenCalledTimes(1);
+    await act(async () => { rejectWrite(new Error("permission denied")); });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Copy failed.");
+    expect(button).toBeEnabled();
+
+    fireEvent.click(button);
+    expect(await screen.findByRole("button", { name: "Copied macOS/Linux install command" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledTimes(2);
+  });
 });

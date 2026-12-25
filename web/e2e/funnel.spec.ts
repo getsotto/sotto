@@ -272,6 +272,108 @@ test("landing page offers a star and a contributor path", async ({ page }) => {
   );
 });
 
+// The install-copy controls work without an account; stub only the browser clipboard.
+const installCopyFailure = "Copy failed. Select the command above and copy it manually.";
+const installCommands = [
+  {
+    label: "Copy macOS/Linux install command",
+    text: "curl -fsSL https://raw.githubusercontent.com/getsotto/sotto/main/install.sh | sh",
+  },
+  {
+    label: "Copy Windows PowerShell install command",
+    text: "irm https://raw.githubusercontent.com/getsotto/sotto/main/install.ps1 | iex",
+  },
+];
+
+test("landing install copy succeeds for both commands and resets", async ({ page }) => {
+  await page.addInitScript(() => {
+    let copiedText = "";
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => { copiedText = text; },
+        readText: async () => copiedText,
+      },
+    });
+  });
+  await page.goto("/");
+  for (const command of installCommands) {
+    const copy = page.getByRole("button", { name: command.label, exact: true });
+    await copy.click();
+    await expect(page.getByRole("button", {
+      name: command.label.replace(/^Copy /, "Copied "),
+      exact: true,
+    })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command.text);
+    await expect(copy).toBeVisible({ timeout: 5000 });
+  }
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+for (const unavailable of [false, true]) {
+  test(`landing install copy explains ${unavailable ? "an unavailable clipboard" : "a rejected write"}`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.addInitScript((missing) => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: missing ? undefined : {
+          writeText: async () => { throw new Error("clipboard permission denied"); },
+        },
+      });
+    }, unavailable);
+    await page.goto("/");
+    const command = installCommands[unavailable ? 1 : 0];
+    const copy = page.getByRole("button", { name: command.label, exact: true });
+    await copy.click();
+    const alert = page.getByRole("alert");
+    const code = page.getByText(command.text, { exact: true });
+    await expect(alert).toHaveText(installCopyFailure);
+    await expect(code).toBeVisible();
+    await expect(copy).toBeEnabled();
+    // The message belongs below both controls, not in the row that holds the command.
+    const alertBox = (await alert.boundingBox())!;
+    const codeBox = (await code.boundingBox())!;
+    const copyBox = (await copy.boundingBox())!;
+    expect(alertBox.y).toBeGreaterThanOrEqual(Math.max(
+      codeBox.y + codeBox.height,
+      copyBox.y + copyBox.height,
+    ));
+    await expect(page.getByRole("button", { name: /^Copied / })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("landing install copy clears failure feedback on a successful retry", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    let attempts = 0;
+    let copiedText = "";
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          if (++attempts === 1) throw new Error("clipboard permission denied");
+          copiedText = text;
+        },
+        readText: async () => copiedText,
+      },
+    });
+  });
+  await page.goto("/");
+  const command = installCommands[0];
+  const copy = page.getByRole("button", { name: command.label, exact: true });
+  await copy.click();
+  await expect(page.getByRole("alert")).toHaveText(installCopyFailure);
+  await copy.click();
+  await expect(page.getByRole("button", { name: "Copied macOS/Linux install command" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command.text);
+  expect(errors).toEqual([]);
+});
+
 // Deletion is opt-in per deployment and the repository defaults keep it off, so a build made
 // without `VITE_ORGANISATION_DELETION_ENABLED=true` must never show a destructive control. This
 // suite builds with those defaults, which is what makes it the regression test for them.

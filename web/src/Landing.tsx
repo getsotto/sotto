@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { fetchCommunity, type Community } from "./api";
 import { guidePages, landingFaqs, landingSpecs } from "./seo/pages";
@@ -333,28 +333,54 @@ function communitySummary(stats: Community | null): string | null {
 }
 
 function CopyButton({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  const accessibleName = copied ? label.replace(/^Copy /, "Copied ") : label;
+  const [status, setStatus] = useState<"idle" | "copying" | "copied" | "failed">("idle");
+  const copyingRef = useRef(false);
+  const accessibleName = status === "copied" ? label.replace(/^Copy /, "Copied ") : label;
 
   useEffect(() => {
-    if (!copied) {
+    if (status !== "copied") {
       return;
     }
-    const timer = setTimeout(() => setCopied(false), 2000);
+    const timer = setTimeout(() => setStatus("idle"), 2000);
     return () => clearTimeout(timer);
-  }, [copied]);
+  }, [status]);
+
+  async function copy() {
+    // Do not let a slower, earlier write replace the feedback for a later write.
+    if (copyingRef.current) {
+      return;
+    }
+    copyingRef.current = true;
+    setStatus("copying");
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("clipboard unavailable");
+      }
+      await navigator.clipboard.writeText(text);
+      setStatus("copied");
+    } catch {
+      setStatus("failed");
+    } finally {
+      copyingRef.current = false;
+    }
+  }
 
   return (
-    <button
-      className="sm"
-      aria-label={accessibleName}
-      aria-live="polite"
-      onClick={() => {
-        void navigator.clipboard.writeText(text).then(() => setCopied(true));
-      }}
-    >
-      {copied ? "Copied" : "Copy"}
-    </button>
+    <>
+      <button
+        className="sm"
+        type="button"
+        aria-label={accessibleName}
+        aria-live="polite"
+        disabled={status === "copying"}
+        onClick={() => void copy()}
+      >
+        {status === "copied" ? "Copied" : status === "copying" ? "Copying…" : "Copy"}
+      </button>
+      {status === "failed" && (
+        <p className="copy-error" role="alert">Copy failed. Select the command above and copy it manually.</p>
+      )}
+    </>
   );
 }
 
