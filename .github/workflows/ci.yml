@@ -240,7 +240,8 @@ jobs:
           test -z "$REJECTED_COUNT"
           test "$INCOMPLETE_COUNT" = 1
           test "$COMPLETE_COUNT" = 0
-          test "$(basename "$RUNNER_TEMP"/deployed-*)" = deployed-complete
+          # Names every marker, so an extra deployment fails as well as a missing one.
+          test "$(cd "$RUNNER_TEMP" && echo deployed-*)" = deployed-complete
 
   wasm:
     # jetli/wasm-pack-action installs by renaming from /tmp into ~/.cargo/bin;
