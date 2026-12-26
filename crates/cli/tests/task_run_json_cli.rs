@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use sotto_cli::agent_approvals::{approval_fingerprint, project_root_key, ApprovalStore};
 use sotto_cli::agent_tasks::TaskManifest;
 use sotto_cli::commands::App;
-use sotto_cli::config::Config;
+use sotto_cli::config::{Config, CONFIG_FILE};
 use sotto_cli::keychain::{Keychain, MemoryKeychain, OsKeychain};
 use sotto_cli::session;
 use sotto_cli::store::Store;
@@ -175,6 +175,52 @@ fn assert_env_diff_summary(app: &App<'_>, config: &Config, project: &Path, data:
     );
 }
 
+fn assert_env_locate(app: &App<'_>, config: &Config, project: &Path, data: &Path) {
+    let name = "PAYMENTS_URL";
+    let prod = Config {
+        environment: "prod".into(),
+        ..config.clone()
+    };
+    let staging = Config {
+        environment: "staging".into(),
+        ..config.clone()
+    };
+    app.set(config, name, b"").unwrap();
+    app.set(&prod, name, b"synthetic-deleted-payments-url")
+        .unwrap();
+    app.remove(&prod, name).unwrap();
+    app.set(&staging, name, b"\x00\xffsynthetic-binary-payments-url")
+        .unwrap();
+    for target in [config, &prod, &staging] {
+        app.set(
+            target,
+            "PAYMENTS_URL_BACKUP",
+            b"synthetic-backup-payments-url",
+        )
+        .unwrap();
+    }
+
+    let config_path = project.join(CONFIG_FILE);
+    let config_before = fs::read(&config_path).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_sotto"))
+        .args(["env", "locate", name])
+        .current_dir(project)
+        .env("SOTTO_DATA_DIR", data)
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        ["dev      present", "prod     missing", "staging  present"]
+    );
+    assert!(output.stderr.is_empty());
+    assert_eq!(fs::read(&config_path).unwrap(), config_before);
+}
+
 #[test]
 #[ignore = "requires a disposable OS keychain for the real CLI session"]
 fn approved_task_run_json_reports_child_outcomes_without_leaking_output() {
@@ -212,6 +258,7 @@ fn approved_task_run_json_reports_child_outcomes_without_leaking_output() {
     let _session = FixtureSession::install(&memory);
     let app = App::new(&store, &memory);
     assert_env_diff_summary(&app, &config, &project, &data);
+    assert_env_locate(&app, &config, &project, &data);
     app.set(&config, "SOTTO_TASK_JSON_FIXTURE", FIXTURE_VALUE.as_bytes())
         .unwrap();
     drop(store);

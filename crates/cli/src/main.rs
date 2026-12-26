@@ -480,6 +480,12 @@ Selection does not copy secrets or push/pull data."#)]
         after_help = "Examples:\n  sotto env template\n  sotto env template --env staging > .env.example\n\nPrints one blank NAME= line per live secret, in alphabetical order. Values are never read or decrypted, so binary and multiline secrets are safe."
     )]
     Template,
+    /// Show which environments in the current project contain a secret name.
+    #[command(after_help = "Example:\n  sotto env locate PAYMENTS_URL")]
+    Locate {
+        #[arg(value_name = "NAME")]
+        name: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1541,6 +1547,13 @@ fn run() -> Result<()> {
                 ensure_unlocked(&store, &keychain)?;
                 let names = app.list(&config)?;
                 print!("{}", env_template(&names)?);
+                Ok(())
+            }
+            EnvCommand::Locate { name } => {
+                let config = effective_config(&cwd, cli.env.as_deref())?;
+                ensure_unlocked(&store, &keychain)?;
+                let rows = app.env_locate(&config, &name)?;
+                print!("{}", render_env_locations(&rows));
                 Ok(())
             }
         },
@@ -3311,6 +3324,20 @@ fn env_copy(
         eprintln!("nothing written; re-run with --confirm to apply");
     }
     Ok(())
+}
+
+fn render_env_locations(rows: &[(String, bool)]) -> String {
+    let width = rows
+        .iter()
+        .map(|(env, _)| env.chars().count())
+        .max()
+        .unwrap_or(0);
+    rows.iter()
+        .map(|(env, present)| {
+            let status = if *present { "present" } else { "missing" };
+            format!("{env:<width$}  {status}\n")
+        })
+        .collect()
 }
 
 /// Render blank dotenv assignments for `names`, sorted, so a starter `.env.example` can be
@@ -5256,6 +5283,34 @@ mod tests {
         else {
             panic!("expected EnvCommand::Template");
         };
+    }
+
+    #[test]
+    fn env_locate_parses_and_renders_aligned_statuses() {
+        let cli = Cli::try_parse_from(["sotto", "env", "locate", "PAYMENTS_URL"]).unwrap();
+        let Some(Command::Env {
+            command: EnvCommand::Locate { name },
+        }) = cli.command
+        else {
+            panic!("expected EnvCommand::Locate");
+        };
+        assert_eq!(name, "PAYMENTS_URL");
+        assert!(Cli::try_parse_from(["sotto", "env", "locate"]).is_err());
+        let Err(help) = Cli::try_parse_from(["sotto", "env", "locate", "--help"]) else {
+            panic!("expected locate help");
+        };
+        assert!(help.to_string().contains("sotto env locate PAYMENTS_URL"));
+
+        let rows = [
+            ("dev".into(), true),
+            ("prod".into(), false),
+            ("staging".into(), true),
+        ];
+        assert_eq!(
+            super::render_env_locations(&rows),
+            "dev      present\nprod     missing\nstaging  present\n"
+        );
+        assert!(super::render_env_locations(&[]).is_empty());
     }
 
     #[test]

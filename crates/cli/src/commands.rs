@@ -156,6 +156,23 @@ impl<'a> App<'a> {
         self.store.list_environments(&config.project_id)
     }
 
+    /// Check for an exact live secret name in each environment of the configured project.
+    pub fn env_locate(&self, config: &Config, name: &str) -> Result<Vec<(String, bool)>> {
+        let master = self.require_unlocked()?;
+        let keypair = session::account_keypair(self.store, &master)?;
+        self.env_list(config)?
+            .into_iter()
+            .map(|env| {
+                let vault = Vault::open(self.store, &keypair, &config.project_id, &env)?;
+                let present = vault
+                    .list_names()?
+                    .iter()
+                    .any(|candidate| candidate == name);
+                Ok((env, present))
+            })
+            .collect()
+    }
+
     /// Compare two environments of the configured project, key by key. Returns one entry per key
     /// in the union of both environments, sorted by name, with both (decrypted) values so the
     /// caller decides whether to display them (`--reveal`) or only the markers.
@@ -348,6 +365,95 @@ mod tests {
         assert!(status.initialized);
         assert!(status.unlocked);
         assert_eq!(status.project, Some(("acme".into(), "dev".into())));
+    }
+
+    #[test]
+    fn env_locate_matches_exact_live_names_without_changing_project_state() {
+        let (store, keychain, config) = unlocked();
+        let app = App::new(&store, &keychain);
+        let envs = app.env_list(&config).unwrap();
+        assert_eq!(
+            app.env_locate(&config, "PAYMENTS_URL").unwrap(),
+            envs.iter()
+                .cloned()
+                .map(|env| (env, false))
+                .collect::<Vec<_>>()
+        );
+
+        let prod = Config {
+            environment: "prod".into(),
+            ..config.clone()
+        };
+        let staging = Config {
+            environment: "staging".into(),
+            ..config.clone()
+        };
+        app.set(&config, "PAYMENTS_URL", b"old").unwrap();
+        app.set(&config, "PAYMENTS_URL", &[0, 0xff]).unwrap();
+        app.set(&prod, "PAYMENTS_URL", b"deleted").unwrap();
+        app.remove(&prod, "PAYMENTS_URL").unwrap();
+        app.set(&prod, "PAYMENTS_URL_BACKUP", b"similar").unwrap();
+        app.set(&staging, "payments_url", b"").unwrap();
+
+        let before = envs
+            .iter()
+            .map(|env| histories(&app, &config, env))
+            .collect::<Vec<_>>();
+        let status = app.status(Some(&config)).unwrap();
+        assert_eq!(
+            app.env_locate(&staging, "PAYMENTS_URL").unwrap(),
+            vec![
+                ("dev".into(), true),
+                ("prod".into(), false),
+                ("staging".into(), false)
+            ]
+        );
+        assert_eq!(
+            app.env_locate(&config, "payments_url").unwrap(),
+            vec![
+                ("dev".into(), false),
+                ("prod".into(), false),
+                ("staging".into(), true)
+            ]
+        );
+        assert_eq!(app.env_list(&config).unwrap(), envs);
+        assert_eq!(app.status(Some(&config)).unwrap(), status);
+        assert_eq!(
+            envs.iter()
+                .map(|env| histories(&app, &config, env))
+                .collect::<Vec<_>>(),
+            before
+        );
+    }
+
+    #[test]
+    fn env_locate_propagates_name_listing_errors_and_requires_unlock() {
+        let (store, keychain, config) = unlocked();
+        let app = App::new(&store, &keychain);
+        let empty = Config {
+            project_id: store.create_project("empty").unwrap().id,
+            ..config.clone()
+        };
+        assert!(app.env_locate(&empty, "PAYMENTS_URL").unwrap().is_empty());
+
+        app.set(&config, "PAYMENTS_URL", b"present").unwrap();
+        let staging = store
+            .get_environment(&config.project_id, "staging")
+            .unwrap()
+            .unwrap();
+        store
+            .insert_secret("corrupt", &staging.id, b"bad name", b"", b"")
+            .unwrap();
+        assert!(matches!(
+            app.env_locate(&config, "PAYMENTS_URL"),
+            Err(Error::Crypto)
+        ));
+
+        session::lock(&keychain).unwrap();
+        assert!(matches!(
+            app.env_locate(&empty, "PAYMENTS_URL"),
+            Err(Error::Locked)
+        ));
     }
 
     #[test]
