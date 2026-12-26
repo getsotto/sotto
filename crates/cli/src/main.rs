@@ -410,6 +410,12 @@ enum ThemeCommand {
         /// Path to the theme TOML file to check.
         path: PathBuf,
     },
+    /// Preview a theme file without installing or selecting it.
+    #[command(after_help = "Examples:\n  sotto theme preview ./dusk.toml")]
+    Preview {
+        /// Path to the theme TOML file to preview.
+        file: PathBuf,
+    },
     /// Show the current active theme.
     Current,
 }
@@ -3010,6 +3016,10 @@ fn theme_command(
     config_path: &Path,
     themes_dir: &Path,
 ) -> Result<()> {
+    let read_theme = |path: &Path| {
+        sotto_cli::theme::parse_theme_file(path)
+            .map_err(|e| Error::Input(format!("{}: {e}", path.display())))
+    };
     match command.unwrap_or(&ThemeCommand::Ls) {
         ThemeCommand::Ls => {
             let themes = sotto_cli::theme::available_themes(Some(themes_dir));
@@ -3041,10 +3051,13 @@ fn theme_command(
             Ok(())
         }
         ThemeCommand::Validate { path } => {
-            let theme = sotto_cli::theme::parse_theme_file(path)
-                .map_err(|e| Error::Input(format!("{}: {e}", path.display())))?;
+            let theme = read_theme(path)?;
             println!("{} is a valid theme (name: {})", path.display(), theme.name);
             Ok(())
+        }
+        ThemeCommand::Preview { file } => {
+            let theme = read_theme(file)?.with_active(current_theme.active);
+            render_theme_preview(&theme, io::stdout().lock())
         }
         ThemeCommand::Current => {
             println!("{}", current_theme.name);
@@ -3062,6 +3075,44 @@ fn theme_command(
             }
         }
     }
+}
+
+fn render_theme_preview(theme: &sotto_cli::theme::Theme, mut output: impl Write) -> Result<()> {
+    use sotto_cli::theme::Color;
+
+    let background = theme
+        .bg
+        .filter(|_| theme.active)
+        .map(|bg| bg.bg_ansi())
+        .unwrap_or_default();
+    let mut row = |label: &str, value: Color, fg: Color, sample: &str| -> io::Result<()> {
+        let value = value.to_string();
+        if theme.active {
+            // Reset the background even when the foreground is the terminal default.
+            writeln!(
+                output,
+                "{label:<7}  {value:<9}  {background}{}{sample}\x1b[0m",
+                fg.fg_ansi()
+            )
+        } else {
+            writeln!(output, "{label:<7}  {value:<9}  {sample}")
+        }
+    };
+    for (label, colour, sample) in [
+        ("fg", theme.fg, "Project settings"),
+        ("accent", theme.accent, "Active environment"),
+        ("success", theme.success, "Changes saved"),
+        ("warning", theme.warning, "Unsaved changes"),
+        ("error", theme.error, "Connection failed"),
+        ("muted", theme.muted, "Last updated"),
+        ("border", theme.border, "+--------------+"),
+    ] {
+        row(label, colour, colour, sample)?;
+    }
+    if let Some(bg) = theme.bg {
+        row("bg", bg, theme.fg, "Panel background")?;
+    }
+    Ok(())
 }
 
 /// The `theme set` confirmation, painted with the just-set theme's palette (a preview of the
@@ -3767,8 +3818,8 @@ mod tests {
     use super::{
         display_secret, env_diff_summary, env_list_json, history_json, history_line, import_dotenv,
         local_version, login_config, machine_token_list_json, org_members_json,
-        render_env_diff_rows, set_confirmation, Cli, CloudCommand, Command, EnvCommand, OrgCommand,
-        SharesCommand, ThemeCommand, TokenCommand,
+        render_env_diff_rows, render_theme_preview, set_confirmation, Cli, CloudCommand, Command,
+        EnvCommand, OrgCommand, SharesCommand, ThemeCommand, TokenCommand,
     };
     use super::{exec_or_replace, run_with_entries, Error};
 
@@ -4694,6 +4745,34 @@ mod tests {
             cli.command,
             Some(Command::Theme { command: None })
         ));
+    }
+
+    #[test]
+    fn theme_preview_colours_only_the_samples_and_resets_each_one() {
+        use sotto_cli::theme::{Color, Theme};
+
+        let mut theme = Theme::terminal();
+        theme.bg = Some(Color::Rgb(18, 0, 36));
+        let mut output = Vec::new();
+        render_theme_preview(&theme, &mut output).unwrap();
+        let preview = String::from_utf8(output).unwrap();
+        let lines: Vec<_> = preview.lines().collect();
+        assert_eq!(lines.len(), 8);
+        for (line, foreground) in lines.iter().zip([39, 36, 32, 33, 31, 90, 90, 39]) {
+            let (_, sample) = line.split_once('\x1b').unwrap();
+            assert!(
+                sample.starts_with(&format!("[48;2;18;0;36m\x1b[{foreground}m")),
+                "{line:?}"
+            );
+            assert!(sample.ends_with("\x1b[0m"), "{line:?}");
+        }
+
+        let mut output = Vec::new();
+        render_theme_preview(&Theme::terminal(), &mut output).unwrap();
+        let preview = String::from_utf8(output).unwrap();
+        assert_eq!(preview.lines().count(), 7);
+        assert!(!preview.contains("\x1b[48;"));
+        assert!(preview.contains("\x1b[36mActive environment\x1b[0m"));
     }
 
     #[test]
