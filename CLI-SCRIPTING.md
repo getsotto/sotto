@@ -69,6 +69,43 @@ permission and local storage errors as well as transport failures; code 7 includ
 eligibility failures as well as rate limiting. Choose recovery from the operation and
 its diagnostic, with an explicit retry policy where appropriate.
 
+## Parse JSON after checking Sotto's status
+
+`sotto env ls --json` writes an array of environment metadata to stdout. Each
+entry has a string `name` and a boolean `active`. An empty list is `[]`. The
+listing contains no secret values.
+
+This POSIX shell script uses `jq` to print the environment names. It leaves
+Sotto's stderr visible and runs the parser only after Sotto succeeds.
+
+```sh
+if metadata=$(sotto env ls --json); then
+    printf '%s\n' "$metadata" | jq -r '.[].name'
+else
+    status=$?
+    printf 'sotto env ls failed (exit %s).\n' "$status" >&2 || :
+    exit "$status"
+fi
+```
+
+- **Synthetic success (exit 0).** Sotto returns
+  `[{"active":true,"name":"dev"},{"active":false,"name":"staging"}]`.
+  The script prints `dev` and `staging` on separate lines.
+- **Synthetic failure (exit 3).** Sotto reports a missing project configuration
+  on stderr. The script reports `sotto env ls failed (exit 3).` on stderr and
+  exits with 3 without invoking `jq`.
+
+A direct pipeline from Sotto to `jq` gives the last command's status in POSIX
+shell. Checking the assignment first preserves Sotto's failure status. After
+Sotto succeeds, the parser's status becomes the script's status.
+
+## Plain terminal output
+
+Use `sotto --plain env ls` to suppress colour and decoration for one command.
+For all Sotto commands in a shell, set a non-empty `NO_COLOR` with
+`export NO_COLOR=1`. Piping stdout also suppresses styling automatically.
+See [Output themes](README.md#output-themes) for styling details.
+
 ## `sotto run` and the launched program
 
 `sotto run -- <command> [args...]` first prepares the secret environment and launches
