@@ -1598,6 +1598,104 @@ mod tests {
     }
 
     #[test]
+    fn help_modal_scrolls_with_mouse_wheel_in_short_terminal() {
+        use crate::tui::events::handle_mouse_event;
+        use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+
+        let (store, keychain, config) = unlocked();
+        let theme = Theme::default();
+        let app = App::new(&store, &keychain);
+        app.set(&config, "KEY_00", b"a").unwrap();
+        app.set(&config, "KEY_01", b"b").unwrap();
+
+        let mut tui_app = TuiApp::new(&app, &store, config, &theme).unwrap();
+        tui_app.move_selection_down();
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 16)).unwrap();
+        let wheel_at = |kind: MouseEventKind| MouseEvent {
+            kind,
+            column: 40,
+            row: 8,
+            modifiers: KeyModifiers::NONE,
+        };
+        fn wheel(
+            terminal: &mut Terminal<TestBackend>,
+            tui_app: &mut TuiApp,
+            event: MouseEvent,
+        ) -> String {
+            handle_mouse_event(tui_app, event).unwrap();
+            terminal.draw(|f| draw(f, tui_app)).unwrap();
+            screen_text(terminal)
+        }
+
+        handle_key_event(&mut tui_app, key(KeyCode::Char('?'))).unwrap();
+        terminal.draw(|f| draw(f, &tui_app)).unwrap();
+        assert!(screen_text(&terminal).contains("Move selection up"));
+
+        let max_scroll = tui_app.help_max_scroll.get();
+        assert!(max_scroll > 0);
+        for _ in 0..40 {
+            wheel(
+                &mut terminal,
+                &mut tui_app,
+                wheel_at(MouseEventKind::ScrollDown),
+            );
+        }
+        assert_eq!(
+            tui_app.help_scroll, max_scroll,
+            "help did not scroll down on wheel"
+        );
+        let screen = wheel(
+            &mut terminal,
+            &mut tui_app,
+            wheel_at(MouseEventKind::ScrollDown),
+        );
+        assert!(screen.contains("Press Esc or ? to close"));
+        assert!(!screen.contains("Move selection up"));
+        assert!(screen.contains("Keyboard Shortcuts (↑ more)"));
+
+        for _ in 0..40 {
+            wheel(
+                &mut terminal,
+                &mut tui_app,
+                wheel_at(MouseEventKind::ScrollUp),
+            );
+        }
+        let screen = wheel(
+            &mut terminal,
+            &mut tui_app,
+            wheel_at(MouseEventKind::ScrollUp),
+        );
+        assert_eq!(
+            tui_app.help_scroll, 0,
+            "help did not scroll back up on wheel"
+        );
+        assert!(screen.contains("Move selection up"));
+        assert_eq!(tui_app.selected_filtered_index, 1);
+
+        wheel(
+            &mut terminal,
+            &mut tui_app,
+            wheel_at(MouseEventKind::ScrollDown),
+        );
+        assert_eq!(tui_app.selected_filtered_index, 1);
+        assert!(tui_app.show_help);
+
+        let click = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 40,
+            row: 8,
+            modifiers: KeyModifiers::NONE,
+        };
+        handle_mouse_event(&mut tui_app, click).unwrap();
+        assert!(!tui_app.show_help);
+        assert_eq!(tui_app.selected_filtered_index, 1);
+
+        handle_mouse_event(&mut tui_app, wheel_at(MouseEventKind::ScrollUp)).unwrap();
+        assert_eq!(tui_app.selected_filtered_index, 0);
+    }
+
+    #[test]
     fn help_modal_does_not_scroll_when_list_fits() {
         let (store, keychain, config) = unlocked();
         let theme = Theme::default();
