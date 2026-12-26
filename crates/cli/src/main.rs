@@ -283,10 +283,17 @@ changes."#)]
         at_version: Option<i64>,
     },
     /// List secret names in the active environment.
+    #[command(after_help = r#"Examples:
+  sotto ls
+  sotto ls --prefix PAYMENTS_ --json
+  sotto ls --env staging --prefix PAYMENTS_"#)]
     Ls {
         /// Output as a JSON array.
         #[arg(long)]
         json: bool,
+        /// Only list names that start with this text (literal, case-sensitive).
+        #[arg(long, value_name = "PREFIX")]
+        prefix: Option<String>,
     },
     /// Remove a secret.
     #[command(
@@ -1404,10 +1411,13 @@ fn run() -> Result<()> {
             value.zeroize();
             result
         }
-        Command::Ls { json } => {
+        Command::Ls { json, prefix } => {
             let config = effective_config(&cwd, cli.env.as_deref())?;
             ensure_unlocked(&store, &keychain)?;
-            let names = app.list(&config)?;
+            let names = match prefix {
+                Some(prefix) => app.list_with_prefix(&config, &prefix)?,
+                None => app.list(&config)?,
+            };
             if json {
                 println!("{}", to_json(&names)?);
             } else {
@@ -5008,6 +5018,23 @@ mod tests {
         let b = display_secret(&[0xfe, 0x00]);
         assert!(a.starts_with("base64:"));
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn ls_parser_reads_an_optional_prefix() {
+        let cli = Cli::try_parse_from(["sotto", "ls", "--prefix", "PAYMENTS_", "--json"])
+            .expect("sotto ls --prefix should parse");
+        let Some(Command::Ls { json, prefix }) = cli.command else {
+            panic!("expected Command::Ls");
+        };
+        assert!(json);
+        assert_eq!(prefix.as_deref(), Some("PAYMENTS_"));
+
+        let cli = Cli::try_parse_from(["sotto", "ls"]).expect("sotto ls should parse");
+        let Some(Command::Ls { prefix, .. }) = cli.command else {
+            panic!("expected Command::Ls");
+        };
+        assert_eq!(prefix, None);
     }
 
     #[test]
