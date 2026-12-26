@@ -17,7 +17,9 @@
         "Core codec (ubuntu-latest)",
         "Core codec (windows-latest)",
         "action consumer (ubuntu-latest) / install and verify",
-        "action consumer (windows-latest) / install and verify"
+        "action consumer (windows-latest) / install and verify",
+        "action companions (ubuntu-latest)",
+        "action companions (windows-latest)"
       ],
       "ignored_jobs": []
     },

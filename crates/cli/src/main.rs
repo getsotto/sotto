@@ -443,7 +443,7 @@ Selection does not copy secrets or push/pull data."#)]
     Use { name: Option<String> },
     /// Compare two environments key by key (presence + "differs" markers).
     #[command(
-        after_help = "Examples:\n  sotto env diff dev staging\n  sotto env diff dev staging --differences-only\n  sotto env diff dev staging --reveal\n\nMarkers:\n  =  key exists in both environments with the same value\n  !  key exists in both environments with different values\n  <  key exists only in the left (first) environment\n  >  key exists only in the right (second) environment\n\nValues are hidden by default. --differences-only hides keys whose values match. --reveal displays plaintext values for keys that differ in both environments."
+        after_help = "Examples:\n  sotto env diff dev staging\n  sotto env diff dev staging --differences-only\n  sotto env diff dev staging --reveal\n  sotto env diff dev staging --summary-only\n\nMarkers:\n  =  key exists in both environments with the same value\n  !  key exists in both environments with different values\n  <  key exists only in the left (first) environment\n  >  key exists only in the right (second) environment\n\nValues are hidden by default. --differences-only hides keys whose values match. --reveal displays plaintext values for keys that differ in both environments."
     )]
     Diff {
         left: String,
@@ -454,6 +454,9 @@ Selection does not copy secrets or push/pull data."#)]
         /// Show the differing values, not just markers.
         #[arg(long)]
         reveal: bool,
+        /// Show only the counts of equal, different and environment-specific keys.
+        #[arg(long, conflicts_with_all = ["reveal", "differences_only"])]
+        summary_only: bool,
     },
     /// Copy secrets from one environment to another (promotion). Dry-run by default;
     /// adds and updates only - never deletes destination keys.
@@ -1501,10 +1504,19 @@ fn run() -> Result<()> {
                 right,
                 differences_only,
                 reveal,
+                summary_only,
             } => {
                 let config = effective_config(&cwd, cli.env.as_deref())?;
                 ensure_unlocked(&store, &keychain)?;
-                env_diff(&app, &config, &left, &right, reveal, differences_only)
+                env_diff(
+                    &app,
+                    &config,
+                    &left,
+                    &right,
+                    reveal,
+                    differences_only,
+                    summary_only,
+                )
             }
             EnvCommand::Copy {
                 src,
@@ -3181,8 +3193,7 @@ fn rollback(
     Ok(())
 }
 
-/// Render an environment diff: one line per key with a presence/difference marker; values only
-/// with `--reveal`.
+/// Print counts in summary mode or one line per key in row mode.
 fn env_diff(
     app: &App,
     config: &Config,
@@ -3190,8 +3201,16 @@ fn env_diff(
     right: &str,
     reveal: bool,
     differences_only: bool,
+    summary_only: bool,
 ) -> Result<()> {
     let diff = app.env_diff(config, left, right)?;
+    if summary_only {
+        println!(
+            "{}",
+            render_env_diff_counts(diff.iter().map(|entry| entry.status), left, right)
+        );
+        return Ok(());
+    }
     if diff.is_empty() {
         eprintln!("both environments are empty");
         return Ok(());
@@ -3205,6 +3224,25 @@ fn env_diff(
     }
     eprintln!("{}", env_diff_summary(diff.len(), differing, left, right));
     Ok(())
+}
+
+fn render_env_diff_counts(
+    statuses: impl IntoIterator<Item = sotto_cli::commands::DiffStatus>,
+    left: &str,
+    right: &str,
+) -> String {
+    use sotto_cli::commands::DiffStatus;
+
+    let (mut equal, mut different, mut only_left, mut only_right) = (0, 0, 0, 0);
+    for status in statuses {
+        match status {
+            DiffStatus::Equal => equal += 1,
+            DiffStatus::Differs => different += 1,
+            DiffStatus::OnlyLeft => only_left += 1,
+            DiffStatus::OnlyRight => only_right += 1,
+        }
+    }
+    format!("Equal: {equal}\nDifferent: {different}\nOnly in {left}: {only_left}\nOnly in {right}: {only_right}")
 }
 
 fn render_env_diff_rows(
@@ -5027,6 +5065,67 @@ mod tests {
             .to_string();
         assert!(help.contains("sotto env diff dev staging --differences-only"));
         assert!(help.contains("hides keys whose values match"));
+    }
+
+    #[test]
+    fn env_diff_summary_only_parses_and_appears_in_help() {
+        let args = ["sotto", "env", "diff", "dev", "staging"];
+        let cli = Cli::try_parse_from(args.into_iter().chain(["--summary-only"]))
+            .expect("sotto env diff --summary-only should parse");
+        assert!(matches!(
+            cli.command,
+            Some(Command::Env {
+                command: EnvCommand::Diff {
+                    summary_only: true,
+                    differences_only: false,
+                    reveal: false,
+                    ..
+                }
+            })
+        ));
+
+        let help = Cli::try_parse_from(args.into_iter().chain(["--help"]))
+            .err()
+            .expect("help should be displayed");
+        assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
+        assert!(help
+            .to_string()
+            .contains("sotto env diff dev staging --summary-only"));
+    }
+
+    #[test]
+    fn env_diff_summary_only_conflicts_with_row_options() {
+        for flag in ["--reveal", "--differences-only"] {
+            for flags in [["--summary-only", flag], [flag, "--summary-only"]] {
+                let error = Cli::try_parse_from(
+                    ["sotto", "env", "diff", "dev", "staging"]
+                        .into_iter()
+                        .chain(flags),
+                )
+                .err()
+                .expect("conflicting flags should fail to parse");
+                assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
+            }
+        }
+    }
+
+    #[test]
+    fn env_diff_summary_only_counts_each_status_and_includes_zeroes() {
+        use super::render_env_diff_counts;
+        use sotto_cli::commands::DiffStatus::{Differs, Equal, OnlyLeft, OnlyRight};
+
+        assert_eq!(
+            render_env_diff_counts(
+                [Equal, OnlyLeft, Differs, OnlyRight, OnlyLeft],
+                "dev",
+                "staging"
+            ),
+            "Equal: 1\nDifferent: 1\nOnly in dev: 2\nOnly in staging: 1"
+        );
+        assert_eq!(
+            render_env_diff_counts([], "preview", "production"),
+            "Equal: 0\nDifferent: 0\nOnly in preview: 0\nOnly in production: 0"
+        );
     }
 
     #[test]

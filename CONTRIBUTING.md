@@ -277,6 +277,10 @@ with the reviewed merge commit and latest image checks enabled. Wait for
 all five native installations to pass, then update
 `SOTTO_TEST_VERSION` in the action consumer workflow.
 
+The `action companions` job in `.github/workflows/ci.yml` has its own CLI pin,
+because Sotto Check accepts one exact version. After an Action release that supports
+the new CLI, update that pin and every Action commit in the job together.
+
 With PostgreSQL 16 binaries on your PATH, run `scripts/rehearse-upgrade`
 as an unprivileged user. It creates a private socket-only cluster, seeds
 schema 82, applies later SQL migrations and restores a custom-format dump
