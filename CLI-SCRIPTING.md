@@ -353,6 +353,10 @@ never used. The token fixes the environment, so `--env` is rejected. Without `--
 `sotto check` checks the local environment, even when `SOTTO_TOKEN` is set. Releases up to
 and including 0.15.0 do not have `--machine`.
 
+In GitHub Actions, [Sotto Check](https://github.com/getsotto/sotto-action/tree/v1.2.0/check) v1.2.0
+uses CLI v0.16.0. It exposes only `missing-count` after a valid comparison. A positive count fails
+the step. An operational error fails it without a count.
+
 Read the report on stdout together with the exit status:
 
 | Standard output | Exit status | Meaning |

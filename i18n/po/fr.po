@@ -192,12 +192,20 @@ msgid "GitHub Actions"
 msgstr "GitHub Actions"
 
 #: src/README.md
-msgid "For GitHub Actions, use the [Sotto Setup action](https://github.com/getsotto/sotto-action) to install an exact CLI release and verify its checksum and Sigstore bundles before making `sotto` available to later steps:"
-msgstr "Pour GitHub Actions, utilisez l'[action Sotto Setup](https://github.com/getsotto/sotto-action) pour installer une version exacte de la CLI et vérifier sa somme de contrôle ainsi que ses bundles Sigstore avant de mettre `sotto` à disposition des étapes suivantes :"
+msgid "[Sotto Setup](https://github.com/getsotto/sotto-action) verifies the checksum and Sigstore bundles for the exact CLI release you select. Pin the Action and CLI separately. Pass Setup’s absolute `binary-path` to each companion."
+msgstr "[Sotto Setup](https://github.com/getsotto/sotto-action) vérifie la somme de contrôle et les bundles Sigstore de la version exacte de la CLI choisie. Fixez séparément les versions de l’action et de la CLI. Transmettez le chemin absolu fourni par `binary-path` à chaque action complémentaire."
 
 #: src/README.md
-msgid "The action ref and `sotto-version` are independent. Keep `sotto-version` as an exact `vX.Y.Z` release. Set the `SOTTO_SERVER` repository variable to your server's URL, including `https://getsotto.co.uk` for Sotto Cloud: with `SOTTO_TOKEN` set, `sotto run` and `sotto export` never fall back to a default server, so the token only goes to a server you named. See the [action documentation](https://github.com/getsotto/sotto-action#readme) for matrix, Windows, and reusable-workflow examples."
-msgstr "La référence de l'action et `sotto-version` sont indépendantes. Gardez `sotto-version` sur une version exacte `vX.Y.Z`. Définissez la variable de dépôt `SOTTO_SERVER` sur l'URL de votre serveur, y compris `https://getsotto.co.uk` pour Sotto Cloud : lorsque `SOTTO_TOKEN` est défini, `sotto run` et `sotto export` ne se rabattent jamais sur un serveur par défaut, si bien que le jeton ne part que vers un serveur que vous avez désigné. Voir la [documentation de l'action](https://github.com/getsotto/sotto-action#readme) pour des exemples de matrices, Windows et workflows réutilisables."
+msgid "On pull requests, Tasks validates `sotto.tasks.toml` alongside `sotto.toml` at the repository root. It needs no Sotto credentials and never runs or approves tasks."
+msgstr "Lors des pull requests, Tasks valide `sotto.tasks.toml` à côté de `sotto.toml` à la racine du dépôt. Tasks ne nécessite aucun identifiant Sotto et n’exécute ni n’approuve aucune tâche."
+
+#: src/README.md
+msgid "In a separate workflow, restrict the `production` environment to protected `main` and require deployment approval. Set its `SOTTO_SERVER` variable to your HTTPS origin (`https://getsotto.co.uk` for Sotto Cloud) and store the machine token in its `SOTTO_TOKEN` secret. Only Check receives these credentials."
+msgstr "Dans un workflow distinct, limitez l’environnement `production` à la branche protégée `main` et exigez une approbation avant le déploiement. Définissez sa variable `SOTTO_SERVER` sur l’URL HTTPS de votre serveur (`https://getsotto.co.uk` pour Sotto Cloud) et enregistrez le jeton machine dans son secret `SOTTO_TOKEN`. Seule l’action Check reçoit ces identifiants."
+
+#: src/README.md
+msgid "Check requires CLI v0.16.0. It checks names in the token’s environment without validating or exporting values. Missing names or a failed comparison stop `./deploy.sh`. Replace that command with your deployment step. See the [Action guide](https://github.com/getsotto/sotto-action#readme) for Windows and matrix examples."
+msgstr "Check nécessite la CLI v0.16.0. Cette action vérifie les noms dans l’environnement du jeton sans valider ni exporter les valeurs. Si des noms manquent ou si la comparaison échoue, `./deploy.sh` ne s’exécute pas. Remplacez cette commande par votre étape de déploiement. Le [guide de l’action](https://github.com/getsotto/sotto-action#readme) propose des exemples pour Windows et les matrices."
 
 #: src/README.md
 msgid "Quick start"

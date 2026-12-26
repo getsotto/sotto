@@ -192,12 +192,20 @@ msgid "GitHub Actions"
 msgstr "GitHub Actions"
 
 #: src/README.md
-msgid "For GitHub Actions, use the [Sotto Setup action](https://github.com/getsotto/sotto-action) to install an exact CLI release and verify its checksum and Sigstore bundles before making `sotto` available to later steps:"
-msgstr "Für GitHub Actions verwende die [Sotto-Setup-Action](https://github.com/getsotto/sotto-action), um ein exaktes CLI-Release zu installieren und dessen Prüfsumme sowie Sigstore-Bundles zu verifizieren, bevor `sotto` für spätere Schritte bereitsteht:"
+msgid "[Sotto Setup](https://github.com/getsotto/sotto-action) verifies the checksum and Sigstore bundles for the exact CLI release you select. Pin the Action and CLI separately. Pass Setup’s absolute `binary-path` to each companion."
+msgstr "[Sotto Setup](https://github.com/getsotto/sotto-action) prüft die Prüfsumme und die Sigstore-Bundles der gewählten CLI-Version. Legen Sie die Versionen der Action und der CLI getrennt fest. Übergeben Sie den absoluten Pfad aus `binary-path` an jede ergänzende Action."
 
 #: src/README.md
-msgid "The action ref and `sotto-version` are independent. Keep `sotto-version` as an exact `vX.Y.Z` release. Set the `SOTTO_SERVER` repository variable to your server's URL, including `https://getsotto.co.uk` for Sotto Cloud: with `SOTTO_TOKEN` set, `sotto run` and `sotto export` never fall back to a default server, so the token only goes to a server you named. See the [action documentation](https://github.com/getsotto/sotto-action#readme) for matrix, Windows, and reusable-workflow examples."
-msgstr "Die Action-Referenz und `sotto-version` sind unabhängig. Belasse `sotto-version` bei einem exakten `vX.Y.Z`\\-Release. Setze die Repository-Variable `SOTTO_SERVER` auf die URL deines Servers, auch bei Sotto Cloud (`https://getsotto.co.uk`): Ist `SOTTO_TOKEN` gesetzt, greifen `sotto run` und `sotto export` nie auf einen Standardserver zurück, sodass das Token nur an einen Server geht, den du benannt hast. Siehe die [Action-Dokumentation](https://github.com/getsotto/sotto-action#readme) für Matrix-, Windows- und Reusable-Workflow-Beispiele."
+msgid "On pull requests, Tasks validates `sotto.tasks.toml` alongside `sotto.toml` at the repository root. It needs no Sotto credentials and never runs or approves tasks."
+msgstr "Bei Pull Requests validiert Tasks die Datei `sotto.tasks.toml` neben `sotto.toml` im Stammverzeichnis des Repositorys. Tasks benötigt keine Sotto-Zugangsdaten und führt keine Aufgaben aus oder genehmigt sie."
+
+#: src/README.md
+msgid "In a separate workflow, restrict the `production` environment to protected `main` and require deployment approval. Set its `SOTTO_SERVER` variable to your HTTPS origin (`https://getsotto.co.uk` for Sotto Cloud) and store the machine token in its `SOTTO_TOKEN` secret. Only Check receives these credentials."
+msgstr "Beschränken Sie in einem separaten Workflow die Umgebung `production` auf den geschützten Branch `main` und verlangen Sie eine Freigabe vor dem Deployment. Setzen Sie die Umgebungsvariable `SOTTO_SERVER` auf die HTTPS-Adresse Ihres Servers (`https://getsotto.co.uk` für Sotto Cloud) und speichern Sie das Maschinentoken im Secret `SOTTO_TOKEN` dieser Umgebung. Nur Check erhält diese Zugangsdaten."
+
+#: src/README.md
+msgid "Check requires CLI v0.16.0. It checks names in the token’s environment without validating or exporting values. Missing names or a failed comparison stop `./deploy.sh`. Replace that command with your deployment step. See the [Action guide](https://github.com/getsotto/sotto-action#readme) for Windows and matrix examples."
+msgstr "Check benötigt die CLI v0.16.0. Die Action prüft die Namen in der Umgebung des Tokens, ohne Werte zu validieren oder zu exportieren. Bei fehlenden Namen oder einem fehlgeschlagenen Vergleich wird `./deploy.sh` nicht ausgeführt. Ersetzen Sie diesen Befehl durch Ihren Deployment-Schritt. Beispiele für Windows und Matrizen finden Sie im [Leitfaden zur Action](https://github.com/getsotto/sotto-action#readme)."
 
 #: src/README.md
 msgid "Quick start"

@@ -336,6 +336,10 @@ msgid "Set both `SOTTO_TOKEN` and `SOTTO_SERVER`. A saved login and the hosted d
 msgstr "Define `SOTTO_TOKEN` y `SOTTO_SERVER`. Nunca se usan un inicio de sesión guardado ni el servidor alojado predeterminado. El token fija el entorno, así que se rechaza `--env`. Sin `--machine`, `sotto check` comprueba el entorno local, aunque `SOTTO_TOKEN` esté definido. Las versiones hasta la 0.15.0 inclusive no tienen `--machine`."
 
 #: src/CLI-SCRIPTING.md
+msgid "In GitHub Actions, [Sotto Check](https://github.com/getsotto/sotto-action/tree/v1.2.0/check) v1.2.0 uses CLI v0.16.0. It exposes only `missing-count` after a valid comparison. A positive count fails the step. An operational error fails it without a count."
+msgstr "En GitHub Actions, [Sotto Check](https://github.com/getsotto/sotto-action/tree/v1.2.0/check) v1.2.0 usa la CLI v0.16.0. Tras una comparación válida solo devuelve `missing-count`. Si el recuento es positivo, el paso falla. Si se produce un error operativo, el paso falla sin devolver un recuento."
+
+#: src/CLI-SCRIPTING.md
 msgid "Read the report on stdout together with the exit status:"
 msgstr "Lee el informe de stdout junto con el código de salida:"
 

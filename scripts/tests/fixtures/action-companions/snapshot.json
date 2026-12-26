@@ -1,0 +1,18 @@
+{
+  "grant": {
+    "enc_vault_key": "Hs/+0JMaTiK/OW8E2NchyKiCK5W2SUrVW+moMplSmhLLmVA7s3t1KlgBCXDyclhnlRu2TvwWfCQNAQhZlSoEoiXyYpVwaSO3xf5xIPge62E=",
+    "env_id": "env-1",
+    "name": "smt_api-canary"
+  },
+  "revision": 1,
+  "secrets": [
+    {
+      "deleted": false,
+      "enc_data_key": "AQGmOMnk9LPOsEPqneLfLG0VkKKgJaIaMe7fsXeCEWRvw5midEkIArQlwDEP6Ua+8IlVsUrueAvZFGfkFTypryplbZRG4pSizAo=",
+      "enc_name": "AQFgWLAtMHmYWrZWcAhfKAG4M/Wh/K1lP52SFpDqgZ0PKQMDGt3ayiQRX6USyp8Rig==",
+      "enc_value": "AQEnlA6bX6KgzBAbIaY8LmJw2/1c1+aTHY8IBr+OEuuPt85NGNnLAw59GuCpIx/rSA6eXQMj",
+      "id": "sec-0",
+      "version": 1
+    }
+  ]
+}

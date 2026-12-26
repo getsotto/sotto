@@ -261,6 +261,8 @@ sotto check --machine --stdin --json < .env.example
 
 Defina `SOTTO_TOKEN` e `SOTTO_SERVER`. Um login salvo e o servidor hospedado padrão nunca são usados. O token fixa o ambiente, portanto `--env` é rejeitado. Sem `--machine`, `sotto check` verifica o ambiente local, mesmo com `SOTTO_TOKEN` definido. As versões até a 0.15.0, inclusive, não têm `--machine`.
 
+No GitHub Actions, [Sotto Check](https://github.com/getsotto/sotto-action/tree/v1.2.0/check) v1.2.0 usa a CLI v0.16.0. Após uma comparação válida, retorna apenas `missing-count`. Uma contagem positiva faz a etapa falhar. Em caso de erro operacional, a etapa falha sem retornar uma contagem.
+
 Leia o relatório em stdout junto com o código de saída:
 
 |Saída padrão|Código de saída|Significado|

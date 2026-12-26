@@ -115,24 +115,63 @@ Os tarballs e zips das releases também contêm os arquivos correspondentes `com
 
 ### GitHub Actions
 
-Para GitHub Actions, use a [action Sotto Setup](https://github.com/getsotto/sotto-action) para instalar uma versão exata da CLI e verificar sua soma de verificação e bundles Sigstore antes de deixar o `sotto` disponível para as etapas seguintes:
+[Sotto Setup](https://github.com/getsotto/sotto-action) verifica a soma de verificação e os pacotes Sigstore da versão exata da CLI escolhida. Fixe as versões da ação e da CLI separadamente. Passe o caminho absoluto de `binary-path` para cada ação complementar.
+
+Nas pull requests, Tasks valida `sotto.tasks.toml` junto de `sotto.toml` na raiz do repositório. Não precisa de credenciais do Sotto e não executa nem aprova tarefas.
 
 ```yaml
+name: Validate tasks
+on: pull_request
+permissions:
+  contents: read
 jobs:
-  ci:
+  tasks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: getsotto/sotto-action@v1.1.0
         with:
-          sotto-version: v0.15.0
-      - run: sotto run -- npm test
+          persist-credentials: false
+      - uses: getsotto/sotto-action@v1.2.0
+        id: setup
+        with:
+          sotto-version: v0.16.0
+      - uses: getsotto/sotto-action/tasks@v1.2.0
+        with:
+          binary-path: ${{ steps.setup.outputs.binary-path }}
+```
+
+Em outro fluxo de trabalho, restrinja o ambiente `production` à branch protegida `main` e exija aprovação para implantar. Defina a variável `SOTTO_SERVER` do ambiente com o endereço HTTPS do servidor (`https://getsotto.co.uk` para o Sotto Cloud) e guarde o token de máquina no segredo `SOTTO_TOKEN` do ambiente. Apenas Check recebe essas credenciais.
+
+```yaml
+name: Check deployment
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  deploy:
+    environment: production
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: getsotto/sotto-action@v1.2.0
+        id: setup
+        with:
+          sotto-version: v0.16.0
+      - uses: getsotto/sotto-action/check@v1.2.0
+        with:
+          binary-path: ${{ steps.setup.outputs.binary-path }}
+          template: .env.example
         env:
           SOTTO_SERVER: ${{ vars.SOTTO_SERVER }}
           SOTTO_TOKEN: ${{ secrets.SOTTO_TOKEN }}
+      - run: ./deploy.sh
 ```
 
-A referência da action e `sotto-version` são independentes. Mantenha `sotto-version` como uma versão exata `vX.Y.Z`. Defina a variável de repositório `SOTTO_SERVER` com a URL do seu servidor, inclusive `https://getsotto.co.uk` para o Sotto Cloud: com `SOTTO_TOKEN` definido, `sotto run` e `sotto export` nunca recorrem a um servidor padrão, então o token só vai para um servidor que você indicou. Consulte a [documentação da action](https://github.com/getsotto/sotto-action#readme) para exemplos de matriz, Windows e workflows reutilizáveis.
+Check requer a CLI v0.16.0. A ação verifica os nomes no ambiente do token sem validar nem exportar valores. Se faltarem nomes ou a comparação falhar, `./deploy.sh` não será executado. Substitua esse comando pela sua etapa de implantação. Consulte o [guia da ação](https://github.com/getsotto/sotto-action#readme) para ver exemplos de Windows e matrizes.
 
 ## Início rápido
 
