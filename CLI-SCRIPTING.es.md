@@ -61,7 +61,7 @@ if metadata=$(sotto env ls --json); then
     printf '%s\n' "$metadata" | jq -r '.[].name'
 else
     status=$?
-    printf 'sotto env ls failed (exit %s).\n' "$status" >&2
+    printf 'sotto env ls failed (exit %s).\n' "$status" >&2 || :
     exit "$status"
 fi
 ```
