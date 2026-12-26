@@ -416,6 +416,8 @@ enum ThemeCommand {
 
 #[derive(Subcommand)]
 enum EnvCommand {
+    /// Print the effective environment name without checking for secrets.
+    Current,
     /// List the project's environments (the active one is marked).
     Ls {
         /// Output as a JSON array.
@@ -847,6 +849,15 @@ fn run() -> Result<()> {
     // theme config are touched, so it works in a fresh environment and never creates the directory.
     if let Some(Command::DataDir) = &cli.command {
         return print_data_dir(&sotto_cli::paths::data_dir()?);
+    }
+
+    if let Some(Command::Env {
+        command: EnvCommand::Current,
+    }) = &cli.command
+    {
+        let config = effective_config(&std::env::current_dir()?, cli.env.as_deref())?;
+        println!("{}", config.environment);
+        return Ok(());
     }
 
     if let Some(Command::Workload { command }) = &cli.command {
@@ -1477,6 +1488,7 @@ fn run() -> Result<()> {
             }
         }
         Command::Env { command } => match command {
+            EnvCommand::Current => unreachable!("env current is handled before store init"),
             EnvCommand::Ls { json } => {
                 let config = effective_config(&cwd, cli.env.as_deref())?;
                 let environments = app.env_list(&config)?;
