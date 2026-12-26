@@ -339,6 +339,77 @@ fn palette_with_accent(accent: &str) -> String {
 }
 
 #[test]
+fn preview_shows_plain_samples_outside_a_project_without_creating_a_data_dir() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let palette = palette_with_accent("ansi(200)").replace("bg = \"#120024\"\n", "");
+    std::fs::write(dir.path().join("dusk.toml"), palette).unwrap();
+
+    let out = sotto(&data)
+        .current_dir(dir.path())
+        .args(["theme", "preview", "./dusk.toml"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(
+        stdout(&out),
+        concat!(
+            "fg       #ffffff    Project settings\n",
+            "accent   ansi(200)  Active environment\n",
+            "success  #00ff66    Changes saved\n",
+            "warning  #ffaa00    Unsaved changes\n",
+            "error    #ff0033    Connection failed\n",
+            "muted    #775588    Last updated\n",
+            "border   #331144    +--------------+\n",
+        )
+    );
+    assert!(!data.exists());
+}
+
+#[test]
+fn preview_uses_the_file_without_changing_the_saved_or_installed_theme() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let config = data.join("config.toml");
+    let themes = data.join("themes");
+    std::fs::create_dir(&themes).unwrap();
+    let saved = themes.join("dusk.toml");
+    let installed = palette_with_accent("#abcdef");
+    std::fs::write(&saved, &installed).unwrap();
+    let settings = "theme = 'dusk'\n";
+    std::fs::write(&config, settings).unwrap();
+    let path = data.join("dusk.toml");
+    std::fs::write(&path, palette_with_accent("#123")).unwrap();
+
+    let out = run(data, &["theme", "preview", path.to_str().unwrap()], &[]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(stdout(&out).contains("accent   #112233"));
+    assert!(stdout(&out).contains("bg       #120024"));
+    assert!(!stdout(&out).contains('\x1b'));
+    assert_eq!(std::fs::read_to_string(config).unwrap(), settings);
+    assert_eq!(std::fs::read_to_string(saved).unwrap(), installed);
+    assert_eq!(std::fs::read_dir(themes).unwrap().count(), 1);
+    assert!(!data.join("store.db").exists());
+}
+
+#[test]
+fn preview_matches_validate_errors_without_partial_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dusk.toml");
+    let file = path.to_str().unwrap();
+    for invalid in [None, Some("lavendar"), Some("#aé000")] {
+        if let Some(colour) = invalid {
+            std::fs::write(&path, palette_with_accent(colour)).unwrap();
+        }
+        let validate = run(dir.path(), &["theme", "validate", file], &[]);
+        let preview = run(dir.path(), &["theme", "preview", file], &[]);
+        assert_eq!(preview.status.code(), Some(1), "{}", stderr(&preview));
+        assert_eq!(stderr(&preview), stderr(&validate));
+        assert!(stdout(&preview).is_empty());
+    }
+}
+
+#[test]
 fn validate_accepts_a_theme_file_outside_the_themes_dir() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("dusk.toml");
