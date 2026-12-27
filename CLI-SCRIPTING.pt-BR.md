@@ -250,6 +250,23 @@ O primeiro comando seleciona a tarefa chamada `test`. Os dois seguintes selecion
 
 Os filtros são aplicados antes do limite. Por padrão, o comando retorna até 20 execuções. `--limit` aceita valores de 1 a 1.000. Se houver seis execuções que correspondam aos filtros, o último comando retorna as cinco mais recentes e omite a mais antiga. Se não houver correspondências, o resultado em JSON é `[]`.
 
+## Gerar um modelo para um serviço
+
+Suponha que o ambiente de homologação contenha `WEB_PORT`, `WEB_ORIGIN` e `WORKER_QUEUE`. Em um projeto desbloqueado, use um arquivo novo para o serviço web, pois o shell trunca um arquivo existente mesmo se o Sotto falhar.
+
+```sh
+sotto env template --env staging --prefix WEB_ > .env.web.example
+```
+
+O Sotto escreve os nomes correspondentes em ordem alfabética sem ler seus valores.
+
+```dotenv
+WEB_ORIGIN=
+WEB_PORT=
+```
+
+O prefixo é literal e diferencia maiúsculas de minúsculas. Somente os nomes correspondentes precisam ser chaves dotenv válidas. Um prefixo vazio gera um erro, mas, se o prefixo não corresponder a nenhum nome, o comando termina com sucesso e deixa um arquivo vazio. Se o seu serviço exigir pelo menos um nome, verifique tanto o código de saída quanto o tamanho do arquivo antes de usar o modelo.
+
 ## Verificar um modelo com um token de máquina
 
 `sotto check` compara um modelo dotenv com o seu ambiente local. Em um runner de CI ou de implantação que tem apenas um token de máquina, adicione `--machine` para comparar o modelo com o ambiente do token:

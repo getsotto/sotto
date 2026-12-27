@@ -324,6 +324,22 @@ msgid "Filters apply before the limit. By default, the command returns up to 20 
 msgstr "Los filtros se aplican antes del límite. De forma predeterminada, el comando devuelve hasta 20 ejecuciones. `--limit` acepta valores de 1 a 1000. Si hay seis ejecuciones que coinciden, el último comando devuelve las cinco más recientes y omite la más antigua. Si no hay coincidencias, el resultado en JSON es `[]`."
 
 #: src/CLI-SCRIPTING.md
+msgid "Generate a template for one service"
+msgstr "Generar una plantilla para un servicio"
+
+#: src/CLI-SCRIPTING.md
+msgid "Suppose staging contains `WEB_PORT`, `WEB_ORIGIN` and `WORKER_QUEUE`. In an unlocked project, use a new file for the web service because the shell truncates an existing file even if Sotto fails."
+msgstr "Supón que el entorno de preproducción contiene `WEB_PORT`, `WEB_ORIGIN` y `WORKER_QUEUE`. En un proyecto desbloqueado, usa un archivo nuevo para el servicio web porque el shell trunca un archivo existente aunque Sotto falle."
+
+#: src/CLI-SCRIPTING.md
+msgid "Sotto writes the matching names in alphabetical order without reading their values."
+msgstr "Sotto escribe los nombres que coinciden en orden alfabético sin leer sus valores."
+
+#: src/CLI-SCRIPTING.md
+msgid "The prefix is literal and case-sensitive. Only matching names must be valid dotenv keys. An empty prefix is an error, but a prefix that matches nothing succeeds with an empty file. If your service requires at least one name, check both the exit status and the file size before using the template."
+msgstr "El prefijo se interpreta literalmente y distingue entre mayúsculas y minúsculas. Solo los nombres que coinciden deben ser claves dotenv válidas. Un prefijo vacío provoca un error, pero si el prefijo no coincide con ningún nombre, el comando termina correctamente y deja un archivo vacío. Si tu servicio requiere al menos un nombre, comprueba tanto el código de salida como el tamaño del archivo antes de usar la plantilla."
+
+#: src/CLI-SCRIPTING.md
 msgid "Check a template with a machine token"
 msgstr "Comprobar una plantilla con un token de máquina"
 

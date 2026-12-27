@@ -337,6 +337,28 @@ Filters apply before the limit. By default, the command returns up to 20 runs.
 `--limit` accepts 1 to 1,000. With six matching runs, the last command returns
 the five most recent and omits the oldest. No matches produce `[]` in JSON.
 
+## Generate a template for one service
+
+Suppose staging contains `WEB_PORT`, `WEB_ORIGIN` and `WORKER_QUEUE`. In an unlocked
+project, use a new file for the web service because the shell truncates an existing
+file even if Sotto fails.
+
+```sh
+sotto env template --env staging --prefix WEB_ > .env.web.example
+```
+
+Sotto writes the matching names in alphabetical order without reading their values.
+
+```dotenv
+WEB_ORIGIN=
+WEB_PORT=
+```
+
+The prefix is literal and case-sensitive. Only matching names must be valid dotenv
+keys. An empty prefix is an error, but a prefix that matches nothing succeeds with
+an empty file. If your service requires at least one name, check both the exit
+status and the file size before using the template.
+
 ## Check a template with a machine token
 
 `sotto check` compares a dotenv template with your local environment. On a CI or
