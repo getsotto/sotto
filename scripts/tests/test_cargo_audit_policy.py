@@ -21,6 +21,8 @@ CHECKER = importlib.util.module_from_spec(SPEC)
 LOADER.exec_module(CHECKER)
 SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
 RSA = {"name": "rsa", "version": "0.9.10", "source": SOURCE}
+ZBUS = {"name": "zbus", "version": "4.4.0", "source": SOURCE}
+ZBUS_ADVISORY = "RUSTSEC-2026-0724"
 SPIN = {"name": "spin", "version": "0.9.8", "source": SOURCE}
 UNMAINTAINED = [
     {"name": "zbus_names", "version": "3.0.0", "source": SOURCE,
@@ -35,14 +37,17 @@ UNMAINTAINED = [
 def report():
     return {
         "database": {"advisory-count": 1239, "last-commit": "a" * 40},
-        "lockfile": {"dependency-count": 2},
+        "lockfile": {"dependency-count": 6},
         "settings": {
             "target_arch": [], "target_os": [], "severity": None, "ignore": [],
             "informational_warnings": ["unmaintained", "unsound", "notice"],
         },
         "vulnerabilities": {
-            "found": True, "count": 1,
-            "list": [{"package": RSA, "advisory": {"id": "RUSTSEC-2023-0071"}}],
+            "found": True, "count": 2,
+            "list": [
+                {"package": RSA, "advisory": {"id": "RUSTSEC-2023-0071"}},
+                {"package": ZBUS, "advisory": {"id": ZBUS_ADVISORY}},
+            ],
         },
         "warnings": {
             "yanked": [{"kind": "yanked", "package": SPIN, "advisory": None}],
@@ -67,7 +72,7 @@ class PolicyTest(unittest.TestCase):
         self.lockfile = self.root / "Cargo.lock"
         self.lockfile.write_text('version = 4\n' + ''.join(
             f'[[package]]\nname = "{p["name"]}"\nversion = "{p["version"]}"\n'
-            f'source = "{SOURCE}"\n' for p in (RSA, SPIN, *[
+            f'source = "{SOURCE}"\n' for p in (RSA, ZBUS, SPIN, *[
                 {key: value for key, value in package.items() if key != "advisory"}
                 for package in UNMAINTAINED
             ])
@@ -80,6 +85,7 @@ class PolicyTest(unittest.TestCase):
         self.mutate_lock = False
         self.terminal_findings = (
             "Crate:     rsa\nVersion:   0.9.10\nID:        RUSTSEC-2023-0071\n\n"
+            f"Crate:     zbus\nVersion:   4.4.0\nID:        {ZBUS_ADVISORY}\n\n"
             "Crate:     spin\nVersion:   0.9.8\nWarning:   yanked\n\n"
             "Crate:     zbus_names\nVersion:   3.0.0\nWarning:   unmaintained\n"
             "ID:        RUSTSEC-2026-0371\n\n"
@@ -100,10 +106,10 @@ class PolicyTest(unittest.TestCase):
             if "--format" in args:
                 output = (
                     "    Updating crates.io index\n"
-                    "    Scanning Cargo.lock for vulnerabilities (2 crate dependencies)\n"
+                    "    Scanning Cargo.lock for vulnerabilities (6 crate dependencies)\n"
                 )
                 if self.audit_status == 1:
-                    output += "error: 1 vulnerability found!\nerror: 4 denied warnings found!\n"
+                    output += "error: 2 vulnerabilities found!\nerror: 4 denied warnings found!\n"
                     output += self.terminal_findings
                 if self.mutate_lock:
                     self.lockfile.write_text(self.lockfile.read_text() + "\n")
@@ -169,6 +175,13 @@ class PolicyTest(unittest.TestCase):
         with self.assertRaisesRegex(CHECKER.PolicyError, "reachable.*\\n.*rsa"):
             self.check()
 
+    def test_reachable_zbus_fails_with_dependency_path(self):
+        self.tree_output = (
+            "sotto-cli v0.15.0\nkeyring v3.6.3\nsecret-service v4.0.0\nzbus v4.4.0\n"
+        )
+        with self.assertRaisesRegex(CHECKER.PolicyError, r"zbus@4\.4\.0 is reachable.*\nzbus v4\.4\.0"):
+            self.check()
+
     def test_tool_failure_is_not_evidence_of_dormancy(self):
         for failing_tool in ("audit", "tree"):
             with self.subTest(tool=failing_tool):
@@ -202,7 +215,7 @@ class PolicyTest(unittest.TestCase):
             '{"warnings": {"yanked": [{"package": "hidden"}]},' + valid[1:],
             valid.replace('"advisory-count": 1239', '"advisory-count": NaN'),
             valid.replace('"advisory-count": 1239', '"advisory-count": true'),
-            valid.replace('"dependency-count": 2', '"dependency-count": Infinity'),
+            valid.replace('"dependency-count": 6', '"dependency-count": Infinity'),
         ):
             with self.subTest(invalid=invalid):
                 with self.assertRaisesRegex(CHECKER.PolicyError, "report"):
@@ -302,6 +315,13 @@ class PolicyTest(unittest.TestCase):
     def test_missing_finding_requires_exception_removal(self):
         self.audit_report["warnings"] = {}
         with self.assertRaisesRegex(CHECKER.PolicyError, "stale"):
+            self.check()
+
+    def test_missing_zbus_advisory_requires_exception_removal(self):
+        vulnerabilities = self.audit_report["vulnerabilities"]
+        vulnerabilities["list"].remove({"package": ZBUS, "advisory": {"id": ZBUS_ADVISORY}})
+        vulnerabilities["count"] -= 1
+        with self.assertRaisesRegex(CHECKER.PolicyError, f"stale exceptions.*{ZBUS_ADVISORY}"):
             self.check()
 
     def test_empty_policy_passes_only_with_clean_audit(self):
