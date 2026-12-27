@@ -7,6 +7,7 @@
       "completion": "ci assurance complete",
       "required_jobs": [
         "test",
+        "Minimum Rust (1.89)",
         "readme-i18n",
         "wasm",
         "web",
