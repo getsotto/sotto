@@ -221,6 +221,66 @@ fn assert_env_locate(app: &App<'_>, config: &Config, project: &Path, data: &Path
     assert_eq!(fs::read(&config_path).unwrap(), config_before);
 }
 
+fn assert_env_template(app: &App<'_>, config: &Config, project: &Path, data: &Path) {
+    const VALUE: &str = "synthetic-template-value";
+    let staging = Config {
+        environment: "staging".into(),
+        ..config.clone()
+    };
+    for name in [
+        "WEB_PORT",
+        "web_lower",
+        "XWEB_PREFIX",
+        "WEBX_OTHER",
+        "BAD NAME",
+        "WEB_ORIGIN",
+    ] {
+        app.set(config, name, VALUE.as_bytes()).unwrap();
+    }
+    app.set(&staging, "WEB_STAGING", VALUE.as_bytes()).unwrap();
+
+    let template = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_sotto"))
+            .args(["env", "template"])
+            .args(args)
+            .current_dir(project)
+            .env("SOTTO_DATA_DIR", data)
+            .env_remove("SOTTO_TOKEN")
+            .output()
+            .unwrap();
+        for stream in [&output.stdout, &output.stderr] {
+            assert!(
+                !String::from_utf8_lossy(stream).contains(VALUE),
+                "{output:?}"
+            );
+        }
+        output
+    };
+
+    for (args, expected) in [
+        (&["--prefix", "WEB_"][..], "WEB_ORIGIN=\nWEB_PORT=\n"),
+        (&["--prefix", "WEB*"][..], ""),
+        (
+            &["--prefix", "WEB_", "--env", "staging"][..],
+            "WEB_STAGING=\n",
+        ),
+    ] {
+        let output = template(args);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(output.stdout, expected.as_bytes());
+        assert!(output.stderr.is_empty(), "{output:?}");
+    }
+
+    // Sorts after both valid names, so streaming output before validation would be visible.
+    let invalid_name = "WEB_Z INVALID";
+    app.set(config, invalid_name, VALUE.as_bytes()).unwrap();
+    let output = template(&["--prefix", "WEB_"]);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains(invalid_name), "{output:?}");
+}
+
 #[test]
 #[ignore = "requires a disposable OS keychain for the real CLI session"]
 fn approved_task_run_json_reports_child_outcomes_without_leaking_output() {
@@ -259,6 +319,18 @@ fn approved_task_run_json_reports_child_outcomes_without_leaking_output() {
     let app = App::new(&store, &memory);
     assert_env_diff_summary(&app, &config, &project, &data);
     assert_env_locate(&app, &config, &project, &data);
+    let template_project = temp.path().join("template-project");
+    fs::create_dir(&template_project).unwrap();
+    let template_config = Config {
+        project_id: Vault::create_project(&store, &keypair, "template fixture")
+            .unwrap()
+            .id,
+        project: "template fixture".into(),
+        environment: "dev".into(),
+        org_id: None,
+    };
+    template_config.save_to(&template_project).unwrap();
+    assert_env_template(&app, &template_config, &template_project, &data);
     app.set(&config, "SOTTO_TASK_JSON_FIXTURE", FIXTURE_VALUE.as_bytes())
         .unwrap();
     drop(store);
