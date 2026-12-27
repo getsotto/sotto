@@ -938,6 +938,14 @@ sotto theme current   # print the theme this shell resolves to
 `sotto theme set` saves it. Precedence is `--theme`, then `SOTTO_THEME`, then the saved
 preference, then `nord`; an unknown name warns on standard error and falls back to `nord`.
 
+For example, the first command prints `sordino` and the second prints `nord` because
+`--theme` takes precedence. Both commands leave the saved preference unchanged.
+
+```sh
+SOTTO_THEME=sordino sotto theme current
+SOTTO_THEME=sordino sotto --theme nord theme current
+```
+
 Styling applies to interactive terminals only. `--plain`, a non-empty `NO_COLOR` (the
 [no-color.org](https://no-color.org) contract), CI environments, piped standard output, and
 redirected standard input each suppress colour and decoration while keeping the selected

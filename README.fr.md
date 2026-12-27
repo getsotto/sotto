@@ -697,6 +697,13 @@ sotto theme current   # print the theme this shell resolves to
 
 `--theme <name>` choisit un thème pour une seule commande. `SOTTO_THEME` le définit pour un shell et `sotto theme set` l'enregistre. La priorité est `--theme`, puis `SOTTO_THEME`, puis la préférence enregistrée, puis `nord` ; un nom inconnu avertit sur la sortie d'erreur standard et revient à `nord`.
 
+Par exemple, la première commande affiche `sordino` et la seconde affiche `nord` parce que `--theme` est prioritaire. Les deux commandes laissent la préférence enregistrée inchangée.
+
+```sh
+SOTTO_THEME=sordino sotto theme current
+SOTTO_THEME=sordino sotto --theme nord theme current
+```
+
 Le style ne s'applique qu'aux terminaux interactifs. `--plain`, un `NO_COLOR` non vide (le contrat [no-color.org](https://no-color.org)), les environnements de CI, la sortie standard redirigée et l'entrée standard redirigée suppriment chacun la couleur et la décoration tout en conservant la palette choisie, donc les scripts et les journaux restent en texte brut.
 
 Les thèmes personnalisés sont des fichiers TOML dans le répertoire `themes` du répertoire de données de votre plateforme : `~/Library/Application Support/sotto` sous macOS, `%APPDATA%\sotto` sous Windows et `$XDG_DATA_HOME/sotto` ou `~/.local/share/sotto` sous Linux (`SOTTO_DATA_DIR` déplace ce répertoire). Chaque fichier `*.toml` a besoin des jetons ci-dessous et tire son nom du champ `name`, ou du nom du fichier quand ce champ est absent ; un fichier qui ne peut pas être analysé est ignoré. Les couleurs acceptent des valeurs hexadécimales, des noms de couleurs ANSI, des indices `ansi(<index>)` et `default`.
