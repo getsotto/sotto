@@ -719,7 +719,14 @@ muted = "#775588"
 border = "#331144"
 ```
 
-Als `synth.toml` gespeichert, fügt diese Datei ein Theme `synth` hinzu. Mit `sotto theme set synth` wendest du es an, oder für einen einzelnen Befehl mit `sotto --theme synth <command>`.
+Speichere das Beispiel als `dusk.toml` außerhalb des Verzeichnisses `themes`, um es zuerst zu prüfen. Bei der Prüfung wird das Theme weder installiert noch deine Auswahl geändert.
+
+```console
+$ sotto theme validate ./dusk.toml
+./dusk.toml is a valid theme (name: dusk)
+```
+
+Kopiere zur Installation `dusk.toml` in das Verzeichnis `themes`. Mit `sotto theme set dusk` wendest du das Theme an, oder für einen einzelnen Befehl mit `sotto --theme dusk <command>`.
 
 ### Eine frühere Secret-Version wiederherstellen
 
