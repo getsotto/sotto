@@ -324,6 +324,22 @@ msgid "Filters apply before the limit. By default, the command returns up to 20 
 msgstr "Os filtros são aplicados antes do limite. Por padrão, o comando retorna até 20 execuções. `--limit` aceita valores de 1 a 1.000. Se houver seis execuções que correspondam aos filtros, o último comando retorna as cinco mais recentes e omite a mais antiga. Se não houver correspondências, o resultado em JSON é `[]`."
 
 #: src/CLI-SCRIPTING.md
+msgid "Generate a template for one service"
+msgstr "Gerar um modelo para um serviço"
+
+#: src/CLI-SCRIPTING.md
+msgid "Suppose staging contains `WEB_PORT`, `WEB_ORIGIN` and `WORKER_QUEUE`. In an unlocked project, use a new file for the web service because the shell truncates an existing file even if Sotto fails."
+msgstr "Suponha que o ambiente de homologação contenha `WEB_PORT`, `WEB_ORIGIN` e `WORKER_QUEUE`. Em um projeto desbloqueado, use um arquivo novo para o serviço web, pois o shell trunca um arquivo existente mesmo se o Sotto falhar."
+
+#: src/CLI-SCRIPTING.md
+msgid "Sotto writes the matching names in alphabetical order without reading their values."
+msgstr "O Sotto escreve os nomes correspondentes em ordem alfabética sem ler seus valores."
+
+#: src/CLI-SCRIPTING.md
+msgid "The prefix is literal and case-sensitive. Only matching names must be valid dotenv keys. An empty prefix is an error, but a prefix that matches nothing succeeds with an empty file. If your service requires at least one name, check both the exit status and the file size before using the template."
+msgstr "O prefixo é literal e diferencia maiúsculas de minúsculas. Somente os nomes correspondentes precisam ser chaves dotenv válidas. Um prefixo vazio gera um erro, mas, se o prefixo não corresponder a nenhum nome, o comando termina com sucesso e deixa um arquivo vazio. Se o seu serviço exigir pelo menos um nome, verifique tanto o código de saída quanto o tamanho do arquivo antes de usar o modelo."
+
+#: src/CLI-SCRIPTING.md
 msgid "Check a template with a machine token"
 msgstr "Verificar um modelo com um token de máquina"
 

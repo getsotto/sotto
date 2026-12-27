@@ -324,6 +324,22 @@ msgid "Filters apply before the limit. By default, the command returns up to 20 
 msgstr "Die Filter werden vor der Begrenzung angewendet. Standardmäßig gibt der Befehl bis zu 20 Ausführungen zurück. `--limit` akzeptiert Werte von 1 bis 1.000. Bei sechs passenden Ausführungen gibt der letzte Befehl die fünf jüngsten zurück und lässt die älteste aus. Gibt es keine Treffer, lautet die JSON-Ausgabe `[]`."
 
 #: src/CLI-SCRIPTING.md
+msgid "Generate a template for one service"
+msgstr "Eine Vorlage für einen Dienst erstellen"
+
+#: src/CLI-SCRIPTING.md
+msgid "Suppose staging contains `WEB_PORT`, `WEB_ORIGIN` and `WORKER_QUEUE`. In an unlocked project, use a new file for the web service because the shell truncates an existing file even if Sotto fails."
+msgstr "Angenommen, die Staging-Umgebung enthält `WEB_PORT`, `WEB_ORIGIN` und `WORKER_QUEUE`. Verwende in einem entsperrten Projekt eine neue Datei für den Webdienst, da die Shell eine bestehende Datei auch dann leert, wenn Sotto fehlschlägt."
+
+#: src/CLI-SCRIPTING.md
+msgid "Sotto writes the matching names in alphabetical order without reading their values."
+msgstr "Sotto schreibt die passenden Namen in alphabetischer Reihenfolge, ohne ihre Werte zu lesen."
+
+#: src/CLI-SCRIPTING.md
+msgid "The prefix is literal and case-sensitive. Only matching names must be valid dotenv keys. An empty prefix is an error, but a prefix that matches nothing succeeds with an empty file. If your service requires at least one name, check both the exit status and the file size before using the template."
+msgstr "Das Präfix wird wörtlich ausgewertet, wobei Groß- und Kleinschreibung unterschieden werden. Nur passende Namen müssen gültige dotenv-Schlüssel sein. Ein leeres Präfix führt zu einem Fehler. Gibt es keine passenden Namen, ist der Befehl erfolgreich und erzeugt eine leere Datei. Wenn dein Dienst mindestens einen Namen benötigt, prüfe vor der Verwendung der Vorlage sowohl den Exit-Code als auch die Dateigröße."
+
+#: src/CLI-SCRIPTING.md
 msgid "Check a template with a machine token"
 msgstr "Eine Vorlage mit einem Maschinen-Token prüfen"
 

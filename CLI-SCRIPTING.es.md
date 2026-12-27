@@ -250,6 +250,23 @@ El primer comando selecciona la tarea llamada `test`. Los dos siguientes selecci
 
 Los filtros se aplican antes del límite. De forma predeterminada, el comando devuelve hasta 20 ejecuciones. `--limit` acepta valores de 1 a 1000. Si hay seis ejecuciones que coinciden, el último comando devuelve las cinco más recientes y omite la más antigua. Si no hay coincidencias, el resultado en JSON es `[]`.
 
+## Generar una plantilla para un servicio
+
+Supón que el entorno de preproducción contiene `WEB_PORT`, `WEB_ORIGIN` y `WORKER_QUEUE`. En un proyecto desbloqueado, usa un archivo nuevo para el servicio web porque el shell trunca un archivo existente aunque Sotto falle.
+
+```sh
+sotto env template --env staging --prefix WEB_ > .env.web.example
+```
+
+Sotto escribe los nombres que coinciden en orden alfabético sin leer sus valores.
+
+```dotenv
+WEB_ORIGIN=
+WEB_PORT=
+```
+
+El prefijo se interpreta literalmente y distingue entre mayúsculas y minúsculas. Solo los nombres que coinciden deben ser claves dotenv válidas. Un prefijo vacío provoca un error, pero si el prefijo no coincide con ningún nombre, el comando termina correctamente y deja un archivo vacío. Si tu servicio requiere al menos un nombre, comprueba tanto el código de salida como el tamaño del archivo antes de usar la plantilla.
+
 ## Comprobar una plantilla con un token de máquina
 
 `sotto check` compara una plantilla dotenv con tu entorno local. En un runner de CI o de despliegue que solo tiene un token de máquina, añade `--machine` para comparar la plantilla con el entorno del token:

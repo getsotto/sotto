@@ -324,6 +324,22 @@ msgid "Filters apply before the limit. By default, the command returns up to 20 
 msgstr "Les filtres s’appliquent avant la limite. Par défaut, la commande renvoie jusqu’à 20 exécutions. `--limit` accepte les valeurs de 1 à 1 000. Si six exécutions correspondent aux filtres, la dernière commande renvoie les cinq plus récentes et omet la plus ancienne. En l’absence de correspondance, la sortie JSON est `[]`."
 
 #: src/CLI-SCRIPTING.md
+msgid "Generate a template for one service"
+msgstr "Générer un modèle pour un service"
+
+#: src/CLI-SCRIPTING.md
+msgid "Suppose staging contains `WEB_PORT`, `WEB_ORIGIN` and `WORKER_QUEUE`. In an unlocked project, use a new file for the web service because the shell truncates an existing file even if Sotto fails."
+msgstr "Supposons que l’environnement de préproduction contienne `WEB_PORT`, `WEB_ORIGIN` et `WORKER_QUEUE`. Dans un projet déverrouillé, utilisez un nouveau fichier pour le service web, car le shell vide un fichier existant même si Sotto échoue."
+
+#: src/CLI-SCRIPTING.md
+msgid "Sotto writes the matching names in alphabetical order without reading their values."
+msgstr "Sotto écrit les noms correspondants par ordre alphabétique sans lire leurs valeurs."
+
+#: src/CLI-SCRIPTING.md
+msgid "The prefix is literal and case-sensitive. Only matching names must be valid dotenv keys. An empty prefix is an error, but a prefix that matches nothing succeeds with an empty file. If your service requires at least one name, check both the exit status and the file size before using the template."
+msgstr "Le préfixe est interprété littéralement et la casse est prise en compte. Seuls les noms correspondants doivent être des clés dotenv valides. Un préfixe vide provoque une erreur. Si aucun nom ne correspond au préfixe, la commande réussit et produit un fichier vide. Si votre service exige au moins un nom, vérifiez le code de sortie et la taille du fichier avant d’utiliser le modèle."
+
+#: src/CLI-SCRIPTING.md
 msgid "Check a template with a machine token"
 msgstr "Vérifier un modèle avec un token machine"
 

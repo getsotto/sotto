@@ -250,6 +250,23 @@ Der erste Befehl wählt die Aufgabe namens `test` aus. Die nächsten beiden wäh
 
 Die Filter werden vor der Begrenzung angewendet. Standardmäßig gibt der Befehl bis zu 20 Ausführungen zurück. `--limit` akzeptiert Werte von 1 bis 1.000. Bei sechs passenden Ausführungen gibt der letzte Befehl die fünf jüngsten zurück und lässt die älteste aus. Gibt es keine Treffer, lautet die JSON-Ausgabe `[]`.
 
+## Eine Vorlage für einen Dienst erstellen
+
+Angenommen, die Staging-Umgebung enthält `WEB_PORT`, `WEB_ORIGIN` und `WORKER_QUEUE`. Verwende in einem entsperrten Projekt eine neue Datei für den Webdienst, da die Shell eine bestehende Datei auch dann leert, wenn Sotto fehlschlägt.
+
+```sh
+sotto env template --env staging --prefix WEB_ > .env.web.example
+```
+
+Sotto schreibt die passenden Namen in alphabetischer Reihenfolge, ohne ihre Werte zu lesen.
+
+```dotenv
+WEB_ORIGIN=
+WEB_PORT=
+```
+
+Das Präfix wird wörtlich ausgewertet, wobei Groß- und Kleinschreibung unterschieden werden. Nur passende Namen müssen gültige dotenv-Schlüssel sein. Ein leeres Präfix führt zu einem Fehler. Gibt es keine passenden Namen, ist der Befehl erfolgreich und erzeugt eine leere Datei. Wenn dein Dienst mindestens einen Namen benötigt, prüfe vor der Verwendung der Vorlage sowohl den Exit-Code als auch die Dateigröße.
+
 ## Eine Vorlage mit einem Maschinen-Token prüfen
 
 `sotto check` vergleicht eine dotenv-Vorlage mit deiner lokalen Umgebung. Auf einem CI- oder Deployment-Runner, der nur ein Maschinen-Token hat, ergänzt du `--machine`, um die Vorlage mit der Umgebung des Tokens zu vergleichen:
