@@ -477,9 +477,13 @@ Selection does not copy secrets or push/pull data."#)]
     },
     /// Print blank dotenv assignments for the selected environment's secret names.
     #[command(
-        after_help = "Examples:\n  sotto env template\n  sotto env template --env staging > .env.example\n\nPrints one blank NAME= line per live secret, in alphabetical order. Values are never read or decrypted, so binary and multiline secrets are safe."
+        after_help = "Examples:\n  sotto env template\n  sotto env template --env staging > .env.example\n  sotto env template --prefix WEB_ > .env.example\n\nPrints one blank NAME= line per matching live secret, in alphabetical order. Values are never read or decrypted, so binary and multiline secrets are safe."
     )]
-    Template,
+    Template {
+        /// Include only names starting with this literal, case-sensitive prefix.
+        #[arg(long, value_name = "PREFIX", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        prefix: Option<String>,
+    },
     /// Show which environments in the current project contain a secret name.
     #[command(after_help = "Example:\n  sotto env locate PAYMENTS_URL")]
     Locate {
@@ -1542,11 +1546,11 @@ fn run() -> Result<()> {
                 ensure_unlocked(&store, &keychain)?;
                 env_copy(&app, &config, &src, &dst, confirm, only.as_deref())
             }
-            EnvCommand::Template => {
+            EnvCommand::Template { prefix } => {
                 let config = effective_config(&cwd, cli.env.as_deref())?;
                 ensure_unlocked(&store, &keychain)?;
                 let names = app.list(&config)?;
-                print!("{}", env_template(&names)?);
+                print!("{}", env_template(&names, prefix.as_deref())?);
                 Ok(())
             }
             EnvCommand::Locate { name } => {
@@ -3341,10 +3345,14 @@ fn render_env_locations(rows: &[(String, bool)]) -> String {
 }
 
 /// Render blank dotenv assignments for `names`, sorted, so a starter `.env.example` can be
-/// redirected to a file. Only names are used: no value is decrypted. A name that the dotenv
-/// syntax cannot represent fails the whole command before any assignment is written.
-fn env_template(names: &[String]) -> Result<String> {
-    let mut sorted: Vec<&str> = names.iter().map(String::as_str).collect();
+/// redirected to a file. Only names matching the optional prefix are included. A matching
+/// name that the dotenv syntax cannot represent fails before any assignment is written.
+fn env_template(names: &[String], prefix: Option<&str>) -> Result<String> {
+    let mut sorted: Vec<&str> = names
+        .iter()
+        .map(String::as_str)
+        .filter(|name| prefix.is_none_or(|prefix| name.starts_with(prefix)))
+        .collect();
     sorted.sort_unstable();
     for name in &sorted {
         if name.trim() != *name || !dotenv::is_valid_key(name) {
@@ -5247,7 +5255,7 @@ mod tests {
     #[test]
     fn env_template_prints_blank_sorted_assignments() {
         let names = vec!["PAYMENTS_URL".to_string(), "CA_CERT".to_string()];
-        let rendered = env_template(&names).expect("template should render");
+        let rendered = env_template(&names, None).expect("template should render");
         assert_eq!(rendered, "CA_CERT=\nPAYMENTS_URL=\n");
         let parsed = dotenv::parse(&rendered).expect("template should parse as dotenv");
         assert_eq!(parsed.len(), 2);
@@ -5256,14 +5264,17 @@ mod tests {
 
     #[test]
     fn env_template_of_an_empty_environment_is_empty() {
-        assert_eq!(env_template(&[]).expect("empty template should render"), "");
+        assert_eq!(
+            env_template(&[], None).expect("empty template should render"),
+            ""
+        );
     }
 
     #[test]
     fn env_template_rejects_a_name_dotenv_cannot_represent() {
         for bad in ["BAD NAME", "1LEADING", "WITH-EQUALS", " SPACED", "SPACED "] {
             let names = vec!["GOOD_KEY".to_string(), bad.to_string()];
-            let error = env_template(&names).expect_err("invalid name should be refused");
+            let error = env_template(&names, None).expect_err("invalid name should be refused");
             let message = error.to_string();
             assert!(
                 message.contains(bad),
@@ -5278,11 +5289,49 @@ mod tests {
             .expect("sotto --env staging env template should parse");
         assert_eq!(cli.env.as_deref(), Some("staging"));
         let Some(Command::Env {
-            command: EnvCommand::Template,
+            command: EnvCommand::Template { prefix },
         }) = cli.command
         else {
             panic!("expected EnvCommand::Template");
         };
+        assert_eq!(prefix, None);
+    }
+
+    #[test]
+    fn env_template_filters_literal_prefix_before_validation() {
+        let names = ["WEB_Z", "BAD NAME", "XWEB_A", "web_a", "WEB_A"].map(String::from);
+        assert_eq!(
+            env_template(&names, Some("WEB_")).unwrap(),
+            "WEB_A=\nWEB_Z=\n"
+        );
+        assert_eq!(env_template(&names, Some("WEB*")).unwrap(), "");
+    }
+
+    #[test]
+    fn env_template_rejects_matching_invalid_names() {
+        let names = ["WEB_A", "WEB_Z INVALID"].map(String::from);
+        assert!(env_template(&names, Some("WEB_"))
+            .unwrap_err()
+            .to_string()
+            .contains("WEB_Z INVALID"));
+    }
+
+    #[test]
+    fn env_template_parses_prefix_and_rejects_empty_prefix() {
+        let cli = Cli::try_parse_from([
+            "sotto", "env", "template", "--env", "staging", "--prefix", "WEB_",
+        ])
+        .unwrap();
+        assert_eq!(cli.env.as_deref(), Some("staging"));
+        let Some(Command::Env {
+            command: EnvCommand::Template { prefix },
+        }) = cli.command
+        else {
+            panic!("expected EnvCommand::Template");
+        };
+        assert_eq!(prefix.as_deref(), Some("WEB_"));
+        assert!(Cli::try_parse_from(["sotto", "env", "template", "--prefix", ""]).is_err());
+        assert!(Cli::try_parse_from(["sotto", "env", "template", "--prefix="]).is_err());
     }
 
     #[test]
