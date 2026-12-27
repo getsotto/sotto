@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+if [[ $(uname -s) != Linux ]]; then
+    echo 'The native X11 clipboard smoke test requires Linux.' >&2
+    exit 1
+fi
+SOTTO_RUN_CLIPBOARD_X11=1 cargo test --locked -p sotto-cli --test clipboard_x11

@@ -189,6 +189,19 @@ cargo test --workspace
 
 - To run the core codec fuzz smoke checks, follow the [fuzzing guide](.ci/core-fuzz.md).
 
+- The native Linux X11 clipboard smoke test is opt-in; the normal headless suite skips it.
+  On a Debian/Ubuntu CI runner install `xvfb` and `xauth` (for example,
+  `sudo apt-get install --no-install-recommends xvfb xauth`), then run:
+
+```sh
+scripts/clipboard-x11-smoke
+```
+
+  The test starts its own authenticated, disposable Xvfb session, verifies the helper's
+  readiness acknowledgement, exact contents, replacement preservation and expiry clearing,
+  and reaps the helper and display processes. It never uses the inherited desktop.
+  Only the test executable uses a shortened expiry; the shipped CLI retains 45 seconds.
+
 - When working on server or integration behaviour, use the existing crate test harnesses.
 
 - To collect native Rust coverage with database tests enabled, follow the
