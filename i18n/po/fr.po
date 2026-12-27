@@ -788,6 +788,10 @@ msgid "`--theme <name>` picks a theme for one command. `SOTTO_THEME` sets it for
 msgstr "`--theme <name>` choisit un thème pour une seule commande. `SOTTO_THEME` le définit pour un shell et `sotto theme set` l'enregistre. La priorité est `--theme`, puis `SOTTO_THEME`, puis la préférence enregistrée, puis `nord` ; un nom inconnu avertit sur la sortie d'erreur standard et revient à `nord`."
 
 #: src/README.md
+msgid "For example, the first command prints `sordino` and the second prints `nord` because `--theme` takes precedence. Both commands leave the saved preference unchanged."
+msgstr "Par exemple, la première commande affiche `sordino` et la seconde affiche `nord` parce que `--theme` est prioritaire. Les deux commandes laissent la préférence enregistrée inchangée."
+
+#: src/README.md
 msgid "Styling applies to interactive terminals only. `--plain`, a non-empty `NO_COLOR` (the [no-color.org](https://no-color.org) contract), CI environments, piped standard output, and redirected standard input each suppress colour and decoration while keeping the selected palette, so scripts and logs read plain text."
 msgstr "Le style ne s'applique qu'aux terminaux interactifs. `--plain`, un `NO_COLOR` non vide (le contrat [no-color.org](https://no-color.org)), les environnements de CI, la sortie standard redirigée et l'entrée standard redirigée suppriment chacun la couleur et la décoration tout en conservant la palette choisie, donc les scripts et les journaux restent en texte brut."
 
