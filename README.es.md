@@ -712,7 +712,14 @@ muted = "#775588"
 border = "#331144"
 ```
 
-Guardado como `synth.toml`, ese archivo añade un tema `synth`. Aplícalo con `sotto theme set synth`, o para un solo comando con `sotto --theme synth <command>`.
+Guarda el ejemplo como `dusk.toml` fuera del directorio `themes` para comprobarlo primero. La validación no instala el tema ni cambia tu selección.
+
+```console
+$ sotto theme validate ./dusk.toml
+./dusk.toml is a valid theme (name: dusk)
+```
+
+Para instalarlo, copia `dusk.toml` en el directorio `themes`. Aplícalo con `sotto theme set dusk`, o para un solo comando con `sotto --theme dusk <command>`.
 
 ### Restaurar una versión anterior de un secreto
 

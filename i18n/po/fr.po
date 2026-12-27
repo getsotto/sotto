@@ -796,8 +796,12 @@ msgid "Custom themes are TOML files in the `themes` directory inside your platfo
 msgstr "Les thèmes personnalisés sont des fichiers TOML dans le répertoire `themes` du répertoire de données de votre plateforme : `~/Library/Application Support/sotto` sous macOS, `%APPDATA%\\sotto` sous Windows et `$XDG_DATA_HOME/sotto` ou `~/.local/share/sotto` sous Linux (`SOTTO_DATA_DIR` déplace ce répertoire). Chaque fichier `*.toml` a besoin des jetons ci-dessous et tire son nom du champ `name`, ou du nom du fichier quand ce champ est absent ; un fichier qui ne peut pas être analysé est ignoré. Les couleurs acceptent des valeurs hexadécimales, des noms de couleurs ANSI, des indices `ansi(<index>)` et `default`."
 
 #: src/README.md
-msgid "Saved as `synth.toml`, that file adds a `synth` theme. Apply it with `sotto theme set synth`, or for one command with `sotto --theme synth <command>`."
-msgstr "Enregistré sous `synth.toml`, ce fichier ajoute un thème `synth`. Appliquez-le avec `sotto theme set synth`, ou pour une seule commande avec `sotto --theme synth <command>`."
+msgid "Save the example as `dusk.toml` outside the `themes` directory to check it first. Validation neither installs the theme nor changes your selection."
+msgstr "Enregistrez l’exemple sous `dusk.toml` en dehors du répertoire `themes` pour le vérifier au préalable. La validation n’installe pas le thème et ne modifie pas votre sélection."
+
+#: src/README.md
+msgid "To install it, copy `dusk.toml` into the `themes` directory. Apply it with `sotto theme set dusk`, or for one command with `sotto --theme dusk <command>`."
+msgstr "Pour l’installer, copiez `dusk.toml` dans le répertoire `themes`. Appliquez-le avec `sotto theme set dusk`, ou pour une seule commande avec `sotto --theme dusk <command>`."
 
 #: src/README.md
 msgid "Restore an earlier secret version"
