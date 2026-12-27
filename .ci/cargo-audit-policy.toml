@@ -51,3 +51,13 @@ finding = "RUSTSEC-2026-0372"
 reason = """Dormant dependency of keyring's unused async-secret-service feature. Sotto enables the \
 synchronous Secret Service backend with vendored libdbus instead. The all-target default-feature \
 and workspace-feature graphs confirm this crate is unreachable."""
+
+[[allowed_dormant]]
+package = "zbus"
+version = "4.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+kind = "vulnerability"
+finding = "RUSTSEC-2026-0724"
+reason = """Only keyring's unused async-secret-service backend pulls in zbus. Sotto uses \
+the synchronous dbus-secret-service backend with vendored libdbus. Both all-target graphs \
+exclude zbus. Remove this entry if the advisory disappears or the backend changes."""
