@@ -157,6 +157,42 @@ describe("VaultView selection loading", () => {
     expect(api.fetchProjects).toHaveBeenCalledTimes(1);
   });
 
+  it("filters loaded environments locally and clears the filter on project switch", async () => {
+    const ordinaryEnvs = Array.from({ length: 18 }, (_value, index) => environment(`env-${index}`));
+    vi.mocked(api.fetchEnvironments).mockImplementation((projectId) =>
+      Promise.resolve(
+        projectId === "project-a"
+          ? [environment("review-eu"), ...ordinaryEnvs, environment("review-us")]
+          : [environment("staging")],
+      ),
+    );
+
+    renderVault();
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    const filter = await screen.findByRole("searchbox", { name: "Filter environments by name" });
+    expect(screen.getAllByRole("button", { name: /^(env-\d+|review-(eu|us))$/ })).toHaveLength(20);
+
+    fireEvent.change(filter, { target: { value: " REVIEW " } });
+    const matches = screen.getAllByRole("button", { name: /^review-/ });
+    expect(matches.map((button) => button.textContent)).toEqual(["review-eu", "review-us"]);
+    expect(screen.queryByRole("button", { name: "env-0" })).not.toBeInTheDocument();
+
+    fireEvent.change(filter, { target: { value: "missing" } });
+    expect(screen.getByText("No environments match this filter.")).toBeInTheDocument();
+    fireEvent.change(filter, { target: { value: "" } });
+    expect(screen.getAllByRole("button", { name: /^(env-\d+|review-(eu|us))$/ })).toHaveLength(20);
+    expect(api.fetchEnvironments).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(filter, { target: { value: "us" } });
+    fireEvent.click(screen.getByRole("button", { name: "review-us" }));
+    await waitFor(() => expect(api.fetchSecrets).toHaveBeenCalledWith("review-us"));
+    expect(screen.getByRole("button", { name: "review-us" })).toHaveAttribute("aria-current", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: /project-b/ }));
+    expect(await screen.findByRole("button", { name: "staging" })).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "Filter environments by name" })).toHaveValue("");
+  });
+
   it("filters loaded secret names locally and clears the query on environment switch", async () => {
     vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a"), environment("env-b")]);
     vi.mocked(api.fetchSecrets).mockImplementation((envId) =>
