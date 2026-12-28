@@ -6,7 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 
 vi.mock("../Landing", () => ({ Landing: () => <div>landing</div> }));
-vi.mock("../VaultApp", () => ({ VaultApp: () => <div>vault</div> }));
+const vaultProps = vi.hoisted(() => [] as { destination?: unknown }[]);
+vi.mock("../VaultApp", () => ({
+  VaultApp: (props: { destination?: unknown }) => {
+    vaultProps.push(props);
+    return <div>vault</div>;
+  },
+}));
 vi.mock("../AccountApp", () => ({ AccountApp: () => <div>account</div> }));
 vi.mock("../AuthCallback", () => ({ AuthCallback: () => <div>callback</div> }));
 vi.mock("../seo/SeoPage", () => ({ SeoPage: () => <div>guide</div> }));
@@ -26,6 +32,26 @@ afterEach(() => {
 function visit(path: string) {
   window.history.replaceState(null, "", path);
 }
+
+describe("App vault destinations after login", () => {
+  beforeEach(() => {
+    vaultProps.length = 0;
+  });
+
+  it.each([
+    ["/app/orgs/o/members", { kind: "members", orgId: "o" }],
+    ["/app/orgs/o/members/", { kind: "members", orgId: "o" }],
+    ["/app/orgs/o/environments/e", { kind: "environment", orgId: "o", envId: "e" }],
+    ["/app/orgs/o/environments/e/", { kind: "environment", orgId: "o", envId: "e" }],
+    ["/app/orgs/o/members//", undefined],
+    ["/app/orgs/o/environments/e/extra/", undefined],
+  ])("hands the vault %s the matching destination", (path, destination) => {
+    visit(path);
+    render(<App />);
+
+    expect(vaultProps.at(-1)?.destination).toEqual(destination);
+  });
+});
 
 describe("App document titles", () => {
   const landingTitle = "Sotto: end-to-end encrypted secret sync";
