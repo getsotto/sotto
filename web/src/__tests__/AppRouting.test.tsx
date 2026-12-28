@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { URL } from "node:url";
+import { resolve } from "node:path";
 
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
@@ -41,7 +41,7 @@ describe("App launch routing", () => {
 
   it("preserves the installed app identity and launches into the vault", () => {
     const manifest = JSON.parse(
-      readFileSync(new URL("../../public/site.webmanifest", import.meta.url), "utf8"),
+      readFileSync(resolve(import.meta.dirname, "../../public/site.webmanifest"), "utf8"),
     );
     expect(manifest.id).toBe("/");
     expect(manifest.start_url).toBe("/app");
