@@ -178,6 +178,65 @@ describe("TeamPanel organisation loading", () => {
   });
 });
 
+describe("TeamPanel member filtering", () => {
+  beforeEach(() => {
+    resetMocks();
+    vi.mocked(api.fetchOrgs).mockResolvedValue([org("org-a"), org("org-b")]);
+    vi.mocked(api.fetchEntitlements).mockResolvedValue(freePlan);
+  });
+
+  it("lets an ordinary member filter and restore the loaded list without another request", async () => {
+    vi.mocked(api.fetchMembers).mockResolvedValue([
+      { ...member("admin-a"), role: "admin" },
+      member("member-a"),
+      { ...member("owner-a"), role: "owner" },
+    ]);
+
+    render(<TeamPanel master={new Uint8Array(32)} encPrivateKeys={new Uint8Array([1])} />);
+    fireEvent.click(await screen.findByRole("button", { name: /org-a/ }));
+
+    const toggle = await screen.findByRole("checkbox", { name: "Show only owners and admins" });
+    const admin = screen.getByText("admin-a");
+    const owner = screen.getByText("owner-a");
+    const list = admin.closest("ul");
+    expect(toggle).not.toBeChecked();
+    expect(screen.getByText("member-a")).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
+    expect(screen.queryByText("member-a")).not.toBeInTheDocument();
+    expect(Array.from(list!.children)).toEqual([admin, owner]);
+
+    fireEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(Array.from(list!.children)).toEqual([admin, screen.getByText("member-a"), owner]);
+    expect(api.fetchMembers).toHaveBeenCalledTimes(1);
+    expect(api.fetchMembers).toHaveBeenCalledWith("org-a");
+  });
+
+  it("resets to the full list whenever the viewer switches organisations", async () => {
+    vi.mocked(api.fetchMembers)
+      .mockResolvedValueOnce([member("member-a")])
+      .mockResolvedValueOnce([member("member-b")])
+      .mockResolvedValueOnce([member("member-a")]);
+
+    render(<TeamPanel master={new Uint8Array(32)} encPrivateKeys={new Uint8Array([1])} />);
+    fireEvent.click(await screen.findByRole("button", { name: /org-a/ }));
+    const toggle = await screen.findByRole("checkbox", { name: "Show only owners and admins" });
+    fireEvent.click(toggle);
+    expect(toggle).toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: /org-b/ }));
+    expect(await screen.findByText("member-b")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Show only owners and admins" })).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: /org-a/ }));
+    expect(await screen.findByText("member-a")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Show only owners and admins" })).not.toBeChecked();
+    expect(vi.mocked(api.fetchMembers).mock.calls).toEqual([["org-a"], ["org-b"], ["org-a"]]);
+  });
+});
+
 describe("TeamPanel optional sponsored-seat discovery", () => {
   beforeEach(() => {
     resetMocks();
