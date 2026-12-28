@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { URL } from "node:url";
+
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { StrictMode } from "react";
@@ -26,6 +29,29 @@ afterEach(() => {
 function visit(path: string) {
   window.history.replaceState(null, "", path);
 }
+
+describe("App launch routing", () => {
+  it("keeps the landing page at the root", () => {
+    visit("/");
+
+    render(<App />);
+
+    expect(screen.getByText("landing")).toBeInTheDocument();
+  });
+
+  it("preserves the installed app identity and launches into the vault", () => {
+    const manifest = JSON.parse(
+      readFileSync(new URL("../../public/site.webmanifest", import.meta.url), "utf8"),
+    );
+    expect(manifest.id).toBe("/");
+    expect(manifest.start_url).toBe("/app");
+    visit(manifest.start_url);
+
+    render(<App />);
+
+    expect(screen.getByText("vault")).toBeInTheDocument();
+  });
+});
 
 describe("App document titles", () => {
   const landingTitle = "Sotto: end-to-end encrypted secret sync";
