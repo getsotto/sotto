@@ -123,6 +123,7 @@ export function TeamPanel({
   const [orgsError, setOrgsError] = useState<string | null>(null);
   const [openOrg, setOpenOrg] = useState<NamedOrg | null>(null);
   const [members, setMembers] = useState<Member[] | null>(null);
+  const [managersOnly, setManagersOnly] = useState(false);
   const [membersLoading, setMembersLoading] = useState(false);
   const [audit, setAudit] = useState<AuditEvent[] | null>(null);
   // The limit used for the audit response currently on screen.
@@ -216,6 +217,7 @@ export function TeamPanel({
     setNotice(null);
     setOpenOrg(no);
     setMembers(null);
+    setManagersOnly(false);
     setMembersLoading(true);
     setAudit(null);
     setAuditLimit(50);
@@ -408,6 +410,9 @@ export function TeamPanel({
   const canManage =
     openOrg !== null && ["owner", "admin"].includes(openOrg.org.role) && !deletionActive;
 
+  const visibleMembers = managersOnly
+    ? members?.filter((member) => member.role === "owner" || member.role === "admin") ?? null
+    : members;
   const membersGeneration = orgLoadGeneration.current;
   // The API only takes a limit (max 500), so loading more re-requests a larger window.
   const nextAuditLimit = audit === null ? undefined : Math.min(500, audit.length + 50);
@@ -510,9 +515,19 @@ export function TeamPanel({
           {membersLoading && (
             <p className="muted">Loading…</p>
           )}
-          {members !== null && (
+          {visibleMembers !== null && (
+            <label className="check-label">
+              <input
+                type="checkbox"
+                checked={managersOnly}
+                onChange={(event) => setManagersOnly(event.target.checked)}
+              />
+              Show only owners and admins
+            </label>
+          )}
+          {visibleMembers !== null && (
             <ul className="items">
-              {members.map((m) => (
+              {visibleMembers.map((m) => (
                 <li key={m.userId}>
                   {m.userId}
                   <span className="meta">
