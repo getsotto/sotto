@@ -1337,6 +1337,122 @@ describe("VaultView secret copying", () => {
   });
 });
 
+describe("VaultView copying from a secret row", () => {
+  const value = "row-only first line\nrow-only second line";
+  let clipboardDescriptor: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    vi.mocked(api.fetchOrgs).mockResolvedValue([]);
+    vi.mocked(api.fetchProjects).mockResolvedValue([project("project-a")]);
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchMyGrant).mockResolvedValue(new Uint8Array([7]));
+    vi.mocked(api.fetchSecrets).mockResolvedValue([secret("secret-a"), secret("secret-b")]);
+    vi.mocked(vault.decryptProjectName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.decryptEnvName).mockImplementation((_key, id) => id);
+    vi.mocked(vault.decryptSecretName).mockImplementation((_key, _env, entry) => entry.id);
+    vi.mocked(vault.openEnvGrant).mockReturnValue(new Uint8Array([8]));
+    vi.mocked(vault.decryptSecretValue).mockImplementation((_key, _env, entry) =>
+      entry.id === "secret-a" ? value : "other value",
+    );
+  });
+
+  afterEach(() => {
+    if (clipboardDescriptor) {
+      Object.defineProperty(navigator, "clipboard", clipboardDescriptor);
+    } else {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  async function openSecrets() {
+    renderVault();
+    fireEvent.click(await screen.findByRole("button", { name: /project-a/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "env-a" }));
+    return screen.findByRole("button", { name: "Copy secret-a" });
+  }
+
+  function expectValueNeverShown() {
+    expect(document.body.textContent).not.toContain("row-only");
+    expect(screen.queryByRole("textbox", { name: "secret-a" })).not.toBeInTheDocument();
+    for (const field of document.querySelectorAll("textarea, input")) {
+      expect((field as HTMLInputElement).value).not.toContain("row-only");
+    }
+  }
+
+  it("copies the exact value without revealing it and keeps focus on the control", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+
+    const copy = await openSecrets();
+    expect(screen.getByRole("button", { name: "Copy secret-b" })).toBeInTheDocument();
+    // the status region is there, empty, before anything is copied, so
+    // screen readers announce the result as a change
+    const status = document.querySelector(".row-copy-status");
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toBeEmptyDOMElement();
+    copy.focus();
+    fireEvent.click(copy);
+
+    expect(await screen.findByText("Copied secret-a.", { selector: '[role="status"]' })).toBe(status);
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(value);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Copy secret-a" }));
+    expect(screen.getByRole("button", { name: "secret-a" })).not.toHaveAttribute("aria-current");
+    expectValueNeverShown();
+  });
+
+  it.each([
+    ["the clipboard API is missing", () => undefined],
+    ["the write method is missing", () => ({})],
+    ["the write rejects", () => ({ writeText: vi.fn().mockRejectedValue(new Error("permission denied")) })],
+  ])("offers a retry or Reveal without showing the value when %s", async (_case, clipboard) => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard() });
+
+    fireEvent.click(await openSecrets());
+
+    expect(await screen.findByText(
+      "Could not copy secret-a. Try again, or open it to reveal and copy the value yourself.",
+      { selector: '[role="status"]' },
+    )).toBeInTheDocument();
+    expect(screen.queryByText("Copied secret-a.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy secret-a" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "secret-a" })).toBeEnabled();
+    expectValueNeverShown();
+  });
+
+  it("clears the failure and copies on retry", async () => {
+    const retry = deferred<void>();
+    const writeText = vi.fn()
+      .mockRejectedValueOnce(new Error("permission denied"))
+      .mockImplementationOnce(() => retry.promise);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+
+    fireEvent.click(await openSecrets());
+    expect(await screen.findByText(/Could not copy secret-a/)).toBeInTheDocument();
+
+    const copyA = screen.getByRole("button", { name: "Copy secret-a" });
+    copyA.focus();
+    fireEvent.click(copyA);
+    expect(screen.queryByText(/Could not copy secret-a/)).not.toBeInTheDocument();
+    // busy, but still focusable: aria-disabled, not disabled
+    expect(copyA).toHaveAttribute("aria-disabled", "true");
+    expect(copyA).not.toBeDisabled();
+    expect(document.activeElement).toBe(copyA);
+    expect(screen.getByRole("button", { name: "Copy secret-b" })).toHaveAttribute("aria-disabled", "true");
+    // a click while busy starts no second copy
+    fireEvent.click(screen.getByRole("button", { name: "Copy secret-b" }));
+    expect(writeText).toHaveBeenCalledTimes(2);
+
+    await act(async () => retry.resolve());
+    expect(await screen.findByText("Copied secret-a.")).toBeInTheDocument();
+    expect(writeText).toHaveBeenNthCalledWith(2, value);
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "Copy secret-a" })).not.toHaveAttribute("aria-disabled");
+    expectValueNeverShown();
+  });
+});
+
 describe("VaultView share-link copying", () => {
   const fragmentKey = new Uint8Array([11, 12]);
   const shareLink = () =>
