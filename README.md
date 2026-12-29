@@ -632,9 +632,15 @@ server.
 
 ### Work with a team
 
-Teams share environments through an organisation. Each member receives their own sealed copy of an
-environment's key (a grant), and the server checks roles and grants on every request without being
-able to read anything.
+Teams share environments through an organisation. Each grant gives one member a copy of the
+environment key sealed to their public key. The server checks roles and grants on every request
+without reading secret values.
+
+An invitation can succeed before the server has the member's public key. If the member has never
+synced, ask them to run `sotto init` in a new directory, save their Emergency Kit privately and
+sign in to the same server with `sotto login`. Running `sotto push` while this personal project is
+empty registers their public key and creates the project on the server. The owner can then run
+`sotto grant` or retry it. See the [team handover example](https://getsotto.co.uk/share-env-files).
 
 ```sh
 sotto org create acme                      # prints the org id

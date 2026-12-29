@@ -560,8 +560,12 @@ msgid "Work with a team"
 msgstr "Im Team arbeiten"
 
 #: src/README.md
-msgid "Teams share environments through an organisation. Each member receives their own sealed copy of an environment's key (a grant), and the server checks roles and grants on every request without being able to read anything."
-msgstr "Teams teilen Umgebungen über eine Organisation. Jedes Mitglied erhält eine eigene versiegelte Kopie des Umgebungsschlüssels (einen Grant), und der Server prüft Rollen und Grants bei jeder Anfrage, ohne etwas lesen zu können."
+msgid "Teams share environments through an organisation. Each grant gives one member a copy of the environment key sealed to their public key. The server checks roles and grants on every request without reading secret values."
+msgstr "Teams teilen Umgebungen über eine Organisation. Jeder Grant gibt einem Mitglied eine Kopie des Umgebungsschlüssels, die mit dem öffentlichen Schlüssel des Mitglieds versiegelt ist. Der Server prüft bei jeder Anfrage die Rollen und Grants, ohne die Werte der Secrets zu lesen."
+
+#: src/README.md
+msgid "An invitation can succeed before the server has the member's public key. If the member has never synced, ask them to run `sotto init` in a new directory, save their Emergency Kit privately and sign in to the same server with `sotto login`. Running `sotto push` while this personal project is empty registers their public key and creates the project on the server. The owner can then run `sotto grant` or retry it. See the [team handover example](https://getsotto.co.uk/share-env-files)."
+msgstr "Eine Einladung kann erfolgreich sein, obwohl dem Server der öffentliche Schlüssel des Mitglieds noch fehlt. Hat das Mitglied sein Konto noch nie synchronisiert, bitte es, in einem neuen Verzeichnis `sotto init` auszuführen, das eigene Emergency Kit sicher und vertraulich aufzubewahren und sich mit `sotto login` am selben Server anzumelden. Solange das persönliche Projekt noch leer ist, kann das Mitglied mit `sotto push` seinen öffentlichen Schlüssel registrieren und das Projekt auf dem Server anlegen. Der Eigentümer kann dann `sotto grant` ausführen oder den Befehl erneut versuchen. Siehe das [Beispiel zur Übergabe einer Umgebung im Team](https://getsotto.co.uk/share-env-files)."
 
 #: src/README.md
 msgid "The member then runs the printed command. This is not the same as **Another device**, which restores your own account on a second machine. The member uses their own account on the same server: they run `sotto login` and `sotto unlock`, then run the printed command in a directory that has no `sotto.toml` yet:"

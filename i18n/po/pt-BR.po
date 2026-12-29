@@ -560,8 +560,12 @@ msgid "Work with a team"
 msgstr "Trabalhar em equipe"
 
 #: src/README.md
-msgid "Teams share environments through an organisation. Each member receives their own sealed copy of an environment's key (a grant), and the server checks roles and grants on every request without being able to read anything."
-msgstr "Equipes compartilham ambientes por meio de uma organização. Cada membro recebe sua própria cópia selada da chave de um ambiente (uma concessão), e o servidor verifica papéis e concessões em cada solicitação sem conseguir ler nada."
+msgid "Teams share environments through an organisation. Each grant gives one member a copy of the environment key sealed to their public key. The server checks roles and grants on every request without reading secret values."
+msgstr "As equipes compartilham ambientes por meio de uma organização. Cada concessão dá a um membro uma cópia da chave do ambiente selada com a chave pública desse membro. O servidor verifica as funções e as concessões a cada solicitação sem ler os valores dos segredos."
+
+#: src/README.md
+msgid "An invitation can succeed before the server has the member's public key. If the member has never synced, ask them to run `sotto init` in a new directory, save their Emergency Kit privately and sign in to the same server with `sotto login`. Running `sotto push` while this personal project is empty registers their public key and creates the project on the server. The owner can then run `sotto grant` or retry it. See the [team handover example](https://getsotto.co.uk/share-env-files)."
+msgstr "O convite pode ser concluído antes que o servidor tenha a chave pública do membro. Se o membro nunca sincronizou a conta, peça que execute `sotto init` em um novo diretório, guarde o Emergency Kit em local privado e entre no mesmo servidor com `sotto login`. Executar `sotto push` enquanto esse projeto pessoal ainda está vazio registra a chave pública do membro e cria o projeto no servidor. O proprietário pode então executar `sotto grant` ou tentar de novo. Veja o [exemplo de compartilhamento de um ambiente com a equipe](https://getsotto.co.uk/share-env-files)."
 
 #: src/README.md
 msgid "The member then runs the printed command. This is not the same as **Another device**, which restores your own account on a second machine. The member uses their own account on the same server: they run `sotto login` and `sotto unlock`, then run the printed command in a directory that has no `sotto.toml` yet:"

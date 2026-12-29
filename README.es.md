@@ -471,7 +471,9 @@ Tras revelar el secreto con éxito, la página lo muestra junto con un botón `C
 
 ### Trabajo en equipo
 
-Los equipos comparten entornos mediante una organización. Cada miembro recibe su propia copia sellada de la clave de un entorno (una concesión), y el servidor comprueba roles y concesiones en cada solicitud sin poder leer nada.
+Los equipos comparten entornos mediante una organización. Cada concesión proporciona a un miembro una copia de la clave del entorno sellada con su clave pública. El servidor comprueba los roles y las concesiones en cada solicitud sin leer los valores de los secretos.
+
+La invitación puede completarse antes de que el servidor tenga la clave pública del miembro. Si el miembro nunca ha sincronizado su cuenta, pídele que ejecute `sotto init` en un directorio nuevo, guarde su Emergency Kit en privado e inicie sesión en el mismo servidor con `sotto login`. Al ejecutar `sotto push` con el proyecto personal aún vacío, se registra su clave pública y se crea el proyecto en el servidor. El propietario ya puede ejecutar `sotto grant` o volver a intentarlo. Consulta el [ejemplo de cómo compartir un entorno con el equipo](https://getsotto.co.uk/share-env-files).
 
 ```sh
 sotto org create acme                      # prints the org id

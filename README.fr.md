@@ -471,7 +471,9 @@ Après une révélation réussie, la page affiche le secret avec un bouton `Copy
 
 ### Travailler en équipe
 
-Les équipes partagent des environnements au sein d'une organisation. Chaque membre reçoit sa propre copie scellée de la clé d'un environnement (un grant), et le serveur vérifie les rôles et les grants à chaque requête sans pouvoir rien lire.
+Les équipes partagent des environnements au sein d'une organisation. Chaque grant donne à un membre une copie de la clé de l'environnement scellée avec sa clé publique. Le serveur vérifie les rôles et les grants à chaque requête sans lire les valeurs des secrets.
+
+L'invitation peut aboutir avant que le serveur dispose de la clé publique du membre. Si ce membre n'a encore jamais synchronisé son compte, demandez-lui d'exécuter `sotto init` dans un nouveau répertoire, de conserver son Emergency Kit à l'abri des regards et de se connecter au même serveur avec `sotto login`. L'exécution de `sotto push` tant que ce projet personnel est vide enregistre sa clé publique et crée le projet sur le serveur. Le propriétaire peut alors exécuter `sotto grant` ou réessayer. Consultez l'[exemple de partage d'un environnement en équipe](https://getsotto.co.uk/share-env-files).
 
 ```sh
 sotto org create acme                      # prints the org id
