@@ -471,7 +471,9 @@ Depois de uma revelação bem-sucedida, a página mostra o segredo e um botão `
 
 ### Trabalhar em equipe
 
-Equipes compartilham ambientes por meio de uma organização. Cada membro recebe sua própria cópia selada da chave de um ambiente (uma concessão), e o servidor verifica papéis e concessões em cada solicitação sem conseguir ler nada.
+As equipes compartilham ambientes por meio de uma organização. Cada concessão dá a um membro uma cópia da chave do ambiente selada com a chave pública desse membro. O servidor verifica as funções e as concessões a cada solicitação sem ler os valores dos segredos.
+
+O convite pode ser concluído antes que o servidor tenha a chave pública do membro. Se o membro nunca sincronizou a conta, peça que execute `sotto init` em um novo diretório, guarde o Emergency Kit em local privado e entre no mesmo servidor com `sotto login`. Executar `sotto push` enquanto esse projeto pessoal ainda está vazio registra a chave pública do membro e cria o projeto no servidor. O proprietário pode então executar `sotto grant` ou tentar de novo. Veja o [exemplo de compartilhamento de um ambiente com a equipe](https://getsotto.co.uk/share-env-files).
 
 ```sh
 sotto org create acme                      # prints the org id

@@ -471,7 +471,9 @@ Nach erfolgreichem Aufdecken zeigt die Seite das Secret und eine Schaltfläche `
 
 ### Im Team arbeiten
 
-Teams teilen Umgebungen über eine Organisation. Jedes Mitglied erhält eine eigene versiegelte Kopie des Umgebungsschlüssels (einen Grant), und der Server prüft Rollen und Grants bei jeder Anfrage, ohne etwas lesen zu können.
+Teams teilen Umgebungen über eine Organisation. Jeder Grant gibt einem Mitglied eine Kopie des Umgebungsschlüssels, die mit dem öffentlichen Schlüssel des Mitglieds versiegelt ist. Der Server prüft bei jeder Anfrage die Rollen und Grants, ohne die Werte der Secrets zu lesen.
+
+Eine Einladung kann erfolgreich sein, obwohl dem Server der öffentliche Schlüssel des Mitglieds noch fehlt. Hat das Mitglied sein Konto noch nie synchronisiert, bitte es, in einem neuen Verzeichnis `sotto init` auszuführen, das eigene Emergency Kit sicher und vertraulich aufzubewahren und sich mit `sotto login` am selben Server anzumelden. Solange das persönliche Projekt noch leer ist, kann das Mitglied mit `sotto push` seinen öffentlichen Schlüssel registrieren und das Projekt auf dem Server anlegen. Der Eigentümer kann dann `sotto grant` ausführen oder den Befehl erneut versuchen. Siehe das [Beispiel zur Übergabe einer Umgebung im Team](https://getsotto.co.uk/share-env-files).
 
 ```sh
 sotto org create acme                      # prints the org id
