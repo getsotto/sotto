@@ -34,7 +34,7 @@ export function Landing({
         </nav>
       </header>
 
-      <section className="hero">
+      <section className="hero" id="install">
         <h1>
           Stop Slacking your <code>.env</code> files.
         </h1>

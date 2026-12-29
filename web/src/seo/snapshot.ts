@@ -234,10 +234,10 @@ export function snapshotFor(page: SeoPageData): string {
   return `<main class="seo">
 <header class="mast"><a class="wordmark" href="/">Sotto</a><nav class="site" aria-label="Site"><a href="/#how">How it works</a><a href="/#pricing">Pricing</a><a href="https://github.com/getsotto/sotto">GitHub</a><a href="/app">Log in</a></nav></header>
 <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Sotto</a><span aria-hidden="true">/</span><span aria-current="page">${escapeHtml(page.navLabel)}</span></nav>
-<section class="plain"><h1>${escapeHtml(page.h1)}</h1>${updated}<p class="lead">${inlineHtml(page.lead)}</p><div class="cta-row"><a class="btn primary" href="/#start">Get Sotto</a><a class="btn ghost" href="${escapeHtml(page.ctaSecondary.href)}">${escapeHtml(page.ctaSecondary.label)}</a></div></section>
+<section class="plain"><h1>${escapeHtml(page.h1)}</h1>${updated}<p class="lead">${inlineHtml(page.lead)}</p><div class="cta-row"><a class="btn primary" href="/#install">Get Sotto</a><a class="btn ghost" href="${escapeHtml(page.ctaSecondary.href)}">${escapeHtml(page.ctaSecondary.label)}</a></div></section>
 ${quickFacts}<section><h2>${escapeHtml(page.stepsTitle)}</h2><ol class="steps">${steps}</ol>${terminalHtml(page.terminal)}</section>
 ${comparison}${example}<section><h2>Questions, answered</h2>${faqs}</section>
-<section><h2>${escapeHtml(page.closingTitle)}</h2><p>${inlineHtml(page.closingBody)}</p><div class="cta-row"><a class="btn primary" href="/#start">Get Sotto</a></div></section>
+<section><h2>${escapeHtml(page.closingTitle)}</h2><p>${inlineHtml(page.closingBody)}</p><div class="cta-row"><a class="btn primary" href="/#install">Get Sotto</a></div></section>
 ${sourcesHtml(page)}${footerHtml()}
 </main>`;
 }
@@ -368,7 +368,7 @@ function softwareNode(origin: string, version: string, cloudPricingVisible: bool
     license: "https://www.apache.org/licenses/LICENSE-2.0",
     isAccessibleForFree: true,
     downloadUrl: "https://github.com/getsotto/sotto/releases",
-    installUrl: `${origin}/#start`,
+    installUrl: `${origin}/#install`,
     releaseNotes: "https://github.com/getsotto/sotto/releases",
     softwareHelp: `${origin}/#guides`,
     sameAs: ["https://github.com/getsotto/sotto"],
