@@ -403,19 +403,36 @@ test("the status link survives React replacing the snapshot", async ({ page }) =
   );
 });
 
-test("guide trailing slashes redirect; SPA and .html paths do not", async ({ request }) => {
-  const redirected = await request.get("/share-env-files/", { maxRedirects: 0 });
-  expect(redirected.status()).toBe(301);
-  expect(redirected.headers().location).toMatch(/\/share-env-files$/);
+test("only published pages and application routes serve HTML", async ({ request }) => {
+  const origin = new URL((await request.get("/")).url()).origin;
+  for (const path of ["//", "//example-guide", "/missing", "/missing/", "/missing.html", "/missing.md", "/assets/missing.js",
+    "/app/missing", "/s/one/two", "/index.html/", "/share-env-files.html/", "/share-env-files.md/"]) {
+    const response = await request.get(origin + path, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(404);
+    expect(await response.text(), path).not.toContain('class="landing"');
+  }
+  for (const path of ["/app/", "/cloud", "/auth/callback", "/s/test/", "/app/orgs/acme/members",
+    "/app/orgs/acme/environments/dev"]) {
+    const response = await request.get(path, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(200);
+    expect(response.headers()["x-robots-tag"], path).toContain("noindex");
+  }
+});
 
-  const html = await request.get("/share-env-files.html", { maxRedirects: 0 });
-  expect(html.status()).toBe(200);
-
-  const app = await request.get("/app/", { maxRedirects: 0 });
-  expect(app.status()).toBe(200);
-
-  const unknown = await request.get("/definitely-not-a-guide/", { maxRedirects: 0 });
-  expect(unknown.status()).toBe(200);
+test("each HTML alias redirects once and preserves the query string", async ({ request }) => {
+  const query = "?source=release%20notes&n=1";
+  for (const path of ["/index", "/index.html", "/index/"]) {
+    const response = await request.get(path + query, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(301);
+    expect(response.headers().location).toBe(`/${query}`);
+  }
+  for (const { slug } of guidePages) {
+    for (const suffix of ["/", ".html"]) {
+      const response = await request.get(`/${slug}${suffix}${query}`, { maxRedirects: 0 });
+      expect(response.status(), slug).toBe(301);
+      expect(response.headers().location).toBe(`/${slug}${query}`);
+    }
+  }
 });
 
 test("guide routes render their page client-side", async ({ page }) => {

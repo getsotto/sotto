@@ -7,6 +7,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 import pkg from "./package.json" with { type: "json" };
+import { vaultDestination } from "./src/vaultDestination";
 import { guidePages, landingFaqs, landingSpecs, type SeoPageData } from "./src/seo/pages";
 import {
   factsHtml,
@@ -508,34 +509,52 @@ const apiProxy = {
   "/community": api,
 };
 
-// Mirror the Caddyfile's trailing-slash fold for the guide slugs so `vite preview`
-// (the funnel suite, and anyone previewing a production build) does not serve the homepage
-// snapshot at `/<slug>/`. Keep the slug list sourced from `guidePages`, same as the files
-// the build emits.
-function guideSlashRedirectPlugin(): Plugin {
+// Preview must expose the same HTTP status and canonical paths as Caddy.
+// Vite's development server still needs the SPA fallback for hot reloading.
+function previewRoutesPlugin(): Plugin {
   const slugs = new Set(guidePages.map((page) => page.slug));
-  function redirect(req: IncomingMessage, res: ServerResponse, next: () => void): void {
-    const url = new URL(req.url ?? "/", "http://127.0.0.1");
-    const match = /^\/([^/]+)\/$/.exec(url.pathname);
-    if (match !== null && slugs.has(match[1])) {
-      res.statusCode = 301;
-      res.setHeader("Location", `/${match[1]}${url.search}`);
+  function route(req: IncomingMessage, res: ServerResponse, next: () => void): void {
+    // A request target can start with two slashes. Treat it as a path here,
+    // never a protocol-relative URL with a host supplied by the caller.
+    const target = req.url ?? "/";
+    const query = target.indexOf("?");
+    const pathname = query < 0 ? target : target.slice(0, query);
+    const search = target.slice(pathname.length);
+    const alias = /^\/([a-z0-9-]+)(?:\/|\.html)$/.exec(pathname);
+    // The preview file server strips a trailing slash even from file names.
+    if (pathname.startsWith("//") || /^\/[a-z0-9-]+\.(?:html|md)\/$/.test(pathname)) {
+      res.statusCode = 404;
       res.end();
       return;
+    }
+    const home = ["/index", "/index.html", "/index/"].includes(pathname);
+    const canonical = home ? "/" : alias && slugs.has(alias[1]) ? `/${alias[1]}` : null;
+    if (canonical) {
+      res.statusCode = 301;
+      res.setHeader("Location", canonical + search);
+      res.end();
+      return;
+    }
+    if (/^\/(?:(?:app|cloud)\/?|auth\/callback|s\/[^/]+\/?)$/.test(pathname)
+        || vaultDestination(pathname)) {
+      res.setHeader("X-Robots-Tag", "noindex, nofollow");
+      req.url = "/index.html" + search;
     }
     next();
   }
   return {
-    name: "sotto-guide-slash-redirect",
+    name: "sotto-preview-routes",
+    config(_, { isPreview }) {
+      if (isPreview) return { appType: "mpa" };
+    },
     configurePreviewServer(server) {
-      // Register before Vite's HTML fallback so `/<slug>/` never becomes index.html.
-      server.middlewares.use(redirect);
+      server.middlewares.use(route);
     },
   };
 }
 
 export default defineConfig({
-  plugins: [react(), cspPlugin(), sriPlugin(), seoPrerenderPlugin(), guideSlashRedirectPlugin()],
+  plugins: [react(), cspPlugin(), sriPlugin(), seoPrerenderPlugin(), previewRoutesPlugin()],
   build: { target: "es2022" },
   server: { proxy: apiProxy },
   // Same proxy for `vite preview` (the built production bundle, not dev-server HMR) - the funnel

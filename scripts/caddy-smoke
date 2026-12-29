@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import ssl
 import subprocess
@@ -15,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = Path(__file__).resolve().parents[1]
 HTML = b"<!doctype html><html><body>Sotto edge fixture</body></html>"
+GUIDE = b"<!doctype html><html><body>Published guide</body></html>"
 HEALTH = b'{"fixture":"upstream-health"}'
 
 
@@ -64,6 +66,15 @@ def smoke(caddy, directory, upstream):
     dist = directory / "web" / "dist"
     dist.mkdir(parents=True)
     (dist / "index.html").write_bytes(HTML)
+    # Exercise all published slugs and one future slug without a Caddyfile edit.
+    registry = (ROOT / "web/src/seo/pages.ts").read_text(encoding="utf-8")
+    guides = re.findall(r'^    slug: "([a-z0-9-]+)",$', registry, re.MULTILINE)
+    require(guides, "Missing guide registry")
+    guides.append("example-guide")
+    for slug in guides:
+        (dist / f"{slug}.html").write_bytes(GUIDE)
+        (dist / f"{slug}.md").write_text("# Published guide", encoding="utf-8")
+    (dist / "index.md").write_text("# Home", encoding="utf-8")
     env = dict(os.environ, SOTTO_DOMAIN=f"localhost:{port}",
                SOTTO_API=f"127.0.0.1:{upstream.server_port}",
                XDG_DATA_HOME=str(directory / "data"), XDG_CONFIG_HOME=str(directory / "config"))
@@ -108,9 +119,39 @@ def smoke(caddy, directory, upstream):
             require(headers.get("Referrer-Policy") == "no-referrer", "Unexpected Referrer-Policy")
             require(headers.get("X-Content-Type-Options") == "nosniff", "Unexpected X-Content-Type-Options")
             require(upstream.health_requests == 0, "Homepage unexpectedly reached health upstream")
+            for path in ("/missing", "/missing/", "/missing.html", "/missing.md",
+                         "/assets/missing.js", "/app/missing", "/s/one/two",
+                         "/index.html/", "/example-guide.html/", "/example-guide.md/"):
+                status, _, body = request(port, context, path)
+                require(status == 404 and body != HTML, f"{path} must be a real 404, got {status}")
+            for path in ("/app", "/app/", "/cloud", "/cloud/", "/s/token", "/s/token/",
+                         "/auth/callback?code=test", "/app/orgs/acme/members",
+                         "/app/orgs/acme/environments/test-123"):
+                status, headers, body = request(port, context, path)
+                require(status == 200 and body == HTML, f"Missing app shell for {path}")
+                require("noindex" in headers.get("X-Robots-Tag", ""), f"Indexable app route {path}")
+            aliases = [("/index.html", "/"), ("/index", "/"), ("/index/", "/")]
+            for slug in guides:
+                path = f"/{slug}"
+                status, headers, body = request(port, context, path)
+                require(status == 200 and body == GUIDE, f"{path} did not serve its own HTML")
+                require("X-Robots-Tag" not in headers, f"{path} carries a robots restriction")
+                aliases.extend([(path + "/", path), (path + ".html", path)])
+            for alias, canonical in aliases:
+                for query in ("", "?a=one%20two&b=2"):
+                    status, headers, _ = request(port, context, alias + query)
+                    require(status == 301 and headers.get("Location") == canonical + query,
+                            f"Unexpected redirect for {alias + query}: {status} {headers.get('Location')}")
+            for path, canonical in (("/index.md", "/"), ("/example-guide.md", "/example-guide")):
+                status, headers, _ = request(port, context, path)
+                require(status == 200 and headers.get_content_type() == "text/markdown",
+                        f"Missing Markdown for {path}")
+                require(headers.get("Link") == f'<https://localhost:{port}{canonical}>; rel="canonical"',
+                        f"Wrong canonical for {path}")
             status, headers, body = request(port, context, "/health")
             require(status == 200 and body == HEALTH, "Health route did not return upstream response")
             require(headers.get_content_type() == "application/json", "Health response is not JSON")
+            require("noindex" in headers.get("X-Robots-Tag", ""), "Health response is indexable")
             require(upstream.health_requests == 1, "Health request did not reach fixture upstream exactly once")
         except Exception:
             print(log_path.read_text(encoding="utf-8", errors="replace"))
