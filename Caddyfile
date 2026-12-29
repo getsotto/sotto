@@ -188,6 +188,9 @@ www.{$SOTTO_DOMAIN} {
 		# Resolve aliases against published files before rewriting clean URLs.
 		# Nested matchers let the file check use the slug captured by path_regexp.
 		route {
+			# Explicit double slashes prevent path matching from treating
+			# //guide as another address for /guide.
+			respond //* 404
 			# file_server otherwise redirects a malformed filename before the
 			# clean URL redirect, creating a second hop for .html/ requests.
 			@malformed path_regexp ^/[a-z0-9-]+[.](html|md)/$

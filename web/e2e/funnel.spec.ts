@@ -459,7 +459,8 @@ test("the status link survives React replacing the snapshot", async ({ page }) =
 
 test("only published pages and application routes serve HTML", async ({ request }) => {
   const origin = new URL((await request.get("/")).url()).origin;
-  for (const path of ["//", "//example-guide", "/missing", "/missing/", "/missing.html", "/missing.md", "/assets/missing.js",
+  for (const path of ["//", "//share-env-files", "//share-env-files.md",
+    "/missing", "/missing/", "/missing.html", "/missing.md", "/assets/missing.js",
     "/app/missing", "/s/one/two", "/index.html/", "/share-env-files.html/", "/share-env-files.md/"]) {
     const response = await request.get(origin + path, { maxRedirects: 0 });
     expect(response.status(), path).toBe(404);
