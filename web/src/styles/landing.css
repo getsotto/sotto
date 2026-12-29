@@ -262,6 +262,56 @@
   font-size: var(--text-base);
 }
 
+/* ---- Developer guides ----------------------------------------------------- */
+
+.landing #guides > nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.landing #guides > nav > div {
+  padding-top: var(--space-3);
+  border-top: var(--border-hairline);
+}
+
+.landing #guides h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.landing #guides ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.landing #guides li > a {
+  display: block;
+  padding: var(--space-1) 0;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+
+.landing #guides li > a:hover {
+  background: var(--paper-sunk);
+}
+
+@media (max-width: 680px) {
+  .landing #guides > nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 420px) {
+  .landing #guides > nav {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ---- Footer ---------------------------------------------------------------- */
 
 .landing footer {

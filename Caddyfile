@@ -151,61 +151,67 @@ www.{$SOTTO_DOMAIN} {
 	# Together with @ratelimited above this must cover every path the routers in
 	# `crates/server/src/lib.rs` serve - keep the two in sync. Note that `path` matches exactly, so
 	# /health does not cover /health/ready: a new sub-path needs its own entry or it falls through
-	# to the SPA below and answers a probe with HTML.
+	# to the static file handler below.
 	@api path /integrations/access/workflow/v1/metadata /integrations/access/workflow/v1/introspect /integrations/access/v1/orgs/* /health /server/info /auth/me /auth/logout /account /account/* /projects /projects/* /environments/* /orgs /orgs/* /machine/* /billing/* /ops/organisation-deletion/metrics /ops/organisation-deletion/* /ops/billing/transfers/* /ops/billing/founding-price-notices /ops/cloud/metrics /ops/cloud/coverage-rejections /ops/cloud/coverage-rejections/* /ops/cloud/retention /ops/cloud/retention/* /ops/cloud/notices /ops/cloud/notices/* /ops/cloud/internal-coverage-grants /ops/cloud/internal-coverage-grants/*
 	handle @api {
 		reverse_proxy {$SOTTO_API:127.0.0.1:8080}
 	}
 
-	# Canonicalise /index.html onto the apex homepage so crawlers never see a duplicate root URL.
-	redir /index.html / permanent
-
-	# Fold trailing slashes on the indexable guide slugs onto their canonical clean URLs
-	# so crawlers and no-script visitors get the prerendered guide, not the homepage snapshot.
-	# Keep in sync with `guidePages` in web/src/seo/pages.ts. Ordinary SPA routes (`/app/`,
-	# `/s/:token`, unknown paths) are left to try_files below.
-	redir /share-secrets-securely/ /share-secrets-securely permanent
-	redir /share-env-files/ /share-env-files permanent
-	redir /one-time-secret-links/ /one-time-secret-links permanent
-	redir /share-api-keys-securely/ /share-api-keys-securely permanent
-	redir /send-password-securely/ /send-password-securely permanent
-	redir /self-hosted-secret-management/ /self-hosted-secret-management permanent
-	redir /open-source-secret-manager/ /open-source-secret-manager permanent
-	redir /cli-secret-manager/ /cli-secret-manager permanent
-	redir /dotenv-alternative/ /dotenv-alternative permanent
-	redir /ci-cd-secret-manager/ /ci-cd-secret-manager permanent
-	redir /ai-agent-secrets/ /ai-agent-secrets permanent
-	redir /compare-secret-managers/ /compare-secret-managers permanent
-
-	# Keep private application, share-link, auth, integration, and API paths out of search indexes
-	# even when linked externally (robots.txt stops crawling, X-Robots-Tag stops URL-only indexing).
-	@noindex path /app /app/* /cloud /cloud/* /s/* /auth/* /integrations /integrations/* /account /account/* /projects /projects/* /environments/* /orgs /orgs/* /machine/* /billing/* /shares /shares/* /community /telemetry/* /health /health/* /ops/* /webhooks/*
+	# Private pages and API responses should stay out of indexes even when linked.
+	# A crawler that obeys a disallow rule may never see this additional header.
+	@noindex path /server/info /app /app/* /cloud /cloud/* /s/* /auth/* /integrations /integrations/* /account /account/* /projects /projects/* /environments/* /orgs /orgs/* /machine/* /billing/* /shares /shares/* /community /telemetry/* /health /health/* /ops/* /webhooks/*
 	header @noindex X-Robots-Tag "noindex, nofollow"
 
-	# Everything else is the SPA, including client-side routes (/, /app, /s/:token, /auth/callback).
-	# The middle branch serves the prerendered guide files the build emits (`/<slug>` reads
-	# `/<slug>.html`), so crawlers get each guide's own snapshot and head tags. Anything else
-	# still falls back to the app shell, and React routes it client-side.
+	# Only recognised client routes use the app shell. A missing guide, asset or
+	# Markdown file must reach file_server as a 404, never a copy of the homepage.
 	handle {
 		root * ./web/dist
-		try_files {path} {path}.html /index.html
-		file_server
 
-		# Explicit UTF-8 media types for AI-crawler plain-text and Markdown endpoints (scoped to
-		# files that exist on disk and deferred past file_server's default MIME lookup), plus a
-		# Link discovery header on public HTML routes pointing to /llms.txt.
-		@llms_txt {
-			path /llms.txt /llms-full.txt
-			file
-		}
+		@llms_txt path /llms.txt /llms-full.txt
 		header @llms_txt >Content-Type "text/plain; charset=utf-8"
-		@markdown_twin {
+		@markdown {
 			path /*.md
 			file
 		}
-		header @markdown_twin >Content-Type "text/markdown; charset=utf-8"
-		@public_docs not path /app /app/* /cloud /cloud/* /s/* /auth/* /integrations /integrations/* /assets/* /favicon* /icon-* /apple-touch-icon.png /og-image.png /github-social-preview.png /mark-* /site.webmanifest /robots.txt /sitemap.xml /llms.txt /llms-full.txt /*.md /.well-known/*
+		header @markdown >Content-Type "text/markdown; charset=utf-8"
+		@guide_md {
+			not path /index.md
+			path_regexp twin ^/([a-z0-9-]+)[.]md$
+			file
+		}
+		header @guide_md Link `<https://{$SOTTO_DOMAIN:localhost}/{re.twin.1}>; rel="canonical"`
+		header /index.md Link `<https://{$SOTTO_DOMAIN:localhost}/>; rel="canonical"`
+		@public_docs file {path}.html
 		header @public_docs Link `</llms.txt>; rel="alternate"; type="text/plain"`
+		header / Link `</llms.txt>; rel="alternate"; type="text/plain"`
+
+		# Resolve aliases against published files before rewriting clean URLs.
+		# Nested matchers let the file check use the slug captured by path_regexp.
+		route {
+			# Explicit double slashes prevent path matching from treating
+			# //guide as another address for /guide.
+			respond //* 404
+			# file_server otherwise redirects a malformed filename before the
+			# clean URL redirect, creating a second hop for .html/ requests.
+			@malformed path_regexp ^/[a-z0-9-]+[.](html|md)/$
+			respond @malformed 404
+			@home path /index /index/ /index.html
+			redir @home /{?query} permanent
+			# Match the decoded slug, then compare against the original request.
+			# This also folds /%67uide without treating an escaped query as an alias.
+			@alias path_regexp alias ^/([a-z0-9-]+)(/|[.]html)?$
+			route @alias {
+				@published {
+					file /{re.alias.1}.html
+					expression `{http.request.orig_uri} != "/" + {http.regexp.alias.1} + {http.request.orig_uri.prefixed_query}`
+				}
+				redir @published /{re.alias.1}{?query} permanent
+			}
+			@client path_regexp ^/((app|cloud)/?|auth/callback|s/[^/]+/?|app/orgs/[A-Za-z0-9_-]{1,128}/(members|environments/[A-Za-z0-9_-]{1,128}))$
+			rewrite @client /index.html
+			try_files {path} {path}.html
+			file_server
+		}
 
 		# Caching: Vite's content-hashed assets never change under the same name, so they may be
 		# cached forever; static brand images and icons cache for a day; everything else

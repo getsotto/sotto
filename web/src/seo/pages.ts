@@ -42,6 +42,9 @@ export interface SeoTerminalLine {
 
 export interface SeoPageData {
   slug: string;
+  topic: "Sharing" | "Local development" | "Automation" | "Deployment";
+  // Update only when this guide changes materially. Omit unknown dates.
+  updated?: string;
   navLabel: string;
   tabTitle: string;
   description: string;
@@ -53,12 +56,15 @@ export interface SeoPageData {
   stepsTitle: string;
   steps: [SeoStep, SeoStep, SeoStep];
   comparison?: SeoComparison;
+  example?: { title: string; language: "sh" | "yaml" | "dotenv"; code: string; note: string };
   terminal: SeoTerminalLine[];
   faqs: SeoFaq[];
   citations?: string[];
   closingTitle: string;
   closingBody: string;
 }
+
+export const landingUpdated = "2026-12-29";
 
 export const landingSpecs: SeoFact[] = [
   {
@@ -87,7 +93,7 @@ export const landingSpecs: SeoFact[] = [
   },
   {
     label: "Licence and audit status",
-    value: "Apache-2.0; pre-1.0, not yet third-party audited (see [SECURITY.md](https://github.com/getsotto/sotto/blob/main/SECURITY.md))",
+    value: "Apache-2.0. Pre-1.0 with no third-party cryptographic audit yet (see [SECURITY.md](https://github.com/getsotto/sotto/blob/main/SECURITY.md))",
   },
 ];
 
@@ -98,7 +104,7 @@ export const landingFaqs: SeoFaq[] = [
   },
   {
     q: "How is Sotto different from keeping plaintext .env files?",
-    a: "Plaintext `.env` files end up in Slack, email, screenshots, and stale laptops. Sotto works as a [dotenv alternative](/dotenv-alternative): import your file once with `sotto import .env`, inject secrets into processes in memory via `sotto run`, and sync only encrypted ciphertext across your team.",
+    a: "Plaintext `.env` files end up in Slack, email, screenshots, and stale laptops. Sotto works as a [dotenv alternative](/dotenv-alternative): import your file once with `sotto import .env`, inject secrets into processes in memory via `sotto run`, and sync encrypted snapshots with your team. Import leaves your source file on disk.",
   },
   {
     q: "What cryptographic algorithms does Sotto use?",
@@ -110,7 +116,7 @@ export const landingFaqs: SeoFaq[] = [
   },
   {
     q: "Can AI coding agents run tasks with Sotto secrets?",
-    a: "Yes. With [AI agent secrets (MCP)](/ai-agent-secrets), you declare fixed commands in `sotto.tasks.toml`, approve each task and environment interactively on your machine, and expose `sotto mcp` over stdio. The agent can discover task names and request an approved run without receiving raw secret values or choosing arbitrary commands.",
+    a: "Yes. With [AI agent secrets (MCP)](/ai-agent-secrets), you declare fixed commands in `sotto.tasks.toml`, approve each task and environment interactively on your machine, and expose `sotto mcp` over stdio. The agent receives a task result. The approved program can access injected values and have side effects, so review its code and permissions.",
   },
   {
     q: "Can I self-host Sotto on my own infrastructure?",
@@ -118,17 +124,19 @@ export const landingFaqs: SeoFaq[] = [
   },
   {
     q: "How does Sotto compare to .env files, SOPS, or hosted secret managers?",
-    a: "Sotto encrypts locally like a client-side tool while still providing versioned team sync, environment diffing, key rotation on member removal, CI machine tokens, and burn-after-reading links. See the full [secret manager comparison](/compare-secret-managers) for architectural trade-offs and when another tool is a better fit.",
+    a: "Sotto encrypts locally like a client-side tool while still providing versioned team sync, environment diffing, environment grants, CI machine tokens and view-limited links. See the full [secret manager comparison](/compare-secret-managers) for architectural trade-offs and when another tool is a better fit.",
   },
 ];
 
 export const guidePages: SeoPageData[] = [
   {
     slug: "share-secrets-securely",
+    topic: "Sharing",
+    updated: "2026-12-29",
     navLabel: "Share secrets",
-    tabTitle: "Share Secrets Securely with Encryption | Sotto",
+    tabTitle: "How to Share Secrets Securely with People and CI | Sotto",
     description:
-      "Send passwords, API keys, and tokens without pasting them into chat. Sotto encrypts secrets locally and shares them through a burn-after-reading link.",
+      "Choose a one-time link, an environment grant or a CI token. Learn what the recipient can access, how to revoke it and when to rotate a leaked secret.",
     keywords: [
       "share secrets securely",
       "encrypted secret sharing",
@@ -136,60 +144,89 @@ export const guidePages: SeoPageData[] = [
       "sotto",
       "getsotto",
     ],
-    h1: "Share secrets securely.",
-    lead: "Send passwords, tokens, and keys without pasting them into chat, tickets, or email. Sotto encrypts each secret on your machine. Anyone with the complete link can use it while it is active. An optional passphrase adds another factor.",
+    h1: "How to share secrets securely",
+    lead: "Start with who needs the secret and for how long. Send one value to a person with a short-lived link. Give teammates access to a shared environment for ongoing work. Use a scoped machine token for a build.",
+    quickFacts: [
+      {
+        label: "One-off access",
+        value: "Anyone with the complete link can use it while it is active. Add a passphrase and send it separately.",
+      },
+      {
+        label: "Team access",
+        value: "An environment grant covers every secret in that environment. Separate development from production before granting access.",
+      },
+      { label: "Revocation", value: "Stopping future retrievals cannot remove copies someone has already made." },
+    ],
     ctaSecondary: { label: "Try a one-time link", href: "/one-time-secret-links" },
-    stepsTitle: "How sharing works",
+    stepsTitle: "Send one existing value",
     steps: [
       {
-        head: "Encrypt on your machine.",
-        body: "The secret never leaves your device in readable form.",
+        head: "Check the recipient.",
+        body: "Confirm their identity using a trusted contact method. For a [password](/send-password-securely), try the service’s own invitation or reset flow first.",
       },
       {
-        head: "Send a link, not the secret.",
-        body: "One command produces a share link you can paste anywhere.",
+        head: "Limit the handover.",
+        body: "Sign in with `sotto login` and unlock the vault. In the intended project, share a saved entry with one view and an expiry in seconds. The example uses the seven days required for free Cloud links. Revoke an unused link as soon as the handover ends.",
       },
       {
-        head: "It burns after reading.",
-        body: "The link works once, then stops working. All that is left in chat is a dead link.",
+        head: "Confirm receipt.",
+        body: "Send the complete URL privately and the passphrase over a second channel. Use `sotto shares ls` to check usage. A view count cannot tell you who opened it.",
       },
     ],
     terminal: [
-      { text: "sotto share STRIPE_SECRET_KEY", kind: "cmd" },
-      { text: "share link (acme-api/dev) - burns after 1 view(s):", kind: "dim" },
-      {
-        text: "https://getsotto.co.uk/s/00112233445566778899aabbccddeeff#AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
-        kind: "value",
-      },
+      { text: "sotto share DEMO_KEY --views 1 --expire 604800 --passphrase", kind: "cmd" },
+      { text: "sotto shares ls", kind: "cmd" },
     ],
+    comparison: {
+      title: "Choose how to grant access",
+      columns: ["Recipient", "Method", "How to stop future access"],
+      rows: [
+        [
+          "A contractor needs one key",
+          "[One-time link](/one-time-secret-links)",
+          "Revoke the link. Replace the key if it may have been copied.",
+        ],
+        [
+          "A teammate needs updates",
+          "[Grant a shared environment](/share-env-files)",
+          "Remove their access and rotate credentials they could read.",
+        ],
+        [
+          "A build needs repeat access",
+          "[CI machine token](/ci-cd-secret-manager)",
+          "Revoke its token ID and remove it from the runner.",
+        ],
+      ],
+    },
     faqs: [
       {
         q: "Can Sotto read the secrets I share?",
-        a: "No. Encryption happens on your machine before anything is uploaded. The server stores ciphertext it cannot read.",
+        a: "The client encrypts the value locally. The server receives ciphertext and metadata. The part after `#` in the link contains key material and stays in the browser during the normal request. Anyone who can see the whole URL may have access.",
       },
       {
         q: "Does the recipient need a Sotto account?",
-        a: "No. They open the link in a browser and read the secret once. No account, no install.",
+        a: "For a link, no. They can open it in a browser. A teammate receiving an environment grant needs their own account on the same server.",
       },
       {
         q: "What happens once it has been read?",
-        a: "The link burns. Anyone who tries it afterwards gets a message that it is no longer valid. The server retains the encrypted blob, which it cannot decrypt.",
+        a: "After the last allowed retrieval the server refuses new requests for that link. The recipient can still keep the value, and the encrypted record can remain on the server.",
       },
     ],
     citations: [
-      "https://github.com/getsotto/sotto/blob/main/THREAT-MODEL.md",
-      "https://github.com/getsotto/sotto/blob/main/SECURITY.md",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/THREAT-MODEL.md",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/SECURITY.md",
     ],
-    closingTitle: "Stop pasting secrets into chat",
-    closingBody:
-      "Use Sotto as your [open-source secret manager](/open-source-secret-manager) or send a free one-time link to share your first secret. No account is needed by the recipient.",
+    closingTitle: "If a link reaches the wrong person",
+    closingBody: "Run `sotto shares revoke <token>` with the public token listed by `sotto shares ls`. If the link was used or you are unsure, [replace the exposed API key](/share-api-keys-securely) or change the password at its source.",
   },
   {
     slug: "share-env-files",
+    topic: "Sharing",
+    updated: "2026-12-29",
     navLabel: "Share .env files",
-    tabTitle: "Share .env Files Securely with Your Team | Sotto",
+    tabTitle: "How to Share .env Files Securely with Your Team | Sotto",
     description:
-      "Your .env holds every key your app needs. Import and share .env files with your team using Sotto, an end-to-end encrypted secret manager.",
+      "Share a blank .env.example in Git and grant teammates access to encrypted values. Follow both sides of a Sotto handover and diagnose a missing grant.",
     keywords: [
       "share env files",
       "share .env securely",
@@ -197,55 +234,85 @@ export const guidePages: SeoPageData[] = [
       "env secret manager",
       "sotto",
     ],
-    h1: "Share .env files without the screenshot dance.",
-    lead: "Your `.env` holds every key your app needs, and today it travels by screenshot, Slack paste, or shoulder surf. Import it into Sotto and share it with your team encrypted end to end.",
+    h1: "How to share .env files with your team",
+    lead: "Commit a reviewed `.env.example` with empty assignments so everyone can see which variables the app needs. Keep the live values in an encrypted environment. Each developer uses their own account to get updates.",
+    quickFacts: [
+      {
+        label: "Just the names",
+        value: "`sotto env template` prints blank assignments. Review the names before publishing them.",
+      },
+      {
+        label: "Just one value",
+        value: "A [one-time link](/one-time-secret-links) avoids granting the whole environment.",
+      },
+      {
+        label: "Ongoing access",
+        value: "A teammate needs a public key on the server, organisation membership and a grant for the environment.",
+      },
+    ],
     ctaSecondary: { label: "Explore the dotenv alternative", href: "/dotenv-alternative" },
-    stepsTitle: "From file to shared vault",
+    stepsTitle: "The project owner’s steps",
     steps: [
       {
-        head: "Import what you have.",
-        body: "`sotto import .env` encrypts every value locally. The file itself never leaves your machine.",
+        head: "Check the teammate’s account.",
+        body: "Both people need their own identities on the same server. A first-time teammate should create an empty personal project with `sotto init`, save their Emergency Kit privately, then run `sotto login` and `sotto push`. The first push publishes their public key. Anyone already synced can skip this step.",
       },
       {
-        head: "Grant your team.",
-        body: "Teammates get access through cryptography, not a permission bit. They decrypt on their own machines.",
+        head: "Check what you are uploading.",
+        body: "As the owner, log in and open your organisation project or create one with `sotto init --org <org-id>`. Confirm the active environment. [Import the dotenv file](/dotenv-alternative), inspect the names with `sotto ls` and push only the environment your teammate needs. The original file remains on disk.",
       },
       {
-        head: "Stay in sync.",
-        body: "Change a value in one place, push, and teammates get it on their next pull. Remove someone and the keys rotate away from them.",
+        head: "Grant the environment.",
+        body: "Invite the existing user by email, then use the returned user ID for the grant. Send the printed clone command to that teammate. Replace each placeholder with the corresponding ID.",
       },
     ],
     terminal: [
       { text: "sotto import .env", kind: "cmd" },
-      { text: "imported 14 secret(s) into acme-api (dev)", kind: "dim" },
+      { text: "sotto ls", kind: "cmd" },
       { text: "sotto push", kind: "cmd" },
-      { text: "pushed acme-api/dev - revision 1", kind: "dim" },
+      { text: "sotto org invite <org-id> dev@example.com", kind: "cmd" },
+      { text: "sotto grant <user-id>", kind: "cmd" },
     ],
+    example: {
+      title: "The teammate’s first checkout",
+      language: "sh",
+      code: "sotto login\nsotto unlock\nsotto clone <project-id> <env-id> --org <org-id>\nsotto check .env.example",
+      note: "Run the owner’s exact clone command in a separate directory with no `sotto.toml`. The final check assumes the project includes `.env.example`. It verifies the required names exist and accepts extra entries. Run the app with the [Sotto CLI](/cli-secret-manager).",
+    },
     faqs: [
       {
         q: "Do I have to delete my .env file?",
-        a: "No. Sotto reads it and encrypts the values into your vault. Keep the file, gitignore it, or delete it - your call.",
+        a: "Import leaves it in place. Keep it out of version control and backups that should not hold secrets. Once you have verified your application with `sotto run`, remove unnecessary plaintext copies. Rotate any values already committed.",
       },
       {
         q: "How do teammates get updates?",
-        a: "They pull. Changed values sync as ciphertext and decrypt on their machines with their own grant.",
+        a: "The author runs `sotto push` after editing a value. A teammate runs `sotto pull` in the linked directory to refresh their local environment.",
+      },
+      {
+        q: "Why does clone say I have not been granted this environment?",
+        a: "An invitation alone does not give access. If the grant failed because an account key was missing, complete the first push on the same server. Ask an administrator to check the user ID with `sotto org members <org-id>` and grant the right environment. Keep `--org` in the clone command. Never exchange Emergency Kits.",
       },
       {
         q: "What if someone leaves the team?",
-        a: "Remove them and Sotto rotates the affected keys, so their old grants decrypt nothing going forward.",
+        a: "Review their access and remove their membership. Replace any credentials they could have copied, then push the replacements for the remaining team.",
       },
     ],
-    citations: ["https://github.com/getsotto/sotto/blob/main/README.md"],
-    closingTitle: "One vault, whole team",
-    closingBody:
-      "Sotto is an open-source secret manager that can be [self-hosted](/self-hosted-secret-management). Import your `.env` in under a minute.",
+    citations: [
+      "https://github.com/getsotto/sotto/blob/v0.16.0/README.md#work-with-a-team",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/CLI-SCRIPTING.md",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/THREAT-MODEL.md",
+    ],
+    closingTitle: "Keep the template current",
+    closingBody: "After adding a variable, compare `sotto env template` with the checked-in example. Review the change and [check required names in CI](/ci-cd-secret-manager) before the next deployment.",
   },
   {
     slug: "one-time-secret-links",
+    topic: "Sharing",
+    updated: "2026-12-29",
     navLabel: "One-time links",
-    tabTitle: "One-Time Secret Links That Burn After Reading | Sotto",
+    tabTitle: "One-Time Secret Links, Expiry and Revocation | Sotto",
     description:
-      "Create an encrypted one-time secret link that burns after reading. Share credentials safely with optional passphrase protection and no recipient account.",
+      "Create a one-view secret link with a seven-day expiry, see when a view is used, retry a passphrase and revoke an unused link from the Sotto CLI.",
     keywords: [
       "one-time secret links",
       "burn after reading secret",
@@ -253,57 +320,81 @@ export const guidePages: SeoPageData[] = [
       "onetimesecret alternative",
       "sotto",
     ],
-    h1: "One-time links that burn after reading.",
-    lead: "Create a link that reveals a secret exactly once, then stops working. The complete link is a bearer credential, so anyone who obtains it can use a remaining view unless you also require a passphrase.",
+    h1: "How a one-time secret link works",
+    lead: "A one-view link lets the browser fetch the encrypted payload once. Opening the page leaves the view available. Choosing Reveal secret requests the payload and can use the view even if decryption fails.",
+    quickFacts: [
+      {
+        label: "Access",
+        value: "The complete link is a bearer credential. An optional passphrase adds a second requirement.",
+      },
+      {
+        label: "Expiry",
+        value: "Free Cloud links require one view and seven days (`--expire 604800`). Where custom lifetimes are available, `--expire 3600` sets one hour.",
+      },
+      {
+        label: "Retention",
+        value: "The server retains the encrypted blob after the link is used. A recipient can save what they reveal.",
+      },
+    ],
     ctaSecondary: { label: "How sharing works", href: "/share-secrets-securely" },
-    stepsTitle: "Send once, read once",
+    stepsTitle: "Create and withdraw a link",
     steps: [
       {
-        head: "Create the link.",
-        body: "From the command line or the web vault, in seconds. Need more than one view, or an expiry? `--views` and `--expire` have you covered.",
+        head: "Select the saved secret.",
+        body: "Sign in and unlock the project that holds the entry. Confirm the recipient can open the link before it expires. The example uses an existing entry called `WIFI_PASSWORD`.",
       },
       {
-        head: "Send it anywhere.",
-        body: "Email, chat, ticket. Anyone who obtains the complete link can use a remaining view. Add a passphrase when the link alone should not grant access.",
+        head: "Send both parts safely.",
+        body: "Send the full URL, including the fragment after `#`, privately. Give the recipient the passphrase by another route, such as a call to a number you already know.",
       },
       {
-        head: "First view burns it.",
-        body: "Once it is read, the server refuses every later request for it, so a forwarded link reveals nothing. The server retains the encrypted blob after the link is used, but never has the key.",
+        head: "Check the link.",
+        body: "List your recent links. To withdraw a live one, use the token between `/s/` and `#` in the revoke command. Keep the rest of the link out of your shell history.",
       },
     ],
     terminal: [
-      { text: "sotto share WIFI_PASSWORD --views 1", kind: "cmd" },
-      { text: "share link (acme-api/dev) - burns after 1 view(s):", kind: "dim" },
-      {
-        text: "https://getsotto.co.uk/s/00112233445566778899aabbccddeeff#AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
-        kind: "value",
-      },
+      { text: "sotto share WIFI_PASSWORD --views 1 --expire 604800 --passphrase", kind: "cmd" },
+      { text: "sotto shares ls", kind: "cmd" },
     ],
+    example: {
+      title: "Revoke an unused link",
+      language: "sh",
+      code: "sotto shares revoke <token>",
+      note: "Replace `<token>` with the public token from the listing. If you suspect someone has already fetched the payload, change the underlying password or [rotate the key](/share-api-keys-securely).",
+    },
     faqs: [
       {
         q: "Does the recipient need an account?",
-        a: "No. They open the link, read the secret, and the link burns. Nothing to install or sign up for.",
+        a: "No. The recipient needs a browser, the complete link and the passphrase if the sender set one.",
       },
       {
         q: "Can the secret be read twice?",
-        a: "No. The first read burns the link, unless you explicitly allowed more with `--views`. After that it only says the link is no longer valid.",
+        a: "There is one successful server retrieval with `--views 1`. The open page can still show the value, and a saved copy can be read again.",
+      },
+      {
+        q: "What if I enter the wrong passphrase?",
+        a: "Keep the page open. After a successful fetch, correct the passphrase and choose Reveal secret again. The browser retries locally with the same payload. Closing or reloading the page discards it, so you may need a fresh link.",
       },
       {
         q: "How is this different from emailing the secret?",
-        a: "Email keeps a readable copy forever, in your sent folder and theirs. A burn-after-reading link stops working once it is read. The server retains only ciphertext it cannot decrypt.",
+        a: "You can withdraw a link before retrieval and set an expiry time. The message history still contains the link. Anyone who can access that history while the link is live may be able to use it.",
       },
     ],
-    citations: ["https://github.com/getsotto/sotto/blob/main/SECURITY.md"],
-    closingTitle: "Send your first burning link",
-    closingBody:
-      "The recipient opens a free one-time link without creating an account. Need ongoing team access? Use Sotto as your [CLI secret manager](/cli-secret-manager).",
+    citations: [
+      "https://github.com/getsotto/sotto/blob/v0.16.0/README.md",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/SECURITY.md",
+    ],
+    closingTitle: "When access needs to last",
+    closingBody: "If several people need the same values after each change, [grant a team environment](/share-env-files). Use a fresh invitation or a [temporary password](/send-password-securely) for a new account.",
   },
   {
     slug: "share-api-keys-securely",
+    topic: "Sharing",
+    updated: "2026-12-29",
     navLabel: "Share API keys",
-    tabTitle: "Share API Keys Securely with Your Team | Sotto",
+    tabTitle: "Share API Keys Securely and Rotate Exposed Keys | Sotto",
     description:
-      "API keys unlock billing, email, and infrastructure. Store, share, and rotate API keys across your team and CI/CD with Sotto's encrypted secret manager.",
+      "Issue separate API keys for developers and builds. Learn how to grant access, test a replacement and retire a leaked key without printing it in logs.",
     keywords: [
       "share api keys securely",
       "api key manager",
@@ -311,60 +402,77 @@ export const guidePages: SeoPageData[] = [
       "developer secret manager",
       "sotto",
     ],
-    h1: "Share API keys without pasting them into chat.",
-    lead: "An API key in chat is a leak with extra steps. Store keys in Sotto, share them with the teammates who need them, and rotate them in one place when they leak.",
+    h1: "How to share and rotate API keys",
+    lead: "If the provider supports separate keys, issue one per person or service. Restrict each key to the operations and environment it needs. This lets you revoke a single consumer without interrupting everyone else.",
+    quickFacts: [
+      {
+        label: "One person",
+        value: "For a single handover, create a limited key and send a [one-time link](/one-time-secret-links).",
+      },
+      {
+        label: "Shared development",
+        value: "Use a [development environment grant](/share-env-files) only when its members may read every entry.",
+      },
+      {
+        label: "Automated work",
+        value: "Give a trusted build its own [CI machine token](/ci-cd-secret-manager). For an AI coding tool, consider an [approved local task](/ai-agent-secrets).",
+      },
+    ],
     ctaSecondary: { label: "CI/CD secrets", href: "/ci-cd-secret-manager" },
-    stepsTitle: "Keys in, leaks out",
+    stepsTitle: "Replace a key used by a service",
     steps: [
       {
-        head: "Store the key once.",
-        body: "`sotto set` takes the value through a hidden prompt, so it never lands in your shell history.",
+        head: "Decide whether to revoke first.",
+        body: "If someone may be using an exposed key, disable it promptly and check the provider’s activity log. For a planned change, check whether the provider supports two valid keys during the handover.",
       },
       {
-        head: "Share it two ways.",
-        body: "Grant an environment to a teammate for ongoing access, or send a one-time link for a single handover.",
+        head: "Save the replacement.",
+        body: "Create the new key at the provider and select the correct Sotto environment. Enter it at the hidden `sotto set` prompt, then push the change if the project syncs.",
       },
       {
-        head: "Rotate in one place.",
-        body: "Revoke the old key at the provider, set the new one, and push. Teammates get it on their next pull, and CI on its next run.",
+        head: "Test the consumer.",
+        body: "Refresh the service’s environment and make a low-impact authenticated request. Check the result and key ID in the provider’s logs, then revoke the previous key if it is still active.",
       },
     ],
     terminal: [
-      { text: "sotto set STRIPE_SECRET_KEY", kind: "cmd" },
-      { text: "Value:", kind: "dim" },
-      { text: "set STRIPE_SECRET_KEY (acme-api/dev)", kind: "dim" },
-      { text: "sotto share STRIPE_SECRET_KEY", kind: "cmd" },
-      { text: "share link (acme-api/dev) - burns after 1 view(s):", kind: "dim" },
-      {
-        text: "https://getsotto.co.uk/s/00112233445566778899aabbccddeeff#AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
-        kind: "value",
-      },
+      { text: "sotto set SERVICE_API_KEY --env staging", kind: "cmd" },
+      { text: "sotto push --env staging", kind: "cmd" },
     ],
+    example: {
+      title: "Check a local staging consumer",
+      language: "sh",
+      code: "sotto pull --env staging\nsotto run --env staging -- ./check-service.sh",
+      note: "Use your own reviewed script for the service check. Return a success or failure status without logging headers or credentials. A successful `sotto check` only confirms that a name exists.",
+    },
     faqs: [
       {
         q: "What is the difference between a grant and a link?",
-        a: "A grant gives a teammate ongoing access to an environment. A link hands one secret to one reader, once, then burns.",
+        a: "A grant lets a member retrieve updates to an environment. A link shares one value as it existed when you created it. Revoking either leaves any copies and the provider’s original key intact.",
       },
       {
         q: "How does CI get secrets?",
-        a: "Hand CI a scoped machine token (`SOTTO_TOKEN`) instead of the key itself. Revoke the token and CI loses access without touching the key.",
+        a: "A machine token authorises the runner to read a specific environment. Revoking that token stops future reads through it. A copied API key remains usable at its provider until you revoke it there.",
       },
       {
         q: "Someone pasted a key in chat. Now what?",
-        a: "Rotate it: revoke the old key at the provider, set the new value, and push. Teammates get it on their next pull. Then delete the message.",
+        a: "Treat the key as exposed. Revoke it at the provider, review activity since the exposure and replace it wherever it was used. Remove the message and any copies in tickets or logs where possible.",
       },
     ],
-    citations: ["https://github.com/getsotto/sotto/blob/main/README.md"],
-    closingTitle: "Keys change. Chat is forever.",
-    closingBody:
-      "Run Sotto locally or self-host it, and share a free one-time link with anyone or set up [CI/CD secrets](/ci-cd-secret-manager).",
+    citations: [
+      "https://github.com/getsotto/sotto/blob/v0.16.0/README.md#work-with-a-team",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/THREAT-MODEL.md",
+    ],
+    closingTitle: "Record the next rotation",
+    closingBody: "Keep the provider’s key ID, owner, permitted scope, consumers and expiry in your inventory. Leave the key value in the vault. Test the replacement in a non-production environment first.",
   },
   {
     slug: "send-password-securely",
+    topic: "Sharing",
+    updated: "2026-12-29",
     navLabel: "Send passwords",
-    tabTitle: "Send a Password Securely with a One-Time Link | Sotto",
+    tabTitle: "How to Send a Password Securely with a Link | Sotto",
     description:
-      "Send a password through a link that stops working after one read, without putting the password in chat or email. Encrypted locally, no recipient account.",
+      "Send a temporary login without putting the password in chat or email. Set a one-view limit, verify the recipient and require a change after sign-in.",
     keywords: [
       "send password securely",
       "share password safely",
@@ -372,57 +480,75 @@ export const guidePages: SeoPageData[] = [
       "encrypted password sharing",
       "sotto",
     ],
-    h1: "Send a password that can only be read once.",
-    lead: "Some secrets need a short-lived handover: a wifi password, a door code, a temporary login. Sotto wraps them in a link that stops working after its allowed views, without putting the password in chat or email.",
+    h1: "How to send a password securely",
+    lead: "Use the service’s account invitation or password reset feature when available. If you must hand over a temporary login, a one-view link lets you do it without putting the password in chat or email.",
+    quickFacts: [
+      {
+        label: "Before sending",
+        value: "Check the recipient’s identity using a contact method you trust. Choose a unique temporary password.",
+      },
+      {
+        label: "On first sign-in",
+        value: "Require a password change where the service supports it. The link’s expiry does not expire the password.",
+      },
+      {
+        label: "If misdirected",
+        value: "Revoke the link, reset the password at the service and review active sessions.",
+      },
+    ],
     ctaSecondary: { label: "Try a one-time link", href: "/one-time-secret-links" },
-    stepsTitle: "One secret, one view",
+    stepsTitle: "Hand over a temporary login",
     steps: [
       {
-        head: "Create the link.",
-        body: "One command, from a secret you already store or one you type on the spot.",
+        head: "Store the temporary password.",
+        body: "Set it on the target service first. In an unlocked Sotto project, save it using the hidden prompt below. Avoid putting the value into the command itself.",
       },
       {
-        head: "Send it anywhere.",
-        body: "Text, email, chat. The channel sees only the complete link, which grants access while active unless you require a passphrase.",
+        head: "Create a one-view link.",
+        body: "Sign in to Sotto to share the entry. The example sets the seven-day expiry required on free Cloud links and asks for a passphrase. Send the full link in a private message and the passphrase by a separate route.",
       },
       {
-        head: "First view burns it.",
-        body: "The moment it is read, the link stops working. Screenshots of it are useless afterwards.",
+        head: "Ask for confirmation.",
+        body: "The recipient opens the link in a browser and chooses Reveal secret. Have them sign in, change the temporary password and confirm success without sending the new password back.",
       },
     ],
     terminal: [
-      { text: "sotto share WIFI_PASSWORD", kind: "cmd" },
-      { text: "share link (acme-api/dev) - burns after 1 view(s):", kind: "dim" },
-      {
-        text: "https://getsotto.co.uk/s/00112233445566778899aabbccddeeff#AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
-        kind: "value",
-      },
+      { text: "sotto set TEMPORARY_LOGIN", kind: "cmd" },
+      { text: "sotto share TEMPORARY_LOGIN --views 1 --expire 604800 --passphrase", kind: "cmd" },
     ],
     faqs: [
       {
-        q: "Does my mum need to install anything?",
-        a: "No. She opens the link, reads the password, and the link burns. A browser is the whole requirement.",
+        q: "Does the recipient need to install anything?",
+        a: "No. A browser is enough to open the complete link. The recipient does not need a Sotto account.",
       },
       {
-        q: "What if she opens it again later?",
-        a: "She gets a message that the link is no longer valid. If she needs the password again, send a fresh link.",
+        q: "What if the recipient opens the link again later?",
+        a: "Opening the page does not use the view. Retrieving the encrypted payload can. Once the view is used, a new page cannot fetch it again. A saved copy or screenshot can outlast the link.",
       },
       {
         q: "Can I add a passphrase on top?",
-        a: "Yes. `sotto share WIFI_PASSWORD --passphrase` prompts for one, so reading the link needs the link and the phrase.",
+        a: "Yes. Use `--passphrase` and share it separately. If the recipient mistypes it, keep the page open for a [local retry](/one-time-secret-links).",
+      },
+      {
+        q: "How do I cancel a link?",
+        a: "Use `sotto shares ls` to find its public token, then `sotto shares revoke <token>`. If the password may already have been seen, reset it immediately.",
       },
     ],
-    citations: ["https://github.com/getsotto/sotto/blob/main/SECURITY.md"],
-    closingTitle: "Stop texting passwords in plain text",
-    closingBody:
-      "Create a free one-time link in under a minute; the recipient needs no account. Learn more about [sharing secrets securely](/share-secrets-securely).",
+    citations: [
+      "https://github.com/getsotto/sotto/blob/v0.16.0/README.md",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/SECURITY.md",
+    ],
+    closingTitle: "For a shared service account",
+    closingBody: "Give each person their own login where possible. If the service only offers a shared credential, [choose an access method](/share-secrets-securely) and assign someone to change the password when team membership changes.",
   },
   {
     slug: "self-hosted-secret-management",
+    topic: "Deployment",
+    updated: "2026-12-29",
     navLabel: "Self-hosting",
     tabTitle: "Self-Hosted Secret Manager with Docker Compose | Sotto",
     description:
-      "Run your own self-hosted secret manager with one Docker Compose stack. Apache-2.0, zero-knowledge ciphertext only, no plan limits on your own server.",
+      "Deploy Sotto with Docker Compose, configure the GitHub callback, distinguish liveness from database readiness and rehearse a restore in a scratch database.",
     keywords: [
       "self-hosted secret manager",
       "self-hosted secret management",
@@ -430,62 +556,102 @@ export const guidePages: SeoPageData[] = [
       "open-source secret server",
       "sotto",
     ],
-    h1: "Secret management you can self-host.",
-    lead: "Sotto is an Apache-2.0 secret manager that ships as one Docker Compose stack: the sync server, Postgres, and Caddy for HTTPS. Your devices hold the keys; the box only ever sees ciphertext.",
+    h1: "Self-host Sotto with Docker Compose",
+    lead: "The Sotto stack runs the API, PostgreSQL and Caddy on one host. You operate DNS, TLS, updates, backups and recovery. If one developer just needs an offline vault, the [local CLI](/cli-secret-manager) works without a server.",
     quickFacts: [
-      { label: "Stack", value: "Rust sync server (`sotto-server`), PostgreSQL, and Caddy with automatic HTTPS" },
-      { label: "Licence and limits", value: "Apache-2.0 with no plan limits, seat caps, or hosted-service checks" },
-      { label: "Telemetry", value: "One anonymous version ping per day by default; disable with `SOTTO_TELEMETRY=off` or `DO_NOT_TRACK=1`" },
-      { label: "Optional Access", value: "Supports optional Sotto Access OIDC integration for self-hosted organisation workflows" },
+      {
+        label: "Network",
+        value: "Point your chosen domain at the host. Allow TCP ports 80 and 443. HTTP/3 also uses UDP 443.",
+      },
+      {
+        label: "Identity",
+        value: "Register the GitHub OAuth callback as `https://secrets.example.com/auth/github/callback`, replacing the example host.",
+      },
+      {
+        label: "First check",
+        value: "`GET /health/ready` checks database access. A successful `GET /health` only tells you that the process is running.",
+      },
     ],
     ctaSecondary: { label: "Open-source secret manager", href: "/open-source-secret-manager" },
-    stepsTitle: "Your box in three moves",
+    stepsTitle: "Bring up a fresh instance",
     steps: [
       {
-        head: "Start the box.",
-        body: "Point DNS at a machine, fill in a handful of variables, and bring the stack up. The [deployment runbook](https://github.com/getsotto/sotto/blob/main/deploy/README.md) walks through each one.",
+        head: "Prepare the host.",
+        body: "Install Docker with Compose. Confirm DNS resolves and register the OAuth application for that exact hostname. Start from the [deployment runbook](https://github.com/getsotto/sotto/blob/v0.16.0/deploy/README.md#first-deployment) for the release you are using.",
       },
       {
-        head: "Log in against your own server.",
-        body: "Point the CLI and the web vault at your origin. Same app, same flow, your infrastructure.",
+        head: "Configure the deployment.",
+        body: "In a fresh checkout, copy `deploy/.env.example` to `deploy/.env`. Set the domain, a generated database password and the OAuth credentials. Keep the file private, check the image references and keep `SOTTO_DEPLOYMENT_MODE=self_hosted`.",
       },
       {
-        head: "Keep it yours.",
-        body: "Backups run from one script, and the anonymous version ping switches off with `SOTTO_TELEMETRY=off`.",
+        head: "Start and verify.",
+        body: "Run the commands below from the checkout root. Substitute your hostname in the probes. Expect `ok` from both endpoints, then verify the mode at `/server/info` and test signing in with a disposable account.",
       },
     ],
     terminal: [
-      { text: "curl https://secrets.example.com/health", kind: "cmd" },
-      { text: "ok", kind: "dim" },
+      { text: "cd deploy", kind: "cmd" },
+      { text: "docker compose -f docker-compose.prod.yml pull", kind: "cmd" },
+      { text: "docker compose -f docker-compose.prod.yml up -d", kind: "cmd" },
+      { text: "curl -fsS https://secrets.example.com/health", kind: "cmd" },
+      { text: "curl -fsS https://secrets.example.com/health/ready", kind: "cmd" },
     ],
+    comparison: {
+      title: "Interpret the first probes",
+      columns: ["Observation", "What it tells you", "Next check"],
+      rows: [
+        ["Both return `200 ok`", "The process can reach its database.", "Verify the OAuth callback and a test sync."],
+        [
+          "`/health` works and readiness returns `503 unavailable`",
+          "The process is up but cannot serve a ready request.",
+          "Check PostgreSQL health, connection settings and reachability.",
+        ],
+        [
+          "Neither responds",
+          "The client has no usable HTTP response.",
+          "Check DNS, firewall rules, TLS and container status.",
+        ],
+      ],
+    },
+    example: {
+      title: "Prove you can restore a backup",
+      language: "sh",
+      code: "createdb restored &&\n  pg_restore --exit-on-error --no-owner --no-privileges -d restored backup.dump &&\n  scripts/check-restore --database-url postgres://localhost/restored",
+      note: "Run from the repository root on a separate, isolated machine using a local scratch PostgreSQL instance. Confirm all three commands target that same disposable instance. Use a trusted archive from your own installation and protect the restored data. Listing an archive alone cannot prove recovery.",
+    },
     faqs: [
       {
         q: "What leaves my box?",
-        a: "By default, one anonymous version ping a day. Set `SOTTO_TELEMETRY=off` to stop even that.",
+        a: "GitHub handles OAuth and Caddy contacts certificate services. Review outbound traffic, telemetry settings and backup destinations in the deployment you operate. Self-hosting still involves those operational choices.",
       },
       {
         q: "What do I need?",
-        a: "A box with Docker, a domain with DNS pointed at it, and a GitHub OAuth app for logins. The deploy runbook covers all three.",
+        a: "A domain, a host running Docker Compose, a GitHub OAuth app, a plan for updates and an encrypted off-host backup you can restore. The [open-source edition](/open-source-secret-manager) has no Sotto licence fee. Infrastructure remains your responsibility.",
       },
       {
         q: "Who can read my secrets?",
-        a: "Only devices holding a grant. The server enforces the grant graph but stores ciphertext it cannot decrypt.",
+        a: "Authorised clients decrypt the values. The server handles ciphertext and metadata, including account identities and grants. A compromised client or modified browser application can expose plaintext. Review the threat model before relying on the deployment.",
+      },
+      {
+        q: "What does the restore check prove?",
+        a: "The checker compares the restored schema with the repository’s migrations and checks for expected records. A local rehearsal with a synthetic PostgreSQL 16 archive passed with one user and one organisation. Empty user data failed the check. This exercise covers the database only.",
       },
     ],
     citations: [
-      "https://github.com/getsotto/sotto/blob/main/deploy/README.md",
-      "https://github.com/getsotto/sotto/blob/main/SECURITY.md",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/deploy/README.md#restore-verification",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/scripts/check-restore",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/THREAT-MODEL.md",
     ],
-    closingTitle: "Your box, your ciphertext",
-    closingBody:
-      "Apache-2.0 and self-hostable with no plan limits or hosted-service checks. Follow the [deployment runbook](https://github.com/getsotto/sotto/blob/main/deploy/README.md) to run your own server.",
+    closingTitle: "Test recovery before onboarding a team",
+    closingBody: "Record the backup age, time taken to recover and test sign-in result. Rehearse again after upgrades. [Compare deployment options](/compare-secret-managers) if your team cannot own that work.",
   },
   {
     slug: "open-source-secret-manager",
+    topic: "Deployment",
+    updated: "2026-12-29",
     navLabel: "Open-source secret manager",
-    tabTitle: "Open-Source Zero-Knowledge Secret Manager | Sotto",
+    tabTitle: "Open-Source Secret Manager for Developer Teams | Sotto",
     description:
-      "Sotto (getsotto) is an Apache-2.0, zero-knowledge secret manager built in Rust. Encrypt secrets locally, sync ciphertext, and inspect every line of code.",
+      "Evaluate Sotto’s Apache-2.0 CLI and server. Compare local, self-hosted and Cloud operation, check a release and see what metadata the server can read.",
     keywords: [
       "open source secret manager",
       "open-source secret manager",
@@ -494,71 +660,97 @@ export const guidePages: SeoPageData[] = [
       "sotto secret manager",
       "getsotto",
     ],
-    h1: "An open-source secret manager with zero-knowledge crypto.",
-    lead: "Sotto (`getsotto`) is an Apache-2.0 secret manager built around one Rust cryptographic core shared by the native CLI and the browser WebAssembly vault. Plaintext never leaves your devices, whether you run locally, self-host, or sync through Sotto Cloud.",
+    h1: "Evaluate Sotto as an open-source secret manager",
+    lead: "Sotto is an Apache-2.0 secret manager for developers. It encrypts secret names and values on the client. Run it locally, sync through a server you operate or use Sotto Cloud. The project is pre-1.0 and has not had an independent cryptographic audit.",
     quickFacts: [
-      { label: "Key hierarchy", value: "Argon2id + server-blind secret key -> X25519 account keypair -> per-environment vault key -> per-secret data key" },
-      { label: "Cipher", value: "XChaCha20-Poly1305 AEAD bound to associated data (AAD) so ciphertext substitution and rollback fail closed" },
-      { label: "Verification", value: "Native-to-WASM golden vectors in CI, `cargo-fuzz` codec targets, Kani parser proofs, and keyless Sigstore release signatures" },
-      { label: "Audit status", value: "Pre-1.0 and not yet third-party audited; recommended for development and staging secrets until audited" },
+      {
+        label: "Code to inspect",
+        value: "The native CLI and browser WebAssembly vault share the Rust `sotto-core` library.",
+      },
+      {
+        label: "Data boundary",
+        value: "Servers store encrypted records alongside metadata such as identity, grants and timestamps.",
+      },
+      {
+        label: "Suitable trial",
+        value: "Use synthetic data in an isolated development project. Keep critical production credentials in an appropriately audited system.",
+      },
     ],
     ctaSecondary: { label: "Compare secret managers", href: "/compare-secret-managers" },
-    stepsTitle: "Verifiable security, three ways to run",
+    stepsTitle: "Check the release you intend to use",
     steps: [
       {
-        head: "One Rust crypto core everywhere.",
-        body: "Argon2id key derivation, XChaCha20-Poly1305 AEAD, and X25519 sealed-box team grants compile to native binaries and WebAssembly, verified by byte-for-byte golden vectors in CI.",
+        head: "Identify the build.",
+        body: "Choose a tagged [release](https://github.com/getsotto/sotto/releases/tag/v0.16.0) for your platform. Download the archive, its signature material and checksums. Follow the [verification procedure](https://github.com/getsotto/sotto/blob/v0.16.0/SECURITY.md#verifying-releases) before installing.",
       },
       {
-        head: "Local-first, self-hosted, or Cloud.",
-        body: "Start offline with an encrypted vault on your machine, bring up your own [self-hosted server](/self-hosted-secret-management) with Docker Compose, or sync via `getsotto.co.uk`.",
+        head: "Read the trust assumptions.",
+        body: "Compare the tagged threat model with your rules for devices, recovery and sharing. A verified release binds an artefact to its publisher. It cannot establish that the software has no flaws.",
       },
       {
-        head: "Transparent and Apache-2.0 licensed.",
-        body: "Read the [threat model](https://github.com/getsotto/sotto/blob/main/THREAT-MODEL.md), verify Sigstore-signed releases, and inspect every line of the CLI, server, and web client on GitHub.",
+        head: "Exercise the local CLI.",
+        body: "Check the installed version. In a disposable project, try the [local injection example](/cli-secret-manager), then test a second user’s access with a [team environment](/share-env-files) if you need sync.",
       },
     ],
     terminal: [
-      { text: "sotto init", kind: "cmd" },
-      { text: "initialised `acme-api` (dev)", kind: "dim" },
-      { text: "sotto set DATABASE_URL", kind: "cmd" },
-      { text: "Value:", kind: "dim" },
-      { text: "set DATABASE_URL (acme-api/dev)", kind: "dim" },
-      { text: "sotto run -- npm start", kind: "cmd" },
-      { text: "ready on http://localhost:3000", kind: "value" },
+      { text: "sotto --version", kind: "cmd" },
+      { text: "sotto 0.16.0", kind: "value" },
     ],
+    comparison: {
+      title: "Choose who operates the vault",
+      columns: ["Mode", "What you operate", "When to try it"],
+      rows: [
+        [
+          "Local CLI",
+          "The device, vault and recovery material",
+          "Offline development or a [dotenv migration](/dotenv-alternative)",
+        ],
+        [
+          "[Self-hosted](/self-hosted-secret-management)",
+          "The devices, server, database, updates and backups",
+          "Your team has an operator and wants its own sync service",
+        ],
+        [
+          "Sotto Cloud",
+          "Your devices, permissions and account recovery",
+          "You want managed sync and have checked [current pricing](/#pricing)",
+        ],
+      ],
+    },
     faqs: [
       {
         q: "Has Sotto had a third-party cryptographic audit?",
-        a: "Not yet. Sotto is pre-1.0 and publishes its threat model, Kani proofs, fuzz targets, and golden vectors openly. Use it for development and staging secrets until an independent audit is complete.",
+        a: "No. The source, tests, signed releases and security policy give reviewers evidence to inspect. A third-party cryptographic audit remains outstanding.",
       },
       {
         q: "What metadata can the server still see?",
-        a: "Zero-knowledge covers secret names and values, not all metadata. An operator or database thief can still observe your email and OAuth identity, the sharing and grant graph, approximate secret sizes, timestamps, and per-environment revisions.",
+        a: "Account identifiers, the sharing graph, approximate record sizes, revisions and timestamps. The browser also downloads its client code from the operator, so consider how much you trust that delivery path.",
       },
       {
         q: "How does team access work in a zero-knowledge secret manager?",
-        a: "Each environment has its own encryption key. Granting access seals that key to a teammate's X25519 public key, and removing a member rotates the environment key so past grants stop working.",
+        a: "A grant gives each authorised member an encrypted copy of the environment key. The client uses its local key material to open it. Revoking future access cannot erase a value a former member has already saved.",
       },
       {
         q: "Is Sotto free to use?",
-        a: "Yes. Local usage and self-hosting are free under the Apache-2.0 licence with no plan limits. Optional hosted sync is available through Sotto Cloud.",
+        a: "The local and self-hosted software is available under Apache-2.0. Budget for infrastructure and administration if you host it. Sotto Cloud has separate commercial terms.",
       },
     ],
     citations: [
-      "https://github.com/getsotto/sotto/blob/main/THREAT-MODEL.md",
-      "https://github.com/getsotto/sotto/blob/main/SECURITY.md",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/SECURITY.md",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/THREAT-MODEL.md",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/README.md",
     ],
-    closingTitle: "Inspect the code, keep the keys",
-    closingBody:
-      "Install Sotto on macOS, Linux, or Windows, or read the source at [github.com/getsotto/sotto](https://github.com/getsotto/sotto).",
+    closingTitle: "Test your most sensitive workflow",
+    closingBody: "Check how [CI tokens](/ci-cd-secret-manager) and [approved agent tasks](/ai-agent-secrets) handle credentials, then [compare the alternatives](/compare-secret-managers) against your operational and audit requirements.",
   },
   {
     slug: "cli-secret-manager",
+    topic: "Local development",
+    updated: "2026-12-29",
     navLabel: "CLI secret manager",
-    tabTitle: "CLI Secret Manager for Developers | Sotto",
+    tabTitle: "CLI Secret Manager for Local Development | Sotto",
     description:
-      "Manage encrypted secrets from your terminal with Sotto. Inject env vars with sotto run, diff environments, and work offline on macOS, Linux, and Windows.",
+      "Set a secret at a hidden prompt, test child-process injection without printing its value and switch environments with the Sotto CLI on your own machine.",
     keywords: [
       "cli secret manager",
       "command line secret manager",
@@ -566,64 +758,80 @@ export const guidePages: SeoPageData[] = [
       "developer secret manager",
       "sotto cli",
     ],
-    h1: "A CLI secret manager built for your terminal.",
-    lead: "Store secrets in an encrypted local vault, switch between `dev`, `staging`, and `prod`, and inject variables into any command with `sotto run`. No plaintext files on disk, no shell history leaks, and full offline support.",
+    h1: "Run a local app with a CLI secret manager",
+    lead: "Sotto can store secrets locally and start a command with the selected values in its environment. You can try it offline without a server account. The launched program and its descendants can read the values, so choose the command carefully.",
     quickFacts: [
-      { label: "Binaries", value: "Signed native binaries for macOS (Apple Silicon and Intel), Linux (x86_64 and ARM64), and Windows x86_64" },
-      { label: "Offline mode", value: "Encrypted local SQLite vault with OS keychain unlock; no account or server required" },
-      { label: "Environments", value: "`dev`, `staging`, and `prod` with `sotto env ls`, `use`, `diff`, and `copy`" },
-      { label: "Ergonomics", value: "Built-in terminal dashboard, clipboard auto-clear (`sotto get -c`), and bash/zsh/fish completions" },
+      { label: "First project", value: "`sotto init` creates `dev`, `staging` and `prod`, with `dev` selected." },
+      {
+        label: "Input",
+        value: "`sotto set DEMO_KEY` takes the value at a hidden prompt. The command in your shell history contains only the name.",
+      },
+      {
+        label: "Scope",
+        value: "`sotto run` changes the child environment. Your parent shell keeps its original variables.",
+      },
     ],
     ctaSecondary: { label: "Dotenv alternative", href: "/dotenv-alternative" },
-    stepsTitle: "From install to running your app",
+    stepsTitle: "Verify injection without displaying a value",
     steps: [
       {
-        head: "Store secrets without shell history leaks.",
-        body: "`sotto set` reads values from a hidden prompt or stdin and encrypts them before they touch disk. `sotto get -c` copies a value and clears the clipboard after 45 seconds.",
+        head: "Install and initialise.",
+        body: "Follow the [installation instructions](/#start). In a new directory run `sotto init`, choose a master password and store the Emergency Kit privately.",
       },
       {
-        head: "Inject secrets into any process.",
-        body: "`sotto run -- npm start` passes the active environment's secrets directly to the child process. Your parent shell stays clean and nothing is written to a `.env` file.",
+        head: "Add a disposable value.",
+        body: "Run `sotto set DEMO_KEY` and type `demo-only` at the prompt. Start in a shell where `DEMO_KEY` is unset so an inherited copy cannot make the test pass.",
       },
       {
-        head: "Manage multiple environments cleanly.",
-        body: "Use `sotto env use`, `sotto env diff`, and `sotto env copy` to compare and promote configuration across `dev`, `staging`, and `prod`.",
+        head: "Check the child process.",
+        body: "In a POSIX shell run the command below. The child prints `present` when it receives a non-empty value. Single quotes keep the parent shell from expanding the variable first.",
       },
     ],
     terminal: [
-      { text: "sotto env use staging", kind: "cmd" },
-      { text: "active environment: staging", kind: "dim" },
-      { text: "sotto env diff dev staging", kind: "cmd" },
-      { text: "! DATABASE_URL", kind: "dim" },
-      { text: "< DEBUG_MODE", kind: "dim" },
-      { text: "sotto run -- npm start", kind: "cmd" },
-      { text: "ready on http://localhost:3000", kind: "value" },
+      { text: "sotto init", kind: "cmd" },
+      { text: "sotto set DEMO_KEY", kind: "cmd" },
+      { text: "sotto run -- sh -c 'test -n \"$DEMO_KEY\" && echo present'", kind: "cmd" },
+      { text: "present", kind: "value" },
     ],
+    example: {
+      title: "Check a staging environment before launch",
+      language: "sh",
+      code: "sotto check --env staging .env.example &&\n  sotto run --env staging -- npm start",
+      note: "This example assumes a reviewed `.env.example` and a Node app with a start script. If a required name is missing, the shell skips the launch. An existing name can still hold a wrong or expired value.",
+    },
     faqs: [
       {
         q: "Which operating systems does the Sotto CLI support?",
-        a: "Prebuilt, Sigstore-signed binaries ship for macOS (Apple Silicon and Intel), Linux (x86_64 and ARM64), and Windows x86_64, plus a Homebrew preview tap on macOS.",
+        a: "Release builds cover macOS on Intel and Apple Silicon, Linux on x86_64 and ARM64, and Windows x86_64. The `sh` example needs a POSIX shell. On Windows you can run a program directly with `sotto run -- npm start`.",
       },
       {
         q: "Does the CLI work offline without an account?",
-        a: "Yes. Every local command (`init`, `set`, `get`, `ls`, `import`, `export`, `run`, `env`) works completely offline with no account and no server.",
+        a: "Yes. Local commands use the vault on your device. Sign in when you want to sync, [share an environment](/share-env-files) or create a link.",
+      },
+      {
+        q: "Why did a command see a value I had already set?",
+        a: "The child inherits unrelated variables. When a vault name collides with a parent variable, Sotto replaces it for that child and warns on stderr. Put `--env` before `--` to select a different environment for one run.",
       },
       {
         q: "Does Sotto support shell completions and an interactive view?",
-        a: "Yes. Run `sotto completions bash`, `zsh`, or `fish` for tab completion, or launch the built-in terminal dashboard to browse environments and history.",
+        a: "Run `sotto completions zsh` for a Zsh completion script, or select your shell as described in the README. In an initialised project, run `sotto` in an interactive terminal to browse the dashboard.",
       },
     ],
-    citations: ["https://github.com/getsotto/sotto/blob/main/README.md"],
-    closingTitle: "Keep secrets out of your shell history",
-    closingBody:
-      "Install the Sotto CLI in one command and pair it with [CI/CD secrets](/ci-cd-secret-manager) or [AI agent tasks](/ai-agent-secrets).",
+    citations: [
+      "https://github.com/getsotto/sotto/blob/v0.16.0/README.md#quick-start",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/CLI-SCRIPTING.md",
+    ],
+    closingTitle: "Choose the next step",
+    closingBody: "[Import existing dotenv files](/dotenv-alternative) for a local application. For unattended work, choose a [machine token for CI](/ci-cd-secret-manager) or a [reviewed task for a coding agent](/ai-agent-secrets).",
   },
   {
     slug: "dotenv-alternative",
+    topic: "Local development",
+    updated: "2026-12-29",
     navLabel: "Dotenv alternative",
-    tabTitle: "Encrypted Dotenv Alternative for .env Files | Sotto",
+    tabTitle: "An Encrypted .env Alternative with a Migration Example | Sotto",
     description:
-      "Replace scattered plaintext .env files with Sotto. Import existing dotenv files into an encrypted vault, inject secrets in memory, and sync teams safely.",
+      "Import a .env file into an encrypted local vault, see which values change, test the result and recover from an interrupted import before syncing.",
     keywords: [
       "dotenv alternative",
       "env file manager",
@@ -632,61 +840,91 @@ export const guidePages: SeoPageData[] = [
       "manage .env files",
       "sotto",
     ],
-    h1: "An encrypted dotenv alternative that stays out of your way.",
-    lead: "Plaintext `.env` files drift out of date, leak into screenshots, and accidentally get committed. Sotto imports your existing `.env` in one command, encrypts every value locally, and injects them only when your app runs.",
+    h1: "Move from a .env file to an encrypted vault",
+    lead: "If your application reads environment variables, you can keep that interface. Import the file once, check the names and run the application through Sotto. The original file stays on disk until you deal with it.",
     quickFacts: [
-      { label: "Migration", value: "One command (`sotto import .env`) encrypts all keys locally without changing app code" },
-      { label: "Runtime", value: "`sotto run -- <cmd>` injects secrets into child process memory; standard `process.env` / `os.environ` keeps working" },
-      { label: "Git safety", value: "Commit `sotto.toml` safely; it stores only project metadata and never secret values" },
-      { label: "Export formats", value: "`sotto export --format dotenv|shell|json --reveal` when a downstream tool needs a file" },
+      {
+        label: "Scope",
+        value: "`sotto import --env staging .env.staging` changes staging locally. It leaves the default environment alone.",
+      },
+      {
+        label: "Merge",
+        value: "Matching names get new values. New names are added. Existing names missing from the file stay in the vault.",
+      },
+      {
+        label: "Sync",
+        value: "A separate `sotto push --env staging` publishes the encrypted changes after login.",
+      },
     ],
     ctaSecondary: { label: "Share .env files", href: "/share-env-files" },
-    stepsTitle: "Leave plaintext .env files behind",
+    stepsTitle: "Try the migration with sample data",
     steps: [
       {
-        head: "Import your existing .env file.",
-        body: "Run `sotto import .env` to pull every key into your encrypted project vault. Commit `sotto.toml` safely; it stores only project metadata, never secret values.",
+        head: "Prepare a scratch project.",
+        body: "Use a disposable `acme-api` directory with the Sotto CLI installed. Initialise a project with `sotto init` and save the Emergency Kit privately. Set `API_URL` and `REGION` in staging with `sotto set NAME --env staging`, using made-up values.",
       },
       {
-        head: "Run apps without writing plaintext to disk.",
-        body: "Prefix your dev or test command with `sotto run --` so secrets exist only in the child process environment. Export back to dotenv, shell, or JSON whenever a tool requires a file.",
+        head: "Create the input.",
+        body: "Save the two sample assignments below in `.env.staging`. Check the path before you import. Review `sotto import --help` if your current dotenv loader expands variables or interprets quotes.",
       },
       {
-        head: "Diff and sync across environments.",
-        body: "Compare `dev`, `staging`, and `prod` with `sotto env diff` without printing secret values, and sync updates across your team as ciphertext.",
+        head: "Inspect the result.",
+        body: "Run the import, list the names and use the [CLI to run your app](/cli-secret-manager) against staging. Check the application behaves as expected before pushing or retiring the plaintext file.",
       },
     ],
     terminal: [
-      { text: "sotto import .env", kind: "cmd" },
-      { text: "imported 14 secret(s) into acme-api (dev)", kind: "dim" },
-      { text: "sotto run -- npm start", kind: "cmd" },
-      { text: "ready on http://localhost:3000", kind: "value" },
+      { text: "sotto import --env staging .env.staging", kind: "cmd" },
+      { text: "imported 2 secret(s) into acme-api (staging)", kind: "dim" },
+      { text: "sotto ls --env staging", kind: "cmd" },
     ],
+    comparison: {
+      title: "What the import changes",
+      columns: ["Name", "Before", "After"],
+      rows: [
+        ["`API_URL`", "An old URL", "`https://staging.example.test`"],
+        ["`FEATURE_FLAG`", "Absent", "`on`"],
+        ["`REGION`", "Already set", "Previous value retained"],
+      ],
+    },
+    example: {
+      title: "Sample .env.staging",
+      language: "dotenv",
+      code: "API_URL=https://staging.example.test\nFEATURE_FLAG=on",
+      note: "These values are deliberately synthetic. The command output above assumes the project is named `acme-api`. The merge behaviour is covered by the [CLI import tests](https://github.com/getsotto/sotto/blob/v0.16.0/crates/cli/src/main.rs).",
+    },
     faqs: [
       {
         q: "Do I have to change my application code to stop using .env?",
-        a: "No. Your app still reads standard environment variables (`process.env`, `os.environ`, `std::env`). `sotto run -- <cmd>` injects them before the process starts.",
+        a: "If the app reads the process environment, start it with `sotto run --env staging -- npm start` or its usual launch command. A loader that requires a physical file or overrides existing variables may need reconfiguring.",
+      },
+      {
+        q: "What if the import fails halfway through?",
+        a: "A parse error writes nothing. A write failure can leave earlier entries in place. Run `sotto ls --env staging`, check the intended source and correct the failure before importing again. Only previously pushed versions have server history.",
       },
       {
         q: "Can I still export a .env file if another tool expects one?",
-        a: "Yes. `sotto export --format dotenv --reveal` prints dotenv syntax, and `--format` also supports `shell` and `json`. On a terminal it refuses to print plaintext unless you pass `--reveal`.",
+        a: "Yes. `sotto export --format dotenv` produces plaintext and requires `--reveal` to display it in a terminal. Keep the output out of shared logs, Git and build artefacts.",
       },
       {
         q: "Is sotto.toml safe to commit to Git?",
-        a: "Yes. `sotto.toml` contains only the project id, project name, default environment, and optional organisation id. It holds no secret values and grants no access on its own.",
+        a: "It records project and environment metadata. Review those identifiers before committing. It contains no secret values and grants no access. Use `sotto env template` for a blank example file.",
       },
     ],
-    citations: ["https://github.com/getsotto/sotto/blob/main/README.md"],
-    closingTitle: "Stop chasing out-of-date .env files",
-    closingBody:
-      "Import your project's `.env` into Sotto in under a minute, or see how to [share .env files with your team](/share-env-files).",
+    citations: [
+      "https://github.com/getsotto/sotto/blob/v0.16.0/README.md#import-a-dotenv-file",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/CLI-SCRIPTING.md",
+    ],
+    closingTitle: "Check the handover",
+    closingBody: "Use `sotto check .env.example --env staging` with a reviewed template. Once the app works and you have a recovery plan, remove redundant plaintext copies and [share the environment with teammates](/share-env-files).",
   },
   {
     slug: "ci-cd-secret-manager",
+    topic: "Automation",
+    updated: "2026-12-29",
     navLabel: "CI/CD secrets",
-    tabTitle: "CI/CD Secret Manager & GitHub Actions | Sotto",
+    tabTitle: "CI/CD Secret Manager for GitHub Actions | Sotto",
     description:
-      "Inject encrypted secrets into GitHub Actions and CI/CD pipelines with Sotto. Use scoped, expiring machine tokens (SOTTO_TOKEN) and revoke access in one command.",
+      "Check required secret names in GitHub Actions with a scoped machine token. See how to interpret a failed check and replace the token without logging values.",
     keywords: [
       "ci/cd secret manager",
       "github actions secret manager",
@@ -695,68 +933,91 @@ export const guidePages: SeoPageData[] = [
       "devops secret manager",
       "sotto",
     ],
-    h1: "Inject encrypted secrets into CI/CD pipelines.",
-    lead: "Stop copying every API key into every CI provider by hand. Issue a scoped, expiring machine token for one environment, pass `SOTTO_TOKEN` to your pipeline, and let `sotto run` decrypt secrets directly inside the runner.",
+    h1: "Check CI/CD secrets in GitHub Actions",
+    lead: "Use a dedicated Sotto environment for each trusted job. A machine token gives the runner read access to that environment. You can check which required names are missing before giving a deployment command any values.",
     quickFacts: [
-      { label: "Token scope", value: "One environment per machine token, 1-365 day expiry (server default 90 days)" },
-      { label: "Zero-knowledge fetch", value: "Token format `<smt_api-token>.<MT1-...>`; the server sees only the hashed API prefix, never the decryption key" },
-      { label: "GitHub Action", value: "`getsotto/sotto-action` verifies SHA-256 checksums and Sigstore bundles before running" },
-      { label: "Performance", value: "Single compressed snapshot fetch with `rustls` on Linux to avoid OpenSSL cert-bundle startup overhead" },
+      {
+        label: "Inputs",
+        value: "Set `SOTTO_SERVER` to the HTTPS origin and store `SOTTO_TOKEN` as a protected environment secret in GitHub.",
+      },
+      {
+        label: "Scope",
+        value: "The token fixes the environment. Keep it out of jobs that run untrusted pull request code.",
+      },
+      {
+        label: "Output",
+        value: "The check compares names only. Extra entries are allowed. A present value can still be expired or wrong.",
+      },
     ],
     ctaSecondary: { label: "CLI secret manager", href: "/cli-secret-manager" },
-    stepsTitle: "One scoped token per pipeline",
+    stepsTitle: "Prepare a protected job",
     steps: [
       {
-        head: "Issue an expiring machine token.",
-        body: "`sotto token create` wraps a single environment's key for CI with an expiry date and accountable issuer in the organisation audit log.",
+        head: "Choose a small environment.",
+        body: "Sign in and push the intended staging environment. For an organisation, an owner or admin can issue the token. Run the commands below in a private terminal and save the credential immediately. The listing only shows metadata.",
       },
       {
-        head: "Install Sotto in GitHub Actions or any runner.",
-        body: "Use `getsotto/sotto-action` to install a pinned, checksum- and Sigstore-verified release, and set `SOTTO_SERVER` and `SOTTO_TOKEN`.",
+        head: "Set up the comparison.",
+        body: "In GitHub, configure the job’s environment, its server variable and token secret. Commit a reviewed `.env.example` with blank entries such as `DEMO_API_KEY=`. Add the steps below after checkout in a trusted workflow.",
       },
       {
-        head: "Revoke and rotate without touching every key.",
-        body: "Run `sotto token revoke` and `sotto rotate` to cut off a compromised pipeline token immediately without re-copying secrets across repositories.",
+        head: "Check before deployment.",
+        body: "Stop on a failed check. A missing name calls for an environment update. If the comparison produced no report, check the template, server, authorisation and expiry before retrying.",
       },
     ],
     terminal: [
-      { text: "sotto token create --name github-ci --expires-in-days 90", kind: "cmd" },
-      {
-        text: "machine token `github-ci` for acme-api/staging, expires 2027-02-22T00:00:00Z - save it now; it is never shown again:",
-        kind: "dim",
-      },
-      { text: "smt_0011223344556677.MT1-XXXX-XXXX-XXXX", kind: "value" },
-      { text: "SOTTO_SERVER=https://getsotto.co.uk SOTTO_TOKEN=... sotto run -- npm test", kind: "cmd" },
-      { text: "ok", kind: "dim" },
+      { text: "sotto --env staging token create --name github-ci --expires-in-days 30", kind: "cmd" },
+      { text: "sotto --env staging token ls", kind: "cmd" },
     ],
+    comparison: {
+      title: "How to read the CLI result",
+      columns: ["Standard output", "Exit", "Next step"],
+      rows: [
+        ["`{\"missing\":[]}`", "0", "Proceed to the next check."],
+        ["`{\"missing\":[\"DEMO_API_KEY\"]}`", "1", "Add the missing name to the correct environment and push again."],
+        ["No report", "Non-zero", "Investigate the operational error. An empty response cannot confirm success."],
+      ],
+    },
+    example: {
+      title: "GitHub Actions steps for a template check",
+      language: "yaml",
+      code: "- uses: getsotto/sotto-action@1a47b594c904fb636519939a86ae5591e9cb4739\n  id: setup\n  with:\n    sotto-version: v0.16.0\n- uses: getsotto/sotto-action/check@1a47b594c904fb636519939a86ae5591e9cb4739\n  with:\n    binary-path: ${{ steps.setup.outputs.binary-path }}\n    template: .env.example\n  env:\n    SOTTO_SERVER: ${{ vars.SOTTO_SERVER }}\n    SOTTO_TOKEN: ${{ secrets.SOTTO_TOKEN }}",
+      note: "Both steps pin [Sotto Action v1.2.0](https://github.com/getsotto/sotto-action/tree/1a47b594c904fb636519939a86ae5591e9cb4739). Its Check action exposes `missing-count` for a valid comparison. For another runner, use `sotto check --machine .env.example --json` and interpret stdout as shown above.",
+    },
     faqs: [
       {
         q: "Why does Sotto require SOTTO_SERVER in CI?",
-        a: "When `SOTTO_TOKEN` is set, `sotto run` and `sotto export` never fall back to a default server. That guarantees a machine token is only sent to the exact server URL you configured.",
+        a: "Machine mode needs an explicit server. It ignores local vault defaults. Use `--machine` for a token-based check. A plain `sotto check` uses the local vault.",
       },
       {
         q: "Can a machine token read other environments or projects?",
-        a: "No. Each machine token is scoped to a single environment and can be given an expiry date and revoked independently.",
+        a: "The credential is scoped to one environment. The check reads names, but the same token can fetch values. Limit the job’s permissions and keep shell tracing and environment dumps switched off.",
       },
       {
         q: "Does this work with a self-hosted Sotto server?",
-        a: "Yes. Set `SOTTO_SERVER` to your self-hosted origin. The Setup action only verifies and installs the binary, so the later `sotto run` or `sotto export` command fetches and decrypts ciphertext from your own server.",
+        a: "Yes. Use your [self-hosted origin](/self-hosted-secret-management) and an environment token issued there. Make sure the runner can reach it.",
+      },
+      {
+        q: "How does a trusted step get the values?",
+        a: "Provide the server and token only to that step and run `sotto run -- ./ci-task.sh` with a reviewed script. The child can read the decrypted environment. For an agent choosing tasks interactively, review [local MCP approvals](/ai-agent-secrets).",
       },
     ],
     citations: [
-      "https://github.com/getsotto/sotto-action",
-      "https://github.com/getsotto/sotto/blob/main/README.md",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/README.md#github-actions",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/CLI-SCRIPTING.md#check-a-template-with-a-machine-token",
+      "https://github.com/getsotto/sotto-action/blob/1a47b594c904fb636519939a86ae5591e9cb4739/check/action.yml",
     ],
-    closingTitle: "Keep CI pipelines in sync automatically",
-    closingBody:
-      "Update a secret once in Sotto and every authorised pipeline picks it up on the next run. Works with Sotto Cloud or a [self-hosted secret manager](/self-hosted-secret-management).",
+    closingTitle: "Replace the token before it expires",
+    closingBody: "Create a replacement, update the GitHub secret and confirm the job succeeds. Run `sotto --env staging token revoke <token-id>` with the previous ID. If a runner may have copied a value, [rotate the underlying API key](/share-api-keys-securely) too.",
   },
   {
     slug: "ai-agent-secrets",
+    topic: "Automation",
+    updated: "2026-12-29",
     navLabel: "AI agent secrets",
-    tabTitle: "MCP Secret Manager for AI Coding Agents | Sotto",
+    tabTitle: "Manage AI Agent Secrets with Local MCP Tasks | Sotto",
     description:
-      "Let local AI coding agents run approved test and build tasks with secrets over MCP without handing them plaintext .env files or arbitrary commands.",
+      "Set up a local MCP task with Sotto, test refusal before approval, run it with a disposable value and revoke access. Learn what the agent and child can see.",
     keywords: [
       "ai agent secrets",
       "mcp secret manager",
@@ -765,70 +1026,83 @@ export const guidePages: SeoPageData[] = [
       "model context protocol secrets",
       "claude code cursor secrets",
     ],
-    h1: "Let AI coding agents run tasks without reading your secrets.",
-    lead: "Local coding agents often need to run integration tests or build scripts that depend on API keys, but handing an agent a plaintext `.env` file puts your credentials into model context and logs. Sotto exposes project-declared tasks over a local MCP server (`sotto mcp`) with explicit human approval.",
+    h1: "Give an AI coding agent an approved task",
+    lead: "Sotto’s local MCP server lets an agent request a named task in a declared environment. It returns the outcome and withholds the program’s output. The program still gets the values it needs and can act on them, so reviewing its code is essential.",
     quickFacts: [
-      { label: "Protocol", value: "Local Model Context Protocol (MCP) server over stdio (`sotto mcp`)" },
-      { label: "Task manifest", value: "Checked-in `sotto.tasks.toml` declaring fixed task names, executables, arguments, environments, and timeouts" },
-      { label: "Approval binding", value: "Interactive local approval stored outside the repo, fingerprinted to project, declaration, resolved executable, and environment" },
-      { label: "Honest boundary", value: "The agent cannot supply commands, arguments, or read secret values; however, Sotto does not sandbox the approved project code itself" },
+      {
+        label: "Agent interface",
+        value: "`list_tasks` shows task metadata. `run_task` accepts a task and environment. The interface has no arbitrary command field.",
+      },
+      {
+        label: "Local approval",
+        value: "A person reviews the executable, arguments, working directory and permissions for each permitted environment.",
+      },
+      {
+        label: "Trust boundary",
+        value: "Sotto does not sandbox the child. Files, network requests, logs and other side effects can expose data.",
+      },
     ],
     ctaSecondary: { label: "CLI secret manager", href: "/cli-secret-manager" },
-    stepsTitle: "Approval-gated tasks over MCP",
+    stepsTitle: "Rehearse a refusal before granting access",
     steps: [
       {
-        head: "Declare fixed tasks in sotto.tasks.toml.",
-        body: "Commit a reviewed `sotto.tasks.toml` naming the exact executable, argument array, allowed environments, and timeout. No secret values live in the manifest; verify it with `sotto task validate`.",
+        head: "Use a disposable project.",
+        body: "Follow the [onboarding example](https://github.com/getsotto/sotto/blob/v0.16.0/examples/agent-onboarding/README.md) to copy the task declaration and Python fixture into a temporary directory with its own store. Set only the synthetic `SOTTO_ONBOARDING_FIXTURE` value in `dev`.",
       },
       {
-        head: "Approve each task interactively.",
-        body: "Run `sotto task approve test --env dev` to review the resolved executable, arguments, and trust warning. Editing the manifest or changing the resolved binary invalidates the approval automatically.",
+        head: "Connect the host.",
+        body: "From the example project, validate the manifest and generate the Codex settings. Review the paths and use the same disposable store in both processes. Configure the host for local `sotto mcp` over stdio. Never paste the vault password into host settings.",
       },
       {
-        head: "Connect your local MCP host.",
-        body: "Configure your coding agent to launch `sotto mcp` in the project directory over stdio, then unlock Sotto in your own terminal. The agent discovers declared task names and requests approved runs while Sotto discards raw child stdout and stderr.",
+        head: "Prove the refusal.",
+        body: "Ask the agent to list tasks, then request `check-fixture` in `dev` before approving it. The request must fail without starting the program. With `include_reason` enabled, look for `approval_required`.",
       },
     ],
     terminal: [
       { text: "sotto task validate", kind: "cmd" },
-      { text: "valid: 1 task", kind: "dim" },
-      { text: "sotto task approve test --env dev", kind: "cmd" },
-      { text: 'approved task "test" for environment "dev"', kind: "dim" },
-      { text: "sotto task run test --env dev", kind: "cmd" },
-      { text: 'task "test" completed successfully in environment "dev"', kind: "value" },
+      { text: "sotto task ls", kind: "cmd" },
+      { text: "sotto agent setup codex", kind: "cmd" },
     ],
+    example: {
+      title: "Approve one reviewed fixture and withdraw access",
+      language: "sh",
+      code: "sotto unlock\nsotto task approve check-fixture --env dev\nsotto task run check-fixture --env dev\nsotto task approvals --env dev\nsotto task revoke check-fixture --env dev",
+      note: "Pause before revoking to try the approved fixture through the host. Expect a successful result with exit code zero and no fixture value. After revoking, ask the host again. The task stays discoverable but execution should fail. Lock the vault and remove the disposable configuration.",
+    },
     faqs: [
       {
         q: "Can an AI coding agent read my secret values through sotto mcp?",
-        a: "No. The MCP interface only lets an agent discover declared task names and request a pre-approved task run. It cannot ask for secret values, pick arbitrary commands, or override arguments, and Sotto discards raw task stdout and stderr.",
+        a: "The MCP tools expose task metadata and a structured result. Child stdout and stderr are withheld. An agent with direct terminal or file access may have other ways to retrieve data. Restrict the host’s permissions separately.",
       },
       {
         q: "Does Sotto sandbox the code executed by an approved task?",
-        a: "No. An approved task runs your current project code with plaintext secrets from the selected environment, so that code can still disclose secrets through files or network calls. Only approve project code and dependencies you trust.",
+        a: "No. Limit the environment to the values the task needs and review dependencies, scripts and network destinations. Run untrusted code in an isolated environment without credentials.",
       },
       {
         q: "What happens if a task declaration or executable changes?",
-        a: "Approvals are fingerprinted to the project ID, canonical root, task declaration, resolved executable path, and environment. Any execution-relevant change invalidates the old approval until you review and approve it again.",
+        a: "Review the changes and check the current approval before running again. An approval for an interpreter cannot establish that every script, dependency or remote resource it loads remains trustworthy.",
       },
       {
         q: "How do I audit or revoke approved agent tasks?",
-        a: "Run `sotto task approvals` (or `sotto task approvals --json`) to inspect stored local approvals and `sotto task revoke <name> --env <env>` to revoke one immediately.",
+        a: "Use `sotto task approvals --json` to inspect stored records. Revoke the task for its environment, then test refusal. A stored record alone does not establish permission to run right now. Revocation cannot undo earlier side effects.",
       },
     ],
     citations: [
-      "https://github.com/getsotto/sotto/blob/main/AGENT-WORKFLOWS.md",
-      "https://github.com/getsotto/sotto/blob/main/SECURITY.md",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/AGENT-WORKFLOWS.md",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/examples/agent-onboarding/README.md",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/scripts/agent-rehearsal.py",
     ],
-    closingTitle: "Keep secrets out of LLM context windows",
-    closingBody:
-      "Read the complete [agent task workflow guide](https://github.com/getsotto/sotto/blob/main/AGENT-WORKFLOWS.md) or pair `sotto mcp` with Sotto as your [dotenv alternative](/dotenv-alternative).",
+    closingTitle: "Repeat the checks without real secrets",
+    closingBody: "The [automated rehearsal](https://github.com/getsotto/sotto/blob/v0.16.0/examples/agent-onboarding/README.md#automated-rehearsal-without-a-vault) tests configuration, discovery and refusal without a live vault. For unattended GitHub builds, follow the [CI token guide](/ci-cd-secret-manager).",
   },
   {
     slug: "compare-secret-managers",
+    topic: "Deployment",
+    updated: "2026-12-29",
     navLabel: "Compare",
-    tabTitle: "Sotto vs .env, SOPS, and Hosted Secret Managers | Sotto",
+    tabTitle: "Compare .env Files, SOPS, Sotto and Vault | Sotto",
     description:
-      "An architectural comparison of Sotto (getsotto) against plaintext .env files, Git-encrypted files like SOPS, and server-side vaults, including honest trade-offs.",
+      "Compare plaintext .env files, SOPS, Sotto and HashiCorp Vault by storage, access and revocation. Pick a workflow for a trial with disposable credentials.",
     keywords: [
       "sotto vs doppler",
       "sotto vs infisical",
@@ -837,73 +1111,87 @@ export const guidePages: SeoPageData[] = [
       "secret manager comparison",
       "open-source secret manager alternatives",
     ],
-    h1: "How Sotto compares to other ways teams manage secrets.",
-    lead: "Choosing a secret manager is an architectural trade-off between zero-knowledge cryptography, local ergonomics, operational weight, and compliance maturity. Here is how Sotto (`getsotto`) compares across the main approaches, including where another tool is the better choice today.",
+    h1: "Compare .env files, SOPS, Sotto and Vault",
+    lead: "Use a blank `.env.example` to describe configuration. Consider SOPS for encrypted files in Git, Sotto for local injection and shared developer environments, or Vault’s database secrets engine when you need credentials issued on demand.",
     quickFacts: [
-      { label: "Best fit for Sotto", value: "Developer teams wanting local-first encrypted `.env` workflows, zero-knowledge sync, CI machine tokens, MCP agent tasks, and simple Apache-2.0 self-hosting" },
-      { label: "When to choose an enterprise vault", value: "Critical production secrets requiring a third-party cryptographic audit, HSM auto-unseal, or dynamic short-lived database credentials today" },
-      { label: "Core difference", value: "One Rust crypto core shared across native CLI and browser WebAssembly; server never receives plaintext or usable keys" },
+      {
+        label: "Deciding question",
+        value: "Do you need to distribute an existing value, store an encrypted file or issue a fresh credential with a lease?",
+      },
+      {
+        label: "What was compared",
+        value: "A local Sotto workflow and the documented capabilities of SOPS and Vault. This is a comparison of workflows, with no performance ranking.",
+      },
+      {
+        label: "Trust",
+        value: "Sotto is pre-1.0 and has not had a third-party cryptographic audit. Factor that into any production decision.",
+      },
     ],
     ctaSecondary: { label: "Open-source secret manager", href: "/open-source-secret-manager" },
-    stepsTitle: "Choosing the right tool for your threat model",
+    stepsTitle: "Run a fair trial",
     steps: [
       {
-        head: "Decide where decryption is allowed to happen.",
-        body: "Server-side vaults can decrypt secrets centrally for dynamic leases and integrations, which makes the server a high-value target. Sotto decrypts only on authorised client devices and CI runners so a database dump yields only ciphertext.",
+        head: "Set one task.",
+        body: "Give each candidate the same non-production workload, such as starting an app with two required variables. Record where the plaintext appears and who can change it.",
       },
       {
-        head: "Decide how much infrastructure you want to run.",
-        body: "Sotto starts offline with zero server setup and scales to a single Docker Compose file with Postgres and Caddy when a team wants sync, audit logs, and one-time links.",
+        head: "Change one value.",
+        body: "For Sotto, follow the [dotenv migration](/dotenv-alternative) in a disposable project. Use a reviewed `.env.example` and a trusted test script. Change one value and check which users or processes need a refresh.",
       },
       {
-        head: "Match maturity to your risk bar.",
-        body: "Sotto is pre-1.0 and has not yet completed a third-party cryptographic audit. Use it for development, staging, and homelab secrets today; keep regulated production crown jewels in an audited system until the audit ships.",
+        head: "Withdraw access.",
+        body: "Try a fresh read with the old access path, then test any previously copied credential at the issuing service. Record whether you need to rotate that value separately.",
       },
+    ],
+    terminal: [
+      { text: "sotto import .env", kind: "cmd" },
+      { text: "sotto check .env.example", kind: "cmd" },
+      { text: "sotto run -- ./check-app.sh", kind: "cmd" },
     ],
     comparison: {
       title: "Architectural comparison",
-      intro: "A factual breakdown of the four common secret-management models.",
-      columns: ["Dimension", "Plaintext .env", "Git-encrypted (e.g. SOPS)", "Server-side / enterprise vaults", "Sotto (getsotto)"],
+      columns: ["Workflow", "Where access is controlled", "Useful test"],
       rows: [
-        ["Server sees plaintext", "N/A (leaks via chat/git)", "No (encrypted in Git)", "Typically yes (server or KMS decrypts)", "No (client-side E2EE ciphertext only)"],
-        ["Offline local workflow", "Yes (unencrypted on disk)", "Requires local KMS/key access", "Usually requires network access", "Yes (encrypted local SQLite vault)"],
-        ["Team onboarding and revocation", "Manual copy/paste; no rotation", "Re-encrypt and commit via PR", "Central ACLs and server revocation", "X25519 grants; key rotation on removal"],
-        ["One-time share links", "No", "No", "Varies by product", "Built-in burn-after-reading links"],
-        ["AI coding agent tasks (MCP)", "Raw file exposed to agent", "Manual wrapper scripts", "Varies by product", "Built-in approval-gated `sotto mcp`"],
-        ["Self-hosting footprint", "None", "Git repository + KMS/age keys", "Multi-service cluster or enterprise stack", "One Docker Compose stack (Apache-2.0, no limits)"],
-        ["Third-party crypto audit", "N/A", "Mature ecosystem", "Audited enterprise options exist", "Pre-1.0, not yet third-party audited"],
+        ["Plaintext `.env`", "Access to a file and any copies", "Can you find every copy after changing a password?"],
+        [
+          "[SOPS](https://getsops.io/docs/)",
+          "Encrypted files with recipients or key services such as age or a cloud KMS",
+          "Can an authorised build decrypt the reviewed file without leaving plaintext in the workspace?",
+        ],
+        [
+          "[Sotto](/open-source-secret-manager)",
+          "Local vault keys, environment grants and scoped machine tokens for sync",
+          "Can a developer run offline and a [trusted build](/ci-cd-secret-manager) check names without logging values?",
+        ],
+        [
+          "[Vault database secrets engine](https://developer.hashicorp.com/vault/docs/secrets/databases)",
+          "Vault policies, database roles and leases for supported databases",
+          "Can a workload get a short-lived database login and lose it when its lease ends?",
+        ],
       ],
     },
-    terminal: [
-      { text: "sotto import .env", kind: "cmd" },
-      { text: "imported 14 secret(s) into acme-api (dev)", kind: "dim" },
-      { text: "sotto env diff dev staging", kind: "cmd" },
-      { text: "! DATABASE_URL", kind: "dim" },
-      { text: "sotto run -- npm start", kind: "cmd" },
-      { text: "ready on http://localhost:3000", kind: "value" },
-    ],
     faqs: [
       {
-        q: "How is Sotto different from SOPS or git-crypt?",
-        a: "SOPS and git-crypt store encrypted files in Git and tie key management to GPG, age, or cloud KMS, requiring commits and pull requests to rotate or re-encrypt secrets. Sotto keeps secrets out of Git altogether, manages environments and history in an encrypted vault, rotates keys on member removal, and adds CI machine tokens, a WebAssembly browser vault, and burn-after-reading links.",
+        q: "Can I use SOPS and Sotto together?",
+        a: "Yes, for separate jobs. For example, keep deployment configuration encrypted in Git with SOPS and use Sotto for developer workstations. Assign one source of truth to each secret to avoid conflicting versions.",
       },
       {
-        q: "How is Sotto different from HashiCorp Vault or hosted SaaS secret managers?",
-        a: "Enterprise vaults like HashiCorp Vault excel at dynamic leases, PKI, HSMs, and audited production workloads, but carry heavier operational setup. Hosted SaaS managers offer convenience, often with server-side decryption or paid self-hosting gates. Sotto focuses on lightweight developer ergonomics, strict client-side zero-knowledge encryption, and Apache-2.0 self-hosting with no plan limits.",
+        q: "Is a Sotto machine token a dynamic database login?",
+        a: "No. The token authorises reads from one Sotto environment. A database password stored there has its own lifecycle. Vault’s database engine can generate database credentials with leases for supported configurations.",
       },
       {
         q: "Should I replace my production secret manager with Sotto today?",
-        a: "Not for critical production secrets yet. Sotto is pre-1.0 and has not undergone a third-party cryptographic audit. It is built to be evaluated openly today for development, staging, CI, and self-hosted personal or small-team workflows.",
+        a: "Keep a working production system in place while you test recovery, audit requirements, rotation and client trust. A [self-hosted deployment](/self-hosted-secret-management) adds operating responsibilities, including restore testing.",
       },
     ],
     citations: [
-      "https://github.com/getsotto/sotto/blob/main/THREAT-MODEL.md",
-      "https://github.com/getsotto/sotto/blob/main/SECURITY.md",
-      "https://github.com/getsotto/sotto/blob/main/README.md",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/THREAT-MODEL.md",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/SECURITY.md",
+      "https://getsops.io/docs/",
+      "https://developer.hashicorp.com/vault/docs/secrets/databases",
     ],
-    closingTitle: "Try Sotto locally before changing infrastructure",
-    closingBody:
-      "Start offline in under a minute, inspect the [threat model](https://github.com/getsotto/sotto/blob/main/THREAT-MODEL.md), or explore [self-hosted secret management](/self-hosted-secret-management).",
+    closingTitle: "Document the trade-off",
+    closingBody: "Record who issues credentials, who can retrieve them, what is logged and how quickly access can be withdrawn. If the main need is local development, start with the [CLI trial](/cli-secret-manager).",
   },
 ];
 

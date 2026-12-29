@@ -1,0 +1,113 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { publicOrigin, robotsTxt, seoSnapshot, sitemapXml } from "../../vite.config";
+import { guidePages, landingUpdated } from "./pages";
+import { guideJsonLd, guideMarkdown, landingJsonLd, snapshotFor } from "./snapshot";
+
+const origin = "https://docs.example.test";
+const originalPages = [...guidePages];
+
+afterEach(() => {
+  guidePages.splice(0, guidePages.length, ...originalPages);
+  vi.unstubAllEnvs();
+});
+
+function parse(html: string) {
+  const root = document.createElement("div");
+  root.innerHTML = html;
+  return root;
+}
+
+function pageNode(html: string, type: string) {
+  const script = parse(html).querySelector('script[type="application/ld+json"]')!;
+  const graph = JSON.parse(script.textContent!)["@graph"] as Array<Record<string, unknown>>;
+  return graph.find((entry) => entry["@type"] === type)!;
+}
+
+describe("public URL discovery", () => {
+  it("uses a normalised origin for every deployment", () => {
+    vi.stubEnv("SOTTO_PUBLIC_URL", " https://DOCS.example.test:443/ ");
+    expect(publicOrigin()).toBe(origin);
+    vi.stubEnv("SOTTO_PUBLIC_URL", "http://localhost:4173");
+    expect(publicOrigin()).toBe("http://localhost:4173");
+    for (const invalid of ["", "file:///tmp", "https://user@host", "https://host/path",
+      "https://host?query", "https://host#fragment", "https://host&other"]) {
+      vi.stubEnv("SOTTO_PUBLIC_URL", invalid);
+      expect(() => publicOrigin(), invalid).toThrow();
+    }
+  });
+
+  it("lists every canonical page exactly once with the same editorial date across formats", () => {
+    const doc = new DOMParser().parseFromString(sitemapXml(origin), "application/xml");
+    const entries = Array.from(doc.querySelectorAll("url"), (node) => [
+      node.querySelector("loc")?.textContent,
+      node.querySelector("lastmod")?.textContent,
+    ]);
+    expect(entries).toEqual([
+      [origin + "/", landingUpdated],
+      ...guidePages.map((page) => [origin + "/" + page.slug, page.updated]),
+    ]);
+    const home = pageNode(landingJsonLd(origin, "1.0.0", false), "WebPage");
+    expect(home.dateModified).toBe(landingUpdated);
+    for (const page of guidePages) {
+      const article = pageNode(guideJsonLd(page, origin), "TechArticle");
+      expect(article.url).toBe(origin + "/" + page.slug);
+      expect(article.dateModified).toBe(page.updated);
+      const time = parse(snapshotFor(page)).querySelector("time");
+      expect(time?.getAttribute("datetime")).toBe(page.updated);
+      const markdown = guideMarkdown(page, origin);
+      expect(markdown).toContain("Canonical URL: " + article.url);
+      if (page.updated) expect(markdown).toContain("Updated: " + page.updated);
+    }
+  });
+
+  it("omits unknown dates and fails the build for duplicates or impossible dates", () => {
+    const unknown = { ...guidePages[0], updated: undefined };
+    guidePages[0] = unknown;
+    const xml = sitemapXml(origin);
+    const doc = new DOMParser().parseFromString(xml, "application/xml");
+    expect(doc.querySelectorAll("url")[1].querySelector("lastmod")).toBeNull();
+    expect(pageNode(guideJsonLd(unknown, origin), "TechArticle")).not.toHaveProperty("dateModified");
+    expect(guideMarkdown(unknown, origin)).not.toContain("- Updated:");
+    expect(parse(snapshotFor(unknown)).querySelector("time")).toBeNull();
+    guidePages[0] = { ...unknown, updated: "2026-02-30" };
+    expect(() => sitemapXml(origin)).toThrow("Invalid modification date");
+    for (const slug of ["index", "", "example.html", "bogus/path", guidePages[1].slug]) {
+      guidePages[0] = { ...unknown, slug };
+      expect(() => sitemapXml(origin), slug).toThrow("sitemap slug");
+    }
+  });
+
+  it("keeps each crawler’s private exclusions clear of public pages", () => {
+    const groups = robotsTxt(origin).split("User-agent: ").slice(1);
+    expect(groups.length).toBeGreaterThan(1);
+    for (const group of groups) {
+      const denied = [...group.matchAll(/^Disallow: (.+)$/gm)].map((match) => match[1]);
+      expect(denied).toEqual(expect.arrayContaining([
+        "/s/", "/app", "/cloud", "/auth", "/account", "/server/info", "/webhooks", "/integrations",
+      ]));
+      for (const slug of ["", "sitemap.xml", "llms.txt", "index.md", ...guidePages.map((p) => p.slug)]) {
+        expect(denied.some((path) => ("/" + slug).startsWith(path)), slug).toBe(false);
+      }
+    }
+  });
+
+  it("links every guide from relevant prose and resolves internal links and anchors", () => {
+    const pages = new Map([["/", parse(seoSnapshot(undefined, false))]]);
+    for (const page of guidePages) pages.set("/" + page.slug, parse(snapshotFor(page)));
+    const linked = new Set<string>();
+    for (const [path, root] of pages) {
+      for (const link of root.querySelectorAll("a[href]")) {
+        const url = new URL(link.getAttribute("href")!, origin + path);
+        if (url.origin !== origin || ["/app", "/cloud"].includes(url.pathname)) continue;
+        const target = pages.get(url.pathname);
+        expect(target, path + " links to " + url.href).toBeDefined();
+        if (url.hash) expect(target!.querySelector(url.hash), url.href).not.toBeNull();
+        if (url.pathname !== path && !link.closest("nav, footer, .cta-row")) linked.add(url.pathname);
+      }
+    }
+    for (const page of guidePages) {
+      expect(linked.has("/" + page.slug), page.slug).toBe(true);
+    }
+  });
+});

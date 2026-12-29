@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 
 import { fetchCommunity, type Community } from "./api";
-import { guidePages, landingFaqs, landingSpecs } from "./seo/pages";
-import { inlineHtml } from "./seo/snapshot";
+import { landingFaqs, landingSpecs } from "./seo/pages";
+import { guideDirectoryHtml, inlineHtml } from "./seo/snapshot";
 import "./styles/landing.css";
 
 const REPO = "https://github.com/getsotto/sotto";
@@ -26,7 +26,7 @@ export function Landing({
           <a href="#how">How it works</a>
           <a href="#trust">Trust</a>
           <a href="#pricing">Pricing</a>
-          <a href="#open-source">Contribute</a>
+          <a href="#guides">Guides</a>
           <a href={REPO}>GitHub</a>
           <a className="login" href="/app">
             Log in
@@ -39,10 +39,10 @@ export function Landing({
           Stop Slacking your <code>.env</code> files.
         </h1>
         <p className="lead">
-          Sotto is an <a href="/open-source-secret-manager">open-source, zero-knowledge secret
-          manager</a> for developer teams. Encrypt <code>.env</code> files and secrets on your
-          machine before they leave it, sync ciphertext across devices, and decrypt only on your
-          teammates&rsquo; machines. The server never sees plaintext.
+          Sotto is an <a href="/open-source-secret-manager">open-source secret manager</a> for
+          developers. Import a <code>.env</code> file, run your app with a local vault or share
+          an encrypted environment with your team. Secret names and values are encrypted on
+          your device before they sync.
         </p>
         <div className="install">
           <code>{INSTALL_CMD}</code>
@@ -76,13 +76,13 @@ export function Landing({
         <h2>How it works</h2>
         <ol className="steps">
           <li>
-            <strong>Encrypt locally.</strong> Your vault key is derived on your machine from your
-            master password and secret key. Neither is ever sent anywhere.
+            <strong>Encrypt locally.</strong> Your master password and Secret Key protect your local
+            identity. Each environment has its own vault key.
           </li>
           <li>
-            <strong>Sync ciphertext.</strong> The server stores and versions encrypted blobs. It
-            never receives a plaintext value or a usable key, so there is nothing on it worth
-            stealing.
+            <strong>Sync ciphertext.</strong> The server stores encrypted snapshots and the
+            metadata it needs to manage access, including account identities and environment
+            revisions. Secret names and values stay encrypted.
           </li>
           <li>
             <strong>Decrypt on your devices.</strong> One Rust crypto core runs everywhere: the{" "}
@@ -91,12 +91,12 @@ export function Landing({
           </li>
         </ol>
         <p>
-          Teams work the same way: sharing an environment grants its key to a member (an X25519
-          sealed box), so access is cryptographic, not a permission bit on the server. Removing a
-          member rotates the keys. Use Sotto as an encrypted{" "}
+          To <a href="/share-env-files">share a <code>.env</code> with your team</a>, grant each
+          member access to the environment they need. Each device decrypts its own copy of the
+          environment key. Use Sotto as an encrypted{" "}
           <a href="/dotenv-alternative">dotenv alternative</a> locally, inject{" "}
           <a href="/ci-cd-secret-manager">CI/CD secrets</a> with expiring machine tokens, or send{" "}
-          <a href="/one-time-secret-links">one-time secret links</a> that burn after reading.
+          <a href="/one-time-secret-links">one-time secret links</a> with a view limit and expiry.
         </p>
       </section>
 
@@ -159,12 +159,12 @@ sotto set DATABASE_URL       # hidden prompt; encrypted before it touches disk
 sotto import .env            # optional: pull in an existing file, still encrypted locally
 sotto run -- npm start       # inject secrets into any command
 sotto login && sotto push    # optional: sync ciphertext via getsotto.co.uk
-sotto share DATABASE_URL     # one-time link for a single secret`}</code>
+sotto share DATABASE_URL     # choose link limits for one secret`}</code>
         </pre>
         <p>
-          Sotto works fully offline until you <code>sotto login</code>. Sync is a feature, not a
-          requirement. The web vault at this address decrypts in your browser, with keys that
-          never leave your devices.
+          You can work offline with a local vault. Run <code>sotto login</code> when you want to
+          sync. To send one value, <a href="/share-secrets-securely">choose who needs access</a>
+          {" "}and check when it should end.
         </p>
       </section>
 
@@ -178,12 +178,12 @@ sotto share DATABASE_URL     # one-time link for a single secret`}</code>
         ))}
       </section>
 
+      <section id="guides">
+        <h2>Developer guides</h2>
+        <nav aria-label="Guides" dangerouslySetInnerHTML={{ __html: guideDirectoryHtml() }} />
+      </section>
+
       <footer>
-        <nav aria-label="Guides">
-          {guidePages.map((page) => (
-            <a key={page.slug} href={`/${page.slug}`}>{page.navLabel}</a>
-          ))}
-        </nav>
         <nav aria-label="Footer">
           <a href={REPO}>GitHub</a>
           <a href="#open-source">Contribute</a>

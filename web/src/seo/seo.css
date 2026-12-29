@@ -5,6 +5,10 @@
  * action. Tokens come from sordino.css.
  */
 
+main.seo {
+  overflow-wrap: anywhere;
+}
+
 main.seo a {
   color: var(--link);
   text-decoration-thickness: 1px;
@@ -40,6 +44,7 @@ main.seo nav.site a:hover {
 
 main.seo nav.breadcrumb {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   margin: 0 0 var(--space-4);
@@ -61,6 +66,15 @@ main.seo section.plain {
   border-top: none;
   margin-top: 0;
   padding-top: 0;
+}
+
+main.seo .updated {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-xs);
+}
+
+main.seo .updated time {
+  font-variant-numeric: tabular-nums;
 }
 
 main.seo p.lead {
@@ -99,7 +113,10 @@ main.seo section.comparison {
   max-width: none;
 }
 
-main.seo .table-wrap {
+main.seo .table-wrap,
+main.seo pre.term {
+  box-sizing: border-box;
+  max-inline-size: 100%;
   overflow-x: auto;
   margin: 0 0 var(--space-4);
 }
@@ -119,6 +136,7 @@ main.seo td {
 }
 
 main.seo thead th {
+  background: var(--paper-sunk);
   color: var(--ink);
   font-weight: var(--weight-semibold);
   border-bottom: 1px solid var(--hairline-2);
@@ -127,10 +145,10 @@ main.seo thead th {
 main.seo tbody th {
   color: var(--ink);
   font-weight: var(--weight-medium);
-  white-space: nowrap;
 }
 
 main.seo tbody td {
+  min-inline-size: 14ch;
   color: var(--text-muted);
 }
 
@@ -156,7 +174,6 @@ main.seo ol.steps li {
 }
 
 main.seo pre.term {
-  margin: 0 0 var(--space-4);
   padding: var(--space-4) var(--space-5);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
@@ -164,7 +181,13 @@ main.seo pre.term {
   color: var(--term-fg);
   background: var(--term-bg);
   border-radius: var(--radius);
-  overflow-x: auto;
+}
+
+/* Keep commands and workflow indentation intact inside the scroll area. */
+main.seo pre.term > code {
+  font-size: inherit;
+  white-space: pre;
+  overflow-wrap: normal;
 }
 
 main.seo pre.term .dim {
@@ -228,6 +251,14 @@ main.seo details p {
   font-size: var(--text-base);
 }
 
+main.seo section > ul {
+  font-size: var(--text-sm);
+}
+
+main.seo section > ul > li + li {
+  margin-top: var(--space-2);
+}
+
 main.seo footer {
   margin-top: var(--space-6);
   padding-top: var(--space-5);
@@ -249,4 +280,10 @@ main.seo footer nav a {
 
 main.seo footer nav a:hover {
   text-decoration: underline;
+}
+
+@media (max-width: 420px) {
+  main.seo > header.mast {
+    flex-wrap: wrap;
+  }
 }

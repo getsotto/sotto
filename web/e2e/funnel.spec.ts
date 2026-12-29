@@ -7,13 +7,31 @@ import {
   unlockCurrentPage,
 } from "./funnel-helpers";
 
+const shareEnvHeading = "How to share .env files with your team";
+const shareEnvFaq = "Do I have to delete my .env file?";
+const topicOrder = ["Sharing", "Deployment", "Local development", "Automation"];
+
 for (const javaScriptEnabled of [true, false]) {
-  test(`guide navigation follows the central list with scripting ${javaScriptEnabled ? "on" : "off"}`, async ({
-    browser, baseURL,
-  }) => {
-    const context = await browser.newContext({ baseURL, javaScriptEnabled });
-    try {
-      const page = await context.newPage();
+  const scripting = javaScriptEnabled ? "on" : "off";
+
+  test.describe(`public pages with scripting ${scripting}`, () => {
+    test.use({ javaScriptEnabled, isMobile: true, viewport: { width: 320, height: 640 } });
+
+    test("guide navigation and public pages fit a narrow viewport", async ({ page }) => {
+      const expectNoOverflow = async (path: string) => {
+        const widths = await page.evaluate(() => ({
+          viewport: window.innerWidth,
+          document: document.documentElement.scrollWidth,
+          body: document.body.scrollWidth,
+        }));
+        expect(widths.viewport, path).toBe(320);
+        expect(Math.max(widths.document, widths.body), path).toBeLessThanOrEqual(320);
+      };
+      const readLinks = (nav: import("@playwright/test").Locator) =>
+        nav.locator("a").evaluateAll((anchors) => anchors.map((anchor) => ({
+          href: anchor.getAttribute("href"), label: anchor.textContent,
+        })));
+
       await page.goto("/");
       // The static copy button is disabled. Wait for React when scripting is on.
       if (javaScriptEnabled) {
@@ -24,24 +42,79 @@ for (const javaScriptEnabled of [true, false]) {
             .getByRole("button", { name: "Copy macOS/Linux install command", exact: true }),
         ).toBeEnabled();
       }
-      const nav = page.getByRole("navigation", { name: "Guides", exact: true });
-      const expected = guidePages.map((guide) => ({ href: `/${guide.slug}`, label: guide.navLabel }));
-      const readLinks = () => nav.locator("a").evaluateAll((anchors) => anchors.map((anchor) => ({
-        href: anchor.getAttribute("href"), label: anchor.textContent,
-      })));
-      expect(await readLinks()).toEqual(expected);
+      await expect(page.getByRole("navigation", { name: "Site", exact: true })
+        .getByRole("link", { name: "Guides", exact: true })).toHaveAttribute("href", "#guides");
+      const directory = page.locator("#guides");
+      await expect(directory.getByRole("heading", { level: 2, name: "Developer guides" })).toBeVisible();
+      const nav = directory.getByRole("navigation", { name: "Guides", exact: true });
+      await expect(nav.getByRole("heading", { level: 3 })).toHaveText(topicOrder);
+      for (const topic of topicOrder) {
+        const group = nav.locator(":scope > div").filter({
+          has: page.getByRole("heading", { level: 3, name: topic, exact: true }),
+        });
+        expect(await readLinks(group)).toEqual(guidePages
+          .filter((guide) => guide.topic === topic)
+          .map((guide) => ({ href: `/${guide.slug}`, label: guide.navLabel })));
+      }
+      await expect(nav.getByRole("link")).toHaveCount(guidePages.length);
+      await expectNoOverflow("/");
+
       for (const guide of guidePages) {
-        await page.goto(`/${guide.slug}.html`);
-        await expect(page.getByRole("heading", { name: guide.h1, exact: true })).toBeVisible();
-        expect(await readLinks()).toEqual([
-          ...expected.filter((link) => link.href !== `/${guide.slug}`),
+        const path = `/${guide.slug}`;
+        await page.goto(path);
+        const heading = guide.slug === "share-env-files" ? shareEnvHeading : guide.h1;
+        await expect(page.getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible();
+        const footer = page.locator("footer").getByRole("navigation", { name: "Guides", exact: true });
+        expect(await readLinks(footer)).toEqual([
+          { href: "/#guides", label: "All developer guides" },
           { href: "/#pricing", label: "Pricing" },
           { href: "https://github.com/getsotto/sotto", label: "GitHub" },
         ]);
+        if (guide.updated) {
+          const date = page.locator("main time");
+          expect(guide.updated).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+          expect(new Date(guide.updated).toISOString().slice(0, 10)).toBe(guide.updated);
+          await expect(date).toHaveAttribute("datetime", guide.updated);
+          await expect(date).toHaveText(guide.updated);
+          await expect(date).toBeVisible();
+        }
+        if (guide.example) {
+          expect(guide.example.code.trim()).not.toBe("");
+          const example = page.locator("main section").filter({
+            has: page.getByRole("heading", { level: 2, name: guide.example.title, exact: true }),
+          });
+          const code = example.locator("pre > code");
+          await expect(code).toBeVisible();
+          expect(await code.textContent()).toBe(guide.example.code);
+          if (guide.slug === "share-env-files") {
+            await expect(example.getByRole("link", { name: "Sotto CLI", exact: true }))
+              .toHaveAttribute("href", "/cli-secret-manager");
+          }
+        }
+        await expectNoOverflow(path);
       }
-    } finally {
-      await context.close();
-    }
+
+      await page.getByRole("link", { name: "All developer guides", exact: true }).click();
+      await expect(page).toHaveURL(/\/#guides$/);
+      await expect(directory).toBeVisible();
+    });
+
+    test("guide aliases reach the canonical page and an unknown route returns 404", async ({ page }) => {
+      for (const alias of ["/share-env-files/", "/share-env-files.html"]) {
+        const response = await page.goto(alias);
+        expect(response?.status(), alias).toBe(200);
+        await expect(page).toHaveURL(/\/share-env-files$/);
+        await expect(page.getByRole("heading", { level: 1, name: shareEnvHeading, exact: true })).toBeVisible();
+        await expect(page.getByText(shareEnvFaq, { exact: true })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Stop Slacking your .env files." })).toHaveCount(0);
+        await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/share-env-files$/);
+      }
+
+      const response = await page.goto("/definitely-not-a-guide/");
+      expect(response?.status()).toBe(404);
+      await expect(page).toHaveURL(/\/definitely-not-a-guide\/$/);
+      await expect(page.getByRole("heading", { name: "Stop Slacking your .env files." })).toHaveCount(0);
+    });
   });
 }
 
@@ -326,13 +399,13 @@ test.describe("landing page prerender (no scripting)", () => {
     );
   });
 
-  // One entry per guide route, loaded by file name: the bytes the build emits, which Caddy serves
-  // at the clean path. With scripting off, only the prerendered copy can satisfy these. Head
+  // One entry per canonical guide URL. With scripting off, only the prerendered copy can
+  // satisfy these assertions. Head
   // tags come from `guidePages`: an exact title/description match fails if a guide kept the
   // homepage values (`Sotto: end-to-end encrypted secret sync` / the landing description).
   for (const guide of guidePages) {
     test(`${guide.slug} serves its own prerendered page`, async ({ page }) => {
-      await page.goto(`/${guide.slug}.html`);
+      await page.goto(`/${guide.slug}`);
       await expect(page.getByRole("heading", { name: guide.h1, exact: true })).toBeVisible();
       await expect(page.getByText(guide.faqs[0].q, { exact: false })).toBeVisible();
 
@@ -372,25 +445,6 @@ test.describe("landing page prerender (no scripting)", () => {
       );
     });
   }
-
-  test("a trailing-slash guide URL redirects to the prerendered page, not the homepage", async ({
-    page,
-  }) => {
-    // One slug stands in for all six: the edge (and vite preview, which mirrors it) must 301
-    // `/<slug>/` onto the canonical clean path before try_files can fall through to index.html.
-    await page.goto("/share-env-files/");
-    await expect(page).toHaveURL(/\/share-env-files$/);
-    await expect(
-      page.getByRole("heading", { name: "Share .env files without the screenshot dance." }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "Stop Slacking your .env files." }),
-    ).toHaveCount(0);
-    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
-      "href",
-      /\/share-env-files$/,
-    );
-  });
 });
 
 test("the status link survives React replacing the snapshot", async ({ page }) => {
@@ -403,44 +457,47 @@ test("the status link survives React replacing the snapshot", async ({ page }) =
   );
 });
 
-test("guide trailing slashes redirect; SPA and .html paths do not", async ({ request }) => {
-  const redirected = await request.get("/share-env-files/", { maxRedirects: 0 });
-  expect(redirected.status()).toBe(301);
-  expect(redirected.headers().location).toMatch(/\/share-env-files$/);
-
-  const html = await request.get("/share-env-files.html", { maxRedirects: 0 });
-  expect(html.status()).toBe(200);
-
-  const app = await request.get("/app/", { maxRedirects: 0 });
-  expect(app.status()).toBe(200);
-
-  const unknown = await request.get("/definitely-not-a-guide/", { maxRedirects: 0 });
-  expect(unknown.status()).toBe(200);
+test("only published pages and application routes serve HTML", async ({ request }) => {
+  const origin = new URL((await request.get("/")).url()).origin;
+  for (const path of ["//", "//share-env-files", "//share-env-files.md",
+    "/missing", "/missing/", "/missing.html", "/missing.md", "/assets/missing.js",
+    "/app/missing", "/s/one/two", "/index.html/", "/share-env-files.html/", "/share-env-files.md/"]) {
+    const response = await request.get(origin + path, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(404);
+    expect(await response.text(), path).not.toContain('class="landing"');
+  }
+  for (const path of ["/app/", "/cloud", "/auth/callback", "/s/test/", "/app/orgs/acme/members",
+    "/app/orgs/acme/environments/dev"]) {
+    const response = await request.get(path, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(200);
+    expect(response.headers()["x-robots-tag"], path).toContain("noindex");
+  }
 });
 
-test("guide routes render their page client-side", async ({ page }) => {
-  // Trailing slash is folded onto the canonical path at the edge (and in vite preview). After
-  // the redirect, React still has to keep the guide on screen rather than replacing the
-  // prerendered copy with the landing page. One route stands in for all six; the per-file
-  // content is pinned by the no-scripting tests above.
-  await page.goto("/share-env-files/");
-  await expect(page).toHaveURL(/\/share-env-files$/);
-  await expect(
-    page.getByRole("heading", { name: "Share .env files without the screenshot dance." }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("Do I have to delete my .env file?", { exact: false }),
-  ).toBeVisible();
-  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
-    "href",
-    /\/share-env-files$/,
-  );
-  // The direct file address renders the same guide: without the suffix strip
-  // above, React would replace the prerendered guide with the landing page.
-  await page.goto("/share-env-files.html");
-  await expect(
-    page.getByRole("heading", { name: "Share .env files without the screenshot dance." }),
-  ).toBeVisible();
+test("each HTML alias redirects once and preserves the query string", async ({ request }) => {
+  const query = "?source=release%20notes&n=1&n=%2F";
+  const canonical = await request.get("/share-env-files" + query, { maxRedirects: 0 });
+  expect(canonical.status()).toBe(200);
+  for (const path of ["/%73hare-env-files", "/share%2Denv-files", "/share-env-files%2F",
+    "/%73hare-env-files.html", "/share-env-files%2ehtml"]) {
+    const response = await request.get(path + query, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(301);
+    expect(response.headers().location).toBe("/share-env-files" + query);
+  }
+  const malformed = await request.get("/%zz", { maxRedirects: 0 });
+  expect(malformed.status()).toBe(400);
+  for (const path of ["/index", "/index.html", "/index/", "/%69ndex.html"]) {
+    const response = await request.get(path + query, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(301);
+    expect(response.headers().location).toBe(`/${query}`);
+  }
+  for (const { slug } of guidePages) {
+    for (const suffix of ["/", ".html"]) {
+      const response = await request.get(`/${slug}${suffix}${query}`, { maxRedirects: 0 });
+      expect(response.status(), slug).toBe(301);
+      expect(response.headers().location).toBe(`/${slug}${query}`);
+    }
+  }
 });
 
 test("a revealed secret can be hidden and revealed again", async ({ page }) => {

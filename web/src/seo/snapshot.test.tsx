@@ -17,6 +17,7 @@ import {
 
 const syntheticGuide: SeoPageData = {
   slug: "rendering-contracts",
+  topic: "Local development",
   navLabel: "Rendering contracts",
   tabTitle: "Rendering contracts",
   description: "Synthetic rendering fixture",
@@ -40,6 +41,12 @@ const syntheticGuide: SeoPageData = {
     title: "Comparison & <table-check>",
     columns: ["Dimension", "Sotto"],
     rows: [["Cipher | Mode", "`XChaCha20` & <safe>"]],
+  },
+  example: {
+    title: "A <worked> example",
+    language: "sh",
+    code: 'printf "<example>&" && echo "$HOME"',
+    note: "Inspect [the sample](/share-env-files).",
   },
   terminal: [
     { text: 'printf "<terminal-node>&value" `literal` > output', kind: "cmd" },
@@ -71,6 +78,19 @@ function guide(slug: string) {
 }
 
 describe("share guide security copy", () => {
+  it("explains how a new teammate publishes a key before receiving a grant", () => {
+    const page = guide("share-env-files");
+    const html = parsedSnapshot(page).textContent!;
+    const md = guideMarkdown(page, "https://example.test");
+    for (const text of [html, md]) {
+      expect(text).toContain("empty personal project");
+      expect(text).toContain("sotto login");
+      expect(text.indexOf("sotto push")).toBeGreaterThan(text.indexOf("sotto login"));
+      expect(text.indexOf("sotto grant")).toBeGreaterThan(text.indexOf("sotto push"));
+      expect(text).toContain("separate directory");
+    }
+  });
+
   it("describes bearer access and retained ciphertext", () => {
     const overviewPage = guide("share-secrets-securely");
     const overview = snapshotFor(overviewPage);
@@ -117,6 +137,12 @@ describe("guide rendering contracts", () => {
     const terminal = root.querySelector("pre.term");
     expect(terminal?.textContent).toContain(syntheticGuide.terminal[0].text);
     expect(terminal?.textContent).toContain(syntheticGuide.terminal[1].text);
+    const example = root.querySelectorAll("pre.term code")[1];
+    expect(example.textContent).toBe(syntheticGuide.example?.code);
+    expect(example.querySelector("example")).toBeNull();
+    const markdown = guideMarkdown(syntheticGuide, "https://example.test");
+    expect(markdown).toContain("```sh\n" + syntheticGuide.example?.code + "\n```");
+    expect(markdown).toContain("Inspect [the sample](https://example.test/share-env-files).");
     expect(terminal?.querySelector("terminal-node")).toBeNull();
     expect(terminal?.querySelector("code code")).toBeNull();
   });
@@ -246,7 +272,8 @@ describe("landing structured data, GEO markdown outputs, and robots.txt", () => 
     expect(software?.["@type"]).toEqual(["SoftwareApplication", "SoftwareSourceCode"]);
     expect(software?.codeRepository).toBe("https://github.com/getsotto/sotto");
     expect(software?.programmingLanguage).toEqual(["Rust", "TypeScript", "WebAssembly"]);
-    expect(software?.softwareHelp).toBe("https://getsotto.co.uk/llms-full.txt");
+    expect(software?.softwareHelp).toBe("https://getsotto.co.uk/#guides");
+    expect(software).not.toHaveProperty("screenshot");
     expect(software?.applicationSubCategory).toBe("Secret Manager");
     expect(software?.operatingSystem).toEqual(["macOS", "Linux", "Windows", "Web"]);
     expect(software?.softwareVersion).toBe("0.12.0");
