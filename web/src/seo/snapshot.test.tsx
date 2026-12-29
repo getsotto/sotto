@@ -78,6 +78,19 @@ function guide(slug: string) {
 }
 
 describe("share guide security copy", () => {
+  it("explains how a new teammate publishes a key before receiving a grant", () => {
+    const page = guide("share-env-files");
+    const html = parsedSnapshot(page).textContent!;
+    const md = guideMarkdown(page, "https://example.test");
+    for (const text of [html, md]) {
+      expect(text).toContain("empty personal project");
+      expect(text).toContain("sotto login");
+      expect(text.indexOf("sotto push")).toBeGreaterThan(text.indexOf("sotto login"));
+      expect(text.indexOf("sotto grant")).toBeGreaterThan(text.indexOf("sotto push"));
+      expect(text).toContain("separate directory");
+    }
+  });
+
   it("describes bearer access and retained ciphertext", () => {
     const overviewPage = guide("share-secrets-securely");
     const overview = snapshotFor(overviewPage);

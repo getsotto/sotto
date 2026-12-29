@@ -247,19 +247,19 @@ export const guidePages: SeoPageData[] = [
       },
       {
         label: "Ongoing access",
-        value: "A teammate needs both organisation membership and a grant for the environment.",
+        value: "A teammate needs a public key on the server, organisation membership and a grant for the environment.",
       },
     ],
     ctaSecondary: { label: "Explore the dotenv alternative", href: "/dotenv-alternative" },
     stepsTitle: "The project owner’s steps",
     steps: [
       {
-        head: "Create a team project.",
-        body: "Both people need their own Sotto identity and login on the same server. In a new project directory, run `sotto init --org <org-id>` with an organisation you manage. For an existing organisation project, use its directory.",
+        head: "Check the teammate’s account.",
+        body: "Both people need their own identities on the same server. A first-time teammate should create an empty personal project with `sotto init`, save their Emergency Kit privately, then run `sotto login` and `sotto push`. The first push publishes their public key. Anyone already synced can skip this step.",
       },
       {
         head: "Check what you are uploading.",
-        body: "Confirm the active environment. [Import the dotenv file](/dotenv-alternative), inspect the names with `sotto ls` and push only the environment your teammate needs. The original file remains on disk.",
+        body: "As the owner, log in and open your organisation project or create one with `sotto init --org <org-id>`. Confirm the active environment. [Import the dotenv file](/dotenv-alternative), inspect the names with `sotto ls` and push only the environment your teammate needs. The original file remains on disk.",
       },
       {
         head: "Grant the environment.",
@@ -277,7 +277,7 @@ export const guidePages: SeoPageData[] = [
       title: "The teammate’s first checkout",
       language: "sh",
       code: "sotto login\nsotto unlock\nsotto clone <project-id> <env-id> --org <org-id>\nsotto check .env.example",
-      note: "Run the owner’s exact clone command in a directory with no `sotto.toml`. The final check assumes the project includes `.env.example`. It verifies the required names exist and accepts extra entries. Run the app with the [Sotto CLI](/cli-secret-manager).",
+      note: "Run the owner’s exact clone command in a separate directory with no `sotto.toml`. The final check assumes the project includes `.env.example`. It verifies the required names exist and accepts extra entries. Run the app with the [Sotto CLI](/cli-secret-manager).",
     },
     faqs: [
       {
@@ -290,7 +290,7 @@ export const guidePages: SeoPageData[] = [
       },
       {
         q: "Why does clone say I have not been granted this environment?",
-        a: "An invitation alone does not give access. Ask an administrator to check the user ID with `sotto org members <org-id>` and grant the right environment. Keep `--org` in the clone command. Never exchange Emergency Kits.",
+        a: "An invitation alone does not give access. If the grant failed because an account key was missing, complete the first push on the same server. Ask an administrator to check the user ID with `sotto org members <org-id>` and grant the right environment. Keep `--org` in the clone command. Never exchange Emergency Kits.",
       },
       {
         q: "What if someone leaves the team?",
