@@ -128,7 +128,12 @@ def edge_config(caddy, directory, env, edge_port):
     config["admin"] = {"disabled": True}
     # Proxy errors can log request headers as well as the access logger.
     config["logging"] = {"logs": {"default": {"exclude": ["http.log.error"]}}}
-    for server in config["apps"]["http"]["servers"].values():
+    # Access uses only the TLS listener. The public HTTP redirect has its own smoke test.
+    servers = config["apps"]["http"]["servers"]
+    for name, server in list(servers.items()):
+        if server["listen"] == [":80"]:
+            del servers[name]
+            continue
         server.pop("logs", None)  # Browser and signature proofs must not reach access logs.
         server["listen"] = [f"127.0.0.1:{edge_port}"]
         server["automatic_https"] = {"disable": True}
