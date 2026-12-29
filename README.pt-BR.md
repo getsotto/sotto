@@ -12,10 +12,12 @@ _Tradução para o português (Brasil) do [README.md](README.md). O texto origin
 
 # Sotto
 
-Gerenciador de segredos de código aberto com conhecimento zero e sincronização criptografada de ponta a ponta para equipes de desenvolvimento. Pare de enviar seu `.env` pelo Slack.
+[Sotto](https://getsotto.co.uk/) é um gerenciador de segredos de código aberto para equipes de desenvolvimento. Sincronize segredos com criptografia de ponta a ponta. Pare de enviar seu `.env` pelo Slack.
 
 > [!WARNING]
 > O Sotto é pré-1.0 e **não** passou por uma auditoria criptográfica de terceiros. Funciona de ponta a ponta, mas você ainda não deve confiar a ele segredos críticos de produção. Consulte [SECURITY.md](SECURITY.md).
+
+Experimente a [CLI do Sotto localmente sem uma conta](https://getsotto.co.uk/cli-secret-manager). Se alguém da equipe precisar de acesso contínuo, [compartilhe um ambiente de desenvolvimento](https://getsotto.co.uk/share-env-files). Para enviar um único valor, [crie um link de uso único](https://getsotto.co.uk/one-time-secret-links).
 
 O Sotto se baseia em uma única implementação criptográfica em Rust compartilhada pela CLI nativa e pelo cliente do navegador via WebAssembly. O servidor armazena e sincroniza dados criptografados sem nunca receber segredos em texto puro nem chaves utilizáveis.
 

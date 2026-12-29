@@ -24,12 +24,16 @@ msgid "_Translation of [README.md](README.md). The English original is authorita
 msgstr "_Tradução para o português (Brasil) do [README.md](README.md). O texto original em inglês é a versão oficial e prevalece em caso de divergência._"
 
 #: src/README.md
-msgid "Open-source, zero-knowledge secret manager and end-to-end encrypted secret sync for developer teams. Stop Slacking your `.env`."
-msgstr "Gerenciador de segredos de código aberto com conhecimento zero e sincronização criptografada de ponta a ponta para equipes de desenvolvimento. Pare de enviar seu `.env` pelo Slack."
+msgid "[Sotto](https://getsotto.co.uk/) is an open-source secret manager for developer teams. Sync secrets with end-to-end encryption. Stop Slacking your `.env`."
+msgstr "[Sotto](https://getsotto.co.uk/) é um gerenciador de segredos de código aberto para equipes de desenvolvimento. Sincronize segredos com criptografia de ponta a ponta. Pare de enviar seu `.env` pelo Slack."
 
 #: src/README.md
 msgid "\\[!WARNING\\] Sotto is pre-1.0 and has **not** had a third-party cryptographic audit. It works end to end, but should not yet be trusted with critical production secrets. See [SECURITY.md](SECURITY.md)."
 msgstr "\\[!WARNING\\] O Sotto é pré-1.0 e **não** passou por uma auditoria criptográfica de terceiros. Funciona de ponta a ponta, mas você ainda não deve confiar a ele segredos críticos de produção. Consulte [SECURITY.md](SECURITY.md)."
+
+#: src/README.md
+msgid "Try the [Sotto CLI locally without an account](https://getsotto.co.uk/cli-secret-manager). For a teammate who needs ongoing access, [share a development environment](https://getsotto.co.uk/share-env-files). To send a single value, [create a one-time link](https://getsotto.co.uk/one-time-secret-links)."
+msgstr "Experimente a [CLI do Sotto localmente sem uma conta](https://getsotto.co.uk/cli-secret-manager). Se alguém da equipe precisar de acesso contínuo, [compartilhe um ambiente de desenvolvimento](https://getsotto.co.uk/share-env-files). Para enviar um único valor, [crie um link de uso único](https://getsotto.co.uk/one-time-secret-links)."
 
 #: src/README.md
 msgid "Sotto is built around one Rust crypto implementation shared by the native CLI and the browser client through WebAssembly. The server stores and synchronises encrypted data without ever receiving plaintext secrets or usable keys."

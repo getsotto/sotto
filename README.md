@@ -10,11 +10,16 @@
 
 # Sotto
 
-Open-source, zero-knowledge secret manager and end-to-end encrypted secret sync for developer teams. Stop Slacking your `.env`.
+[Sotto](https://getsotto.co.uk/) is an open-source secret manager for developer teams.
+Sync secrets with end-to-end encryption. Stop Slacking your `.env`.
 
 > [!WARNING]
 > Sotto is pre-1.0 and has **not** had a third-party cryptographic audit. It works end to end, but
 > should not yet be trusted with critical production secrets. See [SECURITY.md](SECURITY.md).
+
+Try the [Sotto CLI locally without an account](https://getsotto.co.uk/cli-secret-manager).
+For a teammate who needs ongoing access, [share a development environment](https://getsotto.co.uk/share-env-files).
+To send a single value, [create a one-time link](https://getsotto.co.uk/one-time-secret-links).
 
 Sotto is built around one Rust crypto implementation shared by the native CLI and the browser
 client through WebAssembly. The server stores and synchronises encrypted data without ever
