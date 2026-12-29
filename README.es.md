@@ -23,7 +23,7 @@ Sotto se basa en una única implementación criptográfica en Rust compartida po
 
 ## Formas de usar Sotto
 
-Sotto es un único producto de código abierto que puedes usar de tres formas. Elijas la que elijas, el servidor solo almacena texto cifrado.
+Puedes usar Sotto en local, en tu propio servidor o en Sotto Cloud. Al sincronizar, el servidor almacena los nombres y valores cifrados de los secretos junto con metadatos como las identidades de las cuentas, los permisos de acceso y las marcas de tiempo.
 
 |Modo|Qué obtienes|
 |----|------------|
@@ -41,7 +41,7 @@ El flujo de extremo a extremo funciona: cifra en local, sincroniza texto cifrado
 |----------|----------------|
 |Núcleo criptográfico|KDF, AEAD XChaCha20-Poly1305 + AAD, encapsulado de claves, concesiones mediante sealed box X25519, la jerarquía de bóvedas de entorno, reencapsulado de claves de datos (rotación), criptografía de enlaces para compartir y codificación de claves, con vectores de referencia nativo↔WASM, fuzzing de los códecs y pruebas Kani del análisis de cabeceras de sobre y de símbolos de clave|
 |CLI|Secretos locales (`init`, `set`, `get`, `ls`, `rm`, `import`, `export`, `run`), entornos (`env ls/use/diff/copy`), un panel interactivo, sincronización `login`/`push`/`pull`, `setup` para dispositivos nuevos, `history` y `rollback`, enlaces de un solo uso (`share`, `shares ls/revoke`); equipos: `org create/ls/invite/members/remove/plan/audit`, `grant`, `clone`, `rotate`, `token create/ls/revoke` de máquina con caducidad (con modo `SOTTO_TOKEN` para CI); `status`, `cloud status`, `reset` por pérdida del kit de emergencia, temas y completado del shell|
-|Servidor|Inicio de sesión OAuth + sesiones, sincronización de cuentas + instantáneas (escrituras versionadas, ETag), organizaciones + membresías + roles, concesiones de claves de bóveda por miembro, rotación transaccional de claves, tokens de máquina con caducidad, historial de secretos, un registro de auditoría de la organización, eliminación opcional de organizaciones con un periodo de recuperación, restablecimiento de cuentas y enlaces de un solo uso - solo texto cifrado. Una implementación de Sotto Cloud también aplica límites de plan y puede facturar mediante Stripe|
+|Servidor|Inicio de sesión OAuth + sesiones, sincronización de cuentas + instantáneas (escrituras versionadas, ETag), organizaciones + membresías + roles, concesiones de claves de bóveda por miembro, rotación transaccional de claves, tokens de máquina con caducidad, historial de secretos, un registro de auditoría de la organización, eliminación opcional de organizaciones con un periodo de recuperación, restablecimiento de cuentas y enlaces de un solo uso. Una implementación de Sotto Cloud también aplica límites de plan y puede facturar mediante Stripe|
 |Web|Una página de inicio y guías; la bóveda en `/app`, que se desbloquea en el navegador para explorar, buscar, mostrar y copiar secretos, crear enlaces de un solo uso, compartir un entorno con un miembro y rotar la clave de un entorno; un panel de equipo con organizaciones, miembros, invitaciones por correo, el plan, el registro de auditoría y la eliminación de organizaciones; la página de recepción de enlaces de un solo uso; y una página de cuenta de Sotto Cloud en `/cloud`|
 
 ## Instalación
@@ -206,7 +206,7 @@ sotto push                   # upload the active environment's ciphertext
 sotto share DATABASE_URL     # a one-time link whose key never reaches the server
 ```
 
-`sotto login` abre un navegador para iniciar sesión con GitHub. Usa Sotto Cloud en [getsotto.co.uk](https://getsotto.co.uk) salvo que indiques `--server <url>` (consulta [Autoalojamiento](#autoalojamiento) para alojar el tuyo), y los comandos posteriores reutilizan el servidor que elegiste. En cualquier caso el servidor solo almacena texto cifrado: la bóveda web en `/app` del mismo servidor descifra en tu navegador, con claves que nunca salen de tus dispositivos.
+`sotto login` abre un navegador para iniciar sesión con GitHub. Usa Sotto Cloud en [getsotto.co.uk](https://getsotto.co.uk) salvo que indiques `--server <url>` (consulta [Autoalojamiento](#autoalojamiento) para alojar el tuyo), y los comandos posteriores reutilizan el servidor que elegiste. La bóveda web de `/app` descifra tus secretos en el navegador. Las claves de descifrado permanecen en tus dispositivos.
 
 Para explorar los secretos de forma interactiva, consulta la [guía del panel](#panel-interactivo). Para guardar un archivo completo como un solo secreto, consulta [Secretos a partir de archivos](#secretos-a-partir-de-archivos).
 
@@ -426,7 +426,7 @@ Los secretos eliminados desaparecen de las lecturas y listas habituales, pero se
 
 ### Compartir un secreto
 
-`sotto share` cifra un secreto en un enlace de un solo uso. La clave va después del `#` del enlace, una parte que los navegadores nunca envían a un servidor, así que el servidor solo guarda texto cifrado. Crear un enlace requiere `sotto login`; quien lo recibe no necesita cuenta. Abrir el enlace no consume una visualización; revelar el secreto sí.
+`sotto share` cifra un secreto para crear un enlace de un solo uso. La clave va después del `#` del enlace. Los navegadores omiten esa parte en la solicitud HTTP. El servidor almacena el secreto cifrado y registra la caducidad y las visualizaciones. Necesitas `sotto login` para crear un enlace. Los destinatarios pueden abrirlo sin cuenta. Abrir la página no consume ninguna visualización. Recuperar los datos cifrados con éxito consume una.
 
 ```sh
 sotto share DATABASE_URL                           # choose view and lifetime limits in an interactive terminal
@@ -806,7 +806,7 @@ CLI (native) ─────┐
 Web client (WASM) ┘                         │
                                             ▼
                                   sync/API server
-                                  (ciphertext only)
+                               (ciphertext + metadata)
 ```
 
 El espacio de trabajo contiene cuatro crates:

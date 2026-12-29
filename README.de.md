@@ -23,7 +23,7 @@ Sotto basiert auf einer einzigen Rust-Kryptoimplementierung, die sich die native
 
 ## Möglichkeiten, Sotto zu betreiben
 
-Sotto ist ein einziges Open-Source-Produkt, das du auf drei Arten betreiben kannst. Egal, wofür du dich entscheidest: Der Server speichert immer nur Chiffrat.
+Du kannst Sotto lokal, auf deinem eigenen Server oder in der Sotto Cloud betreiben. Bei der Synchronisierung speichert der Server verschlüsselte Secret-Namen und -Werte sowie Metadaten wie Kontoidentitäten, Zugriffsberechtigungen und Zeitstempel.
 
 |Modus|Was du bekommst|
 |-----|---------------|
@@ -41,7 +41,7 @@ Der Ende-zu-Ende-Ablauf funktioniert: lokal verschlüsseln, Chiffrat synchronisi
 |----------|---------------|
 |Krypto-Kern|KDF, XChaCha20-Poly1305 AEAD + AAD, Key-Wrapping, X25519-Sealed-Box-Grants, die Tresor-Hierarchie der Umgebungen, Rewrap von Datenschlüsseln (Rotation), Share-Link-Krypto und Schlüsselkodierung, mit gemeinsamen Referenzvektoren für native und WASM-Builds, Codec-Fuzzing und Kani-Beweisen für das Parsen von Umschlag-Headern und Schlüsselsymbolen|
 |CLI|Lokale Secrets (`init`, `set`, `get`, `ls`, `rm`, `import`, `export`, `run`), Umgebungen (`env ls/use/diff/copy`), ein interaktives Dashboard, Synchronisierung mit `login`/`push`/`pull`, `setup` für neue Geräte, `history` und `rollback`, Einmal-Links (`share`, `shares ls/revoke`); Teams: `org create/ls/invite/members/remove/plan/audit`, `grant`, `clone`, `rotate`, ablaufende Maschinen-`token create/ls/revoke` (mit `SOTTO_TOKEN`\-Modus für CI); `status`, `cloud status`, `reset` bei verlorenem Notfall-Kit, Themes und Shell-Vervollständigungen|
-|Server|OAuth-Anmeldung + Sitzungen, Konto- und Snapshot-Synchronisierung (versionierte Schreibvorgänge, ETag), Organisationen + Mitgliedschaften + Rollen, Tresorschlüssel-Grants pro Mitglied, transaktionale Schlüsselrotation, ablaufende Maschinen-Token, Secret-Verlauf, ein Organisations-Auditprotokoll, optionale Organisationslöschung mit Wiederherstellungsfrist, Konto-Zurücksetzung und Einmal-Links - nur Chiffrat. Ein Sotto-Cloud-Deployment setzt außerdem Plan-Limits durch und kann über Stripe abrechnen|
+|Server|OAuth-Anmeldung + Sitzungen, Konto- und Snapshot-Synchronisierung (versionierte Schreibvorgänge, ETag), Organisationen + Mitgliedschaften + Rollen, Tresorschlüssel-Grants pro Mitglied, transaktionale Schlüsselrotation, ablaufende Maschinen-Token, Secret-Verlauf, ein Organisations-Auditprotokoll, optionale Organisationslöschung mit Wiederherstellungsfrist, Konto-Zurücksetzung und Einmal-Links. Ein Sotto-Cloud-Deployment setzt außerdem Plan-Limits durch und kann über Stripe abrechnen|
 |Web|Eine Landingpage und Anleitungen; der Tresor unter `/app`, der sich im Browser entsperren lässt, um Secrets zu durchsuchen, anzuzeigen und zu kopieren, Einmal-Links zu erstellen, eine Umgebung mit einem Mitglied zu teilen und den Schlüssel einer Umgebung zu rotieren; ein Team-Panel mit Organisationen, Mitgliedern, Einladungen per E-Mail, dem Plan, dem Auditprotokoll und der Organisationslöschung; die Empfangsseite für Einmal-Links; und eine Sotto-Cloud-Kontoseite unter `/cloud`|
 
 ## Installation
@@ -206,7 +206,7 @@ sotto push                   # upload the active environment's ciphertext
 sotto share DATABASE_URL     # a one-time link whose key never reaches the server
 ```
 
-`sotto login` öffnet einen Browser für die Anmeldung mit GitHub. Es verwendet Sotto Cloud unter [getsotto.co.uk](https://getsotto.co.uk), sofern du nicht `--server <url>` angibst (siehe [Selbst hosten](#selbst-hosten) für den eigenen Betrieb), und spätere Befehle verwenden den gewählten Server weiter. In jedem Fall speichert der Server nur Chiffrat: Der Web-Tresor unter `/app` auf demselben Server entschlüsselt in deinem Browser, mit Schlüsseln, die deine Geräte nie verlassen.
+`sotto login` öffnet einen Browser für die Anmeldung mit GitHub. Es verwendet Sotto Cloud unter [getsotto.co.uk](https://getsotto.co.uk), sofern du nicht `--server <url>` angibst (siehe [Selbst hosten](#selbst-hosten) für den eigenen Betrieb), und spätere Befehle verwenden den gewählten Server weiter. Der Web-Tresor unter `/app` entschlüsselt deine Secrets im Browser. Deine Entschlüsselungsschlüssel bleiben auf deinen Geräten.
 
 Zum interaktiven Durchsuchen der Secrets siehe die [Dashboard-Anleitung](#interaktives-dashboard). Um eine ganze Datei als ein Secret zu speichern, siehe [Dateibasierte Secrets](#dateibasierte-secrets).
 
@@ -426,7 +426,7 @@ Entfernte Secrets erscheinen nicht mehr in normalen Abfragen oder Listen; der Ve
 
 ### Ein Secret teilen
 
-`sotto share` verschlüsselt ein Secret in einen Einmal-Link. Der Schlüssel steht im Link hinter dem `#`, einem Teil, den Browser nie an einen Server senden; der Server hält also nur Chiffrat. Zum Erstellen eines Links brauchst du `sotto login`; die empfangende Person braucht kein Konto. Das Öffnen des Links verbraucht keinen Aufruf, das Anzeigen des Secrets schon.
+`sotto share` verschlüsselt ein Secret für einen Einmal-Link. Der Schlüssel steht im Link hinter dem `#`. Diesen Teil lassen Browser bei der HTTP-Anfrage weg. Der Server speichert das verschlüsselte Secret und erfasst Ablaufzeit und Aufrufe. Zum Erstellen eines Links brauchst du `sotto login`. Empfänger können ihn ohne Konto öffnen. Das Öffnen der Seite verbraucht keinen Aufruf. Erst der erfolgreiche Abruf der verschlüsselten Daten verbraucht einen Aufruf.
 
 ```sh
 sotto share DATABASE_URL                           # choose view and lifetime limits in an interactive terminal
@@ -806,7 +806,7 @@ CLI (native) ─────┐
 Web client (WASM) ┘                         │
                                             ▼
                                   sync/API server
-                                  (ciphertext only)
+                               (ciphertext + metadata)
 ```
 
 Der Workspace enthält vier Crates:

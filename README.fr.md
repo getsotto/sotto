@@ -23,7 +23,7 @@ Sotto repose sur une seule implémentation cryptographique Rust partagée par la
 
 ## Façons d'utiliser Sotto
 
-Sotto est un seul produit open source que vous pouvez utiliser de trois façons. Quel que soit votre choix, le serveur ne stocke jamais que du texte chiffré.
+Vous pouvez utiliser Sotto en local, sur votre propre serveur ou sur Sotto Cloud. Lors de la synchronisation, le serveur stocke les noms et les valeurs des secrets sous forme chiffrée ainsi que des métadonnées telles que les identités des comptes, les droits d’accès et les horodatages.
 
 |Mode|Ce que vous obtenez|
 |----|-------------------|
@@ -41,7 +41,7 @@ Le flux de bout en bout fonctionne : chiffrez en local, synchronisez du texte ch
 |---------|-------------------------|
 |Noyau cryptographique|KDF, AEAD XChaCha20-Poly1305 + AAD, encapsulation de clés, grants sealed-box X25519, la hiérarchie des coffres d'environnement, ré-encapsulation des clés de données (rotation), cryptographie des liens de partage et encodage des clés, avec des vecteurs de référence natif↔WASM, du fuzzing des codecs et des preuves Kani pour l'analyse des en-têtes d'enveloppe et des symboles de clé|
 |CLI|Secrets locaux (`init`, `set`, `get`, `ls`, `rm`, `import`, `export`, `run`), environnements (`env ls/use/diff/copy`), un tableau de bord interactif, synchronisation `login`/`push`/`pull`, `setup` pour un nouvel appareil, `history` et `rollback`, liens à usage unique (`share`, `shares ls/revoke`) ; équipes : `org create/ls/invite/members/remove/plan/audit`, `grant`, `clone`, `rotate`, `token create/ls/revoke` machine avec expiration (avec le mode `SOTTO_TOKEN` pour la CI) ; `status`, `cloud status`, `reset` en cas de perte du kit d'urgence, thèmes et complétions du shell|
-|Serveur|Connexion OAuth + sessions, synchronisation des comptes + instantanés (écritures versionnées, ETag), organisations + appartenances + rôles, grants de clés de coffre par membre, rotation transactionnelle des clés, jetons machine avec expiration, historique des secrets, un journal d'audit de l'organisation, suppression optionnelle d'organisations avec une période de récupération, réinitialisation de compte et liens à usage unique - uniquement du texte chiffré. Un déploiement Sotto Cloud applique aussi les limites de forfait et peut facturer via Stripe|
+|Serveur|Connexion OAuth + sessions, synchronisation des comptes + instantanés (écritures versionnées, ETag), organisations + appartenances + rôles, grants de clés de coffre par membre, rotation transactionnelle des clés, jetons machine avec expiration, historique des secrets, un journal d'audit de l'organisation, suppression optionnelle d'organisations avec une période de récupération, réinitialisation de compte et liens à usage unique. Un déploiement Sotto Cloud applique aussi les limites de forfait et peut facturer via Stripe|
 |Web|Une page d'accueil et des guides ; le coffre sur `/app`, qui se déverrouille dans le navigateur pour parcourir, rechercher, afficher et copier les secrets, créer des liens à usage unique, partager un environnement avec un membre et faire tourner la clé d'un environnement ; un panneau d'équipe avec les organisations, les membres, les invitations par e-mail, le forfait, le journal d'audit et la suppression d'organisation ; la page de réception des liens à usage unique ; et une page de compte Sotto Cloud sur `/cloud`|
 
 ## Installation
@@ -206,7 +206,7 @@ sotto push                   # upload the active environment's ciphertext
 sotto share DATABASE_URL     # a one-time link whose key never reaches the server
 ```
 
-`sotto login` ouvre un navigateur pour vous connecter avec GitHub. Il utilise Sotto Cloud sur [getsotto.co.uk](https://getsotto.co.uk) sauf si vous passez `--server <url>` (voir [Auto-hébergement](#auto-hébergement) pour héberger le vôtre), et les commandes suivantes réutilisent le serveur choisi. Dans tous les cas, le serveur ne stocke que du texte chiffré : le coffre web sur `/app` du même serveur déchiffre dans votre navigateur, avec des clés qui ne quittent jamais vos appareils.
+`sotto login` ouvre un navigateur pour vous connecter avec GitHub. Il utilise Sotto Cloud sur [getsotto.co.uk](https://getsotto.co.uk) sauf si vous passez `--server <url>` (voir [Auto-hébergement](#auto-hébergement) pour héberger le vôtre), et les commandes suivantes réutilisent le serveur choisi. Le coffre web accessible à l’adresse `/app` déchiffre vos secrets dans votre navigateur. Vos clés de déchiffrement restent sur vos appareils.
 
 Pour parcourir les secrets de façon interactive, consultez le [guide du tableau de bord](#tableau-de-bord-interactif). Pour stocker un fichier entier comme un seul secret, consultez [Secrets issus de fichiers](#secrets-issus-de-fichiers).
 
@@ -426,7 +426,7 @@ Les secrets supprimés disparaissent des lectures et listes ordinaires, mais leu
 
 ### Partager un secret
 
-`sotto share` chiffre un secret dans un lien à usage unique. La clé se trouve après le `#` du lien, une partie que les navigateurs n'envoient jamais à un serveur : le serveur ne détient donc que du texte chiffré. Créer un lien nécessite `sotto login` ; le destinataire n'a besoin d'aucun compte. Ouvrir le lien ne consomme pas de consultation ; révéler le secret, si.
+`sotto share` chiffre un secret pour créer un lien à usage unique. La clé figure après le `#` du lien. Les navigateurs omettent cette partie dans la requête HTTP. Le serveur stocke le secret chiffré et suit la date d’expiration et le nombre de consultations. La création d’un lien nécessite `sotto login`. Les destinataires peuvent l’ouvrir sans compte. L’ouverture de la page ne consomme aucune consultation. La récupération réussie des données chiffrées en consomme une.
 
 ```sh
 sotto share DATABASE_URL                           # choose view and lifetime limits in an interactive terminal
@@ -806,7 +806,7 @@ CLI (native) ─────┐
 Web client (WASM) ┘                         │
                                             ▼
                                   sync/API server
-                                  (ciphertext only)
+                               (ciphertext + metadata)
 ```
 
 L'espace de travail contient quatre crates :

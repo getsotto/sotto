@@ -27,8 +27,9 @@ receiving plaintext secrets or usable keys.
 
 ## Ways to run Sotto
 
-Sotto is one open-source product that you can run three ways. Whichever you choose, the server
-only ever stores ciphertext.
+You can run Sotto locally, on your own server or on Sotto Cloud. When you sync, the server
+stores encrypted secret names and values alongside metadata such as account identities,
+access grants and timestamps.
 
 | Mode | What you get |
 | --- | --- |
@@ -50,7 +51,7 @@ an organisation audit log, and an account reset for a lost Emergency Kit.
 | --- | --- |
 | Crypto core | KDF, XChaCha20-Poly1305 AEAD + AAD, key wrapping, X25519 sealed-box grants, the environment vault hierarchy, data-key rewrap (rotation), share-link crypto, and key encoding - with native↔WASM golden vectors, codec fuzzing, and Kani proofs for envelope-header and key-symbol parsing |
 | CLI | Local secrets (`init`, `set`, `get`, `ls`, `rm`, `import`, `export`, `run`), environments (`env ls/use/diff/copy`), an interactive dashboard, `login`/`push`/`pull` sync, new-device `setup`, `history` and `rollback`, one-time links (`share`, `shares ls/revoke`); teams: `org create/ls/invite/members/remove/plan/audit`, `grant`, `clone`, `rotate`, expiring machine `token create/ls/revoke` (with `SOTTO_TOKEN` mode for CI); `status`, `cloud status`, lost-kit `reset`, themes, and shell completions |
-| Server | OAuth login + sessions, account + snapshot sync (versioned writes, ETag), orgs + memberships + roles, per-member vault-key grants, transactional key rotation, expiring machine tokens, secret history, an organisation audit log, opt-in organisation deletion with a recovery window, account reset, and one-time links - ciphertext only. A Sotto Cloud deployment also enforces plan limits and can bill through Stripe |
+| Server | OAuth login + sessions, account + snapshot sync (versioned writes, ETag), orgs + memberships + roles, per-member vault-key grants, transactional key rotation, expiring machine tokens, secret history, an organisation audit log, opt-in organisation deletion with a recovery window, account reset, and one-time links. A Sotto Cloud deployment also enforces plan limits and can bill through Stripe |
 | Web | A landing page and guides; the vault at `/app`, which unlocks in the browser to browse, search, reveal, and copy secrets, create one-time links, share an environment with a member, and rotate an environment key; a team panel with organisations, members, email invites, the plan, the audit log, and organisation deletion; the one-time link recipient page; and a Sotto Cloud account page at `/cloud` |
 
 ## Install
@@ -264,8 +265,8 @@ sotto share DATABASE_URL     # a one-time link whose key never reaches the serve
 `sotto login` opens a browser to sign in with GitHub. It uses Sotto Cloud at
 [getsotto.co.uk](https://getsotto.co.uk) unless you pass `--server <url>` (see
 [Self-hosting](#self-hosting) to run your own), and later commands reuse the server you chose.
-Either way the server only ever stores ciphertext - the web vault at `/app` on the same server
-decrypts in your browser, with keys that never leave your devices.
+The web vault at `/app` decrypts your secrets in your browser. Your decryption keys stay on
+your devices.
 
 To browse secrets interactively, see the [dashboard guide](#interactive-dashboard).
 To store a whole file as one secret, see [File-backed secrets](#file-backed-secrets).
@@ -556,9 +557,9 @@ its external provider. Use `sotto history` and `sotto rollback` for recovery.
 ### Share a secret
 
 `sotto share` encrypts one secret into a one-time link. The key sits after the `#` in the link,
-which browsers never send to a server, so the server only ever holds ciphertext. Creating a link
-needs `sotto login`; the recipient needs no account. Opening the link does not use a view, and
-revealing the secret does.
+which browsers omit from the HTTP request. The server stores the encrypted secret and tracks
+expiry and views. You need `sotto login` to create a link. Recipients can open it without an
+account. Opening the page leaves the view available. A successful fetch uses one view.
 
 ```sh
 sotto share DATABASE_URL                           # choose view and lifetime limits in an interactive terminal
@@ -1093,7 +1094,7 @@ CLI (native) ─────┐
 Web client (WASM) ┘                         │
                                             ▼
                                   sync/API server
-                                  (ciphertext only)
+                               (ciphertext + metadata)
 ```
 
 The workspace contains four crates:
