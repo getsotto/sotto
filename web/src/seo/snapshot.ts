@@ -14,6 +14,7 @@ import {
   guidePages,
   landingFaqs,
   landingSpecs,
+  landingUpdated,
   type SeoComparison,
   type SeoFact,
   type SeoPageData,
@@ -162,16 +163,21 @@ function comparisonMarkdown(comparison: SeoComparison, origin: string): string {
   return `## ${comparison.title}\n${intro}\n${header}\n${sep}\n${rows.join("\n")}`;
 }
 
-export function guideLinksHtml(excludeSlug?: string): string {
-  return guidePages
-    .filter((page) => page.slug !== excludeSlug)
-    .map((page) => `<a href="/${escapeHtml(page.slug)}">${escapeHtml(page.navLabel)}</a>`)
-    .join("");
+// A single directory keeps every guide one click from home. In the guides
+// themselves, related tasks are linked where the reader needs them.
+export function guideDirectoryHtml(): string {
+  const topics = new Set(guidePages.map((page) => page.topic));
+  return Array.from(topics, (topic) => {
+    const links = guidePages
+      .filter((page) => page.topic === topic)
+      .map((page) => `<li><a href="/${escapeHtml(page.slug)}">${escapeHtml(page.navLabel)}</a></li>`)
+      .join("");
+    return `<div><h3>${escapeHtml(topic)}</h3><ul>${links}</ul></div>`;
+  }).join("");
 }
 
-function footerHtml(page: SeoPageData): string {
-  const guides = guideLinksHtml(page.slug);
-  return `<footer><nav aria-label="Guides">${guides}<a href="/#pricing">Pricing</a><a href="https://github.com/getsotto/sotto">GitHub</a></nav><p class="muted">Sotto (getsotto): open-source zero-knowledge secret manager. Apache-2.0.</p></footer>`;
+function footerHtml(): string {
+  return `<footer><nav aria-label="Guides"><a href="/#guides">All developer guides</a><a href="/#pricing">Pricing</a><a href="https://github.com/getsotto/sotto">GitHub</a></nav><p class="muted">Sotto is an open-source secret manager for developers. Apache-2.0.</p></footer>`;
 }
 
 // The readable name of a cited source is the name of the document the URL
@@ -212,6 +218,12 @@ export function snapshotFor(page: SeoPageData): string {
   const steps = page.steps
     .map((step) => `<li><strong>${inlineHtml(step.head)}</strong> ${inlineHtml(step.body)}</li>`)
     .join("");
+  const example = page.example
+    ? `<section><h2>${escapeHtml(page.example.title)}</h2><pre class="term"><code>${escapeHtml(page.example.code)}</code></pre><p>${inlineHtml(page.example.note)}</p></section>\n`
+    : "";
+  const updated = page.updated
+    ? `<p class="muted updated">Updated <time datetime="${escapeHtml(page.updated)}">${escapeHtml(page.updated)}</time></p>`
+    : "";
   const comparison = page.comparison ? `${comparisonHtml(page.comparison)}\n` : "";
   const faqs = page.faqs
     .map((faq, index) => {
@@ -222,11 +234,11 @@ export function snapshotFor(page: SeoPageData): string {
   return `<main class="seo">
 <header class="mast"><a class="wordmark" href="/">Sotto</a><nav class="site" aria-label="Site"><a href="/#how">How it works</a><a href="/#pricing">Pricing</a><a href="https://github.com/getsotto/sotto">GitHub</a><a href="/app">Log in</a></nav></header>
 <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Sotto</a><span aria-hidden="true">/</span><span aria-current="page">${escapeHtml(page.navLabel)}</span></nav>
-<section class="plain"><h1>${escapeHtml(page.h1)}</h1><p class="lead">${inlineHtml(page.lead)}</p><div class="cta-row"><a class="btn primary" href="/#start">Get Sotto</a><a class="btn ghost" href="${escapeHtml(page.ctaSecondary.href)}">${escapeHtml(page.ctaSecondary.label)}</a></div></section>
+<section class="plain"><h1>${escapeHtml(page.h1)}</h1>${updated}<p class="lead">${inlineHtml(page.lead)}</p><div class="cta-row"><a class="btn primary" href="/#start">Get Sotto</a><a class="btn ghost" href="${escapeHtml(page.ctaSecondary.href)}">${escapeHtml(page.ctaSecondary.label)}</a></div></section>
 ${quickFacts}<section><h2>${escapeHtml(page.stepsTitle)}</h2><ol class="steps">${steps}</ol>${terminalHtml(page.terminal)}</section>
-${comparison}<section><h2>Questions, answered</h2>${faqs}</section>
+${comparison}${example}<section><h2>Questions, answered</h2>${faqs}</section>
 <section><h2>${escapeHtml(page.closingTitle)}</h2><p>${inlineHtml(page.closingBody)}</p><div class="cta-row"><a class="btn primary" href="/#start">Get Sotto</a></div></section>
-${sourcesHtml(page)}${footerHtml(page)}
+${sourcesHtml(page)}${footerHtml()}
 </main>`;
 }
 
@@ -358,10 +370,9 @@ function softwareNode(origin: string, version: string, cloudPricingVisible: bool
     downloadUrl: "https://github.com/getsotto/sotto/releases",
     installUrl: `${origin}/#start`,
     releaseNotes: "https://github.com/getsotto/sotto/releases",
-    softwareHelp: `${origin}/llms-full.txt`,
+    softwareHelp: `${origin}/#guides`,
     sameAs: ["https://github.com/getsotto/sotto"],
     image: `${origin}/og-image.png`,
-    screenshot: `${origin}/og-image.png`,
     keywords:
       "secret manager, secrets manager, open-source secret manager, CLI secret manager, zero-knowledge secret manager, encrypted secret manager, self-hosted secret manager, dotenv alternative, .env manager, one-time secret links, mcp secret manager, ai agent secrets, sotto, getsotto",
     featureList: [
@@ -371,7 +382,7 @@ function softwareNode(origin: string, version: string, cloudPricingVisible: bool
       "Team organisations with X25519 cryptographic environment grants and key rotation",
       "Scoped, expiring machine tokens (SOTTO_TOKEN) and GitHub Actions integration",
       "Local MCP server (sotto mcp) for approval-gated AI coding agent task workflows",
-      "Burn-after-reading one-time secret links with optional passphrase",
+      "View-limited secret links with an optional passphrase",
       "Self-hostable Apache-2.0 server via Docker Compose with optional Sotto Access OIDC integration",
     ],
     offers,
@@ -383,7 +394,7 @@ export function landingJsonLd(
   origin: string,
   version: string,
   cloudPricingVisible: boolean,
-  lastmod?: string,
+  lastmod: string = landingUpdated,
 ): string {
   const webPage: Record<string, unknown> = {
     "@type": "WebPage",
@@ -423,7 +434,7 @@ export function landingJsonLd(
   });
 }
 
-export function guideJsonLd(page: SeoPageData, origin: string, lastmod?: string): string {
+export function guideJsonLd(page: SeoPageData, origin: string, lastmod = page.updated): string {
   const url = `${origin}/${page.slug}`;
   const article: Record<string, unknown> = {
     "@type": "TechArticle",
@@ -508,6 +519,7 @@ export function guideMarkdown(page: SeoPageData, origin: string): string {
     `> ${page.description}`,
     "",
     `- Canonical URL: ${url}`,
+    ...(page.updated ? [`- Updated: ${page.updated}`] : []),
     `- Markdown URL: ${url}.md`,
     `- Full corpus: ${origin}/llms-full.txt`,
     "",
@@ -531,6 +543,11 @@ export function guideMarkdown(page: SeoPageData, origin: string): string {
   }
 
   parts.push("", "```sh", terminalMarkdown(page.terminal), "```");
+
+  if (page.example) {
+    const { title, language, code, note } = page.example;
+    parts.push("", `## ${title}`, "", "```" + language, code, "```", "", resolveMarkdownLinks(note, origin));
+  }
 
   parts.push("", "## Questions, answered", "");
   for (const faq of page.faqs) {
@@ -579,6 +596,7 @@ export function landingMarkdown(
 
 - Canonical URL: ${origin}/
 - Version: ${version}
+- Updated: ${landingUpdated}
 - Complete AI documentation bundle: ${origin}/llms-full.txt
 - Repository: https://github.com/getsotto/sotto
 
@@ -588,11 +606,11 @@ ${specs}
 
 ## How it works
 
-1. **Encrypt locally.** Your vault key is derived on your machine from your master password and secret key. Neither is ever sent anywhere.
-2. **Sync ciphertext.** The server stores and versions encrypted blobs. It never receives a plaintext value or a usable key, so there is nothing on it worth stealing.
+1. **Encrypt locally.** Your master password and Secret Key protect your local identity. Each environment has its own vault key.
+2. **Sync ciphertext.** The server stores encrypted snapshots and metadata such as account identities and environment revisions. Secret names and values stay encrypted.
 3. **Decrypt on your devices.** One Rust crypto core (\`sotto-core\`) runs natively in the CLI and in the browser through WebAssembly, with golden vectors in CI proving both produce identical bytes.
 
-Teams work the same way: sharing an environment seals its vault key to a teammate's X25519 public key, so access is cryptographic rather than a server permission bit. Removing a member rotates the environment keys.
+An environment grant seals its key to a teammate’s X25519 public key. Revoking access cannot erase a value they have already copied.
 
 ## Trust and security status
 
@@ -621,7 +639,7 @@ sotto set DATABASE_URL       # hidden prompt; encrypted before it touches disk
 sotto import .env            # optional: pull in an existing file, still encrypted locally
 sotto run -- npm start       # inject secrets into any command
 sotto login && sotto push    # optional: sync ciphertext via getsotto.co.uk
-sotto share DATABASE_URL     # one-time link for a single secret
+sotto share DATABASE_URL     # choose link limits for one secret
 \`\`\`
 
 ## Frequently asked questions
@@ -644,7 +662,7 @@ export function llmsTxt(origin: string, version?: string): string {
     .join("\n");
   return `# Sotto (getsotto)
 
-> Sotto is an open-source, zero-knowledge secret manager for developer teams. Plaintext secrets and .env files are encrypted on the user's machine before they leave it; the server only ever stores ciphertext.
+> Sotto is an open-source, zero-knowledge secret manager for developer teams. The client encrypts secret names and values locally. The server stores encrypted snapshots and metadata including account identities and grants.
 
 ## Full documentation for AI assistants
 
@@ -660,8 +678,8 @@ ${versionLine}- GitHub organisation: https://github.com/getsotto
 - Licence: Apache-2.0
 - Platforms: macOS (Apple Silicon & Intel), Linux (x86_64 & ARM64), Windows (x86_64), and browser WebAssembly vault
 - Cryptography: Single Rust crypto core (Argon2id KDF + secret key, XChaCha20-Poly1305 AEAD with AAD, X25519 sealed-box team grants) shared across CLI and WebAssembly, verified by byte-for-byte golden vectors in CI, cargo-fuzz, and Kani parser proofs
-- AI coding agents: Local stdio MCP server (\`sotto mcp\`) exposing human-approved project tasks declared in \`sotto.tasks.toml\` without exposing raw secret values to the model
-- Security note: Pre-1.0 software; has not yet undergone a third-party cryptographic audit. Recommended for development and staging secrets until audited.
+- AI coding agents: Local stdio MCP server (\`sotto mcp\`) exposing human-approved project tasks declared in \`sotto.tasks.toml\` and returning a task outcome. The approved program can read the values and have side effects
+- Security note: Sotto is pre-1.0 and has not yet undergone a third-party cryptographic audit. Recommended for development and staging secrets until audited.
 
 ## Ways to run Sotto
 
@@ -676,7 +694,7 @@ ${versionLine}- GitHub organisation: https://github.com/getsotto
 - \`sotto import .env\` - import an existing .env file into the encrypted vault
 - \`sotto run -- <cmd>\` - inject environment secrets directly into a child process
 - \`sotto login && sotto push\` / \`sotto pull\` - sync encrypted snapshots across devices and teammates
-- \`sotto share KEY\` - create a burn-after-reading one-time secret link
+- \`sotto share KEY\` - create a link with configurable view and lifetime limits where supported
 - \`sotto env ls|use|diff|copy\` - manage dev, staging, and prod environments
 - \`sotto token create --name <label> --expires-in-days <n>\` - issue scoped, expiring CI/CD machine tokens (\`SOTTO_TOKEN\`)
 - \`sotto task validate|approve|approvals|run|revoke\` and \`sotto mcp\` - run approved local tasks for coding agents over MCP
@@ -715,8 +733,8 @@ export function llmsFullTxt(
 - **Master key:** Derived locally from \`Argon2id(password, salt)\` combined with a ~128-bit server-blind Secret Key (printed once in the Emergency Kit on \`sotto init\`). Neither leaves the client device.
 - **Account keypair:** An X25519 keypair sealed under the master key.
 - **Per-environment vault keys:** Each project environment (\`dev\`, \`staging\`, \`prod\`, or custom) has its own vault key sealed to each authorised member's or machine token's X25519 public key.
-- **Per-secret data keys:** Each secret's name and value are encrypted with XChaCha20-Poly1305 AEAD bound to associated data (AAD: environment, secret, version, field) so ciphertext substitution and rollback fail closed.
-- **Member removal and revocation:** Removing a member revokes their server grant and rotates the affected vault keys, re-sealing only for remaining members and active machine tokens.
+- **Per-secret data keys:** Each secret's name and value are encrypted with XChaCha20-Poly1305 AEAD bound to associated data (AAD: environment, secret, version, field).
+- **Member removal and revocation:** Revoking a grant stops future authorised reads. Rotate credentials at their provider if someone may already have copied them.
 - **Shared implementation:** All cryptography lives in the \`sotto-core\` Rust crate and compiles to both the native CLI binary and \`sotto-wasm\` for the browser vault at \`/app\`. Cross-implementation CI tests verify native-produced vectors decrypt identically in WebAssembly.
 
 ## Threat model and explicit non-goals

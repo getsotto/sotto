@@ -16,21 +16,25 @@ const originalLinks = [
   ["/send-password-securely", "Send passwords"],
   ["/self-hosted-secret-management", "Self-hosting"],
   ["/open-source-secret-manager", "Open-source secret manager"],
+  ["/compare-secret-managers", "Compare"],
   ["/cli-secret-manager", "CLI secret manager"],
   ["/dotenv-alternative", "Dotenv alternative"],
   ["/ci-cd-secret-manager", "CI/CD secrets"],
   ["/ai-agent-secrets", "AI agent secrets"],
-  ["/compare-secret-managers", "Compare"],
 ];
 
 afterEach(() => {
   guidePages.splice(0, guidePages.length, ...originalPages);
 });
 
-function links(html: string, name = "Guides") {
+function markup(html: string) {
   const root = document.createElement("div");
   root.innerHTML = html;
-  const nav = root.querySelector(`nav[aria-label="${name}"]`);
+  return root;
+}
+
+function links(root: ParentNode, selector: string) {
+  const nav = root.querySelector(selector);
   expect(nav).not.toBeNull();
   return Array.from(nav!.querySelectorAll("a"), (link) => [
     link.getAttribute("href"), link.textContent,
@@ -50,11 +54,23 @@ async function landingSnapshot() {
 }
 
 async function expectNavigation(expected: string[][]) {
-  expect(links(renderToStaticMarkup(<Landing />))).toEqual(expected);
-  expect(links(await landingSnapshot())).toEqual(expected);
+  for (const html of [renderToStaticMarkup(<Landing />), await landingSnapshot()]) {
+    const root = markup(html);
+    expect(root.querySelector('header nav[aria-label="Site"] a[href="#guides"]')?.textContent)
+      .toBe("Guides");
+    const directory = '#guides nav[aria-label="Guides"]';
+    expect(links(root, directory)).toEqual(expected);
+    expect(Array.from(root.querySelectorAll(`${directory} h3`), (heading) => heading.textContent))
+      .toEqual(["Sharing", "Deployment", "Local development", "Automation"]);
+    for (const group of root.querySelectorAll(`${directory} > div`)) {
+      const topic = group.querySelector("h3")?.textContent;
+      const urls = new Set(guidePages.filter((page) => page.topic === topic).map((page) => `/${page.slug}`));
+      expect(links(group, "ul")).toEqual(expected.filter(([href]) => urls.has(href)));
+    }
+  }
   for (const page of guidePages) {
-    expect(links(snapshotFor(page))).toEqual([
-      ...expected.filter(([href]) => href !== `/${page.slug}`),
+    expect(links(markup(snapshotFor(page)), 'footer nav[aria-label="Guides"]')).toEqual([
+      ["/#guides", "All developer guides"],
       ["/#pricing", "Pricing"],
       ["https://github.com/getsotto/sotto", "GitHub"],
     ]);
@@ -62,10 +78,11 @@ async function expectNavigation(expected: string[][]) {
 }
 
 describe("central guide navigation", () => {
-  it("preserves link order, short labels and each guide's self-exclusion", async () => {
+  it("preserves topic order, link order, short labels and the compact guide footer", async () => {
     await expectNavigation(originalLinks);
-    const footer = links(renderToStaticMarkup(<Landing />), "Footer");
-    expect(links(await landingSnapshot(), "Footer")).toEqual(footer);
+    const footerNav = 'footer nav[aria-label="Footer"]';
+    const footer = links(markup(renderToStaticMarkup(<Landing />)), footerNav);
+    expect(links(markup(await landingSnapshot()), footerNav)).toEqual(footer);
     expect(footer).toEqual([
       ["https://github.com/getsotto/sotto", "GitHub"],
       ["#open-source", "Contribute"],
