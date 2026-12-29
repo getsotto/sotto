@@ -426,7 +426,7 @@ Les secrets supprimés disparaissent des lectures et listes ordinaires, mais leu
 
 ### Partager un secret
 
-`sotto share` chiffre un secret pour créer un lien à usage unique. La clé figure après le `#` du lien. Les navigateurs omettent cette partie dans la requête HTTP. Le serveur stocke le secret chiffré et suit la date d’expiration et le nombre de consultations. La création d’un lien nécessite `sotto login`. Les destinataires peuvent l’ouvrir sans compte. L’ouverture de la page ne consomme aucune consultation. La récupération réussie des données chiffrées en consomme une.
+`sotto share` chiffre un secret pour créer un lien à usage unique. La clé figure après le `#` du lien. Les navigateurs omettent cette partie dans la requête HTTP. Le serveur stocke le secret chiffré et suit la date d’expiration et le nombre de consultations. La création d’un lien nécessite `sotto login`. Les destinataires peuvent l’ouvrir sans compte. L’ouverture de la page ne consomme aucune consultation. Le serveur décompte une consultation avant d’envoyer les données chiffrées. Si la connexion est alors interrompue, le destinataire peut perdre sa dernière consultation sans recevoir les données.
 
 ```sh
 sotto share DATABASE_URL                           # choose view and lifetime limits in an interactive terminal

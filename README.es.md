@@ -426,7 +426,7 @@ Los secretos eliminados desaparecen de las lecturas y listas habituales, pero se
 
 ### Compartir un secreto
 
-`sotto share` cifra un secreto para crear un enlace de un solo uso. La clave va después del `#` del enlace. Los navegadores omiten esa parte en la solicitud HTTP. El servidor almacena el secreto cifrado y registra la caducidad y las visualizaciones. Necesitas `sotto login` para crear un enlace. Los destinatarios pueden abrirlo sin cuenta. Abrir la página no consume ninguna visualización. Recuperar los datos cifrados con éxito consume una.
+`sotto share` cifra un secreto para crear un enlace de un solo uso. La clave va después del `#` del enlace. Los navegadores omiten esa parte en la solicitud HTTP. El servidor almacena el secreto cifrado y registra la caducidad y las visualizaciones. Necesitas `sotto login` para crear un enlace. Los destinatarios pueden abrirlo sin cuenta. Abrir la página no consume ninguna visualización. El servidor cuenta una visualización antes de enviar los datos cifrados. Si después se corta la conexión, el destinatario puede perder la última visualización sin recibir los datos.
 
 ```sh
 sotto share DATABASE_URL                           # choose view and lifetime limits in an interactive terminal

@@ -559,7 +559,9 @@ its external provider. Use `sotto history` and `sotto rollback` for recovery.
 `sotto share` encrypts one secret into a one-time link. The key sits after the `#` in the link,
 which browsers omit from the HTTP request. The server stores the encrypted secret and tracks
 expiry and views. You need `sotto login` to create a link. Recipients can open it without an
-account. Opening the page leaves the view available. A successful fetch uses one view.
+account. Opening the page does not use a view. The server counts a view before sending the
+encrypted data. If the connection drops after that, the recipient can lose the last view
+without receiving the data.
 
 ```sh
 sotto share DATABASE_URL                           # choose view and lifetime limits in an interactive terminal

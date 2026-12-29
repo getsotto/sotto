@@ -426,7 +426,7 @@ Segredos removidos deixam de aparecer nas leituras e listagens comuns, mas o his
 
 ### Compartilhar um segredo
 
-`sotto share` criptografa um segredo para criar um link de uso único. A chave fica depois do `#` no link. Os navegadores omitem essa parte da solicitação HTTP. O servidor armazena o segredo criptografado e registra a validade e as visualizações. Você precisa de `sotto login` para criar um link. Os destinatários podem abri-lo sem uma conta. Abrir a página não consome uma visualização. Uma visualização é consumida quando os dados criptografados são obtidos com sucesso.
+`sotto share` criptografa um segredo para criar um link de uso único. A chave fica depois do `#` no link. Os navegadores omitem essa parte da solicitação HTTP. O servidor armazena o segredo criptografado e registra a validade e as visualizações. Você precisa de `sotto login` para criar um link. Os destinatários podem abri-lo sem uma conta. Abrir a página não consome uma visualização. O servidor contabiliza uma visualização antes de enviar os dados criptografados. Se a conexão cair depois disso, o destinatário pode perder a última visualização sem receber os dados.
 
 ```sh
 sotto share DATABASE_URL                           # choose view and lifetime limits in an interactive terminal

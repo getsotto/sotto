@@ -426,7 +426,7 @@ Entfernte Secrets erscheinen nicht mehr in normalen Abfragen oder Listen; der Ve
 
 ### Ein Secret teilen
 
-`sotto share` verschlüsselt ein Secret für einen Einmal-Link. Der Schlüssel steht im Link hinter dem `#`. Diesen Teil lassen Browser bei der HTTP-Anfrage weg. Der Server speichert das verschlüsselte Secret und erfasst Ablaufzeit und Aufrufe. Zum Erstellen eines Links brauchst du `sotto login`. Empfänger können ihn ohne Konto öffnen. Das Öffnen der Seite verbraucht keinen Aufruf. Erst der erfolgreiche Abruf der verschlüsselten Daten verbraucht einen Aufruf.
+`sotto share` verschlüsselt ein Secret für einen Einmal-Link. Der Schlüssel steht im Link hinter dem `#`. Diesen Teil lassen Browser bei der HTTP-Anfrage weg. Der Server speichert das verschlüsselte Secret und erfasst Ablaufzeit und Aufrufe. Zum Erstellen eines Links brauchst du `sotto login`. Empfänger können ihn ohne Konto öffnen. Das Öffnen der Seite verbraucht keinen Aufruf. Der Server zählt den Aufruf, bevor er die verschlüsselten Daten sendet. Bricht die Verbindung danach ab, kann der letzte Aufruf verbraucht sein, ohne dass die Daten ankommen.
 
 ```sh
 sotto share DATABASE_URL                           # choose view and lifetime limits in an interactive terminal
