@@ -42,10 +42,13 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def request(port, context, path):
-    connection = http.client.HTTPSConnection("localhost", port, context=context, timeout=2)
+def request(port, context, path, *, host=None):
+    if context is None:
+        connection = http.client.HTTPConnection("localhost", port, timeout=2)
+    else:
+        connection = http.client.HTTPSConnection("localhost", port, context=context, timeout=2)
     try:
-        connection.request("GET", path)
+        connection.request("GET", path, headers={"Host": host} if host else {})
         response = connection.getresponse()
         return response.status, response.headers, response.read()
     finally:
@@ -53,9 +56,11 @@ def request(port, context, path):
 
 
 def smoke(caddy, directory, upstream):
-    with socket.socket() as sock:
+    with socket.socket() as sock, socket.socket() as plain:
         sock.bind(("127.0.0.1", 0))
+        plain.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
+        http_port = plain.getsockname()[1]
     cert, key = directory / "tls.crt", directory / "tls.key"
     subprocess.run([
         "openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt",
@@ -75,7 +80,7 @@ def smoke(caddy, directory, upstream):
         (dist / f"{slug}.html").write_bytes(GUIDE)
         (dist / f"{slug}.md").write_text("# Published guide", encoding="utf-8")
     (dist / "index.md").write_text("# Home", encoding="utf-8")
-    env = dict(os.environ, SOTTO_DOMAIN=f"localhost:{port}",
+    env = dict(os.environ, SOTTO_DOMAIN="localhost",
                SOTTO_API=f"127.0.0.1:{upstream.server_port}",
                XDG_DATA_HOME=str(directory / "data"), XDG_CONFIG_HOME=str(directory / "config"))
     config = json.loads(subprocess.check_output([
@@ -84,13 +89,20 @@ def smoke(caddy, directory, upstream):
     # Follow the Access fixture: change only local runtime plumbing, never routes or headers.
     config["admin"] = {"disabled": True}
     config["logging"] = {"logs": {"default": {"exclude": ["http.log.error"]}}}
-    servers = config["apps"]["http"]["servers"]
-    require(len(servers) == 1, "Unexpected Caddy listener layout; review fixture isolation")
+    # Keep automatic HTTP upgrades active so a second redirect via HTTPS www fails the test.
+    http_app = config["apps"]["http"]
+    http_app.update(http_port=http_port, https_port=port)
+    servers = http_app["servers"]
+    listeners = sorted(server["listen"] for server in servers.values())
+    require(listeners in ([[":443"]], [[":443"], [":80"]]), "Unexpected Caddy listener layout")
     for server in servers.values():
         server.pop("logs", None)
-        server["listen"] = [f"127.0.0.1:{port}"]
-        server["automatic_https"] = {"disable": True}
-        server["tls_connection_policies"] = [{}]
+        server["automatic_https"] = {"disable_certificates": True}
+        if server["listen"] == [":80"]:
+            server["listen"] = [f"127.0.0.1:{http_port}"]
+        else:
+            server["listen"] = [f"127.0.0.1:{port}"]
+            server["tls_connection_policies"] = [{}]
     config["apps"]["tls"] = {"certificates": {"load_files": [
         {"certificate": str(cert), "key": str(key)}]}}
     path = directory / "caddy.json"
@@ -119,6 +131,15 @@ def smoke(caddy, directory, upstream):
             require(headers.get("Referrer-Policy") == "no-referrer", "Unexpected Referrer-Policy")
             require(headers.get("X-Content-Type-Options") == "nosniff", "Unexpected X-Content-Type-Options")
             require(upstream.health_requests == 0, "Homepage unexpectedly reached health upstream")
+            for host in ("localhost", "www.unrelated.test"):
+                status, headers, _ = request(http_port, None, "/example-guide", host=host)
+                require(status == 308 and headers.get("Location") == f"https://{host}/example-guide",
+                        f"Expected an HTTPS upgrade for {host}, got {status} {headers.get('Location')}")
+            for listener, tls in ((http_port, None), (port, context)):
+                for path in ("/", "/example-guide?a=one%20two&b=%2F&b=2"):
+                    status, headers, _ = request(listener, tls, path, host="www.localhost")
+                    require(status == 301 and headers.get("Location") == "https://localhost" + path,
+                            f"Expected one www redirect for {path}, got {status} {headers.get('Location')}")
             for path in ("//", "//example-guide", "//example-guide.md",
                          "/missing", "/missing/", "/missing.html", "/missing.md",
                          "/assets/missing.js", "/app/missing", "/s/one/two",
@@ -153,7 +174,7 @@ def smoke(caddy, directory, upstream):
                 status, headers, _ = request(port, context, path)
                 require(status == 200 and headers.get_content_type() == "text/markdown",
                         f"Missing Markdown for {path}")
-                require(headers.get("Link") == f'<https://localhost:{port}{canonical}>; rel="canonical"',
+                require(headers.get("Link") == f'<https://localhost{canonical}>; rel="canonical"',
                         f"Wrong canonical for {path}")
             status, headers, body = request(port, context, "/health")
             require(status == 200 and body == HEALTH, "Health route did not return upstream response")

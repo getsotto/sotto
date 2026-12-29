@@ -22,10 +22,9 @@
 	order rate_limit before reverse_proxy
 }
 
-# Canonical host: fold the www subdomain onto the apex so every link and share lands on
-# the single origin the landing page declares as canonical. Derived from SOTTO_DOMAIN, so
-# each deployment redirects its own www subdomain with no file edits.
-www.{$SOTTO_DOMAIN} {
+# Match www before Caddy upgrades HTTP on the same host. Expand the HTTP
+# hostname at request time so an explicit TLS port cannot become an HTTP listener.
+http://www.{env.SOTTO_DOMAIN}, www.{$SOTTO_DOMAIN} {
 	redir https://{$SOTTO_DOMAIN}{uri} permanent
 }
 
