@@ -776,7 +776,7 @@ export const guidePages: SeoPageData[] = [
     steps: [
       {
         head: "Install and initialise.",
-        body: "Follow the [installation instructions](/#start). In a new directory run `sotto init`, choose a master password and store the Emergency Kit privately.",
+        body: "Follow the [installation instructions](/#install). In a new directory run `sotto init`, choose a master password and store the Emergency Kit privately.",
       },
       {
         head: "Add a disposable value.",

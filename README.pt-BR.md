@@ -12,16 +12,18 @@ _Tradução para o português (Brasil) do [README.md](README.md). O texto origin
 
 # Sotto
 
-Gerenciador de segredos de código aberto com conhecimento zero e sincronização criptografada de ponta a ponta para equipes de desenvolvimento. Pare de enviar seu `.env` pelo Slack.
+[Sotto](https://getsotto.co.uk/) é um gerenciador de segredos de código aberto para equipes de desenvolvimento. Sincronize segredos com criptografia de ponta a ponta. Pare de enviar seu `.env` pelo Slack.
 
 > [!WARNING]
 > O Sotto é pré-1.0 e **não** passou por uma auditoria criptográfica de terceiros. Funciona de ponta a ponta, mas você ainda não deve confiar a ele segredos críticos de produção. Consulte [SECURITY.md](SECURITY.md).
+
+Experimente a [CLI do Sotto localmente sem uma conta](https://getsotto.co.uk/cli-secret-manager). Se alguém da equipe precisar de acesso contínuo, [compartilhe um ambiente de desenvolvimento](https://getsotto.co.uk/share-env-files). Para enviar um único valor, [crie um link de uso único](https://getsotto.co.uk/one-time-secret-links).
 
 O Sotto se baseia em uma única implementação criptográfica em Rust compartilhada pela CLI nativa e pelo cliente do navegador via WebAssembly. O servidor armazena e sincroniza dados criptografados sem nunca receber segredos em texto puro nem chaves utilizáveis.
 
 ## Formas de usar o Sotto
 
-O Sotto é um único produto de código aberto que você pode usar de três formas. Seja qual for a sua escolha, o servidor só armazena texto cifrado.
+Você pode usar o Sotto localmente, no seu próprio servidor ou no Sotto Cloud. Durante a sincronização, o servidor armazena os nomes e valores criptografados dos segredos junto com metadados como identidades das contas, permissões de acesso e registros de data e hora.
 
 |Modo|O que você recebe|
 |----|-----------------|
@@ -39,7 +41,7 @@ O fluxo de ponta a ponta funciona: criptografe localmente, sincronize texto cifr
 |----------|----------------|
 |Núcleo criptográfico|KDF, AEAD XChaCha20-Poly1305 + AAD, encapsulamento de chaves, concessões via sealed box X25519, a hierarquia de cofres de ambiente, reencapsulamento de chaves de dados (rotação), criptografia de links de compartilhamento e codificação de chaves, com vetores de referência nativo↔WASM, fuzzing dos codecs e provas Kani para a análise de cabeçalhos de envelope e de símbolos de chave|
 |CLI|Segredos locais (`init`, `set`, `get`, `ls`, `rm`, `import`, `export`, `run`), ambientes (`env ls/use/diff/copy`), um painel interativo, sincronização `login`/`push`/`pull`, `setup` para novos dispositivos, `history` e `rollback`, links de uso único (`share`, `shares ls/revoke`); equipes: `org create/ls/invite/members/remove/plan/audit`, `grant`, `clone`, `rotate`, `token create/ls/revoke` de máquina com expiração (com modo `SOTTO_TOKEN` para CI); `status`, `cloud status`, `reset` para kit de emergência perdido, temas e autocompletar do shell|
-|Servidor|Login OAuth + sessões, sincronização de conta + snapshots (escritas versionadas, ETag), organizações + membros + papéis, concessões de chaves de cofre por membro, rotação transacional de chaves, tokens de máquina com expiração, histórico de segredos, um log de auditoria da organização, exclusão opcional de organizações com um período de recuperação, redefinição de conta e links de uso único - apenas texto cifrado. Uma implantação do Sotto Cloud também aplica limites de plano e pode cobrar via Stripe|
+|Servidor|Login OAuth + sessões, sincronização de conta + snapshots (escritas versionadas, ETag), organizações + membros + papéis, concessões de chaves de cofre por membro, rotação transacional de chaves, tokens de máquina com expiração, histórico de segredos, um log de auditoria da organização, exclusão opcional de organizações com um período de recuperação, redefinição de conta e links de uso único. Uma implantação do Sotto Cloud também aplica limites de plano e pode cobrar via Stripe|
 |Web|Uma página inicial e guias; o cofre em `/app`, que é desbloqueado no navegador para navegar, buscar, mostrar e copiar segredos, criar links de uso único, compartilhar um ambiente com um membro e rotacionar a chave de um ambiente; um painel de equipe com organizações, membros, convites por e-mail, o plano, o log de auditoria e a exclusão de organizações; a página de recebimento de links de uso único; e uma página de conta do Sotto Cloud em `/cloud`|
 
 ## Instalação
@@ -204,7 +206,7 @@ sotto push                   # upload the active environment's ciphertext
 sotto share DATABASE_URL     # a one-time link whose key never reaches the server
 ```
 
-`sotto login` abre um navegador para entrar com o GitHub. Ele usa o Sotto Cloud em [getsotto.co.uk](https://getsotto.co.uk), a menos que você passe `--server <url>` (consulte [Auto-hospedagem](#auto-hospedagem) para hospedar o seu), e os comandos seguintes reutilizam o servidor escolhido. De todo modo, o servidor só armazena texto cifrado: o cofre web em `/app` no mesmo servidor descriptografa no seu navegador, com chaves que nunca saem dos seus dispositivos.
+`sotto login` abre um navegador para entrar com o GitHub. Ele usa o Sotto Cloud em [getsotto.co.uk](https://getsotto.co.uk), a menos que você passe `--server <url>` (consulte [Auto-hospedagem](#auto-hospedagem) para hospedar o seu), e os comandos seguintes reutilizam o servidor escolhido. O cofre web em `/app` descriptografa seus segredos no navegador. As chaves de descriptografia ficam nos seus dispositivos.
 
 Para explorar os segredos interativamente, consulte o [guia do painel](#painel-interativo). Para guardar um arquivo inteiro como um único segredo, consulte [Segredos a partir de arquivos](#segredos-a-partir-de-arquivos).
 
@@ -424,7 +426,7 @@ Segredos removidos deixam de aparecer nas leituras e listagens comuns, mas o his
 
 ### Compartilhar um segredo
 
-`sotto share` criptografa um segredo em um link de uso único. A chave fica depois do `#` no link, uma parte que os navegadores nunca enviam a um servidor, então o servidor só guarda texto cifrado. Criar um link exige `sotto login`; quem recebe não precisa de conta. Abrir o link não consome uma visualização; revelar o segredo, sim.
+`sotto share` criptografa um segredo para criar um link de uso único. A chave fica depois do `#` no link. Os navegadores omitem essa parte da solicitação HTTP. O servidor armazena o segredo criptografado e registra a validade e as visualizações. Você precisa de `sotto login` para criar um link. Os destinatários podem abri-lo sem uma conta. Abrir a página não consome uma visualização. O servidor contabiliza uma visualização antes de enviar os dados criptografados. Se a conexão cair depois disso, o destinatário pode perder a última visualização sem receber os dados.
 
 ```sh
 sotto share DATABASE_URL                           # choose view and lifetime limits in an interactive terminal
@@ -804,7 +806,7 @@ CLI (native) ─────┐
 Web client (WASM) ┘                         │
                                             ▼
                                   sync/API server
-                                  (ciphertext only)
+                               (ciphertext + metadata)
 ```
 
 O workspace contém quatro crates:

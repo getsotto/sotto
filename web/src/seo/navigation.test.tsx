@@ -5,7 +5,7 @@ import type { IndexHtmlTransformContext, Plugin } from "vite";
 import config from "../../vite.config";
 import { Landing } from "../Landing";
 import { guidePages } from "./pages";
-import { snapshotFor } from "./snapshot";
+import { guideMarkdown, landingJsonLd, snapshotFor } from "./snapshot";
 
 const originalPages = [...guidePages];
 const originalLinks = [
@@ -78,6 +78,31 @@ async function expectNavigation(expected: string[][]) {
 }
 
 describe("central guide navigation", () => {
+  it("sends installation links to the installers and keeps the quick start address", async () => {
+    const origin = "https://docs.example.test";
+    const ld = markup(landingJsonLd(origin, "1.0.0", false)).querySelector("script")!;
+    const graph = JSON.parse(ld.textContent!)["@graph"] as Array<Record<string, unknown>>;
+    const software = graph.find((item) => item["@id"] === origin + "/#software");
+    expect(software?.installUrl).toBe(origin + "/#install");
+
+    for (const html of [renderToStaticMarkup(<Landing />), await landingSnapshot()]) {
+      const home = markup(html);
+      expect(home.querySelectorAll("#install")).toHaveLength(1);
+      const commands = Array.from(home.querySelectorAll("#install .install code"), (el) => el.textContent);
+      expect(commands).toEqual([expect.stringContaining("install.sh"), expect.stringContaining("install.ps1")]);
+      expect(home.querySelector("#start")?.textContent).toContain("sotto init");
+    }
+    for (const page of guidePages) {
+      const guide = markup(snapshotFor(page));
+      const buttons = guide.querySelectorAll(".cta-row a.primary");
+      expect(buttons, page.slug).toHaveLength(2);
+      for (const button of buttons) expect(button.getAttribute("href"), page.slug).toBe("/#install");
+      if (page.slug === "cli-secret-manager") {
+        expect(guideMarkdown(page, origin)).toContain(`[installation instructions](${origin}/#install)`);
+      }
+    }
+  });
+
   it("preserves topic order, link order, short labels and the compact guide footer", async () => {
     await expectNavigation(originalLinks);
     const footerNav = 'footer nav[aria-label="Footer"]';

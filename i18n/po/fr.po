@@ -24,12 +24,16 @@ msgid "_Translation of [README.md](README.md). The English original is authorita
 msgstr "_Traduction française de [README.md](README.md). Le texte original en anglais est la version officielle et prévaut en cas de divergence._"
 
 #: src/README.md
-msgid "Open-source, zero-knowledge secret manager and end-to-end encrypted secret sync for developer teams. Stop Slacking your `.env`."
-msgstr "Gestionnaire de secrets open source à connaissance nulle et synchronisation chiffrée de bout en bout pour les équipes de développement. Arrêtez d'envoyer votre `.env` sur Slack."
+msgid "[Sotto](https://getsotto.co.uk/) is an open-source secret manager for developer teams. Sync secrets with end-to-end encryption. Stop Slacking your `.env`."
+msgstr "[Sotto](https://getsotto.co.uk/) est un gestionnaire de secrets open source pour les équipes de développement. Synchronisez vos secrets avec un chiffrement de bout en bout. Arrêtez d’envoyer votre `.env` sur Slack."
 
 #: src/README.md
 msgid "\\[!WARNING\\] Sotto is pre-1.0 and has **not** had a third-party cryptographic audit. It works end to end, but should not yet be trusted with critical production secrets. See [SECURITY.md](SECURITY.md)."
 msgstr "\\[!WARNING\\] Sotto est pré-1.0 et n'a **pas** fait l'objet d'un audit cryptographique par un tiers. Il fonctionne de bout en bout, mais vous ne devriez pas encore lui confier de secrets critiques de production. Voir [SECURITY.md](SECURITY.md)."
+
+#: src/README.md
+msgid "Try the [Sotto CLI locally without an account](https://getsotto.co.uk/cli-secret-manager). For a teammate who needs ongoing access, [share a development environment](https://getsotto.co.uk/share-env-files). To send a single value, [create a one-time link](https://getsotto.co.uk/one-time-secret-links)."
+msgstr "Essayez la [CLI de Sotto en local sans compte](https://getsotto.co.uk/cli-secret-manager). Si un membre de votre équipe a besoin d’un accès durable, [partagez un environnement de développement](https://getsotto.co.uk/share-env-files). Pour envoyer une seule valeur, [créez un lien à usage unique](https://getsotto.co.uk/one-time-secret-links)."
 
 #: src/README.md
 msgid "Sotto is built around one Rust crypto implementation shared by the native CLI and the browser client through WebAssembly. The server stores and synchronises encrypted data without ever receiving plaintext secrets or usable keys."
@@ -40,8 +44,8 @@ msgid "Ways to run Sotto"
 msgstr "Façons d'utiliser Sotto"
 
 #: src/README.md
-msgid "Sotto is one open-source product that you can run three ways. Whichever you choose, the server only ever stores ciphertext."
-msgstr "Sotto est un seul produit open source que vous pouvez utiliser de trois façons. Quel que soit votre choix, le serveur ne stocke jamais que du texte chiffré."
+msgid "You can run Sotto locally, on your own server or on Sotto Cloud. When you sync, the server stores encrypted secret names and values alongside metadata such as account identities, access grants and timestamps."
+msgstr "Vous pouvez utiliser Sotto en local, sur votre propre serveur ou sur Sotto Cloud. Lors de la synchronisation, le serveur stocke les noms et les valeurs des secrets sous forme chiffrée ainsi que des métadonnées telles que les identités des comptes, les droits d’accès et les horodatages."
 
 #: src/README.md
 msgid "Mode"
@@ -116,8 +120,8 @@ msgid "Server"
 msgstr "Serveur"
 
 #: src/README.md
-msgid "OAuth login + sessions, account + snapshot sync (versioned writes, ETag), orgs + memberships + roles, per-member vault-key grants, transactional key rotation, expiring machine tokens, secret history, an organisation audit log, opt-in organisation deletion with a recovery window, account reset, and one-time links - ciphertext only. A Sotto Cloud deployment also enforces plan limits and can bill through Stripe"
-msgstr "Connexion OAuth + sessions, synchronisation des comptes + instantanés (écritures versionnées, ETag), organisations + appartenances + rôles, grants de clés de coffre par membre, rotation transactionnelle des clés, jetons machine avec expiration, historique des secrets, un journal d'audit de l'organisation, suppression optionnelle d'organisations avec une période de récupération, réinitialisation de compte et liens à usage unique - uniquement du texte chiffré. Un déploiement Sotto Cloud applique aussi les limites de forfait et peut facturer via Stripe"
+msgid "OAuth login + sessions, account + snapshot sync (versioned writes, ETag), orgs + memberships + roles, per-member vault-key grants, transactional key rotation, expiring machine tokens, secret history, an organisation audit log, opt-in organisation deletion with a recovery window, account reset, and one-time links. A Sotto Cloud deployment also enforces plan limits and can bill through Stripe"
+msgstr "Connexion OAuth + sessions, synchronisation des comptes + instantanés (écritures versionnées, ETag), organisations + appartenances + rôles, grants de clés de coffre par membre, rotation transactionnelle des clés, jetons machine avec expiration, historique des secrets, un journal d'audit de l'organisation, suppression optionnelle d'organisations avec une période de récupération, réinitialisation de compte et liens à usage unique. Un déploiement Sotto Cloud applique aussi les limites de forfait et peut facturer via Stripe"
 
 #: src/README.md
 msgid "Web"
@@ -232,8 +236,8 @@ msgid "Everything so far stays on your machine. To sync another device, work wit
 msgstr "Jusqu'ici, tout reste sur votre machine. Pour synchroniser un autre appareil, travailler en équipe ou utiliser la CI, connectez-vous à un serveur :"
 
 #: src/README.md
-msgid "`sotto login` opens a browser to sign in with GitHub. It uses Sotto Cloud at [getsotto.co.uk](https://getsotto.co.uk) unless you pass `--server <url>` (see [Self-hosting](#self-hosting) to run your own), and later commands reuse the server you chose. Either way the server only ever stores ciphertext - the web vault at `/app` on the same server decrypts in your browser, with keys that never leave your devices."
-msgstr "`sotto login` ouvre un navigateur pour vous connecter avec GitHub. Il utilise Sotto Cloud sur [getsotto.co.uk](https://getsotto.co.uk) sauf si vous passez `--server <url>` (voir [Auto-hébergement](#auto-hébergement) pour héberger le vôtre), et les commandes suivantes réutilisent le serveur choisi. Dans tous les cas, le serveur ne stocke que du texte chiffré : le coffre web sur `/app` du même serveur déchiffre dans votre navigateur, avec des clés qui ne quittent jamais vos appareils."
+msgid "`sotto login` opens a browser to sign in with GitHub. It uses Sotto Cloud at [getsotto.co.uk](https://getsotto.co.uk) unless you pass `--server <url>` (see [Self-hosting](#self-hosting) to run your own), and later commands reuse the server you chose. The web vault at `/app` decrypts your secrets in your browser. Your decryption keys stay on your devices."
+msgstr "`sotto login` ouvre un navigateur pour vous connecter avec GitHub. Il utilise Sotto Cloud sur [getsotto.co.uk](https://getsotto.co.uk) sauf si vous passez `--server <url>` (voir [Auto-hébergement](#auto-hébergement) pour héberger le vôtre), et les commandes suivantes réutilisent le serveur choisi. Le coffre web accessible à l’adresse `/app` déchiffre vos secrets dans votre navigateur. Vos clés de déchiffrement restent sur vos appareils."
 
 #: src/README.md
 msgid "To browse secrets interactively, see the [dashboard guide](#interactive-dashboard). To store a whole file as one secret, see [File-backed secrets](#file-backed-secrets)."
@@ -500,8 +504,8 @@ msgid "Share a secret"
 msgstr "Partager un secret"
 
 #: src/README.md
-msgid "`sotto share` encrypts one secret into a one-time link. The key sits after the `#` in the link, which browsers never send to a server, so the server only ever holds ciphertext. Creating a link needs `sotto login`; the recipient needs no account. Opening the link does not use a view, and revealing the secret does."
-msgstr "`sotto share` chiffre un secret dans un lien à usage unique. La clé se trouve après le `#` du lien, une partie que les navigateurs n'envoient jamais à un serveur : le serveur ne détient donc que du texte chiffré. Créer un lien nécessite `sotto login` ; le destinataire n'a besoin d'aucun compte. Ouvrir le lien ne consomme pas de consultation ; révéler le secret, si."
+msgid "`sotto share` encrypts one secret into a one-time link. The key sits after the `#` in the link, which browsers omit from the HTTP request. The server stores the encrypted secret and tracks expiry and views. You need `sotto login` to create a link. Recipients can open it without an account. Opening the page does not use a view. The server counts a view before sending the encrypted data. If the connection drops after that, the recipient can lose the last view without receiving the data."
+msgstr "`sotto share` chiffre un secret pour créer un lien à usage unique. La clé figure après le `#` du lien. Les navigateurs omettent cette partie dans la requête HTTP. Le serveur stocke le secret chiffré et suit la date d’expiration et le nombre de consultations. La création d’un lien nécessite `sotto login`. Les destinataires peuvent l’ouvrir sans compte. L’ouverture de la page ne consomme aucune consultation. Le serveur décompte une consultation avant d’envoyer les données chiffrées. Si la connexion est alors interrompue, le destinataire peut perdre sa dernière consultation sans recevoir les données."
 
 #: src/README.md
 msgid "In an interactive terminal, each omitted share limit opens its own menu. The view menu offers 1, 2, 3, 5 or 10 views and a custom value; the lifetime menu offers no expiry, 1 hour, 1 day, 7 days, 30 days or a custom number of seconds. Custom values must be 1-100 views or 1-2592000 seconds. Supplying `DATABASE_URL` skips secret selection only: `--views` skips the view menu and `--expire` skips the lifetime menu independently. Press Esc or Ctrl-C in any selection menu to cancel without creating a share."
