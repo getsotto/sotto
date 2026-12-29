@@ -1,20 +1,18 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
 
 use serde_json::{json, Value};
 use sotto_cli::agent_approvals::{approval_fingerprint, project_root_key, ApprovalStore};
 use sotto_cli::agent_tasks::TaskManifest;
 use sotto_cli::commands::App;
 use sotto_cli::config::{Config, CONFIG_FILE};
-use sotto_cli::keychain::{Keychain, MemoryKeychain, OsKeychain};
-use sotto_cli::session;
-use sotto_cli::store::Store;
-use sotto_cli::vault::Vault;
+
+#[path = "support/disposable_session.rs"]
+mod disposable_session;
+use disposable_session::FixtureSession;
 
 const FIXTURE_VALUE: &str = "synthetic-task-json-value";
-const SESSION_ENTRY: &str = "session";
 const TASK: &str = "verify";
 
 #[cfg(unix)]
@@ -47,40 +45,6 @@ const FIXTURE: (&str, &[&str], &str) = (
      >fixture-ran echo %code%\r\n\
      exit /b %code%\r\n",
 );
-
-struct FixtureSession {
-    keychain: OsKeychain,
-    value: Vec<u8>,
-}
-
-impl FixtureSession {
-    fn install(memory: &MemoryKeychain) -> Self {
-        let session = Self {
-            keychain: OsKeychain::default(),
-            value: memory.get(SESSION_ENTRY).unwrap().unwrap(),
-        };
-        assert!(
-            session.keychain.get(SESSION_ENTRY).unwrap().is_none(),
-            "run this test with a disposable OS keychain and no existing Sotto session"
-        );
-        session.keychain.set(SESSION_ENTRY, &session.value).unwrap();
-        session
-    }
-}
-
-impl Drop for FixtureSession {
-    fn drop(&mut self) {
-        match self.keychain.get(SESSION_ENTRY) {
-            Ok(Some(value)) if value == self.value => {
-                if let Err(error) = self.keychain.delete(SESSION_ENTRY) {
-                    eprintln!("could not remove the test session: {error}");
-                }
-            }
-            Err(error) => eprintln!("could not check the test session for removal: {error}"),
-            _ => {}
-        }
-    }
-}
 
 fn assert_env_diff_summary(app: &App<'_>, config: &Config, project: &Path, data: &Path) {
     let secrets = [
@@ -284,52 +248,16 @@ fn assert_env_template(app: &App<'_>, config: &Config, project: &Path, data: &Pa
 #[test]
 #[ignore = "requires a disposable OS keychain for the real CLI session"]
 fn approved_task_run_json_reports_child_outcomes_without_leaking_output() {
-    assert_eq!(
-        std::env::var("SOTTO_TEST_DISPOSABLE_KEYRING").as_deref(),
-        Ok("1"),
-        "run only with a disposable keyring as in the CI server job"
-    );
     let temp = tempfile::tempdir().unwrap();
     let project = temp.path().join("project");
     let data = temp.path().join("data");
-    fs::create_dir(&project).unwrap();
-    fs::create_dir(&data).unwrap();
-
-    let store = Store::open(&data.join("store.db")).unwrap();
-    let memory = MemoryKeychain::default();
-    session::init(
-        &store,
-        &memory,
-        b"task fixture password",
-        Duration::from_secs(300),
-    )
-    .unwrap();
-    let master = session::current_master_key(&memory).unwrap().unwrap();
-    let keypair = session::account_keypair(&store, &master).unwrap();
-    let config = Config {
-        project_id: Vault::create_project(&store, &keypair, "task fixture")
-            .unwrap()
-            .id,
-        project: "task fixture".into(),
-        environment: "dev".into(),
-        org_id: None,
-    };
-    config.save_to(&project).unwrap();
-    let _session = FixtureSession::install(&memory);
-    let app = App::new(&store, &memory);
+    let (store, session) = FixtureSession::start(&data);
+    let config = session.project(&store, &project, "task fixture");
+    let app = App::new(&store, &session.memory);
     assert_env_diff_summary(&app, &config, &project, &data);
     assert_env_locate(&app, &config, &project, &data);
     let template_project = temp.path().join("template-project");
-    fs::create_dir(&template_project).unwrap();
-    let template_config = Config {
-        project_id: Vault::create_project(&store, &keypair, "template fixture")
-            .unwrap()
-            .id,
-        project: "template fixture".into(),
-        environment: "dev".into(),
-        org_id: None,
-    };
-    template_config.save_to(&template_project).unwrap();
+    let template_config = session.project(&store, &template_project, "template fixture");
     assert_env_template(&app, &template_config, &template_project, &data);
     app.set(&config, "SOTTO_TASK_JSON_FIXTURE", FIXTURE_VALUE.as_bytes())
         .unwrap();
