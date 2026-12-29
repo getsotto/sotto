@@ -475,8 +475,18 @@ test("only published pages and application routes serve HTML", async ({ request 
 });
 
 test("each HTML alias redirects once and preserves the query string", async ({ request }) => {
-  const query = "?source=release%20notes&n=1";
-  for (const path of ["/index", "/index.html", "/index/"]) {
+  const query = "?source=release%20notes&n=1&n=%2F";
+  const canonical = await request.get("/share-env-files" + query, { maxRedirects: 0 });
+  expect(canonical.status()).toBe(200);
+  for (const path of ["/%73hare-env-files", "/share%2Denv-files", "/share-env-files%2F",
+    "/%73hare-env-files.html", "/share-env-files%2ehtml"]) {
+    const response = await request.get(path + query, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(301);
+    expect(response.headers().location).toBe("/share-env-files" + query);
+  }
+  const malformed = await request.get("/%zz", { maxRedirects: 0 });
+  expect(malformed.status()).toBe(400);
+  for (const path of ["/index", "/index.html", "/index/", "/%69ndex.html"]) {
     const response = await request.get(path + query, { maxRedirects: 0 });
     expect(response.status(), path).toBe(301);
     expect(response.headers().location).toBe(`/${query}`);

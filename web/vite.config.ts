@@ -515,9 +515,17 @@ function previewRoutesPlugin(): Plugin {
     // never a protocol-relative URL with a host supplied by the caller.
     const target = req.url ?? "/";
     const query = target.indexOf("?");
-    const pathname = query < 0 ? target : target.slice(0, query);
-    const search = target.slice(pathname.length);
-    const alias = /^\/([a-z0-9-]+)(?:\/|\.html)$/.exec(pathname);
+    const rawPath = query < 0 ? target : target.slice(0, query);
+    const search = target.slice(rawPath.length);
+    let pathname: string;
+    try {
+      pathname = decodeURIComponent(rawPath);
+    } catch {
+      res.statusCode = 400;
+      res.end();
+      return;
+    }
+    const alias = /^\/([a-z0-9-]+)(?:\/|\.html)?$/.exec(pathname);
     // The preview file server strips a trailing slash even from file names.
     if (pathname.startsWith("//") || /^\/[a-z0-9-]+\.(?:html|md)\/$/.test(pathname)) {
       res.statusCode = 404;
@@ -526,7 +534,7 @@ function previewRoutesPlugin(): Plugin {
     }
     const home = ["/index", "/index.html", "/index/"].includes(pathname);
     const canonical = home ? "/" : alias && slugs.has(alias[1]) ? `/${alias[1]}` : null;
-    if (canonical) {
+    if (canonical && canonical !== rawPath) {
       res.statusCode = 301;
       res.setHeader("Location", canonical + search);
       res.end();

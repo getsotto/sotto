@@ -132,11 +132,17 @@ def smoke(caddy, directory, upstream):
                 require(status == 200 and body == HTML, f"Missing app shell for {path}")
                 require("noindex" in headers.get("X-Robots-Tag", ""), f"Indexable app route {path}")
             aliases = [("/index.html", "/"), ("/index", "/"), ("/index/", "/")]
+            for spelling in ("/%65xample-guide", "/example%2Dguide", "/example-guide%2F",
+                             "/%65xample-guide.html", "/example-guide%2ehtml"):
+                aliases.append((spelling, "/example-guide"))
             for slug in guides:
                 path = f"/{slug}"
                 status, headers, body = request(port, context, path)
                 require(status == 200 and body == GUIDE, f"{path} did not serve its own HTML")
                 require("X-Robots-Tag" not in headers, f"{path} carries a robots restriction")
+                # An escape in the query alone must never trigger a redirect loop.
+                status, _, _ = request(port, context, path + "?a=one%20two&b=%2F&b=2")
+                require(status == 200, f"Query changed a canonical address for {path}")
                 aliases.extend([(path + "/", path), (path + ".html", path)])
             for alias, canonical in aliases:
                 for query in ("", "?a=one%20two&b=2"):

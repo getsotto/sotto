@@ -197,9 +197,14 @@ www.{$SOTTO_DOMAIN} {
 			respond @malformed 404
 			@home path /index /index/ /index.html
 			redir @home /{?query} permanent
-			@alias path_regexp alias ^/([a-z0-9-]+)(/|[.]html)$
+			# Match the decoded slug, then compare against the original request.
+			# This also folds /%67uide without treating an escaped query as an alias.
+			@alias path_regexp alias ^/([a-z0-9-]+)(/|[.]html)?$
 			route @alias {
-				@published file /{re.alias.1}.html
+				@published {
+					file /{re.alias.1}.html
+					expression `{http.request.orig_uri} != "/" + {http.regexp.alias.1} + {http.request.orig_uri.prefixed_query}`
+				}
 				redir @published /{re.alias.1}{?query} permanent
 			}
 			@client path_regexp ^/((app|cloud)/?|auth/callback|s/[^/]+/?|app/orgs/[A-Za-z0-9_-]{1,128}/(members|environments/[A-Za-z0-9_-]{1,128}))$
