@@ -35,7 +35,7 @@ for (const javaScriptEnabled of [true, false]) {
         await expect(page.getByRole("heading", { name: guide.h1, exact: true })).toBeVisible();
         expect(await readLinks()).toEqual([
           ...expected.filter((link) => link.href !== `/${guide.slug}`),
-          { href: "/#pricing", label: "Pricing" },
+          { href: `/${guide.slug}.md`, label: "Markdown" }, { href: "/#pricing", label: "Pricing" },
           { href: "https://github.com/getsotto/sotto", label: "GitHub" },
         ]);
       }

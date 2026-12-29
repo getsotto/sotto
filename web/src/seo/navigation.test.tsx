@@ -55,6 +55,7 @@ async function expectNavigation(expected: string[][]) {
   for (const page of guidePages) {
     expect(links(snapshotFor(page))).toEqual([
       ...expected.filter(([href]) => href !== `/${page.slug}`),
+      ["/" + page.slug + ".md", "Markdown"],
       ["/#pricing", "Pricing"],
       ["https://github.com/getsotto/sotto", "GitHub"],
     ]);
