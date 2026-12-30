@@ -64,7 +64,7 @@ export interface SeoPageData {
   closingBody: string;
 }
 
-export const landingUpdated = "2026-12-29";
+export const landingUpdated = "2026-12-30";
 
 export const landingSpecs: SeoFact[] = [
   {
@@ -104,7 +104,7 @@ export const landingFaqs: SeoFaq[] = [
   },
   {
     q: "How is Sotto different from keeping plaintext .env files?",
-    a: "Plaintext `.env` files end up in Slack, email, screenshots, and stale laptops. Sotto works as a [dotenv alternative](/dotenv-alternative): import your file once with `sotto import .env`, inject secrets into processes in memory via `sotto run`, and sync encrypted snapshots with your team. Import leaves your source file on disk.",
+    a: "Plaintext `.env` files end up in Slack, email, screenshots, and stale laptops. Sotto works as a [dotenv alternative](/dotenv-alternative): import your file once with `sotto import .env`, inject secrets into processes in memory via `sotto run`, and sync encrypted snapshots with your team. Import leaves your source file on disk. [Try a staging import](/import-dotenv-into-sotto) to see how repeated assignments affect version history.",
   },
   {
     q: "What cryptographic algorithms does Sotto use?",
@@ -112,11 +112,11 @@ export const landingFaqs: SeoFaq[] = [
   },
   {
     q: "Can I use Sotto as a CLI secret manager in CI/CD?",
-    a: "Yes. The [CLI secret manager](/cli-secret-manager) runs on macOS, Linux, and Windows, and [CI/CD secrets](/ci-cd-secret-manager) use scoped, expiring machine tokens (`SOTTO_TOKEN`) with the official GitHub Action or any CI runner.",
+    a: "Yes. The [CLI secret manager](/cli-secret-manager) runs on macOS, Linux, and Windows, and [CI/CD secrets](/ci-cd-secret-manager) use scoped, expiring machine tokens (`SOTTO_TOKEN`) with the official GitHub Action or another CI runner. Use the [GitHub Actions smoke test](/sotto-github-actions) to check what reaches Python.",
   },
   {
     q: "Can AI coding agents run tasks with Sotto secrets?",
-    a: "Yes. With [AI agent secrets (MCP)](/ai-agent-secrets), you declare fixed commands in `sotto.tasks.toml`, approve each task and environment interactively on your machine, and expose `sotto mcp` over stdio. The agent receives a task result. The approved program can access injected values and have side effects, so review its code and permissions.",
+    a: "Yes. With [AI agent secrets (MCP)](/ai-agent-secrets), you declare fixed commands in `sotto.tasks.toml`, approve each task and environment interactively on your machine, and expose `sotto mcp` over stdio. The agent receives a task result. Review the program because it can access injected values and have side effects. [Test a refusal and revocation with MCP Inspector](/sotto-mcp-setup).",
   },
   {
     q: "Can I self-host Sotto on my own infrastructure?",
@@ -827,7 +827,7 @@ export const guidePages: SeoPageData[] = [
   {
     slug: "dotenv-alternative",
     topic: "Local development",
-    updated: "2026-12-29",
+    updated: "2026-12-30",
     navLabel: "Dotenv alternative",
     tabTitle: "An Encrypted .env Alternative with a Migration Example | Sotto",
     description:
@@ -869,7 +869,7 @@ export const guidePages: SeoPageData[] = [
       },
       {
         head: "Inspect the result.",
-        body: "Run the import, list the names and use the [CLI to run your app](/cli-secret-manager) against staging. Check the application behaves as expected before pushing or retiring the plaintext file.",
+        body: "Run the import, list the names and use the [CLI to run your app](/cli-secret-manager) against staging. [Verify the merge in Python](/import-dotenv-into-sotto) before pushing or retiring the plaintext file.",
       },
     ],
     terminal: [
@@ -918,9 +918,117 @@ export const guidePages: SeoPageData[] = [
     closingBody: "Use `sotto check .env.example --env staging` with a reviewed template. Once the app works and you have a recovery plan, remove redundant plaintext copies and [share the environment with teammates](/share-env-files).",
   },
   {
+    slug: "import-dotenv-into-sotto",
+    topic: "Local development",
+    updated: "2026-12-30",
+    navLabel: "Import a .env file",
+    tabTitle: "Import a .env File into Sotto and Verify the Merge",
+    description:
+      "Try a broken .env file, check which staging values change in Sotto and verify the result in Python. See what happens when you import the same file twice.",
+    keywords: ["sotto import", "import .env file", "dotenv merge", "staging environment"],
+    h1: "Import a .env file and verify what changed",
+    lead: "A Sotto import adds new names and replaces matching values. It keeps entries you leave out. Try a deliberately broken file first, then use a small Python check to prove which four values reach your application.",
+    quickFacts: [
+      { label: "Tested with", value: "Sotto v0.16.0 and Python 3.12 on Ubuntu 24.04 ARM64. This exercise works offline." },
+      { label: "Destination", value: "Only the local `staging` environment changes. The default stays `dev`. The source file remains on disk." },
+      { label: "Repeat imports", value: "Importing the same three assignments again created three more versions, even though their values stayed the same." },
+    ],
+    ctaSecondary: { label: "Compare dotenv options", href: "/dotenv-alternative" },
+    stepsTitle: "Check a failed import before the real one",
+    steps: [
+      {
+        head: "Start with a clean project.",
+        body: "Use the [Sotto CLI](/cli-secret-manager) in an empty directory under a disposable OS user with an unlocked keyring. Run the commands below individually. Keep the Emergency Kit private. Use only the sample values.",
+      },
+      {
+        head: "Set two staging values.",
+        body: "Give `API_URL` an old address and set `REGION` to `west`. The good file will change the address and omit the region. Leave the default environment alone.",
+      },
+      {
+        head: "Try a bad second line.",
+        body: "The first assignment in `bad.env` is valid. The second has no equals sign. Expect the import to exit 1. List staging again. Stop if it contains anything other than `API_URL` and `REGION`.",
+      },
+    ],
+    terminal: [
+      { text: "sotto init --name guide-proof --env dev", kind: "cmd" },
+      { text: "sotto unlock", kind: "cmd" },
+      { text: "printf '%s' 'https://old.example.test' | sotto set API_URL --env staging --stdin", kind: "cmd" },
+      { text: "printf '%s' 'west' | sotto set REGION --env staging --stdin", kind: "cmd" },
+      { text: "printf '%s\\n' 'MUST_NOT_EXIST=first' 'BROKEN LINE WITHOUT ASSIGNMENT' > bad.env", kind: "cmd" },
+      { text: "sotto import --env staging bad.env", kind: "cmd" },
+      { text: "sotto ls --env staging --json", kind: "cmd" },
+    ],
+    comparison: {
+      title: "What to expect in staging",
+      intro: "The version numbers below are from a fresh project. The final column shows the effect of running the same valid import a second time.",
+      columns: ["Name", "Before", "First import", "Repeat"],
+      rows: [
+        ["`API_URL`", "Old URL, v1", "Staging URL, v2", "v3"],
+        ["`REGION`", "west, v1", "west, v1", "v1"],
+        ["`FEATURE_FLAG`", "Absent", "on, v1", "v2"],
+        ["`RETRIES`", "Absent", "2, v1", "v2"],
+      ],
+    },
+    example: {
+      title: "Import three assignments and check four values",
+      language: "sh",
+      code: `sh -eu <<'CHECK'
+unset API_URL REGION FEATURE_FLAG RETRIES MUST_NOT_EXIST
+cat > .env.staging <<'ENV'
+API_URL=https://staging.example.test
+FEATURE_FLAG=on
+RETRIES=2
+ENV
+sotto import --env staging .env.staging
+sotto ls --env staging --json
+sotto ls --json
+sotto run --env staging -- python3 - <<'PY'
+import os
+
+expected = {
+    "API_URL": "https://staging.example.test",
+    "REGION": "west",
+    "FEATURE_FLAG": "on",
+    "RETRIES": "2",
+}
+ok = all(os.environ.get(k) == v for k, v in expected.items())
+if not ok or "MUST_NOT_EXIST" in os.environ:
+    raise SystemExit("Staging check failed")
+print("Staging values match")
+PY
+CHECK`,
+      note: "Use the same disposable directory. The first list should contain four names and the second should be empty. The block stops if any command fails. Look for `Staging values match` without printing any values. To try the repeat, run just the import again and inspect the entry histories with `h` in the [local dashboard](https://github.com/getsotto/sotto/blob/v0.16.0/LOCAL-HISTORY.md).",
+    },
+    faqs: [
+      {
+        q: "Can I safely retry a failed import?",
+        a: "A parse error left both original entries untouched in this test. A storage failure can leave earlier writes in place. Check names and values before retrying. Each assignment you replay can create another version.",
+      },
+      {
+        q: "Why does Sotto reject a name such as service.url?",
+        a: "Start with an ASCII letter or an underscore, then use letters, digits or underscores. For example, `SERVICE_URL` is valid. Check the name your application expects before changing it.",
+      },
+      {
+        q: "Does Sotto expand variables or remove inline comments?",
+        a: "The v0.16.0 parser treats dollar signs and inline hash characters as part of the value. Test a sample first if your [existing dotenv loader](/dotenv-alternative) interprets them differently.",
+      },
+      {
+        q: "Does importing a file share it with my team?",
+        a: "No. Syncing requires a separate push to a configured server. Keep this exercise local. For a real project, [check team access](/share-env-files) before publishing a change.",
+      },
+    ],
+    citations: [
+      "https://github.com/getsotto/sotto/blob/v0.16.0/crates/cli/src/dotenv.rs",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/crates/cli/src/main.rs#L3923-L4090",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/LOCAL-HISTORY.md",
+    ],
+    closingTitle: "Finish the test",
+    closingBody: "Run `sotto lock` and discard the disposable session. For a real migration, check how your application loads its configuration and confirm a recovery path before removing redundant plaintext copies.",
+  },
+  {
     slug: "ci-cd-secret-manager",
     topic: "Automation",
-    updated: "2026-12-29",
+    updated: "2026-12-30",
     navLabel: "CI/CD secrets",
     tabTitle: "CI/CD Secret Manager for GitHub Actions | Sotto",
     description:
@@ -999,7 +1107,7 @@ export const guidePages: SeoPageData[] = [
       },
       {
         q: "How does a trusted step get the values?",
-        a: "Provide the server and token only to that step and run `sotto run -- ./ci-task.sh` with a reviewed script. The child can read the decrypted environment. For an agent choosing tasks interactively, review [local MCP approvals](/ai-agent-secrets).",
+        a: "Provide the server and token only to that step and run `sotto run -- ./ci-task.sh` with a reviewed script. The child can read the decrypted environment. Use the [GitHub Actions smoke test](/sotto-github-actions) to distinguish an absent token from a refused request. For an agent choosing tasks interactively, review [local MCP approvals](/ai-agent-secrets).",
       },
     ],
     citations: [
@@ -1011,9 +1119,97 @@ export const guidePages: SeoPageData[] = [
     closingBody: "Create a replacement, update the GitHub secret and confirm the job succeeds. Run `sotto --env staging token revoke <token-id>` with the previous ID. If a runner may have copied a value, [rotate the underlying API key](/share-api-keys-securely) too.",
   },
   {
+    slug: "sotto-github-actions",
+    topic: "Automation",
+    updated: "2026-12-30",
+    navLabel: "GitHub Actions smoke test",
+    tabTitle: "Pass a Secret to Python in GitHub Actions with Sotto",
+    description:
+      "Run a GitHub Actions smoke test with a Sotto machine token. Tell a missing token from a refused request and verify a Python job gets a value without printing it.",
+    keywords: ["Sotto GitHub Actions", "GitHub Actions secrets", "Python environment variables", "SOTTO_TOKEN"],
+    h1: "Pass a Sotto secret to Python in GitHub Actions",
+    lead: "A [template check](/ci-cd-secret-manager) confirms that a name exists. This smoke test goes further. It checks that a trusted Python process receives a non-empty value and that the machine token is absent from its environment.",
+    quickFacts: [
+      { label: "Test input", value: "A dedicated, synced Sotto environment called `smoke` with one harmless value named `PRESENT`. A machine token can read the whole environment." },
+      { label: "Workflow", value: "Manual start on `main`, Ubuntu 24.04, Sotto Action v1.2.0 pinned by commit and CLI v0.16.0. The example runs without a checkout or a deployment script." },
+      { label: "Success", value: "The check prints `Fixture passed`. It never displays the value or attempts to use it against a third-party service." },
+    ],
+    ctaSecondary: { label: "View the workflow", href: "https://github.com/getsotto/sotto/blob/29c9ac7a84fc470e1b7bd53c572c552481345a4a/examples/github-actions/sotto-smoke.yml" },
+    stepsTitle: "Set up a protected test job",
+    steps: [
+      {
+        head: "Prepare a test environment.",
+        body: "Use a separate test project. Sign in, set `PRESENT` to a harmless non-empty value in `smoke` and sync it. As its owner or admin, run the commands below in a private terminal. Save the credential immediately and record its ID separately.",
+      },
+      {
+        head: "Give GitHub the test token.",
+        body: "Create a [GitHub environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) called `sotto-smoke`. Restrict it to reviewed deployments from `main`. Add required reviewers where available. Save the credential as an environment secret named `SOTTO_TOKEN`.",
+      },
+      {
+        head: "Review and run the example.",
+        body: "Save the [complete workflow](https://github.com/getsotto/sotto/blob/29c9ac7a84fc470e1b7bd53c572c552481345a4a/examples/github-actions/sotto-smoke.yml) as `.github/workflows/sotto-smoke.yml`. It targets Sotto Cloud. For self-hosting, replace the origin with your trusted HTTPS server before using the token. Once merged, choose Actions, Check a Sotto test environment, Run workflow, then `main`.",
+      },
+    ],
+    terminal: [
+      { text: "sotto --env smoke token create --name actions-smoke --expires-in-days 1", kind: "cmd" },
+      { text: "sotto --env smoke token ls", kind: "cmd" },
+    ],
+    comparison: {
+      title: "Where the job stopped",
+      intro: "The Bash step was exercised against a disposable service with synthetic credentials. On a rejected token, the service recorded HTTP 401. The runner showed the CLI message below.",
+      columns: ["Observation", "Meaning", "Next check"],
+      rows: [
+        ["Job skipped", "The selected branch was outside the job rule.", "Choose the reviewed main branch."],
+        ["Exit 9", "No non-empty token reached Bash. No request was sent.", "Check the GitHub environment and secret name."],
+        ["`SOTTO_TOKEN was rejected`, exit 1", "The test service rejected the credential.", "Check the server address, expiry and revocation."],
+        ["Python check fails", "The value is missing or empty, or the token reached Python.", "Check the selected environment and the wrapper."],
+        ["`Fixture passed`", "The child saw a non-empty value without the token.", "Check any downstream integration separately."],
+      ],
+    },
+    example: {
+      title: "The Bash step inside the workflow",
+      language: "sh",
+      code: `set -euo pipefail
+if [[ -z "\${SOTTO_TOKEN:-}" ]]; then
+  echo "The protected environment has no SOTTO_TOKEN." >&2
+  exit 9
+fi
+unset PRESENT
+sotto run -- /usr/bin/env -u SOTTO_TOKEN -u SOTTO_SERVER /usr/bin/python3 -I - <<'PY'
+import os
+import sys
+if "SOTTO_TOKEN" in os.environ or not os.environ.get("PRESENT"):
+    sys.exit("The process did not receive the expected environment.")
+print("Fixture passed")
+PY`,
+      note: "The step clears any previous `PRESENT` so a runner setting cannot produce a false pass. Sotto and the trusted `env` program handle the token. The wrapper removes `SOTTO_TOKEN` and `SOTTO_SERVER` from Python’s environment. It cannot isolate untrusted code.",
+    },
+    faqs: [
+      {
+        q: "Why is my GitHub Actions secret empty?",
+        a: "An unset secret expression returns an empty string. Check that the job references `sotto-smoke` and the credential is available there. Keep untrusted pull requests away from this job. See [GitHub’s guide to secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets).",
+      },
+      {
+        q: "Why use a dedicated Sotto environment?",
+        a: "The token grants read access to every entry in its environment. The trusted process can see the values Sotto injects. Keep unrelated credentials out of the test and never take the server address from an untrusted input.",
+      },
+      {
+        q: "Can a successful run prove that an API key still works?",
+        a: "No. A revoked API key can still be a non-empty string. A separate provider-specific check is needed to establish that it is usable. Review [how to replace an exposed key](/share-api-keys-securely) if necessary.",
+      },
+    ],
+    citations: [
+      "https://github.com/getsotto/sotto/blob/29c9ac7a84fc470e1b7bd53c572c552481345a4a/examples/github-actions/sotto-smoke.yml",
+      "https://github.com/getsotto/sotto-action/blob/1a47b594c904fb636519939a86ae5591e9cb4739/action.yml",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/README.md#machine-tokens-and-ci",
+    ],
+    closingTitle: "Revoke the test token",
+    closingBody: "Remove the GitHub environment secret. Use `sotto --env smoke token ls` to find the test entry and then `sotto --env smoke token revoke <token-id>` with its ID. Keep the credential itself out of command arguments.",
+  },
+  {
     slug: "ai-agent-secrets",
     topic: "Automation",
-    updated: "2026-12-29",
+    updated: "2026-12-30",
     navLabel: "AI agent secrets",
     tabTitle: "Manage AI Agent Secrets with Local MCP Tasks | Sotto",
     description:
@@ -1093,7 +1289,105 @@ export const guidePages: SeoPageData[] = [
       "https://github.com/getsotto/sotto/blob/v0.16.0/scripts/agent-rehearsal.py",
     ],
     closingTitle: "Repeat the checks without real secrets",
-    closingBody: "The [automated rehearsal](https://github.com/getsotto/sotto/blob/v0.16.0/examples/agent-onboarding/README.md#automated-rehearsal-without-a-vault) tests configuration, discovery and refusal without a live vault. For unattended GitHub builds, follow the [CI token guide](/ci-cd-secret-manager).",
+    closingBody: "The [automated rehearsal](https://github.com/getsotto/sotto/blob/v0.16.0/examples/agent-onboarding/README.md#automated-rehearsal-without-a-vault) tests configuration, discovery and refusal without a live vault. [Try MCP Inspector](/sotto-mcp-setup) to check a complete approval and revocation cycle with disposable values. For unattended GitHub builds, follow the [CI token guide](/ci-cd-secret-manager).",
+  },
+  {
+    slug: "sotto-mcp-setup",
+    topic: "Automation",
+    updated: "2026-12-30",
+    navLabel: "MCP Inspector",
+    tabTitle: "Test MCP Task Approvals with Sotto and MCP Inspector",
+    description:
+      "Use MCP Inspector to request a local Sotto task before approval, run it once and revoke it. Compare the exit codes when a task is visible but cannot run.",
+    keywords: ["MCP Inspector CLI", "sotto mcp", "MCP task approval", "revoke agent access"],
+    h1: "Test a Sotto task with MCP Inspector",
+    lead: "A task can appear in a list even when the agent cannot run it. Use MCP Inspector to request the same task three times. Check the refusal, approve one reviewed command and prove that a fresh request fails after revocation.",
+    quickFacts: [
+      { label: "Tested setup", value: "Sotto v0.16.0, MCP Inspector 2.21.0, Node 26.15.0 and Python 3.12 on Ubuntu 24.04 ARM64. The connection uses local stdio." },
+      { label: "Access", value: "The version 1 example inherits the parent environment and gets every value in `dev`. Use a disposable Linux session with no personal credentials." },
+      { label: "Evidence", value: "Check `result.structuredContent`. An Inspector exit of 5 with `approval_required` means the task did not run. The task itself has no exit code in that case." },
+    ],
+    ctaSecondary: { label: "Agent permissions", href: "/ai-agent-secrets" },
+    stepsTitle: "Prepare an isolated Linux session",
+    steps: [
+      {
+        head: "Get the tools first.",
+        body: "Use an empty, unlocked Secret Service keyring and a clean Bash session. Install [MCP Inspector](https://modelcontextprotocol.io/docs/tools/inspector) at version 2.21.0 with `mcp-inspector` on your path. Get the [v0.16.0 example](https://github.com/getsotto/sotto/tree/v0.16.0/examples/agent-onboarding), then disconnect the session from the network.",
+      },
+      {
+        head: "Check the fixture.",
+        body: "Start at the v0.16.0 repository root. Review `sotto.tasks.toml` and `check_fixture.py` in `examples/agent-onboarding`. The program checks one synthetic value without printing it. Run the commands below from that repository root. Keep the Emergency Kit private.",
+      },
+      {
+        head: "Check the session.",
+        body: "Confirm that `check-fixture` is the only task and that it targets `dev`. Keep this shell open. Inspector needs the same project, data directory, PATH and desktop bus as the CLI. Leave the session bus address out of shared logs.",
+      },
+    ],
+    terminal: [
+      { text: "umask 077", kind: "cmd" },
+      { text: 'demo="$(mktemp -d)"', kind: "cmd" },
+      { text: 'mkdir "$demo/project" "$demo/data"', kind: "cmd" },
+      { text: 'cp examples/agent-onboarding/sotto.tasks.toml examples/agent-onboarding/check_fixture.py "$demo/project/"', kind: "cmd" },
+      { text: 'cd "$demo/project"', kind: "cmd" },
+      { text: "unset SOTTO_TOKEN SOTTO_PASSWORD SOTTO_SECRET_KEY", kind: "cmd" },
+      { text: 'export SOTTO_DATA_DIR="$demo/data"', kind: "cmd" },
+      { text: "sotto init --name guide-proof --env dev", kind: "cmd" },
+      { text: "sotto unlock", kind: "cmd" },
+      { text: "printf '%s' 'synthetic-onboarding' | sotto set SOTTO_ONBOARDING_FIXTURE --env dev --stdin", kind: "cmd" },
+      { text: "sotto task validate", kind: "cmd" },
+      { text: "sotto task ls", kind: "cmd" },
+    ],
+    comparison: {
+      title: "Results from the same task in four fresh connections",
+      columns: ["Request", "Inspector exit", "Task exit", "Result"],
+      rows: [
+        ["Run before approval", "5", "None", "`approval_required`"],
+        ["Run after approval", "0", "0", "`completed`"],
+        ["Run after revocation", "5", "None", "`approval_required`"],
+        ["List after revocation", "0", "None", "Task still listed"],
+      ],
+    },
+    example: {
+      title: "List the task and request it before approval",
+      language: "sh",
+      code: `inspect_sotto_fixture() {
+  mcp-inspector --cli "$(command -v sotto)" mcp \\
+    -e "HOME=$HOME" -e "SOTTO_DATA_DIR=$SOTTO_DATA_DIR" \\
+    -e "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" \\
+    -e "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" -e "PATH=$PATH" \\
+    --method tools/call --tool-name "$1" --format json "\${@:2}"
+}
+
+inspect_sotto_fixture list_tasks
+inspect_sotto_fixture run_task --tool-args-json \\
+  '{"task":"check-fixture","environment":"dev","include_reason":true}'`,
+      note: "Run this interactively in Bash. The last call should fail. Look for `approval_required` with a null exit code. If you see a missing project or connection error, fix the session first. Leave the task unapproved until you have seen the expected refusal.",
+    },
+    faqs: [
+      {
+        q: "How do I approve the task and verify a successful run?",
+        a: "Run `sotto task approve check-fixture --env dev` in your terminal. Check the project root, Python executable, `check_fixture.py` argument, environment, inheritance and ten-second timeout. Read the script and its dependencies. Cancel if anything differs. After approval, repeat the final `run_task` command above and look for `completed` with exit code 0.",
+      },
+      {
+        q: "How do I prove that revocation worked?",
+        a: "Run `sotto task revoke check-fixture --env dev`. Repeat the same `run_task` call from the example. It should return `approval_required` again. Run `inspect_sotto_fixture list_tasks` to see that the task remains visible.",
+      },
+      {
+        q: "Why does listing a tool work when running the task fails?",
+        a: "MCP’s `tools/list` discovers tools. The example uses `tools/call` to invoke Sotto’s `list_tasks` and `run_task` separately. Only the second requests execution. A client that stops before sending it has yet to test Sotto’s permission check.",
+      },
+      {
+        q: "Can the approved program read the value?",
+        a: "Yes. The sample value was absent from Inspector’s replies but the approved Python process could read it. Review [the limits of local agent tasks](/ai-agent-secrets) before using a different program. Revocation cannot undo a completed task’s effects.",
+      },
+    ],
+    citations: [
+      "https://github.com/getsotto/sotto/blob/v0.16.0/examples/agent-onboarding/sotto.tasks.toml",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/examples/agent-onboarding/check_fixture.py",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/AGENT-WORKFLOWS.md",
+    ],
+    closingTitle: "Close the test session",
+    closingBody: "After checking refusal, run `sotto lock` and discard the isolated session. A separate data directory alone still shares your OS keyring. Other MCP clients have their own approval settings.",
   },
   {
     slug: "compare-secret-managers",
