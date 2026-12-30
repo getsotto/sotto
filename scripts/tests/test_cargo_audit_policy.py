@@ -22,13 +22,17 @@ LOADER.exec_module(CHECKER)
 SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
 RSA = {"name": "rsa", "version": "0.9.10", "source": SOURCE}
 ZBUS = {"name": "zbus", "version": "4.4.0", "source": SOURCE}
-ZBUS_ADVISORY = "RUSTSEC-2026-0724"
+ZVARIANT = {"name": "zvariant", "version": "4.2.0", "source": SOURCE}
+KEYRING_FINDINGS = (
+    (ZBUS, "RUSTSEC-2026-0724"),
+    (ZBUS, "RUSTSEC-2026-0740"),
+    (ZVARIANT, "RUSTSEC-2026-0741"),
+)
 SPIN = {"name": "spin", "version": "0.9.8", "source": SOURCE}
 UNMAINTAINED = [
     {"name": "zbus_names", "version": "3.0.0", "source": SOURCE,
      "advisory": "RUSTSEC-2026-0371"},
-    {"name": "zvariant", "version": "4.2.0", "source": SOURCE,
-     "advisory": "RUSTSEC-2026-0370"},
+    {**ZVARIANT, "advisory": "RUSTSEC-2026-0370"},
     {"name": "zvariant_derive", "version": "4.2.0", "source": SOURCE,
      "advisory": "RUSTSEC-2026-0372"},
 ]
@@ -43,11 +47,11 @@ def report():
             "informational_warnings": ["unmaintained", "unsound", "notice"],
         },
         "vulnerabilities": {
-            "found": True, "count": 2,
+            "found": True, "count": 4,
             "list": [
                 {"package": RSA, "advisory": {"id": "RUSTSEC-2023-0071"}},
-                {"package": ZBUS, "advisory": {"id": ZBUS_ADVISORY}},
-            ],
+            ] + [{"package": package, "advisory": {"id": advisory}}
+                 for package, advisory in KEYRING_FINDINGS],
         },
         "warnings": {
             "yanked": [{"kind": "yanked", "package": SPIN, "advisory": None}],
@@ -85,7 +89,9 @@ class PolicyTest(unittest.TestCase):
         self.mutate_lock = False
         self.terminal_findings = (
             "Crate:     rsa\nVersion:   0.9.10\nID:        RUSTSEC-2023-0071\n\n"
-            f"Crate:     zbus\nVersion:   4.4.0\nID:        {ZBUS_ADVISORY}\n\n"
+            "Crate:     zbus\nVersion:   4.4.0\nID:        RUSTSEC-2026-0724\n\n"
+            "Crate:     zbus\nVersion:   4.4.0\nID:        RUSTSEC-2026-0740\n\n"
+            "Crate:     zvariant\nVersion:   4.2.0\nID:        RUSTSEC-2026-0741\n\n"
             "Crate:     spin\nVersion:   0.9.8\nWarning:   yanked\n\n"
             "Crate:     zbus_names\nVersion:   3.0.0\nWarning:   unmaintained\n"
             "ID:        RUSTSEC-2026-0371\n\n"
@@ -109,7 +115,7 @@ class PolicyTest(unittest.TestCase):
                     "    Scanning Cargo.lock for vulnerabilities (6 crate dependencies)\n"
                 )
                 if self.audit_status == 1:
-                    output += "error: 2 vulnerabilities found!\nerror: 4 denied warnings found!\n"
+                    output += "error: 4 vulnerabilities found!\nerror: 4 denied warnings found!\n"
                     output += self.terminal_findings
                 if self.mutate_lock:
                     self.lockfile.write_text(self.lockfile.read_text() + "\n")
@@ -144,6 +150,8 @@ class PolicyTest(unittest.TestCase):
     def test_new_findings_are_never_covered_by_package_exceptions(self):
         for name, version, source, advisory in (
             ("other", "1.0.0", SOURCE, "RUSTSEC-2026-9999"),
+            ("zbus", "4.4.0", SOURCE, "RUSTSEC-2026-9999"),
+            ("zvariant", "4.2.0", SOURCE, "RUSTSEC-2026-9999"),
             ("rsa", "0.9.10", SOURCE, "RUSTSEC-2026-9999"),
             ("rsa", "0.9.11", SOURCE, "RUSTSEC-2023-0071"),
             ("rsa", "0.9.10", "registry+https://example.com/index", "RUSTSEC-2023-0071"),
@@ -180,6 +188,11 @@ class PolicyTest(unittest.TestCase):
             "sotto-cli v0.15.0\nkeyring v3.6.3\nsecret-service v4.0.0\nzbus v4.4.0\n"
         )
         with self.assertRaisesRegex(CHECKER.PolicyError, r"zbus@4\.4\.0 is reachable.*\nzbus v4\.4\.0"):
+            self.check()
+
+    def test_reachable_zvariant_fails_even_without_zbus(self):
+        self.tree_output = "another-root v1.0.0\nzvariant v4.2.0\n"
+        with self.assertRaisesRegex(CHECKER.PolicyError, r"zvariant@4\.2\.0 is reachable.*\nzvariant v4\.2\.0"):
             self.check()
 
     def test_tool_failure_is_not_evidence_of_dormancy(self):
@@ -317,12 +330,15 @@ class PolicyTest(unittest.TestCase):
         with self.assertRaisesRegex(CHECKER.PolicyError, "stale"):
             self.check()
 
-    def test_missing_zbus_advisory_requires_exception_removal(self):
-        vulnerabilities = self.audit_report["vulnerabilities"]
-        vulnerabilities["list"].remove({"package": ZBUS, "advisory": {"id": ZBUS_ADVISORY}})
-        vulnerabilities["count"] -= 1
-        with self.assertRaisesRegex(CHECKER.PolicyError, f"stale exceptions.*{ZBUS_ADVISORY}"):
-            self.check()
+    def test_each_missing_keyring_advisory_requires_exception_removal(self):
+        for package, advisory in KEYRING_FINDINGS:
+            with self.subTest(advisory=advisory):
+                self.audit_report = report()
+                vulnerabilities = self.audit_report["vulnerabilities"]
+                vulnerabilities["list"].remove({"package": package, "advisory": {"id": advisory}})
+                vulnerabilities["count"] -= 1
+                with self.assertRaisesRegex(CHECKER.PolicyError, f"stale exceptions.*{advisory}"):
+                    self.check()
 
     def test_empty_policy_passes_only_with_clean_audit(self):
         self.policy.write_text("version = 1\nallowed_dormant = []\n")
