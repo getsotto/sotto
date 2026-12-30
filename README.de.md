@@ -767,6 +767,8 @@ Jede Zeile enthält `version`, `readable` (ob der Wert entschlüsselt werden kon
 
 Wenn kein Serververlauf vorliegt, prüfe die ausgewählte Umgebung und ob sie hochgeladen wurde. Ein jetziger Push kann ältere, nie synchronisierte Werte nicht wiederherstellen. Bei einer unlesbaren Version empfiehlt die CLI, `sotto pull` auszuführen und es erneut zu versuchen; ein Pull garantiert nicht, dass die verfügbaren Schlüssel diese Version entschlüsseln können.
 
+Wenn du die Version nie hochgeladen hast, [prüfe den lokalen Verlauf auf dem Gerät, auf dem du den Wert geändert hast](https://getsotto.co.uk/restore-sotto-secret-version).
+
 Für Shell-Skripte und CI siehe die [Referenz zu CLI-Skripten und Exit-Status](CLI-SCRIPTING.de.md).
 
 ### Umgebungsvariablen

@@ -767,6 +767,8 @@ Cada fila contiene `version`, `readable` (si se pudo descifrar el valor) y `size
 
 Si no hay historial en el servidor, comprueba el entorno seleccionado y si se ha enviado. Un envío ahora no recupera valores antiguos que nunca se sincronizaron. Para una versión ilegible, sigue la sugerencia de la CLI: ejecuta `sotto pull` e inténtalo de nuevo; esto no garantiza que las claves disponibles permitan descifrar esa versión.
 
+Si nunca enviaste esa versión, [consulta el historial local en el dispositivo donde cambiaste el valor](https://getsotto.co.uk/restore-sotto-secret-version).
+
 Para scripts de shell y CI, consulta la [referencia de scripting y códigos de salida de la CLI](CLI-SCRIPTING.es.md).
 
 ### Variables de entorno
