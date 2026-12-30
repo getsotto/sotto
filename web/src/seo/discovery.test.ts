@@ -86,19 +86,25 @@ ${code}`,
     ["share-api-keys-securely", "pull"],
   ])("keeps the %s staging check local and stops when setup fails", (slug, setup) => {
     const code = guidePages.find((item) => item.slug === slug)!.example!.code;
-    const run = (exit: string) => spawnSync("/bin/sh", [], {
+    const run = (exit: string, server = "") => spawnSync("/bin/sh", [], {
       input: `sotto() {
+  if [ "$1" = pull ] && [ -n "$SOTTO_SERVER" ]; then return 4; fi
   if [ "$1" = "$SETUP" ]; then return "$SETUP_STATUS"; fi
   [ "$1 $2 $3 $4" = "run --env staging --" ] || return 2
   [ -z "\${SOTTO_TOKEN+x}" ] || return 3
   echo started
 }
 ${code}`,
-      env: { PATH: "/usr/bin:/bin", SOTTO_TOKEN: "sample-only", SETUP: setup, SETUP_STATUS: exit },
+      env: { PATH: "/usr/bin:/bin", SOTTO_TOKEN: "sample-only", SOTTO_SERVER: server, SETUP: setup, SETUP_STATUS: exit },
       encoding: "utf8", timeout: 5_000,
     });
     expect(run("7")).toMatchObject({ status: 7, stdout: "", stderr: "" });
     expect(run("0")).toMatchObject({ status: 0, stdout: "started\n", stderr: "" });
+    if (setup === "pull") {
+      expect(run("0", "https://server.example.test")).toMatchObject({
+        status: 1, stdout: "", stderr: expect.stringContaining("SOTTO_SERVER"),
+      });
+    }
   });
 
   it.skipIf(process.platform === "win32")("stops the import example on write, import or verification failure", () => {

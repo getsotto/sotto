@@ -427,7 +427,7 @@ export const guidePages: SeoPageData[] = [
       },
       {
         head: "Save the replacement.",
-        body: "Create the new key at the provider and select the correct Sotto environment. Enter it at the hidden `sotto set` prompt, then push the change if the project syncs.",
+        body: "Create the new key at the provider. Check the project and environment before using the hidden `sotto set` prompt. For a synced project, confirm that your saved login points to the intended server. Use a clean shell without `SOTTO_SERVER` or `SOTTO_TOKEN` before pushing.",
       },
       {
         head: "Test the consumer.",
@@ -441,8 +441,8 @@ export const guidePages: SeoPageData[] = [
     example: {
       title: "Check a local staging consumer",
       language: "sh",
-      code: "(\n  unset SOTTO_TOKEN &&\n    sotto pull --env staging &&\n    sotto run --env staging -- ./check-service.sh\n)",
-      note: "The subshell keeps this check on local staging even if your shell has a machine token. If the pull fails, the script does not run. Use a reviewed script that checks the expected key ID and returns a status without logging credentials.",
+      code: "(\n  if [ -n \"${SOTTO_SERVER:-}\" ]; then\n    echo 'Check the SOTTO_SERVER override before syncing.' >&2\n    exit 1\n  fi\n  unset SOTTO_TOKEN &&\n    sotto pull --env staging &&\n    sotto run --env staging -- ./check-service.sh\n)",
+      note: "This example uses the server saved at login. It stops if a server override is present or if the pull fails. It clears the machine token for this check only. Use a reviewed script that checks the expected key ID without logging credentials.",
     },
     faqs: [
       {
@@ -1175,7 +1175,7 @@ CHECK`,
     faqs: [
       {
         q: "How do I roll back a version I pushed?",
-        a: "In a separate synced project, log in, unlock the store and check the environment. Start with a clean working copy. If you have unsynced changes, review and preserve them first. Run `sotto pull --env dev`, then `sotto --env dev history FEATURE_BANNER --json`. Check the version numbers and readability without displaying values. If version 1 is the one you need and is readable, run `sotto --env dev rollback FEATURE_BANNER 1`. Omit the `v` prefix.",
+        a: "Use a separate synced project and a clean shell without `SOTTO_SERVER` or `SOTTO_TOKEN`. Confirm the server you logged into, unlock the store and check the environment. Preserve any unsynced changes first. Run `sotto pull --env dev`, then `sotto --env dev history FEATURE_BANNER --json`. Check the version numbers and readability without displaying values. If version 1 is the one you need and is readable, run `sotto --env dev rollback FEATURE_BANNER 1`. Omit the `v` prefix.",
       },
       {
         q: "Why does the server skip a version?",
