@@ -1,3 +1,7 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { publicOrigin, robotsTxt, seoSnapshot, sitemapXml } from "../../vite.config";
@@ -25,6 +29,68 @@ function pageNode(html: string, type: string) {
 }
 
 describe("public URL discovery", () => {
+  it.each([
+    ["dotenv-alternative", "import-dotenv-into-sotto"],
+    ["ci-cd-secret-manager", "sotto-github-actions"],
+    ["ai-agent-secrets", "sotto-mcp-setup"],
+  ])("connects %s to its worked example in HTML and Markdown", (parent, slug) => {
+    const page = guidePages.find((item) => item.slug === slug)!;
+    const topic = guidePages.find((item) => item.slug === parent)!;
+    const home = parse(seoSnapshot(undefined, false));
+    expect(home.querySelector(`#guides a[href="/${slug}"]`)?.textContent).toBe(page.navLabel);
+    expect(parse(snapshotFor(topic)).querySelector(`a[href="/${slug}"]`)).not.toBeNull();
+    expect(guideMarkdown(topic, origin)).toContain(`(${origin}/${slug})`);
+    expect(guideMarkdown(page, origin)).toContain(`(${origin}/${parent})`);
+    const code = page.example!.code;
+    const blocks = Array.from(parse(snapshotFor(page)).querySelectorAll("pre code"));
+    expect(blocks.map((block) => block.textContent)).toContain(code);
+    expect(guideMarkdown(page, origin)).toContain("\n" + code + "\n");
+  });
+
+  it.skipIf(process.platform === "win32")("stops the import example on write, import or verification failure", () => {
+    const code = guidePages.find((item) => item.slug === "import-dotenv-into-sotto")!.example!.code;
+    const cwd = mkdtempSync(join(tmpdir(), "sotto-guide-"));
+    try {
+      // A successful run can see values from a previous import. It must never mask an earlier error.
+      writeFileSync(join(cwd, "sotto"), `#!/bin/sh
+echo "$1" >> calls
+case "$1" in
+  import) exit "$IMPORT_STATUS" ;;
+  run) exit "$RUN_STATUS" ;;
+esac
+`, { mode: 0o700 });
+      const run = (importStatus: string, runStatus: string) => {
+        writeFileSync(join(cwd, "calls"), "");
+        const result = spawnSync("/bin/sh", [], {
+          cwd, input: code, encoding: "utf8", timeout: 5_000,
+          env: { PATH: cwd + ":/usr/bin:/bin", IMPORT_STATUS: importStatus, RUN_STATUS: runStatus },
+        });
+        return { status: result.status, calls: readFileSync(join(cwd, "calls"), "utf8").trim() };
+      };
+      expect(run("7", "0")).toEqual({ status: 7, calls: "import" });
+      expect(run("0", "8")).toEqual({ status: 8, calls: "import\nls\nls\nrun" });
+      unlinkSync(join(cwd, ".env.staging"));
+      mkdirSync(join(cwd, ".env.staging"));
+      const failedWrite = run("0", "0");
+      expect(failedWrite.status).toBeGreaterThan(0);
+      expect(failedWrite.calls).toBe("");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("shows the same Bash that the GitHub Actions example runs", () => {
+    const file = resolve(import.meta.dirname, "../../../examples/github-actions/sotto-smoke.yml");
+    const workflow = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
+    const tutorial = guidePages.find((item) => item.slug === "sotto-github-actions")!;
+    const step = tutorial.example!.code.split("\n").map((line) => "          " + line).join("\n");
+    expect(workflow).toContain("        run: |\n" + step + "\n");
+    expect(tutorial.ctaSecondary.href).toMatch(
+      /^https:\/\/github\.com\/getsotto\/sotto\/blob\/[\da-f]{40}\/examples\/github-actions\/sotto-smoke\.yml$/,
+    );
+    expect(tutorial.citations).toContain(tutorial.ctaSecondary.href);
+  });
+
   it("uses a normalised origin for every deployment", () => {
     vi.stubEnv("SOTTO_PUBLIC_URL", " https://DOCS.example.test:443/ ");
     expect(publicOrigin()).toBe(origin);

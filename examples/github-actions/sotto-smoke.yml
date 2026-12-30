@@ -1,0 +1,39 @@
+name: Check a Sotto test environment
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: sotto-smoke
+    timeout-minutes: 5
+    steps:
+      - name: Install the pinned Sotto CLI
+        uses: getsotto/sotto-action@1a47b594c904fb636519939a86ae5591e9cb4739 # v1.2.0
+        with:
+          sotto-version: v0.16.0
+
+      - name: Check that a trusted process receives the fixture
+        shell: bash
+        env:
+          SOTTO_SERVER: https://getsotto.co.uk
+          SOTTO_TOKEN: ${{ secrets.SOTTO_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${SOTTO_TOKEN:-}" ]]; then
+            echo "The protected environment has no SOTTO_TOKEN." >&2
+            exit 9
+          fi
+          unset PRESENT
+          sotto run -- /usr/bin/env -u SOTTO_TOKEN -u SOTTO_SERVER /usr/bin/python3 -I - <<'PY'
+          import os
+          import sys
+          if "SOTTO_TOKEN" in os.environ or not os.environ.get("PRESENT"):
+              sys.exit("The process did not receive the expected environment.")
+          print("Fixture passed")
+          PY
