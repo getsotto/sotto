@@ -261,7 +261,13 @@ jobs:
             test "$status" = "$2"
           }
           check_smoke "" 9
+          grep -Fxq 'The protected environment has no SOTTO_TOKEN.' "$RUNNER_TEMP/result"
           check_smoke "$REJECTED_TOKEN" 1
+          # A failed Python check also exits 1. Confirm the CLI refused the token before Python ran.
+          grep -Fq 'SOTTO_TOKEN was rejected' "$RUNNER_TEMP/result"
+          if grep -Fq -e 'Fixture passed' -e 'The process did not receive the expected environment.' "$RUNNER_TEMP/result"; then
+            exit 1
+          fi
           check_smoke "$TEST_TOKEN" 0
           grep -Fxq 'Fixture passed' "$RUNNER_TEMP/result"
           test "$(paste -sd ' ' "$RUNNER_TEMP/statuses")" = "401 200 200 401 200"
