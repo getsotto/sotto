@@ -390,7 +390,7 @@ export const guidePages: SeoPageData[] = [
   {
     slug: "share-api-keys-securely",
     topic: "Sharing",
-    updated: "2026-12-29",
+    updated: "2026-12-30",
     navLabel: "Share API keys",
     tabTitle: "Share API Keys Securely and Rotate Exposed Keys | Sotto",
     description:
@@ -427,7 +427,7 @@ export const guidePages: SeoPageData[] = [
       },
       {
         head: "Save the replacement.",
-        body: "Create the new key at the provider and select the correct Sotto environment. Enter it at the hidden `sotto set` prompt, then push the change if the project syncs.",
+        body: "Create the new key at the provider. Check the project and environment before using the hidden `sotto set` prompt. For a synced project, confirm that your saved login points to the intended server. Use a clean shell without `SOTTO_SERVER` or `SOTTO_TOKEN` before pushing.",
       },
       {
         head: "Test the consumer.",
@@ -441,8 +441,8 @@ export const guidePages: SeoPageData[] = [
     example: {
       title: "Check a local staging consumer",
       language: "sh",
-      code: "sotto pull --env staging\nsotto run --env staging -- ./check-service.sh",
-      note: "Use your own reviewed script for the service check. Return a success or failure status without logging headers or credentials. A successful `sotto check` only confirms that a name exists.",
+      code: "(\n  if [ -n \"${SOTTO_SERVER:-}\" ]; then\n    echo 'Check the SOTTO_SERVER override before syncing.' >&2\n    exit 1\n  fi\n  unset SOTTO_TOKEN &&\n    sotto pull --env staging &&\n    sotto run --env staging -- ./check-service.sh\n)",
+      note: "This example uses the server saved at login. It stops if a server override is present or if the pull fails. It clears the machine token for this check only. Use a reviewed script that checks the expected key ID without logging credentials.",
     },
     faqs: [
       {
@@ -780,7 +780,7 @@ export const guidePages: SeoPageData[] = [
       },
       {
         head: "Add a disposable value.",
-        body: "Run `sotto set DEMO_KEY` and type `demo-only` at the prompt. Start in a shell where `DEMO_KEY` is unset so an inherited copy cannot make the test pass.",
+        body: "Run `sotto set DEMO_KEY` and type `demo-only` at the prompt. Start with both `DEMO_KEY` and `SOTTO_TOKEN` unset. An inherited value can make the check pass and a machine token selects its own environment.",
       },
       {
         head: "Check the child process.",
@@ -796,8 +796,8 @@ export const guidePages: SeoPageData[] = [
     example: {
       title: "Check a staging environment before launch",
       language: "sh",
-      code: "sotto check --env staging .env.example &&\n  sotto run --env staging -- npm start",
-      note: "This example assumes a reviewed `.env.example` and a Node app with a start script. If a required name is missing, the shell skips the launch. An existing name can still hold a wrong or expired value. If staging lacks one setting, [compare it with dev and copy just that name](/compare-and-copy-environments).",
+      code: "(\n  unset SOTTO_TOKEN &&\n    sotto check --env staging .env.example &&\n    sotto run --env staging -- npm start\n)",
+      note: "Use a reviewed `.env.example` and a Node app with a start script. The subshell clears a machine token for this check and launch only. A missing name stops the launch. A present name can still hold a wrong or expired value. If staging lacks one setting, [compare it with dev and copy just that name](/compare-and-copy-environments).",
     },
     faqs: [
       {
@@ -814,7 +814,7 @@ export const guidePages: SeoPageData[] = [
       },
       {
         q: "Does Sotto support shell completions and an interactive view?",
-        a: "Run `sotto completions zsh` for a Zsh completion script, or select your shell as described in the README. In an initialised project, run `sotto` in an interactive terminal to browse the dashboard.",
+        a: "Run `sotto completions zsh` for a Zsh completion script, or select your shell as described in the README. In an initialised project, run `sotto` in an interactive terminal. Select a setting and press `h` to [inspect and restore a previous version](/restore-sotto-secret-version).",
       },
     ],
     citations: [
@@ -895,7 +895,7 @@ export const guidePages: SeoPageData[] = [
     faqs: [
       {
         q: "Do I have to change my application code to stop using .env?",
-        a: "If the app reads the process environment, start it with `sotto run --env staging -- npm start` or its usual launch command. A loader that requires a physical file or overrides existing variables may need reconfiguring.",
+        a: "If the app reads the process environment, start it with `sotto run --env staging -- npm start` or its usual launch command. For local staging, use a shell without `SOTTO_TOKEN`. A loader that requires a physical file or overrides existing variables may need reconfiguring.",
       },
       {
         q: "What if the import fails halfway through?",
@@ -973,7 +973,7 @@ export const guidePages: SeoPageData[] = [
       title: "Import three assignments and check four values",
       language: "sh",
       code: `sh -eu <<'CHECK'
-unset API_URL REGION FEATURE_FLAG RETRIES MUST_NOT_EXIST
+unset SOTTO_TOKEN API_URL REGION FEATURE_FLAG RETRIES MUST_NOT_EXIST
 cat > .env.staging <<'ENV'
 API_URL=https://staging.example.test
 FEATURE_FLAG=on
@@ -1002,7 +1002,7 @@ CHECK`,
     faqs: [
       {
         q: "Can I safely retry a failed import?",
-        a: "A parse error left both original entries untouched in this test. A storage failure can leave earlier writes in place. Check names and values before retrying. Each assignment you replay can create another version.",
+        a: "A parse error left both original entries untouched in this test. A storage failure can leave earlier writes in place. Check names and values before retrying. Each assignment you replay can create another version. If you overwrote a setting, [check its local history](/restore-sotto-secret-version) on the device that ran the import.",
       },
       {
         q: "Why does Sotto reject a name such as service.url?",
@@ -1114,6 +1114,96 @@ CHECK`,
     ],
     closingTitle: "Check what the application receives",
     closingBody: "This exercise used Sotto v0.16.0 on Ubuntu 24.04 ARM64. [Test a local process](/cli-secret-manager) to check that your app can use its settings. For a deployment runner, [check a reviewed template in CI](/ci-cd-secret-manager).",
+  },
+  {
+    slug: "restore-sotto-secret-version",
+    topic: "Local development",
+    updated: "2026-12-30",
+    navLabel: "Restore a secret version",
+    tabTitle: "Restore a Previous Secret Version in Sotto",
+    description:
+      "Recover an overwritten setting from the local dashboard or server history. See why a version can be missing, check the result privately and decide when to push.",
+    keywords: ["sotto rollback", "sotto history", "restore a secret version", "local secret history"],
+    h1: "How to restore a previous secret in Sotto",
+    lead: "If you never pushed the version you need, start on the device where you edited it. Run `sotto`, select the setting and press `h` for local history. For a version you pushed, use `sotto history` and `sotto rollback`. Both routes save a new local version. The server changes only when you push.",
+    quickFacts: [
+      { label: "Before restoring", value: "Check the project, environment and name. In the history window, `Enter` or `b` restores the highlighted row immediately, without asking again." },
+      { label: "Cancel", value: "Press `Esc` or `q` in history to leave without changing anything. Values start hidden." },
+      { label: "Missing version", value: "We made three edits and pushed only the first and third in a separate sync test. The server listed versions 3 and 1." },
+    ],
+    ctaSecondary: { label: "Set up the CLI", href: "/cli-secret-manager" },
+    stepsTitle: "Undo an edit offline",
+    steps: [
+      {
+        head: "Use a disposable project.",
+        body: "Start in a new directory under a disposable OS account with an unlocked keyring and the [Sotto CLI](/cli-secret-manager). Use only the invented values below. Shell history may retain the commands. Keep the Emergency Kit private.",
+      },
+      {
+        head: "Make three edits.",
+        body: "Run each command below separately, without the `$` prompt. Stop on any error. Each write changes the same name in `dev`. The final command opens the dashboard. Check that you see `dev` and `FEATURE_BANNER`.",
+      },
+      {
+        head: "Restore the first version.",
+        body: "Select `FEATURE_BANNER`, press `h` and check that the latest row is `v3`. Move down to `v1` with the arrow keys. Press `Enter` once to restore it. Look for `saved as v4`, then press `q` to quit the dashboard.",
+      },
+    ],
+    terminal: [
+      { text: "sotto init --name guide-proof --env dev", kind: "cmd" },
+      { text: "sotto unlock", kind: "cmd" },
+      { text: "printf '%s' 'blue-sample' | sotto set FEATURE_BANNER --env dev --stdin", kind: "cmd" },
+      { text: "printf '%s' 'unsent-sample' | sotto set FEATURE_BANNER --env dev --stdin", kind: "cmd" },
+      { text: "printf '%s' 'amber-sample' | sotto set FEATURE_BANNER --env dev --stdin", kind: "cmd" },
+      { text: "sotto", kind: "cmd" },
+    ],
+    comparison: {
+      title: "What should change on this device?",
+      intro: "The version numbers assume a new project. Keep this exercise offline.",
+      columns: ["Action", "Current version", "What the application receives"],
+      rows: [
+        ["Make the three edits", "3", "The third sample"],
+        ["Highlight v1 and cancel", "3", "The third sample"],
+        ["Restore v1", "4", "The first sample"],
+        ["Then restore v2, if you choose", "5", "The second sample"],
+      ],
+    },
+    example: {
+      title: "Check version 4 without printing its value",
+      language: "sh",
+      code: "(\n  unset SOTTO_TOKEN FEATURE_BANNER &&\n    sotto run --env dev -- sh -c 'test \"$FEATURE_BANNER\" = blue-sample && echo restored'\n)",
+      note: "Run this in the same directory after restoring v1. The check prints `restored` and exits 0 only for the first sample. The subshell clears any inherited sample and machine token for this command. Otherwise `SOTTO_TOKEN` makes `sotto run` use the token’s environment. Your own shell stays unchanged. To try the last row of the table, reopen history after the check. The earlier versions are still there.",
+    },
+    faqs: [
+      {
+        q: "How do I roll back a version I pushed?",
+        a: "Use a separate synced project and a clean shell without `SOTTO_SERVER` or `SOTTO_TOKEN`. Confirm the server you logged into, unlock the store and check the environment. Preserve any unsynced changes first. Run `sotto pull --env dev`, then `sotto --env dev history FEATURE_BANNER --json`. Check the version numbers and readability without displaying values. If version 1 is the one you need and is readable, run `sotto --env dev rollback FEATURE_BANNER 1`. Omit the `v` prefix.",
+      },
+      {
+        q: "Why does the server skip a version?",
+        a: "The server only has the versions it received. Asking it for the missing v2 left v3 untouched. The original device could still restore the intermediate edit from local history. Pushing the latest value cannot recreate an earlier edit.",
+      },
+      {
+        q: "How do I confirm the restore reached the server?",
+        a: "Check the result locally and review all pending changes before running `sotto push --env dev`. A push can include other settings. Run the history command again. In our test the list changed from 3 and 1 to 4, 3 and 1. A second device pulled v4 and received the first sample. The other setting was unchanged.",
+      },
+      {
+        q: "Why can a push succeed without changing the server?",
+        a: "If two devices both create v5, a successful push from the second device can leave the first device’s v5 on the server. In our test the two v5 values differed. Coordinate edits, check the latest server version and verify the result on a clean second device. Stop if you see an unexpected version or result.",
+      },
+      {
+        q: "Will restoring an old API key make it valid again?",
+        a: "Sotto restores the saved value. The provider controls whether it works. If the key was revoked or exposed, [replace the key](/share-api-keys-securely) and update the applications that use it.",
+      },
+    ],
+    citations: [
+      "https://github.com/getsotto/sotto/blob/v0.16.0/LOCAL-HISTORY.md",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/README.md#restore-an-earlier-secret-version",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/crates/cli/src/tui/events.rs#L76-L107",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/crates/cli/src/main.rs#L1003-L1014",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/crates/cli/src/remote/sync.rs#L258-L380",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/crates/cli/src/remote/sync.rs#L2313-L2385",
+    ],
+    closingTitle: "What we tested",
+    closingBody: "We ran the local exercise with Sotto v0.16.0 on Ubuntu 24.04 ARM64. A separate test used the same release’s sync code, a local HTTP server and a temporary PostgreSQL database. Both used invented values. To check for changes across environments, [compare dev with staging](/compare-and-copy-environments).",
   },
   {
     slug: "ci-cd-secret-manager",

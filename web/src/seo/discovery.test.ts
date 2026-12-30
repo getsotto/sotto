@@ -31,6 +31,7 @@ function pageNode(html: string, type: string) {
 describe("public URL discovery", () => {
   it.each([
     ["cli-secret-manager", "compare-and-copy-environments"],
+    ["cli-secret-manager", "restore-sotto-secret-version"],
     ["dotenv-alternative", "import-dotenv-into-sotto"],
     ["ci-cd-secret-manager", "sotto-github-actions"],
     ["ai-agent-secrets", "sotto-mcp-setup"],
@@ -48,6 +49,26 @@ describe("public URL discovery", () => {
     expect(guideMarkdown(page, origin)).toContain("\n" + code + "\n");
   });
 
+  it.skipIf(process.platform === "win32")("checks the local restore even when the shell has a token and a matching setting", () => {
+    const page = guidePages.find((item) => item.slug === "restore-sotto-secret-version")!;
+    const code = page.example!.code;
+    const run = (sample: string) => spawnSync("/bin/sh", [], {
+      input: `sotto() {
+  [ "$1 $2 $3 $4" = "run --env dev --" ] || return 2
+  [ -z "\${SOTTO_TOKEN+x}" ] || return 3
+  shift 4
+  if [ -n "$SAMPLE" ]; then export FEATURE_BANNER="$SAMPLE"; fi
+  "$@"
+}
+${code}`,
+      env: { PATH: "/usr/bin:/bin", SOTTO_TOKEN: "sample-only", FEATURE_BANNER: "blue-sample", SAMPLE: sample },
+      encoding: "utf8", timeout: 5_000,
+    });
+    expect(run("")).toMatchObject({ status: 1, stdout: "", stderr: "" });
+    expect(run("amber-sample")).toMatchObject({ status: 1, stdout: "", stderr: "" });
+    expect(run("blue-sample")).toMatchObject({ status: 0, stdout: "restored\n", stderr: "" });
+  });
+
   it("previews and confirms the same single setting without revealing values", () => {
     const page = guidePages.find((item) => item.slug === "compare-and-copy-environments")!;
     const preview = page.terminal.filter((line) => line.kind === "cmd").map((line) => line.text);
@@ -60,6 +81,32 @@ describe("public URL discovery", () => {
     expect(apply).not.toContain("--reveal");
   });
 
+  it.skipIf(process.platform === "win32").each([
+    ["cli-secret-manager", "check"],
+    ["share-api-keys-securely", "pull"],
+  ])("keeps the %s staging check local and stops when setup fails", (slug, setup) => {
+    const code = guidePages.find((item) => item.slug === slug)!.example!.code;
+    const run = (exit: string, server = "") => spawnSync("/bin/sh", [], {
+      input: `sotto() {
+  if [ "$1" = pull ] && [ -n "$SOTTO_SERVER" ]; then return 4; fi
+  if [ "$1" = "$SETUP" ]; then return "$SETUP_STATUS"; fi
+  [ "$1 $2 $3 $4" = "run --env staging --" ] || return 2
+  [ -z "\${SOTTO_TOKEN+x}" ] || return 3
+  echo started
+}
+${code}`,
+      env: { PATH: "/usr/bin:/bin", SOTTO_TOKEN: "sample-only", SOTTO_SERVER: server, SETUP: setup, SETUP_STATUS: exit },
+      encoding: "utf8", timeout: 5_000,
+    });
+    expect(run("7")).toMatchObject({ status: 7, stdout: "", stderr: "" });
+    expect(run("0")).toMatchObject({ status: 0, stdout: "started\n", stderr: "" });
+    if (setup === "pull") {
+      expect(run("0", "https://server.example.test")).toMatchObject({
+        status: 1, stdout: "", stderr: expect.stringContaining("SOTTO_SERVER"),
+      });
+    }
+  });
+
   it.skipIf(process.platform === "win32")("stops the import example on write, import or verification failure", () => {
     const code = guidePages.find((item) => item.slug === "import-dotenv-into-sotto")!.example!.code;
     const cwd = mkdtempSync(join(tmpdir(), "sotto-guide-"));
@@ -69,14 +116,14 @@ describe("public URL discovery", () => {
 echo "$1" >> calls
 case "$1" in
   import) exit "$IMPORT_STATUS" ;;
-  run) exit "$RUN_STATUS" ;;
+  run) [ -z "\${SOTTO_TOKEN+x}" ] || exit 3; exit "$RUN_STATUS" ;;
 esac
 `, { mode: 0o700 });
       const run = (importStatus: string, runStatus: string) => {
         writeFileSync(join(cwd, "calls"), "");
         const result = spawnSync("/bin/sh", [], {
           cwd, input: code, encoding: "utf8", timeout: 5_000,
-          env: { PATH: cwd + ":/usr/bin:/bin", IMPORT_STATUS: importStatus, RUN_STATUS: runStatus },
+          env: { PATH: cwd + ":/usr/bin:/bin", SOTTO_TOKEN: "sample-only", IMPORT_STATUS: importStatus, RUN_STATUS: runStatus },
         });
         return { status: result.status, calls: readFileSync(join(cwd, "calls"), "utf8").trim() };
       };
