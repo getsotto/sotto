@@ -1,0 +1,211 @@
+[
+  {
+    "slug": "check-local-mcp-command-support",
+    "source": "AGENT-WORKFLOWS.md#L158-L164",
+    "example": "sotto mcp --help",
+    "en": [
+      "How can I check whether my installed Sotto can connect to an agent host?",
+      "The local MCP workflow needs a CLI release that provides both `sotto task` and `sotto mcp`. The guide documents current behaviour and says to check the installed help if a command is missing.",
+      "Run the example in a terminal before editing host configuration. Also inspect `sotto task --help` to confirm the task commands are available in that installation.",
+      "If either command is missing, install a Sotto release that includes it. Once the help text appears, check the host connection and access to the local store separately."
+    ]
+  },
+  {
+    "slug": "run-mcp-beside-the-local-store",
+    "source": "AGENT-WORKFLOWS.md#L160-L164",
+    "example": "command = \"/absolute/path/to/sotto\"\nargs = [\"mcp\"]\ncwd = \"/absolute/path/to/project\"",
+    "en": [
+      "Where should an MCP server run for a local Sotto project?",
+      "Use local stdio with an absolute Sotto executable and project path. The server must run on the machine that holds the Sotto store so it can reach the intended local project and credentials.",
+      "Use the snippet to recognise the required executable, `mcp` argument and project working directory in a host entry. Replace paths with locations from a disposable local setup.",
+      "For an overridden demo store, give the server the same absolute `SOTTO_DATA_DIR` used by the setup terminal. With the normal store, omit that override."
+    ]
+  },
+  {
+    "slug": "separate-host-trust-from-task-approval",
+    "source": "AGENT-WORKFLOWS.md#L166-L168",
+    "example": "Review the local host entry before granting workspace trust.",
+    "en": [
+      "Does trusting an MCP host approve Sotto tasks as well?",
+      "No. Host or workspace trust and host tool confirmations are separate from Sotto's local task approvals. Both the host configuration and the specific task approval need their own review.",
+      "Use the example as a review reminder before enabling the local server. Check its executable, arguments, project path and environment settings, and keep passwords, tokens and secret values out.",
+      "A connected host does not establish that a task can run. Inspect Sotto's task approval and unlock state separately, and rely on the host's ordinary permission settings too."
+    ]
+  },
+  {
+    "slug": "connect-codex-cli-with-stdio",
+    "source": "AGENT-WORKFLOWS.md#L170-L184",
+    "example": "[mcp_servers.sotto]\ncommand = \"/absolute/path/to/sotto\"\nargs = [\"mcp\"]\ncwd = \"/absolute/path/to/project\"",
+    "en": [
+      "How do I add Sotto to Codex CLI?",
+      "After reviewing and trusting the project, place an MCP server entry in its `.codex/config.toml`. Use the Sotto binary, `mcp` argument and project root as the working directory.",
+      "Use the snippet as a local stdio configuration shape and replace its absolute paths. Add `SOTTO_DATA_DIR` only when the project uses an explicitly selected local store.",
+      "Start or restart Codex from the project root, then use `/mcp` to check the connection. If the server appears disconnected, verify the binary path and project directory first."
+    ]
+  },
+  {
+    "slug": "connect-claude-code-locally",
+    "source": "AGENT-WORKFLOWS.md#L190-L202",
+    "example": "claude mcp add --scope local --transport stdio sotto --env \"SOTTO_DATA_DIR=/absolute/path/to/disposable-data\" -- \"/absolute/path/to/sotto\" mcp",
+    "en": [
+      "How do I add a project-local Sotto server in Claude Code?",
+      "From the project root, add a local-scoped server over stdio and restart the Claude Code session there. Local scope uses that project directory as the server's working directory.",
+      "Use the absolute path to the Sotto executable and a disposable data directory. To use the default store, omit `--env` and its value.",
+      "Use `/mcp` in the session to check the connection. If the server is missing, confirm the command ran from the intended project root and restart the session."
+    ]
+  },
+  {
+    "slug": "connect-vscode-to-a-single-folder",
+    "source": "AGENT-WORKFLOWS.md#L204-L229",
+    "example": "\"type\": \"stdio\",\n\"command\": \"/absolute/path/to/sotto\",\n\"args\": [\"mcp\"],\n\"cwd\": \"${workspaceFolder}\"",
+    "en": [
+      "How do I configure Sotto in VS Code?",
+      "Open the Sotto project root as a local, single-folder workspace and add a server entry to `.vscode/mcp.json`. The entry uses stdio, the absolute Sotto executable, `mcp` and the workspace folder as its working directory.",
+      "Use the example fragment inside the `sotto` server object, replacing the executable path. Add an `env` object only for a deliberately selected data directory.",
+      "Choose `MCP: List Servers` to start or restart the server and inspect its status. If JSON rejects a Windows path, escape backslashes or use forward slashes."
+    ]
+  },
+  {
+    "slug": "discover-tasks-before-requesting-a-run",
+    "source": "AGENT-WORKFLOWS.md#L231-L243",
+    "example": "list_tasks",
+    "en": [
+      "What should an agent do first after connecting to Sotto?",
+      "Ask the connected host to list the declared tasks before requesting execution. Discovery works while the vault is locked and reports names and allowed environments without revealing approval state or secret information.",
+      "Use the example tool name as a discovery-only request. Confirm the host points to the intended project and choose an environment that the declaration lists.",
+      "Before an approved run, a developer unlocks the same local store in a separate terminal. If the session locks or expires, unlock it locally again. Never send a password through MCP."
+    ]
+  },
+  {
+    "slug": "understand-list-tasks-results",
+    "source": "AGENT-WORKFLOWS.md#L245-L251",
+    "example": "list_tasks → name, description, environments",
+    "en": [
+      "What information does Sotto task discovery expose?",
+      "The `list_tasks` tool returns declared task names, descriptions and allowed environments. It does not reveal approval state, secret names or secret values, so discovery is not a readiness check.",
+      "Use the example fields to understand what a host can present to a developer before any run is requested.",
+      "If a task is absent, check the project's manifest and connection scope. If it is listed, separately verify approval and unlock state before a person authorises execution."
+    ]
+  },
+  {
+    "slug": "keep-run-task-within-declared-scope",
+    "source": "AGENT-WORKFLOWS.md#L249-L256",
+    "example": "{\"task\": \"check-fixture\", \"environment\": \"dev\"}",
+    "en": [
+      "Can an MCP request choose a shell command or pass secret values?",
+      "No. `run_task` takes a declared task and an allowed environment. It has no fields for arbitrary commands, arguments or secret values. A successful response summarises the outcome and omits the child process output.",
+      "Use the example as a shape for requesting the synthetic task after the developer explicitly authorises its run.",
+      "If a client offers extra fields, do not treat them as a way to widen Sotto's scope. Check the returned status and summary, then review possible effects before any retry."
+    ]
+  },
+  {
+    "slug": "check-revocation-with-mcp-inspector",
+    "source": "README.md#L298-L303",
+    "example": "MCP Inspector",
+    "en": [
+      "How can I check in MCP Inspector that a revoked approval blocks a task?",
+      "The agent workflow guide points to MCP Inspector for checking that a listed task can no longer run after its approval is revoked. The task may remain visible through discovery even though execution is blocked.",
+      "Open MCP Inspector for the connected local Sotto server after the approval has been revoked. Use it to inspect the listed task and check the run request outcome.",
+      "Confirm the task still appears in discovery but cannot execute without a current approval. If results differ, check that Inspector is connected to the same project and local store."
+    ]
+  },
+  {
+    "slug": "load-the-sotto-agent-skill",
+    "source": "AGENT-WORKFLOWS.md#L238-L243",
+    "example": ".agents/skills/",
+    "en": [
+      "Where should I put Sotto's agent skill for a new host session?",
+      "For Codex, copy the skill directory under `.agents/skills/` at the project root. For Claude Code, use `.claude/skills/`. Start a fresh session afterwards because the skill assumes MCP is already connected.",
+      "Use the example path for the Codex project location, preserving the skill directory and its instructions. With another host, load `SKILL.md` as task instructions only if supported.",
+      "In the fresh session, ask the skill to list tasks. Authorise a run separately. If discovery fails, check the MCP connection. The skill needs a working connection to reach the tasks."
+    ]
+  },
+  {
+    "slug": "verify-the-requested-session-is-pinned",
+    "source": "skills/sotto-agent-tasks/SKILL.md#L8-L15",
+    "example": "sotto mcp --session <id>",
+    "en": [
+      "How should an agent verify a request for a specific execution session?",
+      "Check trusted host configuration for the exact `--session` ID used to start the MCP server. Tool arguments cannot add or override that ID, and an absent, different or unverifiable ID means the request must stop before any MCP call.",
+      "Use the example to recognise the pinned server form. Keep the placeholder intact when describing the command and report the actual task, environment and ID separately.",
+      "Never fall back to an unscoped tool call or another shell command. If the configured ID is uncertain, ask the developer to inspect the trusted host entry first."
+    ]
+  },
+  {
+    "slug": "read-session-state-before-dispatch",
+    "source": "skills/sotto-agent-tasks/SKILL.md#L17-L22",
+    "example": "sotto session status <id> --json --wait 30",
+    "en": [
+      "What does a session status check tell me before a worker runs?",
+      "It reports lifecycle state, but does not reserve a launch or prove approval, unlock or completion. A timed poll can still return `active`. States `revoked`, `expired` or `exhausted` mean no new launches are available.",
+      "Use the example from the original checkout to wait up to 30 seconds for a snapshot of the synthetic session.",
+      "Read `state` even when the command succeeds. For a worker, remember that `remaining_runs` includes the parent's shared limit, and check approval and unlock separately."
+    ]
+  },
+  {
+    "slug": "run-a-bounded-task-sequence",
+    "source": "examples/agent-onboarding/README.md#L114-L136",
+    "example": "sotto session run --name rehearsal --tasks check-fixture --env dev --ttl 5m --json",
+    "en": [
+      "How can I run a small approved workload under one session?",
+      "`session run` creates a session for a new workload, checks the task list before starting, then rechecks each launch. It stops at the first failure and attempts to revoke the session, but earlier tasks may already have changed files.",
+      "Use the example for the synthetic onboarding task with a five-minute lifetime. Keep an existing worker assignment pinned to its original session instead of starting a replacement sequence.",
+      "Read both `status` and `revoked`. If cleanup failed, check the returned ID and retry revocation. Do not rerun the sequence until you have reviewed earlier side effects."
+    ]
+  },
+  {
+    "slug": "delegate-a-worker-with-a-bounded-scope",
+    "source": "skills/sotto-agent-tasks/SKILL.md#L190-L205",
+    "example": "sotto session delegate \"$parent\" --name reviewer --tasks lint --env dev --ttl 5m --max-runs 2 --json",
+    "en": [
+      "How can a coordinator delegate a limited task to one worker?",
+      "A trusted coordinator can give a worker only selected parent tasks, an environment, a lifetime and a launch budget. Each worker launch consumes one attempt from both its budget and the parent's shared budget.",
+      "Use the example as a bounded plan for a synthetic `lint` task. Pass the returned worker ID to its pinned server or to every task check and run. Never substitute the parent ID.",
+      "A worker cannot delegate again and cannot outlive its parent. Check its parent and remaining budget, and remember that creating the worker itself reserves no attempts."
+    ]
+  },
+  {
+    "slug": "provision-and-pin-a-worker-team",
+    "source": "skills/sotto-agent-tasks/SKILL.md#L207-L262",
+    "example": "sotto session split \"$parent\" --env dev --json <<'PLAN'\n[\n  {\"name\":\"reviewer\",\"tasks\":[\"lint\"],\"ttl\":\"5m\",\"max_runs\":2}\n]\nPLAN",
+    "en": [
+      "How can I prepare several workers without sharing their session IDs?",
+      "A trusted launcher can provision 1 to 32 named workers in one split plan. Each gets a separate ID and draws from the parent's shared budget.",
+      "Use the complete example as a one-worker JSON plan in a trusted checkout. It assigns only `lint` to `reviewer`. Start a separate `sotto mcp --session WORKER_ID` for each worker and expose only its own pinned server.",
+      "If the plan output is lost, inspect `sotto session ls --json` before retrying because a replay creates fresh IDs. Do not silently replace an expired, revoked or wrong-checkout session with an unrestricted one."
+    ]
+  },
+  {
+    "slug": "collect-session-fleet-snapshots",
+    "source": "examples/agent-onboarding/README.md#L160-L195",
+    "example": "sotto session fleet --env dev --json > \"$reports/runner-01.json\"",
+    "en": [
+      "How do I inventory worker sessions across managed runners?",
+      "Run `sotto session fleet` from every managed checkout using the runner's OS account and Sotto data directory. Save one restricted snapshot per runner. Sotto does not contact other hosts or upload the inventory.",
+      "Use the example for a development snapshot outside the checkout, with a distinct filename from each runner. Confirm every command succeeded and match the files to your runner list.",
+      "An offline host contributes no report. Keep session IDs and environment names restricted, and do not add worker budgets to their parents because the reported worker budget already reflects the shared remainder."
+    ]
+  },
+  {
+    "slug": "interpret-the-local-session-audit",
+    "source": "examples/agent-onboarding/README.md#L197-L227",
+    "example": "sotto session audit --session aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa --limit 50 --json",
+    "en": [
+      "What can the local session audit trail show?",
+      "It records creation, delegation, launch claims and direct revocation, newest first. A worker claim appears once even though it charges both budgets. Completed task outcomes belong in task history.",
+      "Use the example to inspect a synthetic worker session from the same checkout and data directory as its launcher. Review parent IDs and the event type alongside the timestamp.",
+      "The local database keeps up to 1,000 events and contains editable plaintext metadata. Older clients may not record events, so a missing entry does not prove a task never ran."
+    ]
+  },
+  {
+    "slug": "preview-and-revoke-selected-sessions",
+    "source": "examples/agent-onboarding/README.md#L229-L261",
+    "example": "sotto session revoke-many \"$first\" \"$second\" --env dev --json",
+    "en": [
+      "How do I revoke selected workers without stopping their siblings?",
+      "Preview a batch of one to 100 distinct session IDs from the same checkout and environment, then review the exact selection before applying it. Revoking a parent also blocks all its workers.",
+      "Use the example for a dry-run selection of synthetic IDs. Add `--apply` only after checking the target IDs and environment. The command rechecks every target and rejects an invalid batch.",
+      "Check each session's status afterwards. Revocation prevents new launches but leaves running processes and task approvals alone, so handle those separately if required."
+    ]
+  }
+]

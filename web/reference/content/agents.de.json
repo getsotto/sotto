@@ -1,0 +1,116 @@
+{
+  "check-local-mcp-command-support": [
+    "Wie prüfst du, ob dein installiertes Sotto eine Verbindung zu einem Agent-Host unterstützt?",
+    "Der lokale MCP-Workflow benötigt eine CLI-Version mit `sotto task` und `sotto mcp`. Der Leitfaden beschreibt das aktuelle Verhalten und empfiehlt, die installierte Hilfe zu prüfen, falls ein Befehl fehlt.",
+    "Führe das Beispiel in einem Terminal aus, bevor du die Hostkonfiguration bearbeitest. Prüfe auch `sotto task --help`, um die Aufgabenbefehle dieser Installation zu bestätigen.",
+    "Fehlt einer der Befehle, verwende zuerst eine Sotto-Version, die ihn enthält. Eine erfolgreiche Hilfeprüfung bestätigt nur die Verfügbarkeit des Befehls, nicht die Hostverbindung oder den lokalen Datenspeicher."
+  ],
+  "run-mcp-beside-the-local-store": [
+    "Wo sollte ein MCP-Server für ein lokales Sotto-Projekt laufen?",
+    "Verwende lokales stdio mit absoluten Pfaden zur Sotto-Datei und zum Projekt. Der Server muss auf dem Rechner laufen, auf dem sich der Sotto-Datenspeicher befindet, damit er das vorgesehene Projekt und die lokalen Zugangsdaten erreicht.",
+    "Nutze den Ausschnitt, um die erforderliche ausführbare Datei, das Argument `mcp` und das Projektarbeitsverzeichnis in einem Host-Eintrag zu erkennen. Ersetze die Pfade durch die eines isolierten lokalen Setups.",
+    "Bei einem Demo-Store mit Überschreibung muss der Server dasselbe absolute `SOTTO_DATA_DIR` wie das Setup-Terminal erhalten. Beim Standardspeicher lässt du die Überschreibung weg."
+  ],
+  "separate-host-trust-from-task-approval": [
+    "Genehmigt das Vertrauen in einen MCP-Host auch Sotto-Aufgaben?",
+    "Nein. Host- oder Workspace-Vertrauen und Hostbestätigungen sind von lokalen Sotto-Aufgabenfreigaben getrennt. Sowohl die Hostkonfiguration als auch die konkrete Aufgabenfreigabe brauchen eine eigene Prüfung.",
+    "Nutze das Beispiel als Erinnerung vor dem Aktivieren des lokalen Servers. Prüfe Programm, Argumente, Projektpfad und Umgebungswerte. Passwörter, Tokens und Geheimniswerte gehören nicht hinein.",
+    "Eine verbundene Hostanwendung belegt nicht, dass eine Aufgabe ausgeführt werden kann. Prüfe Freigabe und Entsperrstatus separat und beachte auch die üblichen Berechtigungseinstellungen des Hosts."
+  ],
+  "connect-codex-cli-with-stdio": [
+    "Wie fügst du Sotto in Codex CLI hinzu?",
+    "Lege nach Prüfung und Vertrauensfreigabe des Projekts einen MCP-Servereintrag in dessen `.codex/config.toml` an. Verwende die Sotto-Datei, das Argument `mcp` und den Projektstamm als Arbeitsverzeichnis.",
+    "Nutze den Ausschnitt als lokales stdio-Konfigurationsmuster und ersetze die absoluten Pfade. Ergänze `SOTTO_DATA_DIR` nur, wenn das Projekt einen ausdrücklich gewählten lokalen Datenspeicher verwendet.",
+    "Starte Codex vom Projektstamm aus oder starte es dort neu und prüfe die Verbindung mit `/mcp`. Wird der Server als getrennt angezeigt, kontrolliere zuerst den Programmpfad und das Projektverzeichnis."
+  ],
+  "connect-claude-code-locally": [
+    "Wie fügst du in Claude Code lokal einen Sotto-Server hinzu?",
+    "Füge vom Projektstamm aus einen lokal begrenzten Server über stdio hinzu und starte die Claude-Code-Sitzung dort neu. Bei lokalem Geltungsbereich dient das Projektverzeichnis als Arbeitsverzeichnis des Servers.",
+    "Nutze das Beispiel mit den absoluten Pfaden zur Sotto-Datei und zum isolierten Datenverzeichnis. Für den Standardstore lässt du `--env` samt Wert weg, statt einen Pfad zu erraten.",
+    "Prüfe die Verbindung in der Sitzung mit `/mcp`. Fehlt der Server, kontrolliere, ob der Befehl im richtigen Projektstamm lief, und starte die Sitzung neu."
+  ],
+  "connect-vscode-to-a-single-folder": [
+    "Wie konfigurierst du Sotto in VS Code?",
+    "Öffne den Projektstamm als lokalen Workspace mit einem einzelnen Ordner und ergänze einen Servereintrag in `.vscode/mcp.json`. Er verwendet stdio, die absolute Sotto-Datei, `mcp` und den Workspace-Ordner als Arbeitsverzeichnis.",
+    "Nutze den Ausschnitt innerhalb des Serverobjekts `sotto` und ersetze den Programmpfad. Füge ein `env`-Objekt nur hinzu, wenn bewusst ein bestimmtes Datenverzeichnis verwendet wird.",
+    "Wähle `MCP: List Servers`, um den Server zu starten oder neu zu starten und seinen Status zu prüfen. Lehnt JSON einen Windows-Pfad ab, maskiere die Backslashes oder verwende Schrägstriche."
+  ],
+  "discover-tasks-before-requesting-a-run": [
+    "Was sollte ein Agent nach der Verbindung mit Sotto zuerst tun?",
+    "Bitte den verbundenen Host, zuerst die deklarierten Aufgaben aufzulisten. Die Entdeckung funktioniert auch bei gesperrtem Tresor und zeigt Namen sowie erlaubte Umgebungen, aber keine Freigabestatus- oder Geheimnisinformationen.",
+    "Nutze den Beispielnamen als reine Entdeckungsanfrage. Prüfe, ob der Host mit dem gewünschten Projekt verbunden ist, und wähle eine deklarierte Umgebung.",
+    "Vor einem freigegebenen Lauf entsperrt eine entwickelnde Person denselben lokalen Datenspeicher in einem separaten Terminal. Ist die Sitzung gesperrt oder abgelaufen, braucht die Ausführung lokale Entsperrhilfe und kein über MCP gesendetes Passwort."
+  ],
+  "understand-list-tasks-results": [
+    "Welche Informationen zeigt die Aufgabenentdeckung von Sotto?",
+    "Das Tool `list_tasks` gibt deklarierte Aufgabennamen, Beschreibungen und erlaubte Umgebungen zurück. Freigabestatus, Geheimnisnamen und Geheimniswerte werden nicht angezeigt. Die Entdeckung ist daher keine Bereitschaftsprüfung.",
+    "Nutze die Beispielfelder, um zu verstehen, was ein Host vor einer Ausführungsanfrage anzeigen kann.",
+    "Fehlt eine Aufgabe, prüfe das Projektmanifest und den Verbindungsbereich. Wird sie aufgelistet, prüfe Freigabe und Entsperrstatus separat, bevor eine Person die Ausführung autorisiert."
+  ],
+  "keep-run-task-within-declared-scope": [
+    "Kann eine MCP-Anfrage einen Shellbefehl wählen oder Geheimniswerte übergeben?",
+    "Nein. `run_task` akzeptiert nur eine deklarierte Aufgabe und eine erlaubte Umgebung. Es gibt keine Eingaben für Befehle, Argumente oder Geheimniswerte. Die erfolgreiche Antwort enthält eine erzeugte Zusammenfassung statt der Kindprozessausgabe.",
+    "Nutze das Beispiel als Form für eine Anfrage zur synthetischen Aufgabe, nachdem eine Person die Ausführung ausdrücklich autorisiert hat.",
+    "Bietet ein Client zusätzliche Felder an, verwende sie nicht, um Sottos Geltungsbereich auszuweiten. Prüfe Status und Zusammenfassung und untersuche mögliche Auswirkungen, bevor du es erneut versuchst."
+  ],
+  "check-revocation-with-mcp-inspector": [
+    "Wie prüfst du im MCP Inspector, ob eine widerrufene Freigabe eine Aufgabe blockiert?",
+    "Der Agent-Workflow-Leitfaden verweist auf MCP Inspector, um zu prüfen, ob eine aufgelistete Aufgabe nach dem Widerruf ihrer Freigabe nicht mehr ausgeführt werden kann. Bei der Entdeckung kann die Aufgabe weiterhin erscheinen, obwohl die Ausführung blockiert ist.",
+    "Öffne nach dem Freigabewiderruf MCP Inspector für den verbundenen lokalen Sotto-Server. Prüfe dort die aufgelistete Aufgabe und das Ergebnis einer Ausführungsanfrage.",
+    "Bestätige, dass die Aufgabe weiterhin bei der Entdeckung erscheint, aber ohne aktuelle Freigabe nicht ausgeführt werden kann. Bei anderen Ergebnissen prüfe, ob Inspector dasselbe Projekt und denselben lokalen Datenspeicher verwendet."
+  ],
+  "load-the-sotto-agent-skill": [
+    "Wo legst du Sottos Agent-Skill für eine neue Host-Sitzung ab?",
+    "Für Codex kopierst du das Skill-Verzeichnis unter `.agents/skills/` im Projektstamm. Für Claude Code verwendest du `.claude/skills/`. Starte danach eine neue Sitzung, denn der Skill setzt eine bereits verbundene MCP-Verbindung voraus.",
+    "Verwende den Beispielpfad als Codex-Projektpfad und behalte das Skill-Verzeichnis mit seinen Anweisungen bei. Bei einem anderen Host lädst du `SKILL.md` nur dann als Aufgabenanweisung, wenn der Host dies unterstützt.",
+    "Bitte den Skill in der neuen Sitzung zuerst, Aufgaben aufzulisten, bevor du separat eine autorisierte Ausführung anforderst. Kann er nichts entdecken, prüfe die MCP-Verbindung, statt den Skill als Ersatz dafür zu verwenden."
+  ],
+  "verify-the-requested-session-is-pinned": [
+    "Wie prüft ein Agent eine Anfrage für eine bestimmte Ausführungssitzung?",
+    "Prüfe in der vertrauenswürdigen Hostkonfiguration die genaue `--session`-ID, mit der der MCP-Server gestartet wurde. Toolargumente können diese ID weder ergänzen noch überschreiben. Fehlt sie, ist sie anders oder nicht überprüfbar, muss der Vorgang vor jedem MCP-Aufruf stoppen.",
+    "Nutze das Beispiel, um die Form eines angehefteten Servers zu erkennen. Lass den Platzhalter beim Beschreiben des Befehls unverändert und nenne Aufgabe, Umgebung und ID separat.",
+    "Weiche niemals auf einen nicht angehefteten Toolaufruf oder einen anderen Shellbefehl aus. Ist die konfigurierte ID unklar, bitte die entwickelnde Person, zuerst den vertrauenswürdigen Hosteintrag zu prüfen."
+  ],
+  "read-session-state-before-dispatch": [
+    "Was sagt eine Sitzungsstatusprüfung vor dem Start eines Workers aus?",
+    "Sie meldet den Lebenszyklusstatus, reserviert aber keinen Start und bestätigt weder Freigabe noch Entsperrung oder Abschluss. Auch nach einer zeitgesteuerten Abfrage kann `active` erscheinen. `revoked`, `expired` oder `exhausted` bedeutet, dass keine neuen Starts möglich sind.",
+    "Nutze das Beispiel im ursprünglichen Checkout, um höchstens 30 Sekunden auf eine Momentaufnahme der synthetischen Sitzung zu warten.",
+    "Lies `state` auch dann, wenn der Befehl erfolgreich endet. Bei einem Worker umfasst `remaining_runs` auch das gemeinsame Restbudget des Elternprozesses. Prüfe Freigabe und Entsperrung separat."
+  ],
+  "run-a-bounded-task-sequence": [
+    "Wie führst du eine kleine freigegebene Arbeitsfolge unter einer Sitzung aus?",
+    "`session run` erstellt für einen neuen Auftrag eine Sitzung, prüft die gesamte Aufgabenliste vor dem Start und prüft jeden Start erneut. Beim ersten Fehler hält es an und versucht, die Sitzung zu widerrufen. Frühere Aufgaben können Dateien bereits geändert haben.",
+    "Nutze das Beispiel für die synthetische Onboarding-Aufgabe mit fünf Minuten Laufzeit. Behalte eine bestehende Worker-Zuweisung an ihrer ursprünglichen Sitzung, statt eine Ersatzfolge zu starten.",
+    "Lies sowohl `status` als auch `revoked`. Ist die Bereinigung fehlgeschlagen, prüfe die zurückgegebene ID und wiederhole den Widerruf. Starte die Folge nicht erneut, bevor du frühere Auswirkungen geprüft hast."
+  ],
+  "delegate-a-worker-with-a-bounded-scope": [
+    "Wie kann eine koordinierende Person einem Worker eine begrenzte Aufgabe zuweisen?",
+    "Eine vertrauenswürdige koordinierende Person kann einen Worker auf ausgewählte Aufgaben des Elternprozesses, eine Umgebung, eine Laufzeit und ein Startbudget beschränken. Jeder Workerstart verbraucht einen Versuch sowohl beim Worker als auch beim gemeinsamen Budget des Elternprozesses.",
+    "Nutze das Beispiel als begrenzten Plan für eine synthetische Aufgabe mit `lint`. Gib die zurückgegebene Worker-ID an dessen angehefteten Server oder bei jeder Aufgabenprüfung und jedem Lauf weiter. Verwende niemals die ID des Elternprozesses.",
+    "Ein Worker kann nicht weiterdelegieren und nicht länger als der Elternprozess bestehen. Prüfe Eltern-ID und Restbudget. Das Erstellen des Workers selbst reserviert keine Versuche."
+  ],
+  "provision-and-pin-a-worker-team": [
+    "Wie bereitest du mehrere Worker vor, ohne ihre Sitzungs-IDs zu teilen?",
+    "Ein vertrauenswürdiger Launcher kann vor dem Agentenstart in einem Split-Plan 1 bis 32 eindeutig benannte Worker bereitstellen. Jeder erhält eine eigene ID, doch ihre Starts belasten weiterhin das gemeinsame Budget des Elternprozesses.",
+    "Nutze das vollständige Beispiel als JSON-Plan für einen Worker in einem vertrauenswürdigen Checkout. Es weist `lint` nur dem Worker `reviewer` zu. Starte pro Worker ein eigenes `sotto mcp --session WORKER_ID` und gib ihm nur Zugriff auf seinen angehefteten Server.",
+    "Geht die Planausgabe verloren, prüfe vor einem erneuten Versuch `sotto session ls --json`, denn eine Wiederholung erzeugt neue IDs. Ersetze eine abgelaufene, widerrufene oder zum falschen Checkout gehörende Sitzung niemals stillschweigend durch eine uneingeschränkte."
+  ],
+  "collect-session-fleet-snapshots": [
+    "Wie inventarisierst du Workersitzungen auf verwalteten Runnern?",
+    "Führe `sotto session fleet` in jedem verwalteten Checkout mit dem Betriebssystemkonto und Sotto-Datenverzeichnis des Runners aus. Speichere pro Runner eine eingeschränkt zugängliche Momentaufnahme. Sotto kontaktiert keine anderen Hosts und lädt das Inventar nicht hoch.",
+    "Nutze das Beispiel für eine Entwicklungsmomentaufnahme außerhalb des Checkouts und verwende pro Runner einen eindeutigen Dateinamen. Prüfe, ob jeder Befehl erfolgreich war, und gleiche die Dateien mit deiner Runnerliste ab.",
+    "Ein nicht erreichbarer Host liefert keinen Bericht. Schütze Sitzungs-IDs und Umgebungsnamen. Addiere Workerbudgets nicht erneut zum Elternbudget, denn der Workerwert berücksichtigt den gemeinsamen Rest bereits."
+  ],
+  "interpret-the-local-session-audit": [
+    "Was zeigt das lokale Sitzungs-Auditprotokoll?",
+    "Es erfasst Erstellung, Delegierung, Startversuche und direkten Widerruf, neueste Ereignisse zuerst. Ein Workerstart erscheint einmal, obwohl er beide Budgets belastet. Abgeschlossene Aufgabenergebnisse findest du in der Aufgabenhistorie.",
+    "Nutze das Beispiel, um eine synthetische Workersitzung im selben Checkout und Datenverzeichnis wie ihr Launcher zu prüfen. Lies Ereignistyp und Zeitstempel zusammen mit den Eltern-IDs.",
+    "Die lokale Datenbank behält bis zu 1.000 Ereignisse und enthält bearbeitbare Klartextmetadaten. Ältere Clients protokollieren möglicherweise keine Ereignisse. Ein fehlender Eintrag beweist daher nicht, dass eine Aufgabe nie gelaufen ist."
+  ],
+  "preview-and-revoke-selected-sessions": [
+    "Wie widerrufst du ausgewählte Worker, ohne ihre Geschwister zu stoppen?",
+    "Zeige zuerst eine Vorschau für eine Gruppe aus ein bis 100 verschiedenen Sitzungs-IDs desselben Checkouts und derselben Umgebung an. Prüfe die genaue Auswahl, bevor du sie anwendest. Der Widerruf eines Elternprozesses blockiert auch alle seine Worker.",
+    "Nutze das Beispiel als Vorschau mit synthetischen IDs. Ergänze `--apply` erst, nachdem du Ziele und Umgebung geprüft hast. Der Befehl prüft alle Ziele erneut und lehnt eine ungültige Gruppe vollständig ab.",
+    "Prüfe anschließend den Status jeder Sitzung. Der Widerruf verhindert neue Starts, beendet aber keine laufenden Prozesse und hebt Aufgabenfreigaben nicht auf. Behandle diese bei Bedarf separat."
+  ]
+}

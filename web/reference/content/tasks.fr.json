@@ -1,0 +1,116 @@
+{
+  "declare-a-fixed-task-command": [
+    "Comment exposer une commande fixe du projet comme tâche ?",
+    "Déclarez une tâche dans `sotto.tasks.toml` avec un exécutable fixe, des arguments ordonnés et les environnements autorisés. Sotto vérifie la déclaration avant de la proposer à un agent local.",
+    "Utilisez ces trois lignes comme noyau d’une entrée synthétique `[[task]]`, avec la version, la description et la liste d’environnements requises. Gardez la commande visible pour la revue du projet.",
+    "Lancez `sotto task validate` depuis la racine du projet. Si l’exécutable ou les arguments ne correspondent pas à la commande que vous voulez exposer, corrigez la déclaration avant de demander une approbation."
+  ],
+  "limit-secrets-with-task-permissions": [
+    "Comment limiter une tâche à certains secrets ?",
+    "La version 1 transmet tous les secrets et hérite de l’environnement parent. La version 2 permet à chaque tâche d’indiquer les secrets autorisés et supprime par défaut les variables héritées. Sotto supprime aussi ses propres variables d’identifiants.",
+    "Utilisez cet extrait comme table de permissions de version 2 avec un nom de secret synthétique. Les noms sont visibles dans le dépôt, donc ne mettez jamais de valeur secrète dans ce fichier.",
+    "Validez la déclaration, vérifiez que le programme fonctionne sans les variables habituelles `PATH` et du répertoire personnel, puis revoyez et approuvez à nouveau la tâche modifiée. Le coffre doit rester déverrouillé."
+  ],
+  "set-a-task-directory-and-timeout": [
+    "Comment choisir le répertoire de travail et le délai d’une tâche ?",
+    "Par défaut, une tâche s’exécute à la racine du projet. Vous pouvez indiquer un chemin absolu ou relatif à cette racine. Le délai facultatif doit être compris entre 1 et 3 600 secondes. Sans valeur, le maximum est de 600 secondes.",
+    "Ajoutez ces deux champs à une tâche synthétique uniquement si le processus a besoin d’un sous-répertoire ou d’un autre délai. Vérifiez le répertoire résolu affiché pendant l’approbation.",
+    "Validez la déclaration et lisez l’invite d’approbation complète. Si vous modifiez ensuite l’un de ces champs, l’approbation précédente ne suffit plus et doit être revue."
+  ],
+  "validate-the-task-manifest-in-ci": [
+    "La CI peut-elle valider les tâches sans déverrouiller le coffre ?",
+    "Oui. Après le checkout et l’installation de la CLI, lancez `sotto task validate` depuis la racine du projet. Un manifeste valide se termine avec succès. La validation n’ouvre ni le coffre ni le stockage local des approbations.",
+    "Ajoutez cet exemple comme étape de validation avant tout flux de travail qui dépend des tâches déclarées. Cette étape vérifie le manifeste, mais n’autorise pas l’exécution d’une tâche.",
+    "Traitez un résultat non nul comme un problème de déclaration ou de politique, puis lisez le diagnostic. Une validation réussie ne prouve ni que l’exécutable démarre ni qu’une approbation existe."
+  ],
+  "find-declared-tasks-as-json": [
+    "Comment un script peut-il découvrir les tâches sans ouvrir le coffre ?",
+    "`sotto task ls --json` renvoie un tableau de déclarations triées par nom de tâche. Chaque élément contient le nom, la description et les environnements autorisés dans leur ordre de déclaration. La découverte n’ouvre ni le coffre ni le stockage des approbations.",
+    "Lancez l’exemple depuis le dépôt du projet et analysez le tableau JSON pour présenter les tâches et environnements disponibles. Traitez les descriptions comme du texte fourni par le projet.",
+    "Si le tableau est vide, vérifiez que la commande a trouvé le bon projet et que son manifeste contient des entrées. La découverte ne renseigne pas, à elle seule, sur l’approbation ou le déverrouillage."
+  ],
+  "preflight-without-starting-a-task": [
+    "Pouvez-vous vérifier qu’une tâche est prête sans la lancer ?",
+    "`sotto task check` vérifie la déclaration, l’exécutable et l’approbation locale sans ouvrir le coffre ni consommer une approbation. Un résultat `ready` ne démarre aucun processus enfant, donc `exit_code` vaut null.",
+    "Utilisez l’exemple comme vérification préalable en lecture seule de la tâche synthétique `test` dans `dev`. Gardez la même tâche et le même environnement pour une demande d’exécution ultérieure.",
+    "Considérez `ready` comme un instantané, pas comme une garantie. L’exécution répète les vérifications et peut encore échouer si le coffre est verrouillé ou si le projet a changé."
+  ],
+  "diagnose-an-undeclared-task": [
+    "Pourquoi la vérification préalable indique-t-elle qu’une tâche est introuvable ?",
+    "Un résultat bloqué avec `reason: task_not_found` signifie que le nom demandé n’est pas déclaré dans le projet. Sotto renvoie ce résultat préalable avec le statut de processus 3 et ne démarre pas de processus enfant.",
+    "Lancez l’exemple pour vérifier le nom synthétique `missing`, puis comparez-le aux noms renvoyés par `sotto task ls --json`.",
+    "Utilisez le nom exact de la tâche déclarée dans le dépôt prévu. S’il manque, demandez au responsable du projet de revoir le manifeste au lieu de réessayer avec un nom supposé."
+  ],
+  "choose-an-allowed-task-environment": [
+    "Que se passe-t-il si l’environnement choisi n’est pas autorisé ?",
+    "La vérification préalable renvoie `status: blocked` et `reason: environment_not_allowed` lorsque la déclaration exclut l’environnement demandé. L’exemple utilise `prod` pour une tâche qui en autorise un autre.",
+    "Vérifiez `environments` avec `sotto task ls --json`, puis choisissez une de ces valeurs exactes pour l’exécution prévue.",
+    "Si la tâche a réellement besoin d’un autre environnement, faites revoir et modifier sa déclaration. Il faudra ensuite approuver à nouveau ce couple tâche-environnement. Ne contournez pas la restriction en changeant seulement la requête."
+  ],
+  "supply-the-required-environment": [
+    "Pourquoi la vérification préalable est-elle bloquée sans `--env` ?",
+    "Les vérifications de tâche exigent un environnement explicite. Sans cette option, le résultat JSON contient `reason: environment_required`, un environnement null et `status: blocked`.",
+    "Utilisez l’exemple pour reconnaître le cas où l’argument manque, puis relancez la vérification avec un environnement autorisé pour cette tâche.",
+    "Lisez le champ d’environnement renvoyé avant de continuer. Si vous ne savez pas lequel choisir, consultez la déclaration et demandez au responsable au lieu de deviner."
+  ],
+  "understand-approval-required": [
+    "`approval_required` signifie-t-il toujours que la tâche demande une confirmation à chaque fois ?",
+    "Non. Un résultat bloqué avec `reason: approval_required` peut signifier que la tâche utilise `always-ask` ou qu’une approbation locale requise manque. La vérification préalable ne demande rien. `sotto task show test` affiche le mode configuré.",
+    "Lancez l’exemple pour consulter directement le mode configuré de la tâche synthétique. Comparez-le à `approval_required`, qui peut aussi indiquer qu’aucune approbation locale n’existe.",
+    "Avec `always-ask`, une personne doit examiner chaque exécution dans un terminal interactif. Les autres modes exigent une approbation locale en cours de validité avant l’exécution."
+  ],
+  "hand-always-ask-to-a-person": [
+    "Comment faire approuver une tâche configurée pour toujours demander ?",
+    "Une tâche `always-ask` ne s’exécute que dans un terminal interactif et sans `--json`. Sotto affiche la commande à examiner à chaque fois, ne stocke aucune approbation et bloque les exécutions MCP ou non interactives.",
+    "Utilisez l’exemple uniquement comme transfert local interactif pour une tâche synthétique, après qu’une personne a choisi de la lancer. L’automatisation doit s’arrêter à ce stade.",
+    "Avant de confirmer, vérifiez l’exécutable, les arguments, le répertoire, l’environnement et le délai affichés. Si la revue n’est pas claire ou si le dépôt n’est pas fiable, annulez et examinez d’abord la situation."
+  ],
+  "keep-the-session-approval-current": [
+    "Pourquoi l’approbation de session ne fonctionne-t-elle plus après un nouveau déverrouillage ?",
+    "Verrouiller le coffre ou laisser expirer la session de déverrouillage met fin à une approbation `session`. Un nouveau déverrouillage ne rétablit pas cette ancienne approbation. Vous devez l’accorder à nouveau dans la session actuelle.",
+    "Utilisez l’exemple pour vérifier la tâche synthétique avec son ID de session existant. Lors d’un transfert interactif d’une requête MCP épinglée, conservez ce même ID.",
+    "Si la vérification reste bloquée, examinez la tâche et la session, déverrouillez localement et renouvelez l’approbation avant de réessayer. Ne retirez jamais l’ID de session d’une requête épinglée."
+  ],
+  "read-task-run-json-with-process-status": [
+    "Comment l’automatisation doit-elle interpréter le résultat JSON d’une tâche ?",
+    "Vérifiez le statut du processus Sotto ainsi que les champs JSON `status` et `reason`. `exit_code` indique le code du processus enfant lorsqu’il est disponible. Les diagnostics vont sur stderr. Des erreurs d’arguments peuvent survenir avant la production du JSON.",
+    "Utilisez l’exemple pour une exécution synthétique explicitement approuvée et récupérez le statut CLI juste après la fin du processus.",
+    "L’absence de code de sortie du processus enfant ne signifie pas que la tâche a réussi. Pour `locked`, une personne doit déverrouiller le coffre séparément avant une nouvelle tentative autorisée."
+  ],
+  "recognise-a-task-timeout": [
+    "Que signifie `timed_out` dans un résultat de tâche ?",
+    "La tâche approuvée a dépassé son délai configuré. Sotto renvoie `status: timed_out` et `reason: timed_out`, ne dispose d’aucun code de sortie enfant et se termine avec le statut de processus 1.",
+    "Utilisez l’extrait JSON pour identifier ce résultat dans un rapport d’exécution synthétique. Vérifiez le délai déclaré et l’historique de la tâche avant de décider d’une nouvelle tentative.",
+    "Si la tâche a besoin de plus de temps, faites revoir et approuver à nouveau la modification du délai. Vérifiez les effets externes possibles avant de répéter un travail qui a peut-être commencé."
+  ],
+  "separate-launch-failures-from-child-failures": [
+    "Comment distinguer un échec de lancement d’un échec après le démarrage ?",
+    "`could_not_start` signifie que Sotto n’a pas pu démarrer le processus enfant, par exemple si son interpréteur manque. Si le processus démarre puis sort avec le code 17, le résultat est `status: failed` et `exit_code: 17`. Dans les deux cas, Sotto sort avec le statut 1.",
+    "Comparez l’extrait de l’exemple au JSON de l’exécution. En cas d’échec de lancement, vérifiez le chemin de l’exécutable résolu et celui de l’interpréteur.",
+    "Avec `wait_failed`, le processus enfant a démarré, mais son issue est inconnue. Vérifiez les effets possibles avant de réessayer, car le code de sortie null ne permet pas de déduire le résultat sans risque."
+  ],
+  "inspect-a-cancelled-task-run": [
+    "Où vérifier une tâche annulée via MCP ?",
+    "MCP supprime sa réponse lorsqu’il annule une requête en cours. Si le runner a enregistré l’annulation, l’historique local indique `status: cancelled` avec un code de sortie enfant null.",
+    "Lancez l’exemple depuis le dépôt du projet pour examiner les exécutions MCP enregistrées. Une annulation signifie que le runner a reçu une demande d’annulation, pas que le processus enfant n’a certainement rien modifié.",
+    "Vérifiez les effets de la tâche avant de réessayer. L’historique n’existe que si l’annulation a été enregistrée. L’absence d’une entrée ne prouve pas qu’aucune exécution n’a eu lieu."
+  ],
+  "review-approvals-for-one-environment": [
+    "Comment voir quelles tâches sont approuvées localement dans staging ?",
+    "`sotto task approvals --json --env staging` répertorie les approbations enregistrées pour cet environnement. Sans `--env`, la commande couvre tous les environnements enregistrés pour le projet, pas seulement son environnement par défaut.",
+    "Utilisez l’exemple pour examiner au format JSON les approbations synthétiques de staging. La sortie contient les champs de tâche et d’environnement. Les diagnostics restent sur stderr.",
+    "Considérez la liste comme des enregistrements stockés, pas comme une preuve qu’une tâche peut s’exécuter actuellement. Une déclaration ou un exécutable modifié, une session expirée ou un coffre verrouillé peut encore bloquer l’exécution."
+  ],
+  "revoke-a-task-approval": [
+    "Comment empêcher une tâche d’utiliser son approbation actuelle ?",
+    "Révoquer une approbation empêche toute nouvelle exécution CLI ou MCP de cette tâche dans cet environnement jusqu’à une nouvelle approbation. Une déclaration modifiée ou un autre chemin d’exécutable résolu rend aussi une ancienne approbation inutilisable.",
+    "Utilisez l’exemple pour la tâche synthétique `test` dans `dev`, après avoir vérifié qu’il s’agit du bon projet et du bon couple tâche-environnement.",
+    "Examinez ensuite la liste des approbations. La tâche peut toujours apparaître lors de la découverte, mais son exécution doit exiger une approbation en cours de validité."
+  ],
+  "filter-recent-task-history": [
+    "Comment limiter l’historique aux exécutions MCP récentes ?",
+    "L’historique se filtre par tâche, source ou limite. Les filtres sont appliqués avant la limite, les exécutions apparaissent de la plus récente à la plus ancienne et les mêmes horodatages sont départagés par ID décroissant. Sans correspondance, le résultat est un tableau JSON vide.",
+    "Utilisez l’exemple pour demander jusqu’à cinq exécutions MCP récentes de la tâche synthétique `test`. Comparez `status` et `exit_code` pour comprendre chaque résultat enregistré.",
+    "Les anciens enregistrements dont la source vaut null ne correspondent ni au filtre CLI ni au filtre MCP. Gardez les métadonnées d’historique localement, car elles peuvent contenir des identifiants de tâche, d’environnement et de session."
+  ]
+}

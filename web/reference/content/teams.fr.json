@@ -1,0 +1,116 @@
+{
+  "create-an-organisation": [
+    "Créer une organisation et trouver son ID",
+    "Exécutez `sotto org create acme` avec le coffre déverrouillé et votre session ouverte. La création d’une organisation vous en nomme propriétaire, génère sa clé d’organisation et affiche le nouvel ID. Les autres commandes d’équipe utilisent cet ID.",
+    "Utilisez `sotto org create acme` pour créer une organisation nommée acme, puis conservez l’ID affiché pour les invitations, autorisations, membres et commandes d’audit.",
+    "Exécutez `sotto org ls` pour vérifier que l’organisation apparaît avec votre rôle. Copiez son ID exactement pour les commandes ultérieures. Utilisez un nom synthétique lors des essais dans un projet jetable."
+  ],
+  "list-organisations-and-roles": [
+    "Lister vos organisations et voir votre rôle",
+    "`sotto org ls` liste les organisations dont vous êtes membre. Chaque ligne contient l’ID de l’organisation, son nom d’affichage déchiffré et votre rôle. Si votre copie de la clé d’organisation manque, la liste revient à l’ID de l’enregistrement.",
+    "Exécutez `sotto org ls` avec le coffre déverrouillé pour trouver l’ID requis par les autres commandes d’organisation.",
+    "Utilisez le premier champ comme `<org-id>`. Copiez l’ID plutôt que de vous fier aux noms d’affichage, qui peuvent revenir à l’ID jusqu’à ce que quelqu’un réattribue la clé d’organisation."
+  ],
+  "create-an-organisation-project": [
+    "Créer un projet appartenant à une organisation",
+    "`sotto init --org <org-id>` crée un projet appartenant à une organisation plutôt qu’à votre compte personnel. L’organisation contrôle l’appartenance, tandis que le projet et ses environnements utilisent toujours des clés de coffre par environnement.",
+    "Utilisez `sotto init --org <org-id>` dans le répertoire prévu, puis examinez la configuration générée.",
+    "Le projet doit être poussé avant que le partage fonctionne de manière fiable. Conservez l’ID d’organisation inscrit dans la configuration pour que les pushes d’équipe ultérieurs visent la même organisation propriétaire."
+  ],
+  "push-before-sharing-an-organisation-project": [
+    "Pousser un projet d’organisation avant de partager l’accès",
+    "Après l’initialisation d’un projet d’organisation, `sotto push` le crée sur le serveur. Le partage d’un environnement dépend de la présence préalable du projet et des métadonnées de ses environnements sur le serveur.",
+    "Exécutez `sotto push` depuis le projet d’organisation avec la session ouverte et le coffre déverrouillé avant d’inviter ou d’accorder un accès.",
+    "Une fois le push terminé, listez les membres avec `sotto org members <org-id>` et exécutez `sotto grant <user-id>`. Si le partage échoue, vérifiez que le projet a été créé sur le même serveur."
+  ],
+  "invite-an-existing-sotto-user": [
+    "Inviter un utilisateur Sotto existant et noter son ID utilisateur",
+    "`sotto org invite` ajoute un utilisateur Sotto existant par courriel et affiche son ID utilisateur. L’auteur de l’invitation doit avoir le coffre déverrouillé, car la commande tente de sceller la clé d’organisation pour l’invité. Le statut indique si la clé de son compte est disponible.",
+    "Exécutez `sotto org invite <org-id> dev@example.com` et conservez l’ID utilisateur affiché pour une future autorisation d’environnement.",
+    "Une invitation fait de la personne un membre, mais n’accorde pas d’environnement. Si la commande indique `no account keys yet`, demandez-lui de se synchroniser une fois, puis accordez l’autorisation à son ID utilisateur."
+  ],
+  "invitee-has-no-account-keys": [
+    "Gérer un invité sans clé publique de compte",
+    "Une invitation peut réussir avant que l’invité ait publié une clé publique. S’il ne s’est jamais synchronisé, demandez-lui d’initialiser un projet personnel, de conserver l’Emergency Kit en privé et de se connecter au même serveur. Son premier push enregistre la clé.",
+    "L’invité peut exécuter `sotto init` dans un nouveau répertoire, puis `sotto login` et `sotto push` avec un projet personnel vide.",
+    "Le propriétaire de l’organisation réessaie ensuite `sotto grant <user-id>` ou le parcours de partage initial. N’échangez jamais les Emergency Kits, car chaque compte doit conserver son propre moyen de récupération."
+  ],
+  "grant-one-environment-to-a-member": [
+    "Accorder un environnement à un membre de l’organisation",
+    "Une autorisation remet à un membre une copie de la clé de l’environnement scellée avec sa clé publique. Utilisez `sotto grant <user-id>` depuis le projet et l’environnement actif que vous voulez partager. La commande affiche la commande de clonage du destinataire.",
+    "Exécutez `sotto grant <user-id>` après avoir invité le membre et poussé le projet. Notez son ID depuis `sotto org invite` ou `sotto org members`.",
+    "Transmettez la commande `sotto clone` affichée par un canal sûr. Le membre doit se connecter et déverrouiller son propre compte sur le même serveur avant de l’utiliser."
+  ],
+  "clone-a-granted-environment": [
+    "Cloner un environnement après avoir reçu une autorisation",
+    "Le destinataire utilise son propre compte pour cloner l’environnement autorisé. Il doit commencer dans un répertoire sans `sotto.toml`, exécuter `sotto login` et `sotto unlock`, puis utiliser la commande de clonage affichée.",
+    "Par exemple, `sotto clone <project-id> <env-id> --org <org-id>` écrit la configuration du projet après avoir récupéré l’autorisation existante du membre.",
+    "Conservez `--org` de la commande affichée afin que les pushes ultérieurs correspondent à l’organisation propriétaire. Si le clonage indique qu’aucune autorisation n’existe, demandez à un administrateur d’exécuter `sotto grant` pour ce compte."
+  ],
+  "membership-is-not-environment-access": [
+    "Comprendre pourquoi l’appartenance ne permet pas de cloner",
+    "L’appartenance à l’organisation et l’accès à un environnement sont distincts. Une invitation fait de quelqu’un un membre. Une autorisation donne à ce membre un environnement. `sotto clone` n’accorde rien en lui-même et récupère seulement une autorisation existante.",
+    "Utilisez `sotto org members <org-id>` pour trouver l’ID du membre, puis demandez à un administrateur d’exécuter `sotto grant <user-id>` depuis l’environnement prévu.",
+    "Sans autorisation, le clonage s’arrête avec `you have not been granted this environment (ask an admin to share it)`. Réessayer en tant que membre ne résout pas le problème. L’autorisation doit venir d’un détenteur actuel de la clé."
+  ],
+  "set-local-labels-when-cloning": [
+    "Définir des libellés locaux sans modifier l’environnement partagé",
+    "`--as` et `--name` sur `sotto clone` définissent uniquement des libellés locaux. Par défaut, l’environnement conserve son vrai nom et le projet cloné porte le libellé `shared`. Ces options ne modifient ni les enregistrements du serveur ni les droits.",
+    "Utilisez `sotto clone <project-id> <env-id> --org <org-id> --as staging --name acme-app` pour les libellés locaux staging et acme-app.",
+    "Conservez la valeur `--org` d’origine même si vous renommez localement. Vérifiez les deux libellés dans le `sotto.toml` obtenu avant d’exécuter des commandes sur l’environnement cloné."
+  ],
+  "remove-a-member-and-rotate-access": [
+    "Supprimer un membre et comprendre quel accès est révoqué",
+    "`sotto org remove` supprime un membre et révoque les jetons de machine qu’il a créés dans l’organisation. La CLI renouvelle les clés des environnements pour lesquels le membre sortant et au moins un autre membre actuel détiennent une autorisation. La sortie indique les environnements concernés et les jetons révoqués afin que l’équipe puisse recréer les jetons dont elle a besoin.",
+    "Exécutez `sotto org remove <org-id> <user-id>` après avoir confirmé la cible avec `sotto org members <org-id>`.",
+    "La rotation protège les futures écritures, mais les valeurs déjà vues par le membre restent exposées. Changez les identifiants concernés à leur source. Si le membre sortant est le seul membre actuel à détenir une autorisation, l’environnement devient orphelin sans rotation et la commande le signale."
+  ],
+  "member-removal-cannot-rekey-an-environment": [
+    "Récupérer lorsque la suppression échoue faute de repivoter un environnement",
+    "La suppression est refusée si la personne qui la demande ne détient pas d’autorisation pour un environnement où le membre visé et un autre membre actuel en détiennent une. La CLI indique l’environnement avant toute rotation et le serveur refuse aussi la suppression si l’autorisation requise manque. Si le membre visé est le seul membre actuel à détenir une autorisation, la suppression laisse l’environnement orphelin sans rotation.",
+    "Utilisez `sotto org members <org-id>` pour vérifier les membres actuels sans modifier les accès. Vérifiez qui détient une autorisation pour l’environnement indiqué dans l’erreur.",
+    "La solution consiste à partager l’environnement nommé avec l’administrateur qui effectue la suppression ou à confier celle-ci à un autre détenteur actuel de la clé. Une rotation seule n’aide pas, car elle conserve les détenteurs existants."
+  ],
+  "rotate-an-organisation-environment": [
+    "Faire tourner un environnement d’organisation en ligne de commande",
+    "`sotto rotate` génère une nouvelle clé pour l’environnement actif de l’organisation et récupère cette clé dans le stockage local. La rotation ne fonctionne que pour une autorisation d’environnement que vous détenez déjà. Elle protège les données écrites ensuite, pas les copies déjà consultées.",
+    "Exécutez `sotto rotate` depuis le projet et l’environnement actif que vous voulez modifier.",
+    "Après la récupération, la CLI affiche le projet, l’environnement et la révision pivotés. Si elle signale qu’une autorisation manque, demandez à un détenteur actuel de la clé de pivoter ou de partager l’environnement. Remplacez les identifiants exposés à leur source."
+  ],
+  "understand-organisation-role-capabilities": [
+    "Comprendre ce que les rôles d’organisation permettent de gérer",
+    "Les rôles d’organisation sont classés dans l’ordre suivant `member`, `admin` et `owner`. Les membres ne peuvent pas gérer d’autres membres. Les administrateurs peuvent ajouter, modifier ou supprimer des membres situés sous le niveau propriétaire. Seuls les propriétaires peuvent attribuer ou modifier le rôle `owner`.",
+    "Exécutez `sotto org members <org-id> --json` pour examiner le `role` et la disponibilité des clés de chaque membre.",
+    "Servez-vous de cette liste pour décider qui peut inviter ou supprimer des collègues. Un membre simple a toujours besoin d’une autorisation d’environnement explicite pour déchiffrer des secrets, indépendamment de son appartenance."
+  ],
+  "owner-role-protections": [
+    "Comprendre les protections du rôle de propriétaire et la transmission",
+    "Seul un propriétaire actuel peut attribuer le rôle owner. Un administrateur ne peut pas modifier un propriétaire, et le propriétaire unique ne peut ni se rétrograder ni se supprimer. Ces contrôles empêchent une organisation de perdre tous ses propriétaires ou un administrateur de dépasser ses droits.",
+    "Le conflit attendu lorsque le propriétaire unique tente de se retirer est `cannot demote the last owner`.",
+    "Pour une transmission, un propriétaire existant doit d’abord attribuer le rôle owner à un autre membre. Le propriétaire d’origine peut alors changer de rôle. Un administrateur doit demander à un propriétaire d’effectuer les changements de niveau propriétaire."
+  ],
+  "promote-a-member-to-admin-in-the-browser": [
+    "Promouvoir un membre au rang d’administrateur dans le panneau d’équipe",
+    "Un propriétaire ou un administrateur peut promouvoir un membre au rang d’administrateur depuis le panneau d’équipe. Le bouton `Make admin` demande confirmation et explique que la promotion permet à la personne de gérer les membres de l’organisation et d’examiner les demandes d’accès.",
+    "Ouvrez la liste des membres de l’organisation, trouvez une ligne `member`, choisissez `Make admin`, puis `Confirm promotion`.",
+    "La ligne doit ensuite afficher `admin` et un message d’état doit nommer le nouveau rôle. Si la promotion échoue, lisez l’alerte, car ce contrôle n’apparaît que sur les lignes de membres."
+  ],
+  "rejoined-members-start-without-grants": [
+    "Comprendre pourquoi un membre réajouté ne peut pas cloner les anciens environnements",
+    "Supprimer un membre efface ses autorisations d’environnement. Ajouter à nouveau ce compte rétablit l’appartenance à l’organisation, mais pas l’accès aux environnements partagés auparavant. Le membre repart sans autorisation et doit en recevoir une nouvelle.",
+    "Après avoir rajouté le compte, un administrateur exécute `sotto grant <user-id>` depuis chaque environnement auquel la personne doit accéder de nouveau.",
+    "D’ici là, la recherche d’autorisation du membre renvoie absent et le clonage échoue. Inviter à nouveau ou rejoindre ne récupère pas les anciennes clés scellées, il ne faut donc pas présumer l’ancien accès."
+  ],
+  "read-the-organisation-audit-log": [
+    "Lire l’activité récente dans le journal d’audit de l’organisation",
+    "Les propriétaires et administrateurs de l’organisation peuvent examiner l’activité récente de métadonnées avec `sotto org audit`. Les résultats vont du plus récent au plus ancien, affichent 100 événements par défaut et acceptent un `--limit` positif que le serveur plafonne à 500. La vue n’a pas de pagination et n’affiche aucune valeur de secret.",
+    "Utilisez `sotto org audit <org-id> --limit 20` pour lire les vingt événements les plus récents.",
+    "Chaque ligne affiche l’horodatage, l’action et l’acteur, puis selon les cas la cible, l’environnement et le détail. Un résultat vide se termine correctement. Le contrôle de forfait est ignoré en auto-hébergement, mais le rôle de membre reste exigé."
+  ],
+  "manage-and-replace-machine-tokens": [
+    "Émettre, inspecter et remplacer un jeton de machine CI",
+    "Un jeton de machine donne à la CI un accès en lecture à un environnement. Les jetons durent 90 jours par défaut et acceptent de 1 à 365 jours. Les identifiants sont affichés une fois, les listes omettent les jetons révoqués et expirés, et la gestion des jetons d’organisation exige le rôle administrateur ou propriétaire.",
+    "Créez-en un avec `sotto token create --name ci --expires-in-days 30`, trouvez son `token_id` dans `sotto token ls --json`, puis révoquez l’ancien ID avec `sotto token revoke <token-id>` après l’avoir remplacé.",
+    "Mettez à jour le secret CI et vérifiez la tâche de remplacement avant la révocation. La révocation bloque immédiatement l’authentification mais ne fait pas tourner la clé de l’environnement. Exécutez `sotto rotate` séparément si une rotation est nécessaire."
+  ]
+}

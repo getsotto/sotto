@@ -1,0 +1,116 @@
+{
+  "inspect-cloud-account-status": [
+    "Cloud-Berechtigung prüfen, ohne den Tresor zu entsperren",
+    "`sotto cloud status` meldet den konfigurierten Server, Serverinformationen, die Kontoberechtigung und eine Abrechnungs-URL nur bei verfügbarer Abrechnung. Der Befehl fragt den Status ab und löst weder einen Kauf noch eine Kontoänderung aus.",
+    "Führe `sotto cloud status --json` aus, um den strukturierten Status zu prüfen. Dafür ist eine aktive Anmeldung erforderlich, der lokale Tresor wird aber nicht entsperrt und kein Browser geöffnet.",
+    "Prüfe `server_info`, `eligibility`, `actions` und optionale Zeitfelder getrennt. Ein fehlendes Feld kann bedeuten, dass ein älterer Server diesen Endpunkt nicht anbietet. Es bedeutet nicht, dass Zugriff erlaubt oder verweigert wurde."
+  ],
+  "interpret-missing-cloud-status-fields": [
+    "Ein fehlendes Statusfeld entscheidet nicht über die Berechtigung",
+    "Ältere Server lassen `server_info` oder `eligibility` möglicherweise aus. Dann stellt der Server den Endpunkt nicht bereit. Daraus lässt sich nicht ableiten, ob Abrechnung, Wiederherstellung oder Export verfügbar ist.",
+    "Führe `sotto cloud status` aus und notiere, welche Felder vorhanden sind. Vergleiche den konfigurierten Server und seine gemeldeten Funktionen, bevor du einen null-Wert bei der Berechtigung deutest.",
+    "Ist der Server älter, aktualisiere die Bereitstellung oder prüfe die unterstützten Versionshinweise. Behandle ein fehlendes Feld nicht als Erlaubnis für eine verborgene Aktion."
+  ],
+  "separate-cloud-and-local-status": [
+    "Cloud-Kontostatus und lokaler Tresorstatus sind getrennt",
+    "`sotto cloud status` meldet Server und Kontoberechtigung. `sotto status` meldet Diagnosen zum lokalen Tresor und zur Umgebung. Die eine Ansicht ersetzt daher nicht die andere.",
+    "Prüfe mit `sotto status` das lokale Projekt und mit `sotto cloud status` den Kontostatus auf dem Server. Beziehe beide Ergebnisse auf denselben konfigurierten Server und dasselbe Projekt.",
+    "Scheint der lokale Zugriff in Ordnung, obwohl Cloud-Aktionen nicht verfügbar sind, prüfe die Berechtigungsantwort, statt einen Defekt des lokalen Tresors anzunehmen."
+  ],
+  "distinguish-legacy-entitlements": [
+    "Veraltete Organisationstarife sind keine persönliche Cloud-Berechtigung",
+    "`sotto org plan` liest zur Kompatibilität mit vorhandenen Organisationsdatensätzen den gespeicherten und den effektiven Tarif einer Organisation. Diese Felder beschreiben weder die personenbezogene Berechtigung für Sotto Cloud noch aktuelle Cloud-Angebote.",
+    "Verwende `sotto org plan demo-org` nur, um die alte Berechtigungsansicht einer synthetischen Organisation zu prüfen. Für ein persönliches Cloud-Konto prüfst du stattdessen `sotto cloud status`.",
+    "Prüfe, ob die Ausgabe einen Organisationstarif zeigt, bevor du Rückschlüsse auf Kontoabrechnung oder Wiederherstellung ziehst. Die beiden Berechtigungsmodelle beantworten unterschiedliche Fragen."
+  ],
+  "read-cloud-action-flags": [
+    "Aktionsflags zeigen, was das Konto derzeit tun kann",
+    "Das Objekt `actions` und optionale Daten stammen aus dem zurückgegebenen Berechtigungsstatus. Ein deaktivierter Export bedeutet, dass die aktuelle Antwort keinen Export anbietet. Über den Inhalt des gespeicherten Tresors sagt das nichts aus.",
+    "Prüfe `actions`, `paid_through_epoch`, `recovery_until_epoch` und `export_until_epoch` mit `sotto cloud status --json`. Behandle Zeitangaben als vom Server gemeldeten Status, nicht als Zusage künftiger Verfügbarkeit.",
+    "Ist eine gewünschte Aktion deaktiviert oder ein Datum null, aktualisiere den Status und prüfe den aktuellen Kontostand. Der Statusbefehl ändert die Berechtigung nicht."
+  ],
+  "check-export-eligibility": [
+    "Ein verschlüsselter Export erscheint nur bei entsprechender Kontoberechtigung",
+    "Der Exportbereich wird nur angezeigt, wenn `eligibility.actions.export` dies zulässt. Die Download-Schaltfläche setzt ausserdem ein eingerichtetes Konto voraus. Fehlt sie, kann das an der Berechtigung oder am Einrichtungsstatus liegen.",
+    "Öffne `Cloud account` und prüfe `Recover your encrypted account`. Verwende `Download encrypted export` nur, wenn der Abschnitt und die Schaltfläche angezeigt werden.",
+    "Prüfe zuerst das angezeigte Exportfenster und den Kontostatus. Fehlt die Schaltfläche, aktualisiere den Kontostatus und bestätige die Einrichtung, statt einen unbemerkten Export anzunehmen."
+  ],
+  "follow-export-progress": [
+    "Der Exportfortschritt zeigt Vorbereitung und Teil-Downloads",
+    "Die Seite meldet zuerst die Vorbereitung und zeigt danach die Zahl der heruntergeladenen verschlüsselten Teile. Eine Erfolgsmeldung erscheint erst, wenn Manifest und alle angeforderten Teile zusammengesetzt wurden.",
+    "Wähle im Wiederherstellungsbereich `Download encrypted export` und beobachte die Statusmeldung. Lass den Browser geöffnet, bis der Fortschrittstext durch die Abschlussmeldung ersetzt wird.",
+    "Verschwindet die Fortschrittsmeldung und erscheint ein Hinweis, ist der Export fehlgeschlagen. Die Komponente löscht den Fortschritt nach Erfolg oder Fehler. Ein fehlendes Fortschrittslabel allein beweist daher keinen Erfolg."
+  ],
+  "recover-from-export-failure": [
+    "Bei einem fehlgeschlagenen Teil entsteht kein unvollständiger Export",
+    "Der Wiederherstellungstest bestätigt, dass ein Exportfehler weder eine Erfolgsmeldung noch einen unvollständigen Download hinterlässt. Der Fehler bleibt sichtbar und die Schaltfläche wird für einen neuen Versuch wieder aktiviert.",
+    "Lies nach einem Hinweis den Fehler und warte, bis die Schaltfläche wieder aktiv ist. Starte dann mit `Download encrypted export` einen neuen Exportversuch.",
+    "Bestätige, dass der Fortschritt neu beginnt und die Erfolgsmeldung erst nach Abschluss erscheint. Behandle eine teilweise heruntergeladene Datei nicht als geprüfte Sicherung."
+  ],
+  "set-an-optional-lifecycle-email": [
+    "Die E-Mail-Adresse für wichtige Kontomeldungen ist optional",
+    "Die Cloud-Seite beschreibt diese E-Mail-Adresse als optionales Ziel für wichtige Kontomeldungen. Sie beeinflusst den Tresorzugriff nicht. Eine leere Angabe ist daher kein Tresorfehler.",
+    "Öffne den Abschnitt `Lifecycle email` und trage nur dann eine Adresse ein, wenn du solche Meldungen erhalten möchtest. Die Seite zeigt an, ob bereits ein bestätigter Kontakt hinterlegt ist.",
+    "Prüfe das maskierte bestätigte Ziel oder die Meldung, dass kein Kontakt hinterlegt ist. Ohne Adresse bleibt der Zugriff auf den Cloud-Tresor von dieser Einstellung unabhängig."
+  ],
+  "request-verification-privately": [
+    "Die Bestätigungsantwort verrät nicht, ob eine Adresse zugelassen ist",
+    "Nach einer Anfrage zeigt die Seite eine allgemeine Bestätigung, statt zu verraten, ob die angegebene Adresse verwendet werden kann. So werden Kontaktdaten nicht über die Antwort offengelegt.",
+    "Gib unter `Email address` eine synthetische Adresse ein und wähle `Send verification link`. Warte auf die Statusmeldung, statt während der Bearbeitung erneut abzusenden.",
+    "Die Bestätigung sagt, dass eine Nachricht eintrifft, falls die Adresse verwendet werden kann. Prüfe das Postfach und den angezeigten Zustellstatus, bevor du Hilfe anforderst."
+  ],
+  "retry-a-failed-contact-request": [
+    "Nach einem fehlgeschlagenen Kontaktversuch bleibt die Adresse erhalten",
+    "Schlägt die Anfrage an den Bestätigungsdienst fehl, zeigt die Seite einen Hinweis, behält die Adresse bei und aktiviert das Formular erneut. Sie sendet nicht automatisch eine doppelte Anfrage.",
+    "Lies den Hinweis, prüfe, ob die synthetische Adresse noch im Feld steht, und versuche es mit `Send verification link` erneut, sobald der Dienst verfügbar ist.",
+    "Warte auf die allgemeine Bestätigung, bevor du es erneut versuchst. Erscheint der Hinweis wieder, lass die Adresse für einen späteren Versuch stehen, statt wiederholt auf eine noch laufende Aktion zu klicken."
+  ],
+  "read-email-delivery-states": [
+    "Angenommen und zugestellt bedeuten nicht dasselbe",
+    "`accepted` bedeutet, dass der E-Mail-Dienst die Nachricht angenommen hat, nicht dass ihre Zustellung bestätigt wurde. `delivered` bestätigt die Zustellung ausdrücklich. Bei `delivery_unknown` liess sich das Sendeergebnis nicht feststellen.",
+    "Lies den neuesten Status der Lifecycle-E-Mail im Cloud-Kontaktbereich. Prüfe bei `delivery_unknown` zuerst den Posteingang, bevor du um Hilfe bittest, denn die Nachricht könnte versendet worden sein.",
+    "Richte dich nach der Formulierung des Status, um festzustellen, was tatsächlich bekannt ist. Behandle `accepted` oder `delivery_unknown` nicht als Beweis, dass die Nachricht im Postfach angekommen ist."
+  ],
+  "understand-bounced-and-suppressed-email": [
+    "Ein Bounce und eine Sperre beeinträchtigen beide die E-Mail-Zustellung",
+    "`bounced` bedeutet, dass der Mailserver des Empfängers die Nachricht zurückgewiesen hat. Bei `suppressed` ist die Zustellung ausgesetzt, weil die Adresse eine frühere Nachricht nicht annehmen konnte.",
+    "Prüfe den neuesten Zustellstatus neben dem bestätigten Kontakt. Verwende bei einem Bounce eine andere Adresse. Bei einer Sperre behebe zuerst das Adressproblem, bevor du weitere Meldungen erwartest.",
+    "Prüfe nach einer Aktualisierung der Kontaktdaten erneut den Status auf ein neues Zustellergebnis. Eine bestätigte Adresse und eine erfolgreiche Zustellung sind getrennte Zustände."
+  ],
+  "watch-verification-expiry": [
+    "Wie fordere ich einen neuen Bestätigungslink an?",
+    "Solange eine Anfrage aussteht, zeigt das Formular `Resend verification link` an. Sobald die Anfrage abläuft, wechselt die Schaltfläche zu `Send verification link` und der Hinweis verschwindet.",
+    "Prüfe Uhrzeit und Zeitzone im Hinweis, falls dort eine Frist steht. Kontrolliere die E-Mail-Adresse im Formular. Ist der Link schon abgelaufen, kannst du sofort einen neuen anfordern.",
+    "Ist die Schaltfläche deaktiviert, prüfe, ob du eine Adresse eingegeben hast und die letzte Anfrage abgeschlossen ist. Das Formular erscheint nur, wenn der Server die Einrichtung des Kontakts erlaubt."
+  ],
+  "handle-an-expired-verification-link": [
+    "Ein ungültiger oder abgelaufener Link bestätigt die Adresse nicht",
+    "Die Seite meldet nur dann Erfolg, wenn der Bestätigungsendpunkt den Link bestätigt. Bei einem ungültigen oder abgelaufenen Token erscheint nach dem Aktualisieren des Kontaktstatus ein ausdrücklicher Hinweis.",
+    "Öffne den Bestätigungslink einmal und lies den angezeigten Status. Lautet der Hinweis ungültig oder abgelaufen, kehre zu den Kontakteinstellungen zurück und fordere einen neuen Link an.",
+    "Prüfe nach der neuen Anfrage die maskierte Adresse und den neuesten Zustellstatus. Das Öffnen des Links allein bestätigt die Adresse nicht."
+  ],
+  "recognise-an-older-contact-api": [
+    "Ein älterer Server unterstützt die Kontakteinstellungen möglicherweise nicht",
+    "Ist der Kontaktendpunkt nicht verfügbar, meldet die Seite, dass eine neuere Sotto-Serverversion benötigt wird. Das ist ein Kompatibilitätshinweis und kein Beleg dafür, dass das E-Mail-Formular nicht gespeichert hat.",
+    "Prüfe die konfigurierte Serverversion, bevor du die Adresszustellung untersuchst. Wenn der Endpunkt verfügbar ist, kannst du die Serverinformationen in der vorhandenen Cloud-Statusansicht prüfen.",
+    "Lade die Seite nach dem Serverupdate neu und prüfe, ob die Kontakteinstellungen erscheinen. Sende das Formular nicht wiederholt ab, wenn deine Serverversion es nicht unterstützt."
+  ],
+  "read-payer-transfer-errors": [
+    "Fehler beim Übertragen der zahlenden Partei zeigen unterschiedliche Hindernisse",
+    "`403` bedeutet, dass dir die Berechtigung für den Wechsel der zahlenden Partei fehlt. `404` bedeutet, dass Übertragungen auf diesem Server nicht verfügbar sind. `409` bedeutet, dass sich die Abrechnungsbedingungen geändert haben und das Angebot aktualisiert werden muss.",
+    "Lies vor einem erneuten Versuch den Übertragungshinweis. Aktualisiere bei `409` die Seite und fordere ein neues Angebot an. Prüfe bei `403` oder `404` zuerst die Berechtigung oder Serverfunktion.",
+    "Ist der Dienst vorübergehend nicht verfügbar, warte mit dem nächsten Versuch. Bestätige, dass ein neues Angebot angezeigt wird, bevor du eine Annahmeanfrage sendest."
+  ],
+  "choose-an-authorised-transfer-admin": [
+    "Die andere Partei einer Übertragung muss Organisationsinhaber oder Admin sein",
+    "Die Auswahl für die zahlende Partei beschränkt die andere Seite auf Mitglieder mit der Rolle `owner` oder `admin`. Wenn du auch die aktuelle Organisation verwaltest, kann die Oberfläche dich ausdrücklich als Admin anbieten.",
+    "Wähle im Übertragungsformular `Other payer administrator` und anschliessend einen aufgeführten Inhaber oder Admin. Orientiere dich an der angezeigten Rolle und rate nicht anhand des Namens.",
+    "Wird kein passender Admin angezeigt, prüfe, ob die Zielorganisation und ihre Mitgliederliste geladen wurden. Sende keine Anfrage an eine nicht aufgeführte oder nicht autorisierte Person."
+  ],
+  "understand-transfer-progress": [
+    "Eine ausstehende Übertragung ist noch kein abgeschlossener Abrechnungswechsel",
+    "Die Übertragungszustände unterscheiden zwischen ausstehender Zustimmung, Vorbereitung, Zahlungsprüfung, Wiederherstellung, Abschluss und manueller Prüfung. `pending` bedeutet, dass die Änderung noch vorbereitet wird. Bei `unknown` wird nicht automatisch fortgefahren.",
+    "Lies den Status im Übertragungseingang und warte auf die Prüfung durch den Anbieter, bevor du die Übergabe als abgeschlossen behandelst. Eine abgelaufene Anfrage ändert die zahlende Partei nicht.",
+    "Steht dort, dass der Support die Anfrage prüft, suche nicht nach einer Fortsetzen-Aktion. Prüfe den neuesten Status, statt eine weitere Übertragung zu starten, solange das Ergebnis offen ist."
+  ]
+}

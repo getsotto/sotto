@@ -1,0 +1,116 @@
+{
+  "name-a-local-project": [
+    "Ein lokales Projekt mit eigenem Namen anlegen",
+    "Führe `sotto init` in dem Verzeichnis aus, das du mit dem Projekt verknüpfen möchtest. Mit `--name` kannst du den Projektnamen unabhängig vom Verzeichnisnamen festlegen. Sotto legt dort `sotto.toml` an.",
+    "Probiere das Beispiel in einem Testverzeichnis für ein Projekt namens demo-workbench aus. Falls bereits eine lokale Identität vorhanden ist, entsperre sie bei Aufforderung.",
+    "Prüfe den Projektnamen in der Initialisierungsmeldung. Wenn dort bereits eine `sotto.toml` liegt, lass sie bestehen und wähle ein anderes Verzeichnis."
+  ],
+  "save-the-first-emergency-kit": [
+    "Das Emergency Kit bei der ersten Einrichtung sichern",
+    "Beim ersten Aufruf von `sotto init` legt Sotto die lokale Identität an und zeigt die beiden Schlüssel des Emergency Kit an. Bewahre beide Schlüssel geschützt und getrennt vom Projektverzeichnis auf.",
+    "Führe das Beispiel im Verzeichnis deines ersten Projekts aus. Gib das Master-Passwort unbeobachtet ein und sichere dann die im Terminal angezeigten Schlüssel `Secret Key` und `Recovery Key`.",
+    "Prüfe, ob deine private Aufzeichnung beide Schlüssel enthält. Wenn du ein weiteres Projekt mit derselben Identität initialisierst, wird das Kit nicht erneut angezeigt."
+  ],
+  "check-local-vault-status": [
+    "Prüfen, ob ein Skript den lokalen Tresor nutzen kann",
+    "Prüfe mit `sotto status --json`, ob eine lokale Identität vorhanden und ein Master-Schlüssel zwischengespeichert ist. Der Befehl zeigt auch das Projekt an, das über die nächstgelegene `sotto.toml` für das aktuelle Verzeichnis ausgewählt ist.",
+    "Führe das Beispiel im selben Verzeichnis wie das Skript aus und lies `initialized`, `unlocked` und `project` aus dem JSON-Objekt.",
+    "Prüfe die Felder auch bei erfolgreicher Befehlsausführung. Der Befehl kann bei gesperrtem Tresor erfolgreich sein. Außerhalb eines konfigurierten Projekts ist `project` gleich `null`."
+  ],
+  "lock-the-local-vault": [
+    "Den lokalen Tresor vor einer Pause sperren",
+    "Führe `sotto lock` aus, um den zwischengespeicherten Master-Schlüssel für nachfolgende CLI-Befehle zu löschen. Lokale Identität, verschlüsselter Tresor und gespeicherte Serveranmeldung bleiben erhalten.",
+    "Verwende das Beispiel, wenn du die Arbeit mit Geheimnissen beendet hast. Beim nächsten Befehl, der lokal etwas entschlüsseln muss, fordert Sotto dich erneut zum Entsperren auf.",
+    "Prüfe mit `sotto status`, ob die Sitzung gesperrt ist. Schließe Anwendungen, die bereits Geheimnisse erhalten haben, wenn du die noch in diesen Anwendungen gehaltenen Klartextdaten aus dem Speicher entfernen musst."
+  ],
+  "unlock-and-understand-expiry": [
+    "Sotto entsperren und die Sitzungsdauer prüfen",
+    "Führe `sotto unlock` aus, bevor du mit dem lokalen Tresor arbeitest. Sotto fragt nach dem Master-Passwort, wenn kein gültiger zwischengespeicherter Schlüssel vorhanden ist.",
+    "Verwende das Beispiel in einem Terminal, in dem du das Passwort unbeobachtet eingeben kannst. Prüfe anschließend die Sitzung mit `sotto status`.",
+    "Die zwölf Stunden beginnen, sobald Sotto den Schlüssel zwischenspeichert. Führst du den Befehl bei bereits entsperrter Sitzung aus, läuft die ursprüngliche Frist weiter. Entsperre nach Ablauf bei Bedarf erneut."
+  ],
+  "clear-the-cli-login": [
+    "Die gespeicherte CLI-Anmeldung auf diesem Gerät löschen",
+    "Mit `sotto logout` entfernst du das gespeicherte Server-Sitzungstoken aus der CLI. Sitzungen im Browser und auf anderen Geräten bleiben angemeldet.",
+    "Führe das Beispiel auf dem Gerät aus, dessen CLI-Anmeldung du löschen möchtest. Wenn du auch den lokalen Tresor sperren möchtest, führe zusätzlich `sotto lock` aus.",
+    "Prüfe mit `sotto status`, ob der Tresor gesperrt ist. Nach dem Abmelden kann er weiterhin entsperrt sein, da das CLI-Token und der lokale Master-Schlüssel getrennt zwischengespeichert werden."
+  ],
+  "enter-a-text-secret-privately": [
+    "Ein Textgeheimnis verdeckt eingeben",
+    "Rufe `sotto set` nur mit einem Namen auf, um ein Geheimnis verdeckt einzugeben. Ein echter Wert, den du mit `--value` übergibst, kann im Shell-Verlauf und in Prozessargumenten erscheinen.",
+    "Führe das Beispiel im initialisierten Projekt aus, während der lokale Tresor entsperrt ist. Gib an der Eingabeaufforderung einen künstlichen Testwert ein und bestätige mit der Eingabetaste.",
+    "Prüfe mit `sotto ls`, ob der Name erscheint. So brauchst du den gespeicherten Wert nicht abzurufen. Verwende für die verdeckte Eingabe ein Terminal."
+  ],
+  "pipe-exact-text-without-a-newline": [
+    "Testtext ohne abschließenden Zeilenumbruch übergeben",
+    "Mit `--stdin` speicherst du genau die Bytes, die ein Befehl ausgibt. Sotto liest bis zum Eingabeende und würde auch einen abschließenden Zeilenumbruch mit abspeichern.",
+    "Führe das Beispiel mit dem vorgegebenen künstlichen Text in einem initialisierten Projekt mit entsperrtem Tresor aus. Verwende `printf` in dieser Form, damit kein Zeilenumbruch hinzugefügt wird.",
+    "Prüfe mit `sotto ls`, ob der neue Name in der Liste steht. Verwende keine echten Zugangsdaten direkt in Shell-Befehlen, auch wenn du sie durch eine Pipe leitest."
+  ],
+  "list-local-secret-names": [
+    "Lokale Namen von Geheimnissen im Skript auflisten",
+    "`sotto ls --json` liefert ein JSON-Array mit den Namen der Geheimnisse in der aktuellen Projektauswahl. Prüfe so, ob ein Eintrag vorhanden ist, ohne seinen Wert auszugeben.",
+    "Führe das Beispiel im Projektverzeichnis aus, während der lokale Tresor entsperrt ist. Verarbeite die Standardausgabe als JSON und suche einen künstlichen Namen wie `DEMO_TOKEN`.",
+    "Ein leeres Array bedeutet, dass in der aktuellen Auswahl keine Namen vorhanden sind. Falls der Befehl fehlschlägt, prüfe zuerst das Projekt und den Sperrzustand."
+  ],
+  "copy-one-text-secret": [
+    "Ein Textgeheimnis ohne Terminalausgabe kopieren",
+    "Verwende `--copy` mit dem Namen eines Geheimnisses, um seinen Text in die Zwischenablage zu legen. Sotto versucht, die Zwischenablage nach 45 Sekunden zu leeren.",
+    "Führe das Beispiel mit einem künstlichen Textwert unter diesem Namen aus und füge ihn am vorgesehenen Ziel ein. Verwende bei echten Zugangsdaten ein privates Ziel.",
+    "Achte vor dem Einfügen auf die Meldung zur Zwischenablage. Behebe einen gemeldeten Fehler zuerst, damit du keinen alten Inhalt einfügst. Für die Zwischenablage ist zudem gültiges UTF-8 erforderlich."
+  ],
+  "find-a-secret-in-the-cli-picker": [
+    "Ein Geheimnis über die CLI-Auswahl finden",
+    "Führe `sotto get` in einem interaktiven Terminal ohne Namen aus, um die Auswahl zu öffnen. Wenn du einen Eintrag auswählst, wird er standardmäßig in die Zwischenablage kopiert.",
+    "Probiere das Beispiel in einem Testprojekt aus und wähle den gewünschten Eintrag. Mit `--no-copy` kannst du das automatische Kopieren ausschalten. Die Option erlaubt keine Klartextausgabe im Terminal.",
+    "Wenn Sotto stattdessen einen Namen verlangt, prüfe, ob Standardeingabe, Standardausgabe und Standardfehlerausgabe mit Terminals verbunden sind, ob `TERM` einen nutzbaren Wert hat und ob `CI` inaktiv ist."
+  ],
+  "store-a-binary-file": [
+    "Eine kleine Binärdatei als einzelnes Geheimnis speichern",
+    "Eine Datei, die du an `sotto set --stdin` übergibst, wird als ein einziger Wert gespeichert. Sotto erhält jedes Byte, auch Zeilenenden und abschließende Zeilenumbrüche.",
+    "Führe das Beispiel in einem initialisierten Projekt mit entsperrtem Tresor für eine künstliche Datei namens `demo-input.bin` aus. Die Shell öffnet die Datei als Eingabe und Sotto liest sie bis zum Ende.",
+    "Prüfe den neuen Namen mit `sotto ls`. Schütze die Eingabedatei, wenn sie echte vertrauliche Daten enthält. Die Originaldatei bleibt nach dem Speichern auf dem Datenträger zugänglich."
+  ],
+  "retrieve-a-binary-secret": [
+    "Ein binäres Geheimnis ohne Terminalausgabe abrufen",
+    "Leite `sotto get` in eine Datei um, um die gespeicherten Bytes unverändert abzurufen. Bei der Umleitung kommt kein Zeilenumbruch hinzu. Die Zwischenablage hingegen erfordert gültiges UTF-8.",
+    "Verwende einen künstlichen Wert und einen ungenutzten Ausgabepfad in einem privaten Verzeichnis. Die Shell kann eine vorhandene Datei bei der Umleitung bereits leeren, bevor Sotto ausgeführt wird.",
+    "Prüfe den Exit-Status und vergleiche die Ausgabe mit `cmp` mit dem Original, falls es vorliegt. Behandle die Ausgabedatei als Klartext und halte sie aus der Versionsverwaltung heraus."
+  ],
+  "remove-one-local-secret": [
+    "Ein altes lokales Geheimnis über die Auswahl entfernen",
+    "In einem interaktiven Terminal öffnet `sotto rm` ohne Namen die Auswahl und fragt anschließend nach einer Bestätigung. Die Voreinstellung ist Nein.",
+    "Führe das Beispiel in einem Testprojekt aus. Wähle einen nicht mehr benötigten Testeintrag und prüfe den Namen in der Bestätigungsabfrage. Brich ab, wenn dort der falsche Eintrag steht.",
+    "Prüfe mit `sotto ls`, ob der ausgewählte Name verschwunden ist. Verwende das Beispiel interaktiv. Wenn du außerhalb einer interaktiven Sitzung einen Namen angibst, wird der Eintrag ohne Bestätigung entfernt."
+  ],
+  "open-the-local-dashboard": [
+    "Das lokale Terminal-Dashboard öffnen und durchsuchen",
+    "Führe `sotto` ohne Unterbefehl in einem initialisierten Projekt aus, um seine lokalen Geheimnisse zu durchsuchen. Sotto fragt nach dem Master-Passwort, wenn es den Tresor entsperren muss.",
+    "Starte das Beispiel im lokalen Terminal und drücke `/`, um nach einem Namen zu suchen. Beende die Suche mit `Esc` und das Dashboard mit `q`.",
+    "Wenn die Hilfe mit Exit-Code 2 erscheint, prüfe, ob alle drei Standarddatenströme mit Terminals verbunden sind, `CI` inaktiv ist und `TERM` nicht auf `dumb` steht."
+  ],
+  "edit-one-dashboard-secret": [
+    "Ein Textgeheimnis im Dashboard bearbeiten",
+    "Wähle in der normalen Dashboard-Ansicht ein vorhandenes Geheimnis aus und drücke `e`, um seinen Wert zu bearbeiten. Der Name bleibt gleich und der Wert ist zunächst verdeckt.",
+    "Übe mit dem Beispiel an einem künstlichen Eintrag, den Editor zu öffnen und abzubrechen. Drücke `Enter` zum Speichern nur, wenn du den Wert ändern möchtest.",
+    "Verwirf den Entwurf mit `Esc`, wenn du den falschen Eintrag geöffnet oder versehentlich einen Wert generiert hast. Übergib Werte außerhalb von UTF-8 über eine Datei."
+  ],
+  "inspect-local-version-history": [
+    "Frühere lokale Versionen im Dashboard ansehen",
+    "Wähle im lokalen Dashboard ein Geheimnis aus und drücke `h`, um den Versionsverlauf zu öffnen. Die Liste enthält die Versionen auf diesem Gerät. Ihre Werte sind zunächst verdeckt.",
+    "Wechsle mit den Pfeiltasten oder mit `j` und `k` zwischen den Versionen. Drücke `r` oder die Leertaste, um die Werte bei Bedarf ein- oder auszublenden.",
+    "Verlasse die Ansicht mit `Esc` oder `q`, ohne etwas wiederherzustellen. Falls eine frühere Version fehlt, prüfe den gewählten Eintrag und ob die Version auf diesem Gerät gespeichert wurde."
+  ],
+  "restore-a-local-version": [
+    "Einen früheren Wert im lokalen Dashboard wiederherstellen",
+    "Öffne den Verlauf des ausgewählten Geheimnisses mit `h`. Bei der Wiederherstellung speichert Sotto den gewählten Wert als neue lokale Version und behält den bisherigen Verlauf.",
+    "Übe mit einem künstlichen Geheimnis. Markiere die gewünschte Version und drücke `b` erst, wenn du sicher bist. Sowohl `b` als auch `Enter` stellen den Wert sofort wieder her.",
+    "Prüfe, ob sich der Dialog schließt und der Status eine neue Versionsnummer anzeigt. Nicht lesbare Versionen lassen sich nicht wiederherstellen. Wähle nach Möglichkeit eine lesbare Version."
+  ],
+  "read-an-old-value-without-restoring": [
+    "Einen älteren lokalen Wert ohne Wiederherstellung lesen",
+    "Die Option `--at-version` im Quellstand liest eine lokal vorgehaltene Version des benannten Geheimnisses, ohne den aktuellen Wert zu ändern. Prüfe zuerst mit `sotto get --help`, ob die installierte Version die Option unterstützt.",
+    "Führe das Beispiel unter macOS oder Linux für einen künstlichen Eintrag aus. So kannst du prüfen, ob Version 1 abrufbar ist, ohne ihre Bytes anzuzeigen.",
+    "Prüfe den Exit-Status. Ist die Version nicht verfügbar oder nicht lesbar, öffne im Dashboard den Verlauf und wähle eine lokal verfügbare Version."
+  ]
+}

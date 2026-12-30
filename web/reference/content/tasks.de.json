@@ -1,0 +1,116 @@
+{
+  "declare-a-fixed-task-command": [
+    "Wie stellst du einen festen Projektbefehl als Aufgabe bereit?",
+    "Deklariere eine Aufgabe in `sotto.tasks.toml` mit einem festen Programm, geordneten Argumenten und erlaubten Umgebungen. Sotto prüft die Deklaration, bevor ein lokaler Agent die Aufgabe anfordern kann.",
+    "Verwende die drei Zeilen als Kern eines synthetischen `[[task]]`-Eintrags, ergänzt um die erforderliche Version, Beschreibung und Umgebungsliste. Der Befehl sollte für die Projektprüfung sichtbar bleiben.",
+    "Führe `sotto task validate` im Projektstamm aus. Wenn Programm oder Argumente nicht dem gewünschten Befehl entsprechen, korrigiere die Deklaration, bevor du jemanden um Freigabe bittest."
+  ],
+  "limit-secrets-with-task-permissions": [
+    "Wie kann eine Aufgabe nur ausgewählte Geheimnisse erhalten?",
+    "Version 1 übergibt alle Geheimnisse und übernimmt die Elternumgebung. Mit Version 2 kann jede Aufgabe die erlaubten Geheimnisse benennen. Geerbte Variablen werden standardmäßig entfernt. Sottos eigene Zugangsdatenvariablen werden ebenfalls entfernt.",
+    "Verwende den Ausschnitt als Berechtigungstabelle für Version 2 mit einem synthetischen Geheimnisnamen. Namen sind im Checkout sichtbar, deshalb gehören niemals Geheimniswerte in diese Datei.",
+    "Prüfe die Deklaration und kontrolliere, ob das Programm ohne die üblichen `PATH`- und Home-Variablen läuft. Prüfe und genehmige die geänderte Aufgabe erneut. Der Tresor muss weiterhin entsperrt sein."
+  ],
+  "set-a-task-directory-and-timeout": [
+    "Wie legst du Arbeitsverzeichnis und Zeitlimit einer Aufgabe fest?",
+    "Standardmäßig läuft eine Aufgabe im Projektstamm. Du kannst stattdessen einen absoluten Pfad oder einen relativen Pfad zu diesem Stamm festlegen. Das optionale Zeitlimit muss zwischen 1 und 3.600 Sekunden liegen. Ohne Angabe gilt eine Höchstzeit von 600 Sekunden.",
+    "Ergänze die beiden Felder nur, wenn der Prozess ein Unterverzeichnis oder ein anderes Zeitlimit benötigt. Prüfe das aufgelöste Verzeichnis in der Freigabeanzeige.",
+    "Validiere die Deklaration und lies die vollständige Freigabeaufforderung. Wenn du eines dieser Felder später änderst, reicht die bisherige Freigabe nicht mehr aus und muss erneut geprüft werden."
+  ],
+  "validate-the-task-manifest-in-ci": [
+    "Kann CI Aufgaben prüfen, ohne den Tresor zu entsperren?",
+    "Ja. Führe `sotto task validate` nach Checkout und CLI-Installation im Projektstamm aus. Bei einem gültigen Manifest endet die Prüfung erfolgreich. Sie öffnet weder den Tresor noch den lokalen Freigabespeicher.",
+    "Füge das Beispiel als Validierungsschritt vor jedem Workflow ein, der deklarierte Aufgaben voraussetzt. Es prüft das Manifest, erteilt aber keine Berechtigung zum Ausführen einer Aufgabe.",
+    "Behandle einen Fehlerstatus als Problem mit Deklaration oder Richtlinie und lies die Diagnose. Eine erfolgreiche Validierung beweist weder, dass das Programm starten kann, noch dass eine Freigabe vorliegt."
+  ],
+  "find-declared-tasks-as-json": [
+    "Wie kann ein Skript Aufgaben entdecken, ohne den Tresor zu öffnen?",
+    "`sotto task ls --json` gibt ein nach Aufgabennamen sortiertes Array mit Deklarationen zurück. Jedes Element enthält Name, Beschreibung und erlaubte Umgebungen in Deklarationsreihenfolge. Die Suche öffnet weder Tresor noch Freigabespeicher.",
+    "Führe das Beispiel im Projekt-Checkout aus und lies das JSON-Array ein, um verfügbare Aufgaben und Umgebungen anzuzeigen. Behandle Beschreibungen als vom Projekt bereitgestellten Text.",
+    "Ist das Array leer, prüfe, ob der Befehl das richtige Projekt gefunden hat und dessen Manifest Einträge enthält. Die Entdeckung sagt allein nichts über Freigabe oder Entsperrstatus aus."
+  ],
+  "preflight-without-starting-a-task": [
+    "Kannst du die Bereitschaft prüfen, ohne die Aufgabe zu starten?",
+    "`sotto task check` prüft Deklaration, ausführbare Datei und lokale Freigabe, ohne den Tresor zu öffnen oder eine Freigabe zu verbrauchen. Ein Ergebnis mit `ready` startet keinen untergeordneten Prozess. Daher ist `exit_code` null.",
+    "Nutze das Beispiel als rein lesende Vorabprüfung der synthetischen Aufgabe `test` in `dev`. Verwende später für eine Ausführungsanfrage dieselbe Aufgabe und dieselbe Umgebung.",
+    "Betrachte `ready` als Momentaufnahme, nicht als Garantie. Bei der Ausführung werden die Prüfungen wiederholt. Ein gesperrter Tresor oder eine zwischenzeitliche Projektänderung kann sie weiterhin scheitern lassen."
+  ],
+  "diagnose-an-undeclared-task": [
+    "Warum meldet die Vorabprüfung, dass eine Aufgabe nicht gefunden wurde?",
+    "Ein blockiertes Ergebnis mit `reason: task_not_found` bedeutet, dass der angeforderte Name im Projekt nicht deklariert ist. Sotto liefert diesen Vorabprüfungsstatus 3, ohne einen untergeordneten Prozess zu starten.",
+    "Führe das Beispiel mit dem synthetischen Namen `missing` aus und vergleiche ihn anschließend mit den Namen aus `sotto task ls --json`.",
+    "Verwende den exakten deklarierten Aufgabennamen aus dem vorgesehenen Checkout. Fehlt er dort, bitte die zuständige Projektperson, das Manifest zu prüfen, statt einen vermuteten Namen erneut zu versuchen."
+  ],
+  "choose-an-allowed-task-environment": [
+    "Was passiert, wenn die gewählte Umgebung nicht erlaubt ist?",
+    "Die Vorabprüfung meldet `status: blocked` und `reason: environment_not_allowed`, wenn die Aufgabendeklaration die angeforderte Umgebung ausschließt. Im Beispiel wird `prod` für eine Aufgabe verwendet, die eine andere Umgebung erlaubt.",
+    "Prüfe `environments` der Aufgabe mit `sotto task ls --json`. Wähle dann für die vorgesehene Ausführung einen dieser exakten Werte.",
+    "Benötigt die Aufgabe tatsächlich eine weitere Umgebung, lass die Deklaration prüfen und ändern. Danach muss das Paar aus Aufgabe und Umgebung erneut freigegeben werden. Umgehe die Einschränkung nicht durch eine andere Anfrage allein."
+  ],
+  "supply-the-required-environment": [
+    "Warum ist die Vorabprüfung ohne `--env` blockiert?",
+    "Aufgabenprüfungen erfordern eine ausdrücklich angegebene Umgebung. Fehlt sie, enthält das JSON-Ergebnis `reason: environment_required` und `status: blocked`. Das Umgebungsfeld ist null.",
+    "Nutze das Beispiel, um den Fall des fehlenden Arguments zu erkennen. Führe die Prüfung dann mit einer Umgebung aus, die für diese Aufgabe aufgeführt ist.",
+    "Lies vor dem nächsten Schritt das zurückgegebene Umgebungsfeld. Ist die beabsichtigte Umgebung unklar, prüfe die Deklaration und frage die verantwortliche Person, statt zu raten."
+  ],
+  "understand-approval-required": [
+    "Bedeutet `approval_required` immer, dass die Aufgabe auf „immer fragen“ steht?",
+    "Nein. Ein blockiertes Ergebnis mit `reason: approval_required` kann bedeuten, dass die Aufgabe `always-ask` verwendet oder eine nötige lokale Freigabe fehlt. Die Vorabprüfung fragt nicht nach. `sotto task show test` zeigt den konfigurierten Modus.",
+    "Führe das Beispiel aus, um den konfigurierten Freigabemodus der synthetischen Aufgabe direkt zu prüfen. Vergleiche ihn mit `approval_required`, das auch bedeuten kann, dass keine lokale Freigabe vorliegt.",
+    "Bei `always-ask` muss eine Person jede Ausführung in einem interaktiven Terminal prüfen. Andere Modi benötigen vor der Ausführung eine gültige lokale Freigabe."
+  ],
+  "hand-always-ask-to-a-person": [
+    "Wie führst du eine Aufgabe im Modus „immer fragen“ aus?",
+    "Eine Aufgabe mit `always-ask` kann nur ohne `--json` in einem interaktiven Terminal ausgeführt werden. Sotto zeigt jedes Mal den Befehl zur Prüfung an, speichert keine Freigabe und blockiert MCP- sowie nicht interaktive Ausführungen.",
+    "Nutze das Beispiel nur als interaktive Übergabe für eine synthetische Aufgabe, nachdem eine Person die Ausführung gewählt hat. Hier muss die Automatisierung anhalten.",
+    "Prüfe vor der Bestätigung das angezeigte Programm, die Argumente, das Verzeichnis, die Umgebung und das Zeitlimit. Ist die Prüfung unklar oder der Checkout nicht vertrauenswürdig, brich ab und untersuche zuerst die Ursache."
+  ],
+  "keep-the-session-approval-current": [
+    "Warum funktioniert eine Sitzungsfreigabe nach erneutem Entsperren nicht mehr?",
+    "Wenn du den Tresor sperrst oder die Entsperrsitzung abläuft, endet eine Freigabe mit `session`. Das erneute Entsperren stellt die alte Freigabe nicht wieder her. Sie muss in der aktuellen Sitzung erneut erteilt werden.",
+    "Nutze das Beispiel, um die synthetische Aufgabe mit ihrer bestehenden Sitzungs-ID zu prüfen. Übergib bei einer interaktiven Übernahme einer angehefteten MCP-Anfrage dieselbe ID.",
+    "Bleibt die Vorabprüfung blockiert, prüfe die Aufgabe und die Sitzung, entsperre lokal und erneuere die Freigabe, bevor du es nochmals versuchst. Entferne niemals die Sitzungs-ID aus einer angehefteten Anfrage."
+  ],
+  "read-task-run-json-with-process-status": [
+    "Wie sollte Automatisierung das JSON-Ergebnis eines Aufgabenlaufs auswerten?",
+    "Prüfe Sottos Prozessstatus sowie die JSON-Felder `status` und `reason`. `exit_code` enthält den Kindprozessstatus, falls verfügbar. Diagnosen gehen an stderr. Argumentfehler können auftreten, bevor JSON verfügbar ist.",
+    "Nutze das Beispiel für einen ausdrücklich freigegebenen synthetischen Lauf und sichere unmittelbar nach dessen Ende den CLI-Status.",
+    "Ein fehlender Exitcode des Kindprozesses bedeutet nicht, dass die Aufgabe erfolgreich war. Bei `locked` muss eine entwickelnde Person den Tresor separat entsperren, bevor ein neuer autorisierter Versuch startet."
+  ],
+  "recognise-a-task-timeout": [
+    "Was bedeutet `timed_out` in einem Aufgabenergebnis?",
+    "Die freigegebene Aufgabe hat ihr eingestelltes Zeitlimit überschritten. Sotto meldet `status: timed_out` und `reason: timed_out`, hat keinen Kindprozessstatus und endet selbst mit Status 1.",
+    "Nutze den JSON-Ausschnitt, um das Ergebnis in einem synthetischen Laufbericht zu erkennen. Prüfe das deklarierte Zeitlimit und die Aufgabenhistorie, bevor du über einen weiteren Versuch entscheidest.",
+    "Benötigt die Aufgabe mehr Zeit, lass die Änderung des Zeitlimits prüfen und erneut freigeben. Prüfe mögliche externe Auswirkungen, bevor du Arbeit wiederholst, die bereits begonnen haben könnte."
+  ],
+  "separate-launch-failures-from-child-failures": [
+    "Wie erkennst du, ob eine Aufgabe nicht starten konnte oder nach dem Start scheiterte?",
+    "`could_not_start` bedeutet, dass Sotto den Kindprozess nicht starten konnte, etwa weil dessen Interpreter fehlt. Startet der Prozess und endet mit Code 17, lautet das Ergebnis dagegen `status: failed` und `exit_code: 17`. Sotto selbst endet in beiden Fällen mit Status 1.",
+    "Vergleiche den Beispielausschnitt mit dem Lauf-JSON. Prüfe bei einem Startfehler den aufgelösten Programmpfad und den Interpreterpfad.",
+    "Bei `wait_failed` wurde der Kindprozess gestartet, aber sein Ende ist unbekannt. Prüfe mögliche Nebenwirkungen, bevor du es erneut versuchst. Ohne bekannten Exitcode lässt sich der Ausgang nicht sicher ableiten."
+  ],
+  "inspect-a-cancelled-task-run": [
+    "Wo kannst du einen über MCP abgebrochenen Aufgabenlauf prüfen?",
+    "MCP unterdrückt die Antwort, wenn es eine laufende Anfrage abbricht. Hat der Runner den Abbruch aufgezeichnet, zeigt die lokale Aufgabenhistorie `status: cancelled` und einen nullen Kindprozessstatus.",
+    "Führe das Beispiel im Projekt-Checkout aus, um aufgezeichnete MCP-Läufe anzusehen. Ein Abbruch bedeutet, dass der Runner eine Abbruchanfrage erhalten hat, nicht dass der Kindprozess garantiert nichts geändert hat.",
+    "Prüfe vor einem erneuten Versuch die Auswirkungen der Aufgabe. Ein Verlaufseintrag ist nur vorhanden, wenn der Abbruch aufgezeichnet wurde. Sein Fehlen beweist nicht, dass kein Lauf stattfand."
+  ],
+  "review-approvals-for-one-environment": [
+    "Wie siehst du, welche Aufgaben lokal für staging freigegeben sind?",
+    "`sotto task approvals --json --env staging` listet gespeicherte Freigaben für diese Umgebung. Ohne `--env` zeigt der Befehl alle gespeicherten Umgebungen des Projekts, nicht nur dessen konfigurierten Standard.",
+    "Nutze das Beispiel, um die synthetischen Freigaben für staging als JSON zu prüfen. Die Ausgabe enthält Aufgaben- und Umgebungsfelder. Diagnosen bleiben auf stderr.",
+    "Die Liste zeigt gespeicherte Datensätze, nicht den aktuellen Ausführungsstatus. Eine geänderte Deklaration oder ausführbare Datei, eine abgelaufene Sitzung oder ein gesperrter Tresor kann den Lauf weiterhin blockieren."
+  ],
+  "revoke-a-task-approval": [
+    "Wie verhinderst du, dass eine Aufgabe ihre aktuelle Freigabe weiter nutzt?",
+    "Das Widerrufen einer Freigabe verhindert weitere CLI- und MCP-Läufe für diese Aufgabe in dieser Umgebung, bis sie erneut freigegeben wird. Eine geänderte Deklaration oder ein anderer aufgelöster Programmpfad macht eine ältere Freigabe ebenfalls unbrauchbar.",
+    "Nutze das Beispiel für die synthetische Aufgabe `test` in `dev`, nachdem du geprüft hast, dass Projekt und Freigabepaar stimmen.",
+    "Prüfe anschließend die Freigabeliste. Die Aufgabendeklaration kann weiterhin bei der Entdeckung erscheinen, aber zur Ausführung muss eine aktuelle Freigabe erforderlich sein."
+  ],
+  "filter-recent-task-history": [
+    "Wie grenzt du die Aufgabenhistorie auf aktuelle MCP-Läufe ein?",
+    "Du kannst nach Aufgabenname, Aufrufer oder Anzahl filtern. Filter werden vor dem Limit angewendet. Läufe erscheinen neueste zuerst. Bei gleichen Zeitstempeln steht die größere Datensatz-ID zuerst. Ohne Treffer kommt ein leeres JSON-Array zurück.",
+    "Nutze das Beispiel, um bis zu fünf aktuelle MCP-Läufe der synthetischen Aufgabe `test` anzufordern. Vergleiche `status` und `exit_code`, um die aufgezeichneten Ergebnisse zu verstehen.",
+    "Ältere Datensätze mit null als Quelle passen weder zum CLI- noch zum MCP-Filter. Halte Verlaufsmetadaten lokal, da sie Kennungen für Aufgaben, Umgebungen und Sitzungen enthalten können."
+  ]
+}

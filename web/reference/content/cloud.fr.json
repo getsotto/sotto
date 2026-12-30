@@ -1,0 +1,116 @@
+{
+  "inspect-cloud-account-status": [
+    "Vérifier l’éligibilité Cloud sans déverrouiller le coffre",
+    "`sotto cloud status` indique le serveur configuré, ses informations, l’éligibilité du compte et une URL de facturation uniquement lorsque la facturation est disponible. Il consulte l’état sans lancer d’achat ni modifier le compte.",
+    "Exécutez `sotto cloud status --json` pour examiner l’état structuré. Une connexion active est nécessaire, mais la commande ne déverrouille pas le coffre local et n’ouvre pas de navigateur.",
+    "Examinez séparément `server_info`, `eligibility`, `actions` et les champs horaires facultatifs. Un champ absent peut indiquer qu’un serveur ancien ne propose pas cet endpoint, et non que l’accès est autorisé ou refusé."
+  ],
+  "interpret-missing-cloud-status-fields": [
+    "Un champ de statut absent ne détermine pas l’éligibilité",
+    "Les serveurs anciens peuvent omettre `server_info` ou `eligibility`. Cela signifie que le serveur n’expose pas l’endpoint. L’absence ne prouve donc pas que la facturation, la récupération ou l’exportation soient disponibles ou indisponibles.",
+    "Exécutez `sotto cloud status` et notez les champs présents. Comparez le serveur configuré et les capacités qu’il indique avant d’interpréter une valeur d’éligibilité nulle.",
+    "Si le serveur est ancien, mettez le déploiement à jour ou consultez les notes des versions prises en charge. Ne prenez pas un champ absent pour une autorisation d’utiliser une action masquée."
+  ],
+  "separate-cloud-and-local-status": [
+    "L’état du compte Cloud et celui du coffre local sont distincts",
+    "`sotto cloud status` indique le serveur et l’éligibilité du compte. `sotto status` fournit des diagnostics sur le coffre local et l’environnement. L’une de ces vues ne remplace donc pas l’autre.",
+    "Utilisez `sotto status` pour examiner le projet local, puis `sotto cloud status` pour connaître l’état du compte sur le serveur. Associez les deux résultats au même serveur configuré et au même projet.",
+    "Si l’accès local semble correct mais que les actions Cloud sont indisponibles, comparez la réponse d’éligibilité au lieu de supposer que le coffre local est endommagé."
+  ],
+  "distinguish-legacy-entitlements": [
+    "Les anciennes formules d’organisation ne définissent pas l’éligibilité Cloud personnelle",
+    "`sotto org plan` lit la formule enregistrée et la formule effective d’une organisation pour rester compatible avec les fiches existantes. Ces champs ne décrivent ni l’éligibilité personnelle à Sotto Cloud ni les offres Cloud actuelles.",
+    "Utilisez `sotto org plan demo-org` uniquement pour consulter l’ancienne vue des droits d’une organisation synthétique. Pour un compte Cloud personnel, examinez plutôt `sotto cloud status`.",
+    "Vérifiez si la sortie concerne la formule d’une organisation avant d’en déduire quoi que ce soit sur la facturation ou la récupération d’un compte. Les deux modèles d’éligibilité répondent à des questions différentes."
+  ],
+  "read-cloud-action-flags": [
+    "Les indicateurs d’action précisent ce que le compte peut faire maintenant",
+    "L’objet `actions` et les dates facultatives proviennent de l’état d’éligibilité renvoyé. Si l’action d’exportation est à false, la réponse actuelle ne propose pas d’export. Cela ne renseigne pas sur le contenu du coffre enregistré.",
+    "Examinez `actions`, `paid_through_epoch`, `recovery_until_epoch` et `export_until_epoch` avec `sotto cloud status --json`. Considérez les dates comme des informations fournies par le serveur, et non comme une garantie de disponibilité future.",
+    "Si une action demandée est à false ou qu’une date est nulle, actualisez le statut et examinez l’état actuel du compte. La commande de statut ne modifie pas l’éligibilité."
+  ],
+  "check-export-eligibility": [
+    "L’export chiffré n’apparaît que si le compte y a droit",
+    "La section d’exportation dépend de `eligibility.actions.export`. Le bouton de téléchargement exige également que le compte soit initialisé. Son absence peut donc venir de l’éligibilité ou de l’état de configuration.",
+    "Ouvrez `Cloud account` et examinez `Recover your encrypted account`. Utilisez `Download encrypted export` uniquement si cette section et ce contrôle sont présents.",
+    "Vérifiez d’abord la période d’exportation affichée et l’état du compte. Si le contrôle est absent, actualisez le statut du compte et confirmez son initialisation au lieu de supposer qu’un export s’exécute en silence."
+  ],
+  "follow-export-progress": [
+    "La progression de l’export affiche la préparation puis le téléchargement des fragments",
+    "La page indique d’abord la préparation, puis le nombre de fragments chiffrés téléchargés. Le message de réussite n’apparaît qu’une fois le manifeste et tous les fragments demandés assemblés.",
+    "Choisissez `Download encrypted export` dans la section de récupération et surveillez le message d’état. Gardez le navigateur ouvert jusqu’au remplacement du texte de progression par le message de fin.",
+    "Si le message de progression disparaît et qu’une alerte s’affiche, l’export a échoué. Le composant efface la progression après une réussite comme après un échec. L’absence d’une étiquette de progression ne prouve donc pas la réussite."
+  ],
+  "recover-from-export-failure": [
+    "Un fragment en échec ne produit pas d’export partiel",
+    "Le test de récupération confirme qu’un échec d’export ne laisse ni message de réussite ni téléchargement partiel. L’erreur reste visible et le contrôle de téléchargement est réactivé pour une nouvelle tentative.",
+    "Après une alerte, lisez l’erreur et attendez que le bouton soit de nouveau actif. Utilisez ensuite `Download encrypted export` pour lancer une nouvelle tentative.",
+    "Vérifiez que la progression recommence et que le message de réussite ne s’affiche qu’une fois l’opération terminée. Ne considérez pas un fichier partiellement téléchargé comme une sauvegarde vérifiée."
+  ],
+  "set-an-optional-lifecycle-email": [
+    "L’adresse de contact pour les messages du compte est facultative",
+    "La page Cloud présente l’adresse de contact comme une destination facultative pour les avis importants du compte. Elle n’a aucun effet sur l’accès au coffre. Son absence n’est donc pas une erreur du coffre.",
+    "Ouvrez la section `Lifecycle email` et saisissez une adresse uniquement si vous souhaitez recevoir ces avis. La page indique si un contact vérifié est déjà enregistré.",
+    "Vérifiez la destination vérifiée et masquée ou le message signalant l’absence de contact. Sans adresse, l’accès au coffre Cloud reste indépendant de cette préférence."
+  ],
+  "request-verification-privately": [
+    "La réponse de vérification ne révèle pas si l’adresse est admissible",
+    "Après une demande, la page affiche un accusé de réception générique au lieu de confirmer que l’adresse saisie peut être utilisée. Cela évite d’exposer l’état d’enregistrement du contact dans la réponse.",
+    "Saisissez une adresse synthétique dans `Email address` et choisissez `Send verification link`. Attendez le message d’état au lieu de renvoyer la demande pendant son traitement.",
+    "L’accusé indique qu’un message arrivera si l’adresse peut être utilisée. Vérifiez la boîte de réception et l’état de livraison affiché avant de demander de l’aide."
+  ],
+  "retry-a-failed-contact-request": [
+    "Une demande de contact en échec conserve l’adresse saisie",
+    "Si la requête au service de vérification échoue, la page affiche une alerte, conserve l’adresse et réactive le formulaire. Elle n’envoie pas automatiquement une demande en double.",
+    "Lisez l’alerte, vérifiez que l’adresse synthétique figure toujours dans le champ, puis réessayez avec `Send verification link` lorsque le service sera disponible.",
+    "Attendez l’accusé de réception générique avant de réessayer. Si l’alerte revient, conservez l’adresse pour une tentative ultérieure au lieu de cliquer plusieurs fois pendant qu’une action est en cours."
+  ],
+  "read-email-delivery-states": [
+    "Accepté et livré ne signifient pas la même chose",
+    "`accepted` signifie que le service de messagerie a accepté le message, et non que sa livraison est confirmée. `delivered` confirme explicitement la livraison. `delivery_unknown` signifie que le résultat de l’envoi n’a pas pu être établi.",
+    "Consultez l’état le plus récent de l’e-mail de contact dans la section de contact Cloud. Pour `delivery_unknown`, vérifiez la boîte de réception avant de demander de l’aide, car le message a peut-être été envoyé.",
+    "Fiez-vous au libellé de l’état pour déterminer ce qui est connu. Ne prenez pas `accepted` ou `delivery_unknown` pour la preuve qu’un message est arrivé dans la boîte de réception."
+  ],
+  "understand-bounced-and-suppressed-email": [
+    "Un rebond et une suppression nuisent tous deux à la livraison des e-mails",
+    "`bounced` signifie que le serveur de messagerie du destinataire a renvoyé le message. `suppressed` signifie que la livraison est suspendue parce que l’adresse n’a pas pu recevoir un message précédent.",
+    "Vérifiez le dernier état de livraison près du contact vérifié. Après un rebond, vérifiez une autre adresse. En cas de suppression, résolvez le problème d’adresse avant d’attendre la reprise des avis.",
+    "Après avoir mis à jour les coordonnées, vérifiez à nouveau le statut pour connaître le nouveau résultat de livraison. Une adresse vérifiée et une livraison réussie sont deux états distincts."
+  ],
+  "watch-verification-expiry": [
+    "Comment demander un nouveau lien de vérification ?",
+    "Tant qu’une demande est en attente, le formulaire propose `Resend verification link`. À l’expiration de la demande, le bouton devient `Send verification link` et l’avis d’attente disparaît.",
+    "Si l’avis indique une échéance, vérifiez l’heure et le fuseau horaire. Contrôlez l’adresse e-mail dans le formulaire. Si le lien a déjà expiré, vous pouvez en demander un autre immédiatement.",
+    "Si le bouton est désactivé, vérifiez que le champ de l’adresse contient du texte et que la demande précédente est terminée. Le formulaire apparaît uniquement si le serveur autorise la configuration du contact."
+  ],
+  "handle-an-expired-verification-link": [
+    "Un lien invalide ou expiré ne vérifie pas l’adresse",
+    "La page n’indique une réussite que lorsque l’endpoint de confirmation valide le lien. Un jeton invalide ou expiré produit un avis explicite après l’actualisation de l’état du contact.",
+    "Ouvrez le lien de vérification une fois et lisez le statut obtenu. Si le message indique qu’il est invalide ou expiré, retournez aux réglages des contacts et demandez un nouveau lien.",
+    "Après la nouvelle demande, vérifiez l’adresse masquée et le dernier état de livraison. Le simple fait d’ouvrir le lien ne prouve pas que l’adresse a été vérifiée."
+  ],
+  "recognise-an-older-contact-api": [
+    "Un serveur ancien peut ne pas prendre en charge les réglages de contact",
+    "Lorsque l’endpoint de contact n’est pas pris en charge, la page indique qu’une version plus récente du serveur Sotto est nécessaire. C’est un résultat de compatibilité, et non la preuve que le formulaire d’e-mail n’a pas été enregistré.",
+    "Vérifiez la version du serveur configuré avant de chercher la cause d’un problème de livraison. Lorsque l’endpoint est disponible, consultez les informations du serveur dans la vue d’état Cloud existante.",
+    "Après la mise à jour du serveur, rechargez la page et vérifiez si les réglages de contact s’ouvrent. Ne soumettez pas à répétition un formulaire que la version du serveur ne prend pas en charge."
+  ],
+  "read-payer-transfer-errors": [
+    "Les erreurs de transfert du payeur signalent des blocages différents",
+    "`403` signifie que vous n’êtes pas autorisé à changer le payeur. `404` signifie que les transferts ne sont pas disponibles sur ce serveur. `409` signifie que les conditions de facturation ont changé et que le devis doit être actualisé.",
+    "Lisez l’alerte de transfert avant de réessayer. Pour `409`, actualisez la page et demandez un nouveau devis. Pour `403` ou `404`, vérifiez d’abord votre autorisation ou les capacités du serveur.",
+    "Si le service est temporairement indisponible, attendez avant de réessayer. Vérifiez qu’un nouveau devis s’affiche avant d’envoyer une demande d’acceptation."
+  ],
+  "choose-an-authorised-transfer-admin": [
+    "L’autre partie du transfert doit être propriétaire ou administratrice d’une organisation",
+    "Le sélecteur du payeur limite l’autre partie aux membres dont le rôle est `owner` ou `admin`. Si vous administrez aussi l’organisation actuelle, l’interface peut proposer explicitement cette même personne administratrice.",
+    "Dans le formulaire de transfert, choisissez `Other payer administrator`, puis sélectionnez une personne propriétaire ou administratrice dans la liste. Fiez-vous au rôle affiché plutôt qu’au nom du membre.",
+    "Si aucune personne administratrice adéquate n’apparaît, vérifiez que l’organisation de destination et sa liste de membres sont chargées. N’envoyez pas de demande à une personne absente de la liste ou non autorisée."
+  ],
+  "understand-transfer-progress": [
+    "Un transfert en attente ne signifie pas que le changement de facturation est terminé",
+    "Les états de transfert distinguent l’attente du consentement, la préparation, la vérification du paiement, la restauration, la fin et l’examen manuel. `pending` signifie que le changement est toujours en préparation. `unknown` ne se poursuit pas automatiquement.",
+    "Lisez le texte d’état dans la boîte de réception des transferts et attendez la vérification du prestataire avant de considérer le transfert comme terminé. Une demande expirée ne change pas le payeur.",
+    "Si l’état indique un examen par le support, ne cherchez pas d’action de reprise. Consultez le dernier statut au lieu de commencer un autre transfert tant que le résultat n’est pas résolu."
+  ]
+}

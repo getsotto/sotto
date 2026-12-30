@@ -1,0 +1,116 @@
+{
+  "preserve-cli-exit-status": [
+    "¿Cómo conservo el código de salida de Sotto en un script?",
+    "Pon la ejecución de Sotto dentro de un `if` de la shell y captura `$?` inmediatamente en la rama de error. El condicional permite que el script gestione el fallo incluso con `set -e` activado.",
+    "Prueba el ejemplo en un proyecto configurado. Descarta la lista de entornos, mantiene visibles los diagnósticos y guarda el estado para tomar decisiones después.",
+    "Usa el estado guardado al escribir en el registro o salir del script. Evita negar el comando con `!` porque entonces la rama recibiría el resultado de la negación."
+  ],
+  "parse-environment-json-after-success": [
+    "¿Cómo extraigo los nombres de entornos sin ocultar fallos de la CLI?",
+    "Captura primero el JSON y ejecuta el analizador solo si Sotto termina correctamente. En una shell POSIX, una tubería directa suele devolver el estado del analizador y puede ocultar un fallo de Sotto.",
+    "Ejecuta el ejemplo con `jq` instalado para imprimir el campo `name` de cada objeto de entorno en su propia línea. Los diagnósticos de Sotto siguen saliendo por stderr.",
+    "Un array vacío no produce líneas con nombres. Consulta también el estado final para distinguir entre una lista vacía obtenida correctamente y un error."
+  ],
+  "decide-whether-to-retry-cli": [
+    "¿Debe reintentar la automatización si Sotto sale con 5 o 7?",
+    "Usa el código de salida para identificar la categoría general del fallo. El 5 incluye errores de transporte, almacenamiento o permisos. El 7 puede indicar un límite de frecuencia o falta de acceso a Sotto Cloud.",
+    "Usa el ejemplo como patrón de una rama en la shell que permita revisar el diagnóstico antes de elegir cómo recuperarte. Conserva stderr donde quien opere el sistema pueda leerlo.",
+    "Reintenta solo si tienes motivos para creer que el fallo es temporal y puedes repetir la operación con seguridad. Evita hacer depender un script del texto exacto de un diagnóstico."
+  ],
+  "disable-cli-styling-for-logs": [
+    "¿Cómo desactivo el color y los adornos en los registros de la CLI?",
+    "Usa `--plain` en una ejecución de Sotto. Para varios comandos lanzados desde la misma shell, asigna un valor no vacío a `NO_COLOR`. Una tubería en stdout también desactiva el estilo automáticamente.",
+    "Ejecuta el ejemplo si quieres una lista de entornos legible en una captura de terminal. La opción cambia la presentación y conserva la salida de texto habitual del comando.",
+    "Comprueba que la captura no contiene códigos de estilo. Si otro programa consume la salida, prefiere el formato JSON documentado para el comando cuando esté disponible."
+  ],
+  "list-secret-names-as-json": [
+    "¿Cómo obtengo un array JSON de nombres de secretos para un script?",
+    "Usa `sotto ls --json` para obtener un array JSON de cadenas con los nombres de los secretos vigentes. La lista se lee del almacén local y omite los valores y números de versión en stdout.",
+    "Ejecuta el ejemplo en un proyecto desbloqueado para consultar preproducción en esa ejecución. Lee directamente las cadenas y evita tratarlas como objetos de entorno.",
+    "Espera `[]` si la consulta termina correctamente y la lista está vacía. Si ves objetos con un campo `active`, comprueba si el script llamó a `sotto env ls`."
+  ],
+  "separate-cli-and-child-options": [
+    "¿Dónde van las opciones de mi programa al usar sotto run?",
+    "Pon las opciones de Sotto antes de `--`. Después, indica el ejecutable seguido de sus argumentos. Así separas el selector de entorno de Sotto de las opciones del proceso hijo.",
+    "En un proyecto desechable de preproducción con Python instalado, ejecuta el ejemplo para pasar `-c` y su código a Python. Solo muestra una constante.",
+    "Python debería imprimir `1` si se inicia correctamente. Si Sotto informa de un error de uso, revisa el separador, el nombre del ejecutable y la posición de `--env`."
+  ],
+  "interpret-child-exit-status": [
+    "¿Devuelve sotto run el código de salida del proceso hijo?",
+    "Después del arranque, Sotto transmite el comportamiento de salida del programa. En Unix, el programa sustituye al proceso de Sotto. En otras plataformas, Sotto espera al hijo y utiliza el estado numérico de la API de procesos.",
+    "Ejecuta el ejemplo en un sistema con `sh` desde un proyecto configurado y accesible. El hijo devuelve deliberadamente 42 sin mostrar ningún valor.",
+    "Si aparece un error antes del arranque, revisa el diagnóstico de Sotto. El hijo también puede devolver los mismos números bajos que Sotto, así que el número solo no identifica la etapa que falló."
+  ],
+  "diagnose-inherited-variable-override": [
+    "¿Qué pasa si el runner ya define una variable que Sotto inyecta?",
+    "Sotto superpone las entradas del almacén al entorno heredado por el proceso que lanza. Si un nombre guardado ya existe en el entorno del runner, Sotto avisa por stderr y pasa al hijo el valor guardado.",
+    "Usa el ejemplo en un proyecto desechable cuyo entorno seleccionado tenga `DEMO_MODE` con el valor `fixture`. La shell comprueba el valor resultante sin registrarlo.",
+    "Espera que la prueba termine correctamente y aparezca un aviso de sustitución. Si falla, revisa el entorno seleccionado y comprueba que el conjunto de prueba contiene el nombre exacto."
+  ],
+  "generate-names-only-dotenv-template": [
+    "¿Puedo generar una plantilla dotenv sin extraer los valores?",
+    "Usa `sotto env template` para mostrar asignaciones vacías con los nombres de secretos vigentes. Los ordena y no lee los valores. Incluso un valor binario o multilínea puede tener una entrada en la plantilla.",
+    "Ejecuta el ejemplo en un proyecto desbloqueado para ver la plantilla de preproducción en stdout antes de decidir qué debe incluir tu configuración de muestra.",
+    "Comprueba que cada asignación termina en el signo igual. Si necesitas un archivo, guarda la salida revisada en otro sitio para evitar sustituir un dotenv existente que contenga valores reales."
+  ],
+  "generate-service-prefix-template": [
+    "¿Cómo genero una plantilla dotenv solo para el servicio web?",
+    "Aplica un prefijo literal que distingue mayúsculas y minúsculas. Solo aparecen los nombres que coinciden con el prefijo y solo ellos tienen que ser claves dotenv válidas.",
+    "Ejecuta el ejemplo para incluir entradas como `WEB_PORT` y dejar fuera `WORKER_QUEUE`. Revisa stdout antes de guardar el resultado para el servicio web.",
+    "Comprueba que se incluyeron los nombres esperados. Un prefijo vacío falla, pero uno válido sin coincidencias termina correctamente con salida vacía. Un código cero por sí solo no basta."
+  ],
+  "pipe-template-with-failure-check": [
+    "¿Puedo comprobar los nombres de desarrollo en preproducción sin un archivo?",
+    "Envía la plantilla de desarrollo mediante una tubería a una comprobación de preproducción con `--stdin`. La comparación verifica que preproducción contiene los nombres requeridos y admite entradas adicionales o valores distintos.",
+    "Ejecuta el ejemplo en Bash. La subshell activa `pipefail` para que un fallo al generar la plantilla pueda hacer fallar toda la tubería aunque la comprobación posterior termine.",
+    "Verifica el código de salida global y el array `missing`. Investiga cualquier fallo al principio de la tubería aunque el informe posterior contenga una lista vacía."
+  ],
+  "validate-local-required-names": [
+    "¿Cómo comparo una bóveda local de preproducción con una plantilla?",
+    "Ejecuta `sotto check` con tu plantilla dotenv y un selector de entorno local. La comparación informa de los nombres que faltan, consolida los duplicados y permite entradas adicionales en la bóveda.",
+    "En la plantilla, usa asignaciones como `PRESENT=` para declarar requisitos. El ejemplo compara preproducción y emite un objeto JSON sin usar los valores de las asignaciones.",
+    "Una comparación satisfactoria devuelve un array `missing` vacío y conserva el entorno predeterminado. Aunque se supere la comprobación, la aplicación tiene que validar los valores."
+  ],
+  "diagnose-malformed-template": [
+    "¿Por qué una plantilla mal formada no produce un informe JSON?",
+    "Sotto valida la plantilla antes de hacer una comparación local. Si no puede analizar el archivo, informa de que la plantilla está mal formada, sin imprimir su contenido ni crear un almacén nuevo.",
+    "Prueba el ejemplo con un archivo `.env.broken` desechable que contenga una asignación con un espacio en el nombre. Lee stderr cuando stdout esté vacía.",
+    "Corrige la sintaxis de la plantilla y vuelve a ejecutar la comprobación. Si no hay JSON, la comparación falló. Una lista vacía de nombres ausentes aparecería dentro de un informe real."
+  ],
+  "supply-machine-check-inputs": [
+    "¿Qué necesita un runner nuevo para comprobar con un token de máquina?",
+    "Proporciona `SOTTO_TOKEN` y un `SOTTO_SERVER` explícito a una CLI compatible con `check --machine`. La comprobación ignora las sesiones guardadas y el servidor alojado predeterminado.",
+    "Pasa la plantilla revisada al ejemplo en un runner de confianza. El token determina el entorno, así que omite el selector `--env`.",
+    "Si la opción no se reconoce, revisa la versión instalada. Hasta la 0.15.0 inclusive, las versiones no incluyen esta comprobación. Si falta el servidor, verifica que el paso reciba la variable."
+  ],
+  "choose-local-or-machine-check": [
+    "¿Configurar SOTTO_TOKEN cambia una comprobación normal a modo CI?",
+    "Un `sotto check` normal usa el entorno local aunque se haya definido `SOTTO_TOKEN`. En este comando debes pedir el modo máquina explícitamente. `sotto run` y un `sotto export` normal pueden tomar el token de forma automática.",
+    "Usa el ejemplo para probar una plantilla con el proyecto local. Si quieres una comparación remota, usa `--machine` con un servidor explícito.",
+    "Si la comprobación sin opción reclama la configuración del proyecto en un runner nuevo, revisa cómo se invoca el comando antes de cambiar el token o investigar el servidor."
+  ],
+  "classify-machine-check-failure": [
+    "¿Mi comprobación de CI detectó nombres ausentes o no pudo comparar?",
+    "Lee juntos el informe JSON y el estado del proceso. Un 1 puede indicar que faltan nombres, que el token se rechazó o que los datos de entrada son inválidos. Un fallo operativo puede dejar stdout vacía.",
+    "El informe de ejemplo con estado 1 indica que falta `API_KEY` en el entorno del token. Una comprobación superada devuelve estado 0 y un array `missing` vacío.",
+    "Si no aparece ningún informe, revisa stderr antes de cambiar el entorno. Un aviso de caducidad en stderr puede acompañar un resultado válido."
+  ],
+  "pin-cli-for-github-check": [
+    "¿Cómo hago que Check en GitHub Actions use la CLI de Setup?",
+    "Fija por separado la versión de la acción Setup y la de la CLI de Sotto. En el flujo documentado de v1.2.0, usa la CLI v0.16.0 y pasa la ruta del binario de Setup a la acción Check.",
+    "Asigna al paso de Setup el ID `setup` y pon el ejemplo en el bloque `with` del paso de Check junto a la ruta de la plantilla.",
+    "Si Check no puede iniciar la CLI, verifica el ID del paso y la referencia a su salida antes de investigar la plantilla. La ruta recibida debe apuntar a una versión compatible."
+  ],
+  "gate-deployment-on-github-check": [
+    "¿Cómo condiciono un despliegue de GitHub Actions a Sotto Check?",
+    "Ejecuta Sotto Check antes de desplegar en un job protegido con el entorno de GitHub previsto. Si faltan nombres o hay un fallo operativo, el paso falla y detiene el despliegue posterior en el flujo documentado.",
+    "Pon las variables del ejemplo en el bloque `env` del paso de Check. Proporciona el servidor como variable del entorno y la credencial como secreto protegido de ese entorno.",
+    "Verifica que el paso siguiente se omite cuando falla la comprobación. Si se supera, solo confirma la presencia de los nombres. La validación en la aplicación sigue siendo independiente."
+  ],
+  "verify-ci-injection-without-logging-values": [
+    "¿Cómo demuestra CI que un hijo fiable recibió un valor de prueba?",
+    "Usa un job específico de prueba básica con datos inocuos. El flujo de ejemplo verifica el token antes de iniciar el proceso, borra cualquier valor de prueba heredado y retira el token y la variable del servidor del entorno de Python.",
+    "Ejecuta el flujo revisado con un `PRESENT` no vacío en el entorno de prueba. El hijo verifica que recibió el valor y que no tiene el token.",
+    "Busca la línea de éxito del ejemplo. En este flujo, el código 9 indica que la shell no recibió el token. Comprueba primero el secreto del entorno protegido."
+  ]
+}

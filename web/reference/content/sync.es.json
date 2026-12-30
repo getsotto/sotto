@@ -1,0 +1,116 @@
+{
+  "push-active-environment": [
+    "Subir el entorno seleccionado",
+    "Una subida publica como texto cifrado el estado local actual de un entorno del proyecto. El servidor almacena los valores cifrados.",
+    "Desde el proyecto configurado, inicia sesión en el servidor previsto con `sotto login` y comprueba que la bóveda esté desbloqueada. Ejecuta `sotto push --env dev` solo si quieres publicar el entorno de prueba `dev`. Indica expresamente el entorno cuyo estado quieres publicar.",
+    "Descarga el mismo entorno en otro dispositivo y comprueba los nombres de los secretos. Si parece vacío, comprueba el servidor y el entorno antes de hacer más cambios."
+  ],
+  "prepare-another-device": [
+    "Cargar un entorno sincronizado en otro dispositivo",
+    "Primero sube el entorno deseado desde el dispositivo original. En el nuevo dispositivo, usa un almacén local sin inicializar y trabaja desde la copia del proyecto que contiene su archivo `sotto.toml` original. Usa el Emergency Kit que mostró `sotto init` en el primer dispositivo.",
+    "Sustituye la URL del ejemplo por la del mismo servidor de confianza e inicia sesión con la misma cuenta. La subshell elimina `SOTTO_SERVER` y `SOTTO_SECRET_KEY` para esta secuencia. Cuando `sotto setup` te lo pida, introduce la Secret Key del kit y tu contraseña maestra actual.",
+    "La configuración ya descarga el entorno seleccionado en `sotto.toml`. Comprueba con `sotto ls` que aparezcan los nombres de prueba esperados. Para descargar cambios posteriores, puedes ejecutar `sotto pull` desde la misma copia del proyecto, con el mismo entorno y servidor seleccionados. Si faltan nombres o no puedes leer los valores, comprueba la cuenta, el proyecto, el entorno y la clave antes de cambiar o subir nada."
+  ],
+  "override-the-saved-server": [
+    "Comprobar si hay un servidor alternativo antes de descargar",
+    "La CLI comprueba primero una opción explícita como `--server`, después `SOTTO_SERVER` y luego el servidor guardado. Si no hay ninguno, usa Sotto Cloud. Al descargar, envía el token de sesión guardado de la CLI al servidor seleccionado.",
+    "Ejecuta la comprobación local para detectar si `SOTTO_SERVER` tiene un valor, sin mostrarlo ni contactar con ningún servidor. Antes de descargar, ejecuta `unset SOTTO_SERVER` en ese mismo terminal e inicia sesión con `sotto login --server https://sotto.example.test`. Sustituye la URL del ejemplo por la de tu servidor de confianza.",
+    "Comprueba el servidor y la cuenta que muestra la CLI. Deja `SOTTO_SERVER` sin definir, comprueba el proyecto y el entorno y ejecuta `sotto pull --env dev` para el entorno del ejemplo. Si faltan los nombres de prueba esperados, vuelve a comprobar el servidor y el entorno antes de subir cambios locales."
+  ],
+  "publish-an-imported-environment": [
+    "Importar y sincronizar son pasos distintos",
+    "La importación solo actualiza el almacén local. No sube el resultado y, si se interrumpe una escritura, pueden quedar asignaciones guardadas aunque la importación no haya terminado.",
+    "Después de comprobar que está seleccionado el entorno `staging`, publícalo con `sotto push --env staging`. La opción explícita evita actuar sobre el entorno predeterminado del proyecto.",
+    "Inspecciona los nombres con `sotto ls --env staging`. Si la importación se interrumpió, compáralos con el archivo antes de hacer push, porque las escrituras parciales no se revierten."
+  ],
+  "pull-with-no-remote-changes": [
+    "Una descarga sin cambios remotos no modifica nada",
+    "Si la instantánea del servidor no ha cambiado, la API puede responder que el contenido no se modificó y la CLI conserva la revisión de sincronización guardada. Una descarga correcta no implica necesariamente que hayan cambiado registros locales.",
+    "Ejecuta `sotto pull` desde el proyecto configurado cuando quieras buscar cambios remotos. El comando aplica la instantánea recibida y guarda su revisión si está disponible.",
+    "Si la revisión no cambia, es coherente con que el entorno ya esté al día. Si faltan datos esperados, comprueba el entorno y el servidor en vez de interpretar una operación sin cambios como una descarga fallida."
+  ],
+  "reconcile-two-device-edits": [
+    "Los cambios independientes de dos dispositivos pueden converger",
+    "La sincronización reconcilia un entorno cada vez. Un push primero obtiene una instantánea actual y luego compara los registros locales y los del servidor, por lo que puede incluir el cambio publicado desde otro dispositivo.",
+    "Después de que otro dispositivo publique un cambio, sube el tuyo en el mismo entorno con `sotto push --env dev`. Mantén el mismo entorno en ambos dispositivos.",
+    "Vuelve a descargar y revisa los nombres de ambos cambios. Si los dos dispositivos modificaron el mismo secreto, comprueba su valor y su versión con cuidado, porque la reconciliación no combina el contenido de un mismo valor."
+  ],
+  "retry-a-sync-conflict": [
+    "Una escritura simultánea puede activar un reintento automático",
+    "El motor de sincronización reintenta un número limitado de veces cuando el servidor rechaza una escritura porque su revisión base está obsoleta. Así, las actualizaciones simultáneas habituales pueden converger sin reconstruir la instantánea manualmente.",
+    "Si otro dispositivo está sincronizando, vuelve a intentarlo para el entorno previsto con `sotto push --env qa`. La CLI ya hace sus propios intentos de pull, rebase y push, así que evita enviar pushes seguidos mientras trabaja.",
+    "Si el comando termina, el lote llegó a una revisión actual. Si la concurrencia vuelve a agotar los reintentos, espera a que termine la otra escritura, descarga los datos, inspecciona el entorno y vuelve a intentarlo una vez."
+  ],
+  "understand-server-wins-rules": [
+    "Una versión más reciente del servidor puede reemplazar una local",
+    "Al aplicar una instantánea, las versiones de los secretos determinan los cambios. Gana el servidor cuando su versión es más reciente. Una marca de eliminación del servidor también puede borrar un registro local con la misma versión.",
+    "Antes de reconciliar un dispositivo que quizá esté desactualizado, descarga el entorno previsto con `sotto pull --env qa`. No modifiques el mismo registro en ambos dispositivos hasta comparar sus estados.",
+    "Después, inspecciona los nombres esperados. Si desaparece un nombre eliminado o un valor remoto más reciente sustituye uno local anterior, se aplican las reglas documentadas sobre versiones y marcas de eliminación."
+  ],
+  "keep-independent-changes-from-both-devices": [
+    "Se pueden conservar cambios separados en secretos",
+    "Las pruebas de sincronización cubren el caso en que dos dispositivos añaden nombres distintos al mismo entorno. Después del rebase y la descarga, quedan ambos registros independientes junto al nombre original.",
+    "Cuando los dos dispositivos hayan hecho cambios separados, termina el push en cada uno y ejecuta `sotto pull --env dev` en el dispositivo que estés comprobando. No deduzcas el resultado a partir de la vista local de un solo dispositivo.",
+    "Confirma con `sotto ls --env dev` que aparecen los tres nombres sintéticos esperados. Si falta uno, vuelve a comprobar el proyecto y el entorno antes de repetir una escritura."
+  ],
+  "check-history-before-recovering": [
+    "El historial del servidor contiene las versiones sincronizadas",
+    "El historial del entorno seleccionado se consulta en el servidor. Allí solo están disponibles las versiones que llegaron al servidor.",
+    "Desde el proyecto configurado, comprueba que hayas iniciado sesión en el servidor previsto y que la bóveda local esté desbloqueada. Ejecuta `sotto history DEMO_ENDPOINT --env dev` para consultar el secreto de prueba `DEMO_ENDPOINT` antes de elegir una versión. Usa el mismo entorno para cualquier recuperación posterior.",
+    "Si Sotto indica que no hay historial en el servidor, comprueba el entorno y si se subió el valor. Una subida nueva no puede recrear versiones antiguas que nunca llegaron al servidor."
+  ],
+  "inspect-history-without-values": [
+    "El historial JSON solo muestra metadatos",
+    "El formato `--json` informa del número, la legibilidad y el tamaño en bytes del texto plano de cada versión, sin mostrar valores. Una fila ilegible tiene un tamaño nulo, así que la salida no revela su contenido.",
+    "Usa `sotto history DEMO_ENDPOINT --json` si un script o un inventario cuidadoso necesita metadatos. No añadas `--reveal` si quieres mantener los valores fuera de la salida.",
+    "Comprueba el campo `readable` antes de elegir una versión. Si un valor no se puede leer, sigue la guía de recuperación para la clave actual de la bóveda en vez de interpretar que faltan datos JSON como un secreto vacío."
+  ],
+  "diagnose-empty-server-history": [
+    "Un push actual no recupera un historial vacío",
+    "Que el historial del servidor esté vacío puede indicar que seleccionaste el entorno equivocado o que nunca subiste el valor. Subir el valor actual no reconstruye versiones que no estaban en el servidor.",
+    "Comprueba el entorno y después inspecciona `sotto history LOCAL_ONLY` con un nombre sintético. Si otro dispositivo conserva una copia, compara su entorno antes de publicar nada.",
+    "Si la versión nunca se sincronizó, usa el dispositivo donde se editó y sus opciones de recuperación local. El historial del servidor no puede recuperar esa versión ausente."
+  ],
+  "read-server-history-newest-first": [
+    "El historial se ordena de más reciente a más antiguo",
+    "La CLI obtiene del servidor el historial del secreto indicado y ordena las versiones disponibles de mayor a menor. Los almacenes locales solo contienen las versiones que llegaron a sincronizar, así que no son la fuente del historial completo.",
+    "Ejecuta `sotto history SERVICE_ENDPOINT` en el entorno previsto y lee los números de versión de arriba abajo. Elige solo una versión que la salida marque como legible.",
+    "Si el historial está vacío, comprueba si se subió este entorno. Si una fila no se puede leer, actualiza el estado de la clave local con un pull antes de intentar restaurarla."
+  ],
+  "rollback-creates-a-new-version": [
+    "La reversión restaura un valor sin reescribir el historial",
+    "La reversión establece el valor anterior seleccionado como una nueva versión local. El historial existente se conserva y el servidor no cambia hasta el siguiente push.",
+    "Elige una versión positiva y legible en `sotto history SERVICE_ENDPOINT`, sin el prefijo `v` que se muestre. Para el ejemplo de la versión 2, ejecuta `sotto rollback SERVICE_ENDPOINT 2`.",
+    "Comprueba el valor local antes de sincronizar. Después del push, vuelve a ejecutar `sotto history SERVICE_ENDPOINT` y confirma que el valor restaurado aparece como la versión más reciente."
+  ],
+  "keep-project-and-machine-settings-distinct": [
+    "La selección del entorno y la configuración de servidor tienen ámbitos distintos",
+    "El directorio del proyecto controla la configuración del proyecto. El directorio global de datos de Sotto guarda el servidor seleccionado y el almacén local cifrado. Una opción de entorno para un comando no cambia el valor predeterminado del proyecto.",
+    "Usa `sotto env ls` para inspeccionar los nombres de los entornos del proyecto antes de sincronizar. Mantén la configuración del servidor para la máquina separada de los archivos del proyecto y del repositorio.",
+    "Si parece que una descarga apunta a los datos equivocados, comprueba primero el directorio del proyecto y el entorno. Después confirma qué servidor guardado está usando la CLI antes de publicar cambios."
+  ],
+  "check-compatibility-before-minor-upgrade": [
+    "Comprueba la compatibilidad del servidor antes de actualizar una versión menor",
+    "La guía de autoalojamiento indica que las migraciones solo avanzan y se aplican al arrancar. Recomienda revisar las notas de versión para detectar cambios incompatibles antes de superar una versión menor y planificar la actualización en consecuencia.",
+    "Compara las notas de la versión actual y la de destino antes de cambiar la imagen desplegada del servidor. Si se indica un cambio incompatible, lee sus instrucciones y confirma que tus clientes admiten la versión de destino antes de actualizar.",
+    "Tras el despliegue, confirma la versión del servidor y comprueba las integraciones que necesitas. Si alguna deja de funcionar, revisa el apartado de compatibilidad de las notas de la versión de destino antes de hacer otro cambio."
+  ],
+  "restart-caddy-after-recreating-the-server": [
+    "Caddy puede conservar la dirección anterior del servidor tras sustituirlo",
+    "Al volver a crear el contenedor del servidor, Caddy puede seguir enviando solicitudes de API y webhook a la dirección anterior. Esto puede producir un 502 aunque el nuevo contenedor esté en marcha.",
+    "Después de volver a crear el servidor, sigue el paso de reinicio de Caddy de la guía de despliegue. Limita el cambio a la instancia autoalojada prevista y no confundas la recuperación del proxy con un conflicto de sincronización de secretos.",
+    "Vuelve a comprobar la ruta de API después del reinicio. Si siguen las respuestas 502, inspecciona el destino del proxy y la dirección del contenedor del servidor antes de repetir un push."
+  ],
+  "use-readiness-for-database-outages": [
+    "La comprobación de disponibilidad revisa la base de datos y el proceso",
+    "`/health` informa de que el proceso está en marcha, pero no detecta una caída de Postgres. `/health/ready` consulta la base de datos y devuelve `503 unavailable` cuando no se puede acceder a ella.",
+    "Ejecuta `curl -fsS https://sotto.example.test/health/ready` para comprobar que el cuerpo de una respuesta correcta sea `ok`. Mantén una comprobación aparte de `/health` si también quieres saber si el proceso del servidor sigue activo.",
+    "Si las solicitudes reales fallan aunque la comprobación de actividad esté en verde, compara el resultado de disponibilidad. `503 unavailable` apunta a la conexión con la base de datos y no a un proceso detenido."
+  ],
+  "check-readiness-route-version": [
+    "La ruta de disponibilidad requiere una versión reciente del servidor",
+    "La guía de despliegue indica que `/health/ready` está disponible desde la versión 0.7.0 del servidor. En una versión anterior, la ruta puede terminar en la aplicación de una sola página y dar una impresión incorrecta del estado.",
+    "Comprueba la versión desplegada del servidor antes de añadir la ruta de disponibilidad a un monitor. Usa `GET /health/ready` solo cuando el despliegue ofrezca esa ruta de API.",
+    "Si la ruta devuelve la aplicación web en vez de una respuesta de estado de la API, verifica la versión y la ruta del servidor antes de considerarlo una caída."
+  ]
+}

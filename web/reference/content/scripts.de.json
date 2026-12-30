@@ -1,0 +1,116 @@
+{
+  "preserve-cli-exit-status": [
+    "Wie bewahre ich den Sotto-Exitcode in einem Shell-Skript?",
+    "Setze den Sotto-Aufruf in ein Shell-`if` und sichere `$?` sofort im Fehlerzweig. Die Bedingung erlaubt es dem Skript, den Fehler auch bei aktiviertem `set -e` zu behandeln.",
+    "Probiere das Beispiel in einem konfigurierten Projekt aus. Es verwirft die Umgebungsliste, lässt Diagnosen sichtbar und bewahrt den Status für spätere Entscheidungen.",
+    "Verwende beim Protokollieren oder Beenden den gesicherten Status. Vermeide die Negation des Befehls mit `!`, denn der Fehlerzweig würde dann das Ergebnis der Negation sehen."
+  ],
+  "parse-environment-json-after-success": [
+    "Wie lese ich Umgebungsnamen aus JSON, ohne Fehler zu verdecken?",
+    "Erfasse zuerst die JSON-Ausgabe und starte den Parser erst, wenn Sotto erfolgreich war. Bei einer direkten Pipeline meldet eine POSIX-Shell normalerweise den Status des Parsers. Dadurch kann ein Sotto-Fehler verdeckt werden.",
+    "Führe das Beispiel mit installiertem `jq` aus, um den Wert von `name` aus jedem Umgebungsobjekt einzeln pro Zeile auszugeben. Sotto schreibt Diagnosen weiterhin nach stderr.",
+    "Ein leeres Array ergibt keine Namenszeilen. Prüfe zusätzlich den abschließenden Status, um eine erfolgreiche leere Liste von einem Fehler zu unterscheiden."
+  ],
+  "decide-whether-to-retry-cli": [
+    "Soll ein Skript bei Sotto-Exitcode 5 oder 7 erneut versuchen?",
+    "Nutze den Exitcode, um die Fehlerkategorie einzugrenzen. Status 5 umfasst Transport-, Speicher- und Berechtigungsfehler. Status 7 kann auf eine Ratenbegrenzung oder fehlende Cloud-Berechtigung hinweisen.",
+    "Verwende das Beispiel als Fallmuster in der Shell, um vor der Fehlerbehandlung die Diagnose zu prüfen. Bewahre stderr so auf, dass jemand die Meldung lesen kann.",
+    "Wiederhole den Vorgang nur, wenn der Fehler vermutlich vorübergehend ist und die Ausführung gefahrlos wiederholt werden kann. Mache Skripte nicht vom exakten Wortlaut einer Diagnose abhängig."
+  ],
+  "disable-cli-styling-for-logs": [
+    "Wie unterdrücke ich Farben und Verzierungen in CLI-Protokollen?",
+    "Setze `--plain` bei einem einzelnen Sotto-Aufruf. Wenn mehrere Befehle aus derselben Shell laufen, setze `NO_COLOR` auf einen nicht leeren Wert. Eine Pipe an stdout deaktiviert die Gestaltung ebenfalls automatisch.",
+    "Führe das Beispiel aus, wenn du in einer Terminalaufzeichnung eine lesbare Umgebungsliste brauchst. Die Option ändert die Darstellung und lässt die übliche Textausgabe des Befehls erhalten.",
+    "Prüfe, dass die Aufzeichnung keine Formatierungscodes enthält. Wenn ein anderes Programm die Ausgabe verarbeitet, verwende nach Möglichkeit das dokumentierte JSON-Format des Befehls."
+  ],
+  "list-secret-names-as-json": [
+    "Wie bekomme ich Secret-Namen als JSON-Array für ein Skript?",
+    "Verwende `sotto ls --json` für ein JSON-Array mit den Namen vorhandener Secrets als Zeichenketten. Die Liste stammt aus dem lokalen Speicher und enthält auf stdout weder Secret-Werte noch Versionsnummern.",
+    "Führe das Beispiel in einem entsperrten Projekt aus, um für diesen Aufruf Staging zu prüfen. Verarbeite die Zeichenketten direkt, ohne Umgebungsobjekte zu erwarten.",
+    "Eine erfolgreiche leere Liste erscheint als `[]`. Wenn du Objekte mit einem Feld `active` siehst, prüfe, ob das Skript stattdessen `sotto env ls` aufgerufen hat."
+  ],
+  "separate-cli-and-child-options": [
+    "Wohin gehören die Optionen meines Programms bei sotto run?",
+    "Platziere Sotto-Optionen vor `--`. Gib danach das ausführbare Programm und seine Argumente an. So bleibt die Sotto-Umgebungsauswahl von den Optionen des gestarteten Programms getrennt.",
+    "Führe das Beispiel mit installiertem Python in einem entbehrlichen Staging-Projekt aus. `-c` und der Code gehen an Python. Die Ausgabe enthält nur eine Konstante.",
+    "Nach erfolgreichem Start sollte Python `1` ausgeben. Meldet Sotto einen Aufruffehler, prüfe den Trenner, den Programmnamen und die Position von `--env`."
+  ],
+  "interpret-child-exit-status": [
+    "Gibt sotto run den Exitcode des gestarteten Programms zurück?",
+    "Nach dem Start gibt Sotto das Beendigungsverhalten des Programms weiter. Unter Unix ersetzt das Programm den Sotto-Prozess. Auf anderen Plattformen wartet Sotto auf das Programm und verwendet den numerischen Status der Prozess-API.",
+    "Führe das Beispiel auf einem System mit `sh` aus einem konfigurierten, zugänglichen Projekt aus. Das gestartete Programm liefert absichtlich 42 zurück, ohne Werte auszugeben.",
+    "Bei einem Fehler vor dem Start lies die Sotto-Diagnose. Ein gestartetes Programm kann dieselben kleinen Zahlen wie Sotto zurückgeben. Die Zahl allein zeigt daher nicht, in welcher Phase es schiefging."
+  ],
+  "diagnose-inherited-variable-override": [
+    "Was passiert, wenn der Runner eine von Sotto gesetzte Variable schon hat?",
+    "Sotto überlagert die geerbte Umgebung des gestarteten Prozesses mit den gespeicherten Einträgen. Ist ein Name bereits in der Runner-Umgebung gesetzt, meldet Sotto das auf stderr und gibt dem gestarteten Prozess den gespeicherten Wert.",
+    "Verwende das Beispiel in einem entbehrlichen Projekt, in dessen ausgewählter Umgebung `DEMO_MODE` den Wert `fixture` hat. Die Shell prüft den Wert, ohne ihn zu protokollieren.",
+    "Der Test sollte erfolgreich sein und eine Warnung zum Überschreiben ausgeben. Schlägt er fehl, prüfe die ausgewählte Umgebung und den exakten Namen im Testbestand."
+  ],
+  "generate-names-only-dotenv-template": [
+    "Kann ich eine Dotenv-Vorlage ohne Secret-Werte erzeugen?",
+    "Verwende `sotto env template`, um leere Zuweisungen für vorhandene Secret-Namen auszugeben. Sotto sortiert die Namen und liest keine Werte. Auch ein binärer oder mehrzeiliger Wert kann daher einen Vorlageneintrag haben.",
+    "Führe das Beispiel in einem entsperrten Projekt aus, um die Staging-Vorlage auf stdout zu prüfen, bevor du entscheidest, was in die Beispielkonfiguration gehört.",
+    "Prüfe, dass jede Zuweisung beim Gleichheitszeichen endet. Speichere die geprüfte Ausgabe bei Bedarf in einer separaten Datei, damit keine vorhandene Dotenv-Datei mit echten Werten ersetzt wird."
+  ],
+  "generate-service-prefix-template": [
+    "Wie erzeuge ich eine Dotenv-Vorlage nur für den Webdienst?",
+    "Filtere die Vorlagenerstellung mit einem wörtlichen Präfix. Groß- und Kleinschreibung sind relevant. Nur passende Namen erscheinen in der Ausgabe, und nur diese müssen gültige Dotenv-Schlüssel sein.",
+    "Führe das Beispiel aus, um Einträge wie `WEB_PORT` aufzunehmen und `WORKER_QUEUE` auszulassen. Prüfe stdout, bevor du die Vorlage für den Webdienst speicherst.",
+    "Prüfe, dass die erwarteten Namen vorkommen. Ein leeres Präfix führt zu einem Fehler. Ein gültiges Präfix ohne Treffer liefert dagegen erfolgreich eine leere Ausgabe, daher reicht Exitcode null allein nicht."
+  ],
+  "pipe-template-with-failure-check": [
+    "Kann ich Dev-Namen in Staging prüfen, ohne eine Datei anzulegen?",
+    "Leite die Dev-Vorlage per Pipe über `--stdin` an eine Prüfung von Staging weiter. Der Vergleich prüft, ob Staging die erforderlichen Namen enthält. Zusätzliche Einträge und abweichende Werte sind erlaubt.",
+    "Führe das Beispiel in Bash aus. Die Subshell aktiviert `pipefail`, damit ein Fehler bei der Vorlagenerstellung die gesamte Pipeline fehlschlagen lassen kann, auch wenn die nachfolgende Prüfung durchläuft.",
+    "Prüfe den Gesamtstatus und das Array `missing`. Gehe einem Fehler im ersten Befehl auch nach, wenn der nachfolgende Bericht eine leere Liste enthält."
+  ],
+  "validate-local-required-names": [
+    "Wie prüfe ich den lokalen Staging-Tresor auf Pflichtnamen?",
+    "Rufe `sotto check` mit der Dotenv-Vorlage und einer lokalen Umgebungsauswahl auf. Der Vergleich meldet fehlende Namen, fasst Duplikate zusammen und erlaubt zusätzliche Einträge im Tresor.",
+    "Verwende in der Vorlage Zuweisungen wie `PRESENT=`, um Pflichtnamen zu deklarieren. Das Beispiel prüft Staging und gibt ein JSON-Objekt aus, ohne die zugewiesenen Werte zu verwenden.",
+    "Ein erfolgreicher Vergleich gibt ein leeres Array `missing` zurück und lässt die gespeicherte Standardumgebung unverändert. Ob die Werte gültig sind, muss weiterhin die Anwendung prüfen."
+  ],
+  "diagnose-malformed-template": [
+    "Warum liefert eine fehlerhafte Vorlage keinen JSON-Bericht?",
+    "Sotto prüft die Vorlage vor dem lokalen Vergleich. Kann es die Datei nicht parsen, meldet es eine fehlerhafte Vorlage, ohne den Dateiinhalt anzuzeigen oder einen neuen lokalen Speicher anzulegen.",
+    "Probiere das Beispiel mit einer entbehrlichen `.env.broken` aus, die eine Zuweisung mit einem Leerzeichen im Namen enthält. Lies bei leerem stdout die Meldung auf stderr.",
+    "Korrigiere die Syntax der Vorlage und wiederhole die Prüfung. Fehlendes JSON bedeutet, dass der Vergleich fehlgeschlagen ist. Eine leere Liste fehlender Namen würde in einem tatsächlichen Bericht erscheinen."
+  ],
+  "supply-machine-check-inputs": [
+    "Was braucht eine Prüfung per Maschinen-Token auf einem neuen Runner?",
+    "Übergib `SOTTO_TOKEN` und einen expliziten `SOTTO_SERVER` an eine CLI mit Unterstützung für `check --machine`. Die Prüfung ignoriert eine gespeicherte Anmeldung und den Standardserver für Sotto Cloud.",
+    "Übergib dem Beispiel die geprüfte Vorlage auf einem vertrauenswürdigen Runner. Das Token bestimmt die Umgebung. Lass die Auswahloption `--env` daher weg.",
+    "Ist die Option unbekannt, prüfe die installierte Version. Bis einschließlich 0.15.0 gibt es keine Prüfungen per Maschinen-Token. Fehlt der Server, prüfe, ob der Runner-Schritt die Variable erhält."
+  ],
+  "choose-local-or-machine-check": [
+    "Schaltet SOTTO_TOKEN eine gewöhnliche Prüfung in den CI-Modus?",
+    "Ein gewöhnliches `sotto check` nutzt auch bei gesetztem `SOTTO_TOKEN` die lokale Umgebung. Der Maschinenmodus muss für diesen Befehl ausdrücklich gewählt werden. `sotto run` und ein gewöhnliches `sotto export` können das Token automatisch verwenden.",
+    "Nutze das Beispiel, wenn du eine Vorlage gegen das lokale Projekt prüfen willst. Für einen Vergleich mit dem Server verwende `--machine` und gib den Server explizit an.",
+    "Wenn die Prüfung ohne Option auf einem neuen Runner eine fehlende Projektkonfiguration meldet, überprüfe zuerst den Aufruf, bevor du das Token änderst oder den Server untersuchst."
+  ],
+  "classify-machine-check-failure": [
+    "Fehlen im CI-Check Namen oder ist der Vergleich fehlgeschlagen?",
+    "Lies JSON-Bericht und Prozessstatus zusammen. Status 1 kann fehlende Namen, ein abgelehntes Token oder ungültige Eingaben bedeuten. Betriebsfehler können stdout leer lassen.",
+    "Der Beispielbericht mit Status 1 zeigt, dass `API_KEY` in der Umgebung des Tokens fehlt. Eine erfolgreiche Prüfung liefert Status 0 und ein leeres Array `missing`.",
+    "Wenn kein Bericht erscheint, lies stderr, bevor du die Umgebung änderst. Eine Ablaufwarnung auf stderr kann auch bei einem gültigen Ergebnis erscheinen."
+  ],
+  "pin-cli-for-github-check": [
+    "Wie nutzt GitHub Actions Check die von Setup installierte CLI?",
+    "Lege die Version der Setup-Action und die Sotto-CLI-Version separat fest. Verwende im dokumentierten Workflow v1.2.0 die Sotto-CLI v0.16.0 und übergib den von Setup gelieferten Programmpfad an die Check-Action.",
+    "Gib dem Setup-Schritt die ID `setup` und setze das Beispiel im Block `with` des Check-Schritts neben den Pfad zur Vorlage.",
+    "Kann Check die CLI nicht starten, prüfe zunächst die Schritt-ID und den Verweis auf dessen Ausgabe. Check benötigt am übergebenen Pfad eine unterstützte CLI-Version."
+  ],
+  "gate-deployment-on-github-check": [
+    "Wie mache ich ein GitHub-Actions-Deployment von Sotto Check abhängig?",
+    "Führe Sotto Check vor dem Deployment in einem geschützten Job mit der vorgesehenen GitHub-Umgebung aus. Fehlende Namen und Betriebsfehler lassen den Check-Schritt scheitern und stoppen im dokumentierten Workflow das anschließende Deployment.",
+    "Setze die Beispielvariablen in den Block `env` des Check-Schritts. Hinterlege den Server als Umgebungsvariable und das Token als geschütztes Secret der Umgebung.",
+    "Prüfe, dass der nächste Schritt bei einer fehlgeschlagenen Prüfung übersprungen wird. Ein Erfolg bestätigt nur das Vorhandensein der Namen. Die Anwendung muss die Werte weiterhin separat prüfen."
+  ],
+  "verify-ci-injection-without-logging-values": [
+    "Wie weist CI nach, dass ein vertrauenswürdiger Prozess den Testwert hat?",
+    "Verwende einen eigenen Smoke-Test-Job mit harmlosen Testdaten. Der Beispielworkflow prüft vor dem Start das Token, löscht einen eventuell geerbten Testwert und entfernt Token und Servervariable aus der Python-Umgebung.",
+    "Starte den geprüften Workflow mit einem nicht leeren `PRESENT` in der Testumgebung. Der gestartete Prozess prüft, ob der Wert angekommen ist und das Token fehlt.",
+    "Achte auf die Erfolgsmeldung aus dem Beispiel. Exitcode 9 bedeutet in diesem Workflow, dass kein Token bei der Shell angekommen ist. Prüfe dann zuerst das Secret der geschützten Umgebung."
+  ]
+}

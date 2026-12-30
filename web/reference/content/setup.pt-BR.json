@@ -1,0 +1,116 @@
+{
+  "install-latest-release-unix": [
+    "Instale a versão mais recente do Sotto no macOS ou no Linux",
+    "Use o instalador de shell indicado no README para instalar a versão publicada mais recente. O diretório padrão do executável é `~/.local/bin`. Há versões pré-compiladas para Macs com Apple Silicon ou Intel e para Linux em x86_64 e ARM64.",
+    "Leia a seção de instalação e siga as instruções do instalador para a sua plataforma. Confira a versão no terminal em que você pretende usar o Sotto.",
+    "Se o comando não for encontrado, confira se `~/.local/bin` está no `PATH` e se o instalador informou que a instalação foi concluída com sucesso."
+  ],
+  "pin-release-tag": [
+    "Instale uma versão com uma tag específica",
+    "Defina `SOTTO_VERSION` com a tag exata da versão, incluindo o prefixo `v`. Se a variável estiver vazia ou indefinida, o instalador escolhe a versão publicada mais recente.",
+    "Com uma cópia local do instalador de shell, troque a tag ilustrativa `v0.9.0` por uma tag da página de versões antes de executar o exemplo. Se passar o instalador por um pipe, atribua a variável do lado do `sh`.",
+    "Compare a saída de `sotto --version` com a tag escolhida. O instalador substitui o executável existente na mesma pasta."
+  ],
+  "custom-install-folder-unix": [
+    "Instale o Sotto em uma pasta personalizada no macOS ou Linux",
+    "Defina `SOTTO_INSTALL_DIR` para escolher onde o instalador coloca o executável. Quando a variável está vazia ou indefinida, o padrão é `~/.local/bin`.",
+    "Use o exemplo com uma cópia local do instalador. Mantenha as aspas se o caminho tiver espaços. A atribuição vale para o processo do instalador nessa execução.",
+    "Execute `\"$HOME/Sotto CLI/bin/sotto\" --version` para verificar essa cópia específica. Depois, use `command -v sotto` para ver o que o terminal encontra pelo nome do comando."
+  ],
+  "windows-installer-temporary-variables": [
+    "Use configurações temporárias de instalação no PowerShell",
+    "A atribuição do exemplo fica dentro do bloco `try` do guia de instalação. O bloco completo guarda os valores de `SOTTO_VERSION` e `SOTTO_INSTALL_DIR` e os restaura em `finally`, mesmo se a instalação falhar.",
+    "Adapte a pasta do exemplo e a tag de versão do guia. Depois, execute o bloco completo no PowerShell. Mantenha as linhas que guardam e restauram as duas configurações.",
+    "Confira a saída do comando de versão dentro de `try`. Após o bloco, `$env:SOTTO_INSTALL_DIR` deve recuperar o valor anterior ou ficar indefinida se já estava indefinida."
+  ],
+  "check-command-resolution-unix": [
+    "Confira qual executável do Sotto o shell encontra",
+    "A consulta à versão por um caminho explícito verifica um binário específico. Já `sotto` por si só usa a busca no PATH. O shell pode encontrar uma instalação mais antiga ou nenhuma, então confira o resultado.",
+    "Execute o comando no terminal em que você usa o Sotto. Se o resultado for inesperado, chame o executável que você quer usar pelo caminho completo com `--version`.",
+    "O caminho exibido mostra qual executável é aberto por `sotto`. Se não houver saída, ainda não há um comando `sotto` disponível no PATH."
+  ],
+  "session-path-unix": [
+    "Priorize a pasta de instalação do Sotto no shell atual",
+    "O instalador não altera o PATH. A exportação coloca a pasta de instalação no início da busca apenas na sessão atual, dando prioridade a esse executável do Sotto.",
+    "Execute a linha de exportação antes de usar o Sotto. Para aplicar a mudança em novos terminais, adicione a mesma pasta à configuração de inicialização do shell.",
+    "Execute `command -v sotto` novamente. O resultado deve apontar para um executável na pasta escolhida. Caso contrário, confira se o nome da pasta está correto e se ela contém um arquivo executável chamado `sotto`."
+  ],
+  "session-path-windows": [
+    "Priorize a pasta de instalação do Sotto no PowerShell",
+    "O instalador não altera o PATH de usuário do Windows. Colocar a pasta no início de `$env:Path` afeta apenas a sessão atual do PowerShell.",
+    "Faça a atribuição no PowerShell e confira qual cópia é encontrada. Para sessões futuras, adicione a pasta ao PATH de usuário nas configurações do Windows.",
+    "Execute `Get-Command sotto -ErrorAction SilentlyContinue`. Se aparecer um caminho dentro da pasta bin da CLI do Sotto, a prioridade está valendo nessa sessão."
+  ],
+  "verify-cosign-before-install": [
+    "Confira se o instalador de shell pode verificar assinaturas",
+    "Para a verificação com Sigstore, o instalador precisa de `cosign` no `PATH` e do pacote de assinatura da versão. Por padrão, se um dos dois faltar, ele pode prosseguir apenas com a verificação da soma de controle.",
+    "Execute o exemplo antes de instalar para ver se o shell encontra `cosign`. Use `SOTTO_REQUIRE_SIGNATURE=1` se quiser interromper a instalação quando a assinatura não puder ser verificada.",
+    "Procure `signature verified (Sigstore)` na saída do instalador. Um caminho na saída do exemplo confirma que a ferramenta está disponível, mas não comprova que a assinatura foi verificada."
+  ],
+  "check-supported-commands": [
+    "Confira quais comandos a versão instalada oferece",
+    "Os instaladores, a fórmula do Homebrew e a ação do GitHub instalam versões publicadas. Já o README acompanha a branch principal e pode descrever comandos que a versão instalada ainda não oferece.",
+    "Execute `sotto --help` para listar os comandos compatíveis com sua versão antes de seguir um trecho do README que use um comando que você não encontra.",
+    "Se um comando do README estiver ausente da ajuda, sua versão provavelmente é anterior a ele. Confira se existe uma versão mais recente antes de seguir a seção."
+  ],
+  "homebrew-install-preview": [
+    "Instale a fórmula de prévia do Homebrew no macOS",
+    "A fórmula do Homebrew empacota versões revisadas da CLI e exige o macOS 15 ou posterior. Apple Silicon é a plataforma principal. O suporte a Intel é oferecido na medida do possível. O README desaconselha usar a prévia com segredos críticos de produção.",
+    "Leia primeiro as orientações de suporte do tap. Depois, rode o comando de instalação em uma máquina na qual você já conferiu qual executável do Sotto será usado.",
+    "Execute `sotto --version` e depois `command -v sotto` para ver qual binário o shell usa. Se houver várias cópias, compare o caminho com a instalação do Homebrew."
+  ],
+  "homebrew-upgrade-formula": [
+    "Atualize a fórmula do Sotto pelo Homebrew",
+    "`brew update` atualiza os metadados do tap. Em seguida, `brew upgrade getsotto/tap/sotto` atualiza a fórmula para uma versão revisada mais recente. Execute os comandos nessa ordem.",
+    "Anote a versão atual com `sotto --version` e execute os dois comandos. Se houver várias instalações, confira qual caminho o shell está usando antes de comparar as versões.",
+    "Confira a versão da fórmula instalada com `brew list --versions sotto`. Ela pode continuar igual se não houver atualização disponível."
+  ],
+  "list-path-binaries": [
+    "Liste todos os executáveis do Sotto no PATH",
+    "`which -a` lista todos os executáveis correspondentes no PATH, na ordem da busca. O comando `sotto` executa o primeiro resultado. Confira a lista antes de escolher uma cópia.",
+    "Execute `which -a sotto` e compare o resultado com o de `brew list --versions sotto` para conferir a versão gerenciada pelo Homebrew.",
+    "Confirme se o primeiro caminho da lista é o que você quer usar. Se a saída estiver vazia, não há um executável `sotto` no PATH."
+  ],
+  "remove-script-copy-listing": [
+    "Localize o Sotto instalado por script antes de removê-lo",
+    "Os instaladores copiam um executável, `sotto` ou `sotto.exe`, para a pasta de instalação. Para remover essa cópia, exclua só esse arquivo. Primeiro, liste o conteúdo da pasta e confira o que o comando `sotto` encontra.",
+    "Se você usou `SOTTO_INSTALL_DIR`, troque a pasta padrão pelo valor definido. Mantenha as aspas duplas para que um caminho com espaços seja tratado como um único argumento.",
+    "Confirme que a listagem mostra o arquivo desejado. Remover o executável preserva os dados do cofre, os arquivos do projeto e o seu kit de emergência."
+  ],
+  "windows-copy-check": [
+    "Confira qual sotto.exe será removido no Windows",
+    "No Windows, a pasta de instalação padrão é `%LOCALAPPDATA%\\sotto\\bin`, a menos que você tenha definido `SOTTO_INSTALL_DIR`. `Get-Item` confirma que o arquivo existe antes da exclusão.",
+    "Atribua a pasta de instalação a `$dir` e execute `Get-Item`. Quando a listagem corresponder à cópia que você quer remover, exclua apenas `sotto.exe` com `Remove-Item`.",
+    "Em seguida, execute `Get-Command sotto -ErrorAction SilentlyContinue`. Se aparecer um caminho, outra instalação foi encontrada. Sem saída, não resta nenhum `sotto` no PATH."
+  ],
+  "zsh-completions": [
+    "Instale o autocompletamento do Sotto no zsh",
+    "O exemplo imprime o script de autocompletamento do zsh na saída padrão. Instale-o como `_sotto` em um diretório de autocompletamento que o zsh carrega.",
+    "Crie `~/.zfunc` se necessário e adicione o diretório a `fpath` no arquivo `~/.zshrc` antes de inicializar o autocompletamento. Confira se já existe uma cópia antes de salvar o script em `~/.zfunc/_sotto`.",
+    "Em uma nova sessão do zsh, digite `sotto` seguido de um espaço e pressione Tab. Se não aparecerem sugestões, confira o nome do arquivo e a ordem da configuração de `fpath`."
+  ],
+  "login-custom-server": [
+    "Entrar no seu próprio servidor Sotto",
+    "`sotto login` abre o navegador para entrar com o GitHub. A CLI consulta primeiro `--server`, depois `SOTTO_SERVER` e então o servidor salvo. Sem essas configurações, ela usa o Sotto Cloud.",
+    "Substitua a URL do exemplo pela do seu servidor confiável. Execute o comando em um terminal local na mesma máquina que o navegador. Use o mesmo valor de `--server` ao entrar novamente nesse servidor.",
+    "Confira se o terminal mostra o servidor e a conta esperados. A CLI salva o servidor para os próximos comandos. Para usar o servidor salvo, verifique antes de sincronizar se `SOTTO_SERVER` está indefinida. Mantenha o listener de loopback privado."
+  ],
+  "login-browser-fallback": [
+    "Conclua o login quando o navegador não abrir",
+    "Se o login começar sem abrir o navegador, procure no terminal o texto mostrado no exemplo. A URL que aparece logo depois é a que você deve abrir manualmente.",
+    "Copie a URL dessa tentativa e cole em um navegador na mesma máquina. Deixe o comando rodando enquanto você conclui o login no navegador.",
+    "O comando deve terminar depois do login. Um celular ou outro computador normalmente não consegue acessar o processo que escuta no endereço de loopback da máquina original."
+  ],
+  "login-timeout-retry": [
+    "Tente entrar novamente após cinco minutos de espera",
+    "O processo de login aguarda cinco minutos pelo retorno do navegador. Depois que esse tempo acabar, execute `sotto login` novamente. Cada tentativa inicia um novo processo de escuta, e o link de retorno antigo deixa de funcionar.",
+    "Use a URL exibida na nova tentativa e deixe o comando rodando enquanto você faz login.",
+    "O comando deve terminar assim que o navegador concluir o login. Se ainda não funcionar, confira se o navegador está na mesma máquina que o comando."
+  ],
+  "bash-completions": [
+    "Instale o autocompletamento do Sotto no Bash",
+    "O exemplo imprime o script de autocompletamento do Bash na saída padrão. Se o Bash estiver configurado para carregar scripts do usuário, você pode instalá-lo no diretório padrão para essa finalidade.",
+    "Crie `~/.local/share/bash-completion/completions` se necessário. Confira se já existe um arquivo antes de salvar a saída gerada nessa pasta com o nome `sotto`.",
+    "Abra uma nova sessão do Bash, digite `sotto` seguido de um espaço e pressione Tab. Se não aparecerem sugestões, confira se o shell carrega o bash-completion e lê esse diretório."
+  ]
+}

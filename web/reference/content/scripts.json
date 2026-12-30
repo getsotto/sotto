@@ -1,0 +1,211 @@
+[
+  {
+    "slug": "preserve-cli-exit-status",
+    "source": "CLI-SCRIPTING.md#L37-L65",
+    "example": "if sotto env ls --json >/dev/null; then\n    status=0\nelse\n    status=$?\nfi",
+    "en": [
+      "How do I preserve Sotto's exit status in a shell script?",
+      "Put the Sotto invocation in a shell `if` and capture `$?` immediately in the failure branch. The conditional lets a script handle the error even with `set -e` enabled.",
+      "Try the example in a configured project. It sends the environment listing to the null device, leaves diagnostics visible and keeps the status for later decisions.",
+      "Use the saved status when logging or exiting. Avoid negating the command with `!` because the branch would then see the result of the negation."
+    ]
+  },
+  {
+    "slug": "parse-environment-json-after-success",
+    "source": "CLI-SCRIPTING.md#L72-L100",
+    "example": "if metadata=$(sotto env ls --json); then\n    printf '%s\\n' \"$metadata\" | jq -r '.[].name'\nelse\n    exit \"$?\"\nfi",
+    "en": [
+      "How do I extract environment names without hiding a CLI failure?",
+      "Capture the JSON output first and run the parser only after Sotto succeeds. A direct pipeline in a POSIX shell normally gives you the parser's status, which can hide a Sotto failure.",
+      "Run the example with `jq` installed to print each environment object's `name` on its own line. Sotto's diagnostics still go to stderr.",
+      "An empty array produces no name lines. Check the final status as well so you can distinguish a successful empty listing from an error."
+    ]
+  },
+  {
+    "slug": "decide-whether-to-retry-cli",
+    "source": "CLI-SCRIPTING.md#L12-L35",
+    "example": "5 | 7",
+    "en": [
+      "Should automation retry when Sotto exits with 5 or 7?",
+      "Use the exit code to identify a broad failure category. Status 5 covers transport errors as well as storage and permission failures, while 7 can indicate rate limiting or missing Cloud eligibility.",
+      "Treat the example as a shell case pattern for inspecting the diagnostic before choosing a recovery action. Retain stderr where an operator can read it.",
+      "Retry only when you have reason to expect a temporary failure and the operation can be repeated safely. Avoid depending on exact diagnostic wording in a script."
+    ]
+  },
+  {
+    "slug": "disable-cli-styling-for-logs",
+    "source": "CLI-SCRIPTING.md#L102-L107",
+    "example": "sotto --plain env ls",
+    "en": [
+      "How do I suppress colour and decoration in CLI logs?",
+      "Use `--plain` on one Sotto invocation. For several commands launched by the same shell, set a non-empty `NO_COLOR`. A stdout pipe also disables styling automatically.",
+      "Run the example if you want a readable environment listing in a captured terminal. The flag changes presentation while keeping the command's ordinary text output.",
+      "Check that your capture contains no styling codes. If the output will drive another program, prefer the command's documented JSON output when it is available."
+    ]
+  },
+  {
+    "slug": "list-secret-names-as-json",
+    "source": "README.md#L429-L462",
+    "example": "sotto --env staging ls --json",
+    "en": [
+      "How do I get a JSON array of secret names for a script?",
+      "Use `sotto ls --json` for a JSON array of strings containing live secret names. The listing reads the local store and leaves secret values and version numbers out of stdout.",
+      "Run the example in an unlocked project to inspect staging for this invocation. Read each element directly as a string. There is no environment object to unpack.",
+      "Expect `[]` when a successful list is empty. If you see objects with an `active` field, check whether the script called `sotto env ls` instead."
+    ]
+  },
+  {
+    "slug": "separate-cli-and-child-options",
+    "source": "crates/cli/src/main.rs#L324-L336",
+    "example": "sotto run --env staging -- python3 -c 'print(1)'",
+    "en": [
+      "Where do I put my program's flags when using sotto run?",
+      "Put Sotto options before `--`. After it, give the executable followed by its own arguments. This separates Sotto's environment selector from flags meant for the child.",
+      "In a disposable staging project with Python installed, run the example to send `-c` and its code to Python. It displays only a constant.",
+      "Expect Python to print `1` after a successful launch. If Sotto reports a usage problem, verify the separator, the executable name and the position of `--env`."
+    ]
+  },
+  {
+    "slug": "interpret-child-exit-status",
+    "source": "CLI-SCRIPTING.md#L109-L135",
+    "example": "sotto run -- sh -c 'exit 42'",
+    "en": [
+      "Does sotto run return the child's exit status?",
+      "After launch, Sotto passes through the program's exit behaviour. Unix replaces the Sotto process, while other platforms wait for the child and use the numeric status supplied by the process API.",
+      "Run the example on a system with `sh` from a configured, accessible project. The child deliberately returns 42 without printing any values.",
+      "If you get an error before launch, inspect Sotto's diagnostic. A child can also return the same small numbers as Sotto, so the number alone cannot identify the failing stage."
+    ]
+  },
+  {
+    "slug": "diagnose-inherited-variable-override",
+    "source": "crates/cli/src/main.rs#L3682-L3704",
+    "example": "DEMO_MODE=outer sotto run -- sh -c 'test \"$DEMO_MODE\" = fixture'",
+    "en": [
+      "What if the runner already defines a variable Sotto injects?",
+      "Sotto overlays stored entries on the inherited environment for the launched process. If a stored name already exists in the runner environment, Sotto warns on stderr and supplies the stored value to the child.",
+      "Use the example in a disposable project whose selected environment has `DEMO_MODE` set to `fixture`. The shell tests the resulting value without logging it.",
+      "Expect success and an override warning. If the test fails, inspect the selected environment and verify that the fixture contains the exact name."
+    ]
+  },
+  {
+    "slug": "generate-names-only-dotenv-template",
+    "source": "crates/cli/src/main.rs#L478-L485",
+    "example": "sotto env template --env staging",
+    "en": [
+      "Can I generate a dotenv template without extracting values?",
+      "Use `sotto env template` to print blank assignments for live secret names. It sorts the names and does not read their values, so a binary or multiline value can still have a template entry.",
+      "Run the example in an unlocked project to preview staging's template on stdout before deciding what belongs in your sample configuration.",
+      "Check that every assignment ends at the equals sign. If you need a file, save the reviewed output away from any existing dotenv file containing actual values."
+    ]
+  },
+  {
+    "slug": "generate-service-prefix-template",
+    "source": "CLI-SCRIPTING.md#L340-L360",
+    "example": "sotto env template --env staging --prefix WEB_",
+    "en": [
+      "How do I generate a dotenv template for just the web service?",
+      "Filter template generation with a literal, case-sensitive prefix. Only matching names appear, and only those names have to be valid dotenv keys.",
+      "Run the example to include entries such as `WEB_PORT` while leaving out `WORKER_QUEUE`. Inspect stdout before saving the results for the web service.",
+      "Check that the expected names are present. An empty prefix fails, but a valid prefix that matches nothing succeeds with empty output, so a zero status alone is insufficient."
+    ]
+  },
+  {
+    "slug": "pipe-template-with-failure-check",
+    "source": "web/src/seo/pages.ts#L1090-L1098",
+    "example": "(set -o pipefail && sotto env template --env dev | sotto check --stdin --env staging --json)",
+    "en": [
+      "Can I check that staging has every dev name without making a file?",
+      "Pipe the development template into a staging check using `--stdin`. The comparison checks that staging contains the required names and allows additional staging entries or different values.",
+      "Run the example in Bash. The subshell enables `pipefail` so a template generation failure can fail the whole pipeline even if the downstream check completes.",
+      "Verify both the overall exit status and the `missing` array. Investigate an upstream error even if the downstream report contains an empty list."
+    ]
+  },
+  {
+    "slug": "validate-local-required-names",
+    "source": "crates/cli/src/main.rs#L3856-L3909",
+    "example": "sotto check .env.example --env staging --json",
+    "en": [
+      "How can I check a local staging vault against required names?",
+      "Run `sotto check` with your dotenv template and a local environment override. The comparison reports missing names, consolidates duplicates and allows extra entries already held in the vault.",
+      "In your template, use assignments such as `PRESENT=` to declare requirements. The example compares staging and emits a JSON object without using the assignment values.",
+      "A successful comparison returns an empty `missing` array and leaves the saved default unchanged. A passing check still leaves value validation to the application."
+    ]
+  },
+  {
+    "slug": "diagnose-malformed-template",
+    "source": "crates/cli/src/main.rs#L3912-L3957",
+    "example": "sotto check .env.broken --json",
+    "en": [
+      "Why does a malformed template produce no JSON report?",
+      "Sotto validates the template before a local comparison. If it cannot parse the file, it reports that the template is malformed without printing its contents or creating a new store.",
+      "Try the example with a disposable `.env.broken` containing an assignment whose name includes a space. Read stderr when stdout is empty.",
+      "Correct the template syntax and rerun the check. Treat missing JSON as a failed comparison, since an empty list of missing names would appear inside an actual report."
+    ]
+  },
+  {
+    "slug": "supply-machine-check-inputs",
+    "source": "CLI-SCRIPTING.md#L362-L376",
+    "example": "sotto check --machine --stdin --json < .env.example",
+    "en": [
+      "What does a machine-token template check need on a fresh runner?",
+      "Provide both `SOTTO_TOKEN` and an explicit `SOTTO_SERVER` to a CLI that supports `check --machine`. The machine check ignores a saved login and the hosted default server.",
+      "Feed the reviewed template to the example on a trusted runner. The token determines the environment, so omit the `--env` selector.",
+      "If the flag is unknown, check the installed version. Releases through 0.15.0 lack machine checks. If the server is missing, verify that the runner step receives the variable."
+    ]
+  },
+  {
+    "slug": "choose-local-or-machine-check",
+    "source": "crates/cli/src/main.rs#L1049-L1075",
+    "example": "sotto check .env.example",
+    "en": [
+      "Does setting SOTTO_TOKEN switch an ordinary check to CI mode?",
+      "An ordinary `sotto check` uses the local environment even with `SOTTO_TOKEN` set. Machine mode for this command is explicit, unlike `sotto run` and ordinary `sotto export`, which can pick up the token automatically.",
+      "Use the example when testing a template against the local project. If the intended comparison is remote, use `--machine` with an explicit server.",
+      "If the unflagged check complains about project configuration on a fresh runner, check the invocation before changing the token or investigating the server."
+    ]
+  },
+  {
+    "slug": "classify-machine-check-failure",
+    "source": "CLI-SCRIPTING.md#L378-L395",
+    "example": "{\"missing\":[\"API_KEY\"]}",
+    "en": [
+      "Did my CI check find missing names or fail to compare?",
+      "Read the JSON report and process status together. A status of 1 can mean missing names, a rejected token or invalid input. Operational failures can leave stdout empty.",
+      "Treat the example report with status 1 as evidence that `API_KEY` is absent from the token's environment. A passing check has status 0 and an empty `missing` array.",
+      "When no report arrives, inspect stderr before changing environment contents. An expiry warning on stderr can accompany a valid result."
+    ]
+  },
+  {
+    "slug": "pin-cli-for-github-check",
+    "source": "README.md#L195-L215",
+    "example": "binary-path: ${{ steps.setup.outputs.binary-path }}",
+    "en": [
+      "How do I give GitHub Actions Check the CLI that Setup installed?",
+      "Pin the Setup action and the Sotto CLI version separately. In the documented v1.2.0 workflow, use Sotto CLI v0.16.0 and pass Setup's binary path to the Check companion.",
+      "Give the Setup step the ID `setup` and put the example in the Check step's `with` block alongside the template path.",
+      "If Check cannot run the CLI, verify the step ID and the output reference before troubleshooting the template. Check needs the supported CLI version on the path it receives."
+    ]
+  },
+  {
+    "slug": "gate-deployment-on-github-check",
+    "source": "README.md#L179-L215",
+    "example": "SOTTO_SERVER: ${{ vars.SOTTO_SERVER }}\nSOTTO_TOKEN: ${{ secrets.SOTTO_TOKEN }}",
+    "en": [
+      "How do I make a GitHub Actions deployment depend on Sotto Check?",
+      "Run Sotto Check before the deployment in a protected job with the intended GitHub environment. Missing names and operational errors fail the check step and stop the subsequent deployment in the documented workflow.",
+      "Put the example variables in the Check step's `env` block. Supply the server as an environment variable and the credential as a protected environment secret.",
+      "Verify the next step stays skipped when the check fails. A successful check confirms name presence only, so application validation still happens separately."
+    ]
+  },
+  {
+    "slug": "verify-ci-injection-without-logging-values",
+    "source": "examples/github-actions/sotto-smoke.yml#L21-L39",
+    "example": "Fixture passed",
+    "en": [
+      "How can CI prove a trusted child received a test value?",
+      "Use a dedicated smoke job with a harmless fixture. The example workflow checks the token is present before launch, clears any inherited fixture value and removes the token and server variables from Python's environment.",
+      "Run the reviewed workflow with a non-empty `PRESENT` in the test environment. The child checks that the value arrived and that the token is absent.",
+      "Look for the sample success line. Exit 9 in this workflow means no token reached the shell, so check the protected environment's secret configuration first."
+    ]
+  }
+]

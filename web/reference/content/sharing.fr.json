@@ -1,0 +1,116 @@
+{
+  "create-one-time-secret-link": [
+    "Créer un lien à usage unique pour un secret enregistré",
+    "Utilisez `sotto share` depuis un projet connecté après avoir déverrouillé le coffre. La commande chiffre un secret enregistré et envoie le texte chiffré ainsi que les métadonnées de consultation. La clé de déchiffrement reste après `#` dans l’URL renvoyée et n’est jamais transmise au serveur.",
+    "`sotto share DATABASE_URL --views 1 --expire 3600` demande une consultation et une durée d’une heure avec un compte compatible, par exemple un compte payant ou auto-hébergé. Le service hébergé gratuit impose une consultation et 604800 secondes (sept jours). Transmettez l’URL complète de façon privée.",
+    "Le destinataire l’ouvre, choisit `Reveal secret` et copie la valeur avant l’expiration. Si le lien est inutilisable, demandez-en un nouveau à l’expéditeur, car un lien utilisé ou expiré ne peut pas être récupéré."
+  ],
+  "choose-share-limits-interactively": [
+    "Choisir les consultations et l’expiration dans les menus interactifs",
+    "Dans un terminal interactif, omettre une limite ouvre son propre menu. Le menu des consultations propose 1, 2, 3, 5, 10 ou une valeur personnalisée. Le menu de durée propose aucune expiration, 1 heure, 1 jour, 7 jours, 30 jours ou un nombre personnalisé de secondes.",
+    "Exécutez `sotto share DATABASE_URL` pour choisir les deux limites de façon interactive. Indiquer un nom ne fait qu’omettre le sélecteur de secret.",
+    "La CLI accepte des valeurs personnalisées de 1 à 100 consultations et de 1 à 2592000 secondes. Le serveur peut appliquer des limites plus strictes au compte. Appuyez sur Échap ou Ctrl-C dans un menu pour annuler sans créer de lien."
+  ],
+  "use-maximum-share-limits": [
+    "Utiliser les limites maximales de consultations et de durée",
+    "Le client accepte de 1 à 100 consultations et de 1 à 2592000 secondes de durée. Ce sont les limites les plus larges avant l’application des règles du serveur ou des restrictions du compte.",
+    "`sotto share DATABASE_URL --views 100 --expire 2592000` demande le nombre maximal de consultations et une durée de 30 jours.",
+    "Après la création, utilisez `sotto shares ls` pour vérifier la limite de consultations enregistrée et l’expiration. Si le serveur applique des limites plus strictes à votre compte, il refuse la demande en indiquant le motif et ne crée aucun lien."
+  ],
+  "share-without-a-terminal": [
+    "Partager un secret sans terminal interactif",
+    "Lorsque stdin ou stdout n’est pas interactif, `sotto share` exige un nom de secret explicite et ignore les menus de sélection. Sans limites explicites, la CLI demande une consultation et omet l’expiration dans la requête. Le service hébergé gratuit fixe une expiration à sept jours. Les règles d’autres serveurs ou comptes peuvent différer.",
+    "Utilisez `sotto share DEMO_KEY` de façon non interactive sans préciser de limites, ou ajoutez explicitement `--views` et `--expire` si les règles de votre compte autorisent ces valeurs.",
+    "Sans nom, le sélecteur de secret ne peut pas s’ouvrir dans ce mode. Indiquez donc le nom et relancez la commande. Confirmez les limites générées avec `sotto shares ls` avant d’envoyer le lien."
+  ],
+  "protect-a-share-with-a-passphrase": [
+    "Protéger un partage avec une phrase secrète distincte",
+    "L’option `--passphrase` protège un partage par un second secret. Le navigateur dérive la clé de déchiffrement du fragment de l’URL et de la phrase secrète, de sorte que ni le lien ni le serveur ne peuvent déchiffrer seuls.",
+    "Créez un lien protégé avec `sotto share DATABASE_URL --passphrase`, puis transmettez la phrase secrète par un autre canal que l’URL.",
+    "Le destinataire la saisit sous `Passphrase (only if the sender set one)` et choisit `Reveal secret`. Transmettez les deux éléments séparément et ne placez pas la phrase secrète dans le même message que le lien."
+  ],
+  "opening-a-share-page-is-safe": [
+    "Vérifier que l’ouverture d’une page de partage ne consomme pas de consultation",
+    "L’ouverture de la page du destinataire ne demande pas le texte chiffré et ne consomme aucune consultation. Le navigateur ne demande le partage que depuis le gestionnaire de révélation, après que le destinataire a choisi `Reveal secret`.",
+    "Le titre `You’ve received a secret` est le point d’arrêt sûr. Choisissez `Reveal secret` uniquement lorsque vous souhaitez recevoir la valeur.",
+    "La requête consomme une consultation avant le déchiffrement. En cas de coupure réseau, demandez un nouveau lien à l’expéditeur au lieu de réessayer un lien à usage unique déjà éventuellement utilisé."
+  ],
+  "retry-a-wrong-share-passphrase": [
+    "Réessayer une phrase secrète incorrecte sans perdre les données récupérées",
+    "Si la requête a réussi mais que la phrase secrète était incorrecte, restez sur la même page. Le navigateur conserve les données récupérées et relance le déchiffrement localement lorsque le destinataire corrige la phrase secrète et choisit de nouveau `Reveal secret`.",
+    "Saisissez la phrase corrigée sous `Passphrase (only if the sender set one)` et choisissez `Reveal secret` sans recharger la page.",
+    "Recharger, fermer ou quitter supprime les données en cache et peut imposer un nouveau lien. Une erreur réseau ou serveur, l’expiration, la révocation ou l’épuisement des consultations ne se récupèrent pas ainsi."
+  ],
+  "understand-the-share-link-format": [
+    "Comprendre les éléments d’une URL de partage Sotto",
+    "Une URL de partage a la forme `<web>/s/<token>#<fragment-key>`. Le jeton public identifie l’enregistrement sur le serveur. La clé de fragment en base64 adaptée aux URL permet le déchiffrement et reste dans le navigateur.",
+    "`https://getsotto.co.uk/s/<token>#<fragment-key>` réunit les deux éléments dans une seule URL. Remettez le lien complet au destinataire.",
+    "Pour révoquer, copiez uniquement `<token>` entre `/s/` et `#`. N’omettez jamais le fragment lorsque vous envoyez le lien, sinon le navigateur signale que la clé de déchiffrement est absente."
+  ],
+  "recover-from-a-malformed-share-link": [
+    "Récupérer un lien de partage mal formé",
+    "Si l’application reçoit un chemin de destinataire de la forme `/s/<token>` dont le jeton contient un encodage en pourcentage incorrect, son routeur peut afficher la page de lien non valide. Un serveur ou le mode aperçu de Vite peut renvoyer une réponse HTTP 400 avant que le routeur du navigateur traite le chemin.",
+    "Un chemin tel que `https://getsotto.co.uk/s/%E0%A4%A` ne peut pas être décodé en jeton. Demandez à l’expéditeur de copier à nouveau le lien généré.",
+    "Vérifiez que la messagerie ou le courriel n’a pas coupé ou tronqué l’URL, puis ouvrez le remplacement. Un lien bien formé qui ne peut pas être déchiffré affiche un autre message et a peut-être simplement expiré ou été utilisé."
+  ],
+  "share-link-missing-decryption-key": [
+    "Comprendre un lien de partage sans sa clé de déchiffrement",
+    "Le déchiffrement lit la clé dans le fragment de l’URL après `#`. Si le fragment manque, la page peut tout de même s’ouvrir, mais `Reveal secret` s’arrête sur une erreur de clé de déchiffrement absente avant de demander les données.",
+    "Une URL qui s’arrête à `/s/<token>` reproduit le problème. Demandez à l’expéditeur le lien complet avec `#<fragment-key>`.",
+    "Ouvrez le remplacement et vérifiez que l’erreur disparaît. Ne demandez jamais la clé de fragment au serveur, car seul l’expéditeur d’origine l’a encore dans le lien."
+  ],
+  "diagnose-an-unavailable-share-link": [
+    "Diagnostiquer un lien de partage expiré, révoqué ou utilisé",
+    "Les liens expirés, révoqués, épuisés et inconnus renvoient la même réponse d’indisponibilité. Le message uniforme évite de révéler si un jeton existe ou pourquoi il ne fonctionne plus.",
+    "Considérez `This link is invalid, expired, revoked, or has already been viewed.` comme point de départ et demandez un nouveau lien à l’expéditeur.",
+    "N’insistez pas sur un lien à usage unique. Si un secret a pu être révélé, demandez à l’expéditeur de le modifier à sa source plutôt que de générer seulement un autre lien."
+  ],
+  "list-share-links-and-metadata": [
+    "Lister les liens de partage et examiner leurs métadonnées",
+    "`sotto shares ls` affiche les métadonnées de vos 100 liens les plus récents, dont les consultations utilisées, l’expiration et la révocation. Il n’affiche jamais le texte chiffré ni la clé du fragment, et ne peut pas reconstruire un lien perdu.",
+    "`sotto shares ls --json` renvoie un objet contenant `active_free_count` et `links`, plutôt qu’un tableau simple.",
+    "Examinez `token`, `share_class`, `max_views`, `view_count`, `expires_at`, `revoked_at` et `created_at`. Considérez le résultat comme une fenêtre récente, pas comme un historique complet."
+  ],
+  "revoke-a-share-link": [
+    "Révoquer un lien de partage inutilisé et évaluer l’exposition",
+    "La révocation arrête les futures récupérations par le lien. Elle n’efface pas le texte chiffré déjà stocké et n’annule pas une récupération déjà effectuée. Si le destinataire a pu révéler le secret, changez les identifiants à leur source.",
+    "Copiez d’abord le jeton public depuis la liste, puis exécutez `sotto shares revoke 3f9a1c0e7b2d4a6f8e1c3b5d7a9f0e2c`.",
+    "Ne passez que le jeton entre `/s/` et `#`, jamais l’URL complète ni le fragment. Exécutez ensuite `sotto shares ls` et vérifiez que le lien choisi apparaît comme révoqué."
+  ],
+  "control-clipboard-copy-when-sharing": [
+    "Contrôler la copie automatique dans le presse-papiers lors du partage",
+    "Par défaut, la création interactive d’un lien peut copier la nouvelle URL dans le presse-papiers. `--no-copy` désactive cette copie automatique, tandis que `--copy` la demande explicitement. Ces options modifient uniquement le comportement du presse-papiers.",
+    "Utilisez `sotto share DATABASE_URL --no-copy` lorsque vous voulez que le lien soit affiché sans accéder au presse-papiers.",
+    "La commande demande les limites de consultations et de durée omises uniquement en mode interactif. Copiez manuellement l’URL affichée et transmettez-la de façon privée. Le presse-papiers n’affecte ni le chiffrement, ni l’expiration, ni la limite de consultations enregistrée."
+  ],
+  "free-hosted-share-link-limits": [
+    "Comprendre les limites des liens de partage gratuits hébergés",
+    "Les comptes hébergés gratuits peuvent conserver trois liens actifs à la fois. Chaque lien gratuit autorise exactement une consultation et expire exactement après sept jours. D’autres nombres de consultations, d’autres durées ou l’absence d’expiration ne respectent pas cette règle.",
+    "`sotto share WIFI_PASSWORD --views 1 --expire 604800` respecte la règle du service hébergé gratuit. En mode non interactif, vous pouvez omettre les deux options, car la CLI demande une consultation et le service fixe une expiration à sept jours.",
+    "Demandez au destinataire de révéler le secret avant le septième jour. S’il a besoin d’une transmission plus longue ou de plusieurs récupérations, utilisez une autre méthode de partage autorisée ou obtenez de nouveaux liens après expiration."
+  ],
+  "why-server-refuses-share-limits": [
+    "Comprendre pourquoi le serveur refuse des limites de partage personnalisées",
+    "Le serveur ajuste les consultations et la durée demandées selon la classe de partage du compte. La classe gratuite n’accepte qu’une consultation et sept jours. D’autres nombres, des durées plus courtes ou plus longues et l’absence explicite d’expiration sont refusés avec un motif de règle.",
+    "`sotto share DATABASE_URL --views 3` demande trois récupérations, que la règle gratuite hébergée refuse sans créer de lien.",
+    "Lisez le motif affiché au lieu de répéter les mêmes limites. Utilisez le réglage autorisé d’une consultation et sept jours, ou demandez au destinataire une nouvelle transmission après usage du premier lien."
+  ],
+  "download-a-binary-shared-secret": [
+    "Télécharger un secret partagé contenant des données binaires",
+    "Après le déchiffrement, la page du destinataire n’affiche que du texte UTF-8 valide. Les données binaires sont volontairement exclues de la zone de texte et du presse-papiers. La page propose plutôt `Download original bytes` et enregistre les octets déchiffrés exacts sous `sotto-secret.bin`.",
+    "Choisissez `Download original bytes` lorsque la page indique que la valeur contient des données binaires et non du texte.",
+    "Enregistrez et transférez le fichier sans l’ouvrir comme du texte. Vérifiez qu’il fonctionne avec l’application propriétaire du secret et rappelez-vous que sa consultation peut avoir consommé le lien."
+  ],
+  "recover-from-share-clipboard-failure": [
+    "Copier un secret révélé lorsque l’accès du navigateur au presse-papiers échoue",
+    "Après une révélation réussie, `Copy secret` utilise le presse-papiers du navigateur. S’il est indisponible ou si l’accès est refusé, la page signale l’échec de la copie et laisse la valeur visible pour une sélection manuelle.",
+    "Choisissez `Copy secret`. En cas d’échec, le message `Copy failed. Select the secret above and copy it manually.` s’affiche.",
+    "Sélectionnez la valeur complète dans la zone de texte en lecture seule et copiez-la avec le menu du navigateur ou le clavier. Ne rechargez pas d’abord, car les données révélées peuvent être perdues et le lien peut être épuisé."
+  ],
+  "configure-web-origin-for-share-links": [
+    "Configurer une origine web distincte pour les liens de partage générés",
+    "Lors de la première connexion, `sotto share` utilise l’URL du serveur configurée comme base web. Un déploiement auto-hébergé peut avoir des origines différentes pour l’API et le navigateur. `sotto login --web` enregistre donc une base distincte pour les URL de destinataire générées.",
+    "`sotto login --server https://api.example.test --web https://app.example.test` sépare l’API de l’origine des liens.",
+    "Les connexions ultérieures avec `--server` seul conservent la valeur `--web` enregistrée. Créez un lien synthétique et vérifiez son hôte. Définissez les deux options sur la même URL pour retrouver des liens de même origine."
+  ]
+}

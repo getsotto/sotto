@@ -1,0 +1,116 @@
+{
+  "push-active-environment": [
+    "Die ausgewählte Umgebung übertragen",
+    "Ein Push veröffentlicht den aktuellen lokalen Stand einer Projektumgebung in verschlüsselter Form. Der Server speichert die verschlüsselten Werte.",
+    "Melde dich im konfigurierten Projekt mit `sotto login` am gewünschten Server an und stelle sicher, dass der Tresor entsperrt ist. Führe `sotto push --env dev` nur aus, wenn du die Testumgebung `dev` veröffentlichen möchtest. Gib die Umgebung, deren Stand du übertragen möchtest, ausdrücklich an.",
+    "Rufe dieselbe Umgebung auf einem anderen Gerät ab und prüfe die Namen der Geheimnisse. Scheint die Umgebung leer zu sein, prüfe den Server und die Umgebung, bevor du weitere Änderungen vornimmst."
+  ],
+  "prepare-another-device": [
+    "Eine synchronisierte Umgebung auf einem anderen Gerät laden",
+    "Übertrage zuerst die gewünschte Umgebung vom ursprünglichen Gerät. Verwende auf dem neuen Gerät einen noch nicht initialisierten lokalen Speicher und arbeite in der Arbeitskopie mit der ursprünglichen Projektdatei `sotto.toml`. Verwende das Emergency Kit, das `sotto init` auf dem ursprünglichen Gerät ausgegeben hat.",
+    "Ersetze die Beispiel-URL durch die URL desselben vertrauenswürdigen Servers und melde dich mit demselben Konto an. Die Subshell entfernt `SOTTO_SERVER` und `SOTTO_SECRET_KEY` für diese Befehlsfolge. Gib bei den Abfragen von `sotto setup` den Secret Key aus dem Kit und dein aktuelles Master-Passwort ein.",
+    "Die Einrichtung ruft bereits die in `sotto.toml` ausgewählte Umgebung ab. Prüfe mit `sotto ls`, ob die erwarteten Testgeheimnisse aufgeführt sind. Spätere Änderungen kannst du mit `sotto pull` in derselben Arbeitskopie für dieselbe Umgebung und denselben Server abrufen. Fehlen Namen oder sind Werte nicht lesbar, prüfe das Konto, das Projekt, die Umgebung und den Schlüssel, bevor du etwas änderst oder überträgst."
+  ],
+  "override-the-saved-server": [
+    "Vor dem Abrufen prüfen, ob eine Server-URL vorgegeben ist",
+    "Die CLI prüft zuerst eine explizite Option wie `--server`, dann `SOTTO_SERVER` und danach den gespeicherten Server. Ohne diese Angaben verwendet sie Sotto Cloud. Beim Abrufen sendet sie das gespeicherte CLI-Anmeldetoken an den so ermittelten Server.",
+    "Prüfe mit dem lokalen Shell-Beispiel, ob `SOTTO_SERVER` einen Wert hat. Die Prüfung gibt den Wert nicht aus und kontaktiert keinen Server. Führe vor dem Abrufen in dieser Shell `unset SOTTO_SERVER` aus und melde dich mit `sotto login --server https://sotto.example.test` an. Ersetze dabei die Beispiel-URL durch die URL deines vertrauenswürdigen Servers.",
+    "Prüfe den gemeldeten Server und das Konto. Lass `SOTTO_SERVER` ungesetzt, prüfe Projekt und Umgebung und führe dann `sotto pull --env dev` für die Beispielumgebung aus. Fehlen die erwarteten Testnamen, prüfe Server und Umgebung erneut, bevor du lokale Änderungen überträgst."
+  ],
+  "publish-an-imported-environment": [
+    "Import und Synchronisierung sind getrennte Schritte",
+    "Ein Import ändert nur den lokalen Speicher. Er lädt das Ergebnis nicht hoch. Bei einem unterbrochenen Schreibvorgang können bereits Zuweisungen gespeichert sein, obwohl der Import nicht abgeschlossen wurde.",
+    "Prüfe zuerst die ausgewählte Umgebung `staging` und veröffentliche sie dann mit `sotto push --env staging`. Die ausdrückliche Option schützt davor, versehentlich die Standardumgebung des Projekts zu verwenden.",
+    "Prüfe die Namen mit `sotto ls --env staging`. Vergleiche nach einem unterbrochenen Import die Namen mit der Datei, bevor du pushst, denn teilweise geschriebene Daten werden nicht zurückgerollt."
+  ],
+  "pull-with-no-remote-changes": [
+    "Ein unveränderter Pull bewirkt nichts",
+    "Wenn sich der Serverstand nicht geändert hat, kann die API melden, dass die Daten unverändert sind. Die CLI behält dann die gespeicherte Sync-Revision bei. Ein erfolgreicher Pull bedeutet nicht unbedingt, dass sich lokale Datensätze geändert haben.",
+    "Führe im konfigurierten Projekt `sotto pull` aus, wenn du nach Änderungen auf dem Server suchen möchtest. Der Befehl übernimmt einen gelieferten Stand und speichert dessen Revision, sofern eine verfügbar ist.",
+    "Eine unveränderte Revision passt dazu, dass die Umgebung bereits aktuell ist. Fehlen erwartete Daten, überprüfe Umgebung und Server, statt einen wirkungslosen Pull als fehlgeschlagenen Download zu deuten."
+  ],
+  "reconcile-two-device-edits": [
+    "Unabhängige Änderungen auf Geräten können zusammengeführt werden",
+    "Die Synchronisierung gleicht immer nur eine Umgebung ab. Ein Push ruft zuerst einen aktuellen Stand ab und vergleicht dann lokale und Serverdatensätze. Dadurch kann eine Änderung eines anderen Geräts im Ergebnis enthalten sein.",
+    "Nachdem ein anderes Gerät eine Änderung veröffentlicht hat, pushe deine lokale Änderung in derselben Umgebung mit `sotto push --env dev`. Verwende auf beiden Geräten dieselbe Umgebung.",
+    "Rufe den Stand noch einmal ab und prüfe die Namen beider Änderungen. Wenn beide Geräte dasselbe Geheimnis geändert haben, kontrolliere dessen Wert und Version gezielt, denn Inhalte eines Werts werden beim Abgleich nicht zusammengeführt."
+  ],
+  "retry-a-sync-conflict": [
+    "Bei einem gleichzeitigen Schreibvorgang kann automatisch erneut versucht werden",
+    "Die Sync-Engine versucht es begrenzt oft erneut, wenn der Server einen Schreibvorgang wegen einer veralteten Basisrevision ablehnt. So können gewöhnliche gleichzeitige Änderungen ohne manuelles Neuerstellen des Snapshots zusammenlaufen.",
+    "Wenn ein anderes Gerät synchronisiert, wiederhole den Vorgang für die gewünschte Umgebung mit `sotto push --env qa`. Die CLI führt eigene Pull-Rebase-Push-Versuche aus. Sende währenddessen nicht in schneller Folge weitere Pushs.",
+    "Ein abgeschlossener Befehl bedeutet, dass der Stapel eine aktuelle Revision erreicht hat. Wenn wiederholte gleichzeitige Änderungen die Versuche weiter ausschöpfen, warte, bis der andere Schreibvorgang fertig ist, rufe den Stand ab, prüfe die Umgebung und versuche es dann noch einmal."
+  ],
+  "understand-server-wins-rules": [
+    "Eine neuere Serverversion kann eine ältere lokale Version ersetzen",
+    "Beim Anwenden eines Snapshots entscheiden Secret-Versionen über Änderungen. Der Serverstand gewinnt, wenn seine Version neuer ist. Eine Löschmarkierung auf dem Server kann einen lokalen Datensatz auch bei gleicher Version entfernen.",
+    "Bevor du ein möglicherweise veraltetes Gerät abgleichst, rufe die gewünschte Umgebung mit `sotto pull --env qa` ab. Ändere denselben Datensatz nicht auf beiden Geräten, bevor du ihre Stände verglichen hast.",
+    "Prüfe anschliessend die erwarteten Namen. Verschwindet ein gelöschter Name oder ersetzt ein neuerer Serverwert einen älteren lokalen Wert, entspricht das den dokumentierten Versions- und Löschmarkierungsregeln."
+  ],
+  "keep-independent-changes-from-both-devices": [
+    "Getrennte Änderungen an Geheimnissen können erhalten bleiben",
+    "Die Sync-Tests decken den Fall ab, dass zwei Geräte unterschiedliche Namen in derselben Umgebung hinzufügen. Nach Rebase und Pull sind beide unabhängigen Datensätze neben dem ursprünglichen Namen vorhanden.",
+    "Wenn zwei Geräte getrennte Änderungen vorgenommen haben, schliesse den Push auf beiden ab und führe auf dem zu prüfenden Gerät `sotto pull --env dev` aus. Leite das Ergebnis nicht nur aus der lokalen Ansicht eines Geräts ab.",
+    "Prüfe mit `sotto ls --env dev`, ob alle drei erwarteten synthetischen Namen vorhanden sind. Fehlt einer, kontrolliere Projekt und Umgebung, bevor du erneut schreibst."
+  ],
+  "check-history-before-recovering": [
+    "Der Serververlauf enthält synchronisierte Versionen",
+    "Der Verlauf für die ausgewählte Umgebung stammt vom Server. Dort sind nur Versionen verfügbar, die den Server erreicht haben.",
+    "Prüfe im konfigurierten Projekt, ob du beim gewünschten Server angemeldet und der lokale Tresor entsperrt bist. Rufe den Verlauf des Testgeheimnisses `DEMO_ENDPOINT` mit `sotto history DEMO_ENDPOINT --env dev` ab, bevor du eine Version auswählst. Verwende für eine spätere Wiederherstellung dieselbe Umgebung.",
+    "Wenn Sotto keinen Serververlauf findet, prüfe die Umgebung und ob der Wert übertragen wurde. Ein erneuter Push kann ältere Versionen, die den Server nie erreicht haben, nicht wiederherstellen."
+  ],
+  "inspect-history-without-values": [
+    "Der JSON-Verlauf zeigt nur Metadaten",
+    "Die Ausgabe mit `--json` enthält für jede Version Nummer, Lesbarkeit und Klartextgrösse in Bytes, aber keine Werte. Bei einer nicht lesbaren Zeile ist die Grösse null, sodass die Ausgabe deren Inhalt nicht offenlegt.",
+    "Verwende `sotto history DEMO_ENDPOINT --json`, wenn ein Skript oder ein sorgfältiges Inventar Metadaten benötigt. Füge `--reveal` nicht hinzu, wenn Werte nicht in der Ausgabe erscheinen sollen.",
+    "Prüfe vor der Auswahl einer Version das Feld `readable`. Wenn ein Wert nicht lesbar ist, befolge die Wiederherstellungshinweise für den aktuellen Tresorschlüssel, statt fehlende JSON-Daten als leeres Geheimnis zu deuten."
+  ],
+  "diagnose-empty-server-history": [
+    "Ein leerer Verlauf wird durch einen jetzigen Push nicht wiederhergestellt",
+    "Ein leerer Serververlauf kann bedeuten, dass die falsche Umgebung ausgewählt ist oder der Wert nie gepusht wurde. Durch das Hochladen des aktuellen Werts lassen sich keine Versionen rekonstruieren, die nie auf dem Server lagen.",
+    "Prüfe die Umgebung und dann `sotto history LOCAL_ONLY` für einen synthetischen Namen. Wenn ein anderes Gerät eine Kopie hat, vergleiche zuerst dessen Umgebung, bevor du etwas veröffentlichst.",
+    "Wurde die Version nie synchronisiert, verwende das Gerät, auf dem sie bearbeitet wurde, und dessen lokale Wiederherstellungsoptionen. Der Serververlauf kann diese fehlende Version nicht wiederherstellen."
+  ],
+  "read-server-history-newest-first": [
+    "Der Verlauf ist absteigend sortiert",
+    "Die CLI ruft den Serververlauf für das angegebene Geheimnis ab und sortiert verfügbare Versionen von der höchsten zur niedrigsten. Lokale Speicher enthalten nur Versionen, die sie abgerufen haben, und sind daher keine vollständige Quelle für den Verlauf.",
+    "Führe in der gewünschten Umgebung `sotto history SERVICE_ENDPOINT` aus und lies die Versionsnummern von oben nach unten. Wähle nur eine Version aus, die in der Ausgabe als lesbar markiert ist.",
+    "Ist der Verlauf leer, prüfe, ob diese Umgebung gepusht wurde. Wenn eine Zeile nicht lesbar ist, aktualisiere den lokalen Schlüsselstand mit einem Pull, bevor du eine Wiederherstellung versuchst."
+  ],
+  "rollback-creates-a-new-version": [
+    "Ein Rollback stellt einen Wert wieder her, ohne den Verlauf umzuschreiben",
+    "Rollback setzt den ausgewählten früheren Wert als neue lokale Version. Der vorhandene Verlauf bleibt erhalten. Der Server ändert sich erst beim nächsten Push.",
+    "Wähle eine positive, lesbare Version aus `sotto history SERVICE_ENDPOINT` aus und lass das angezeigte Präfix `v` weg. Führe für das Beispiel mit Version 2 `sotto rollback SERVICE_ENDPOINT 2` aus.",
+    "Prüfe den lokalen Wert vor der Synchronisierung. Rufe nach dem Push erneut `sotto history SERVICE_ENDPOINT` auf und bestätige, dass der wiederhergestellte Wert als neueste Version erscheint."
+  ],
+  "keep-project-and-machine-settings-distinct": [
+    "Umgebungsauswahl und Servereinstellungen haben unterschiedliche Geltungsbereiche",
+    "Das Projektverzeichnis steuert Projekteinstellungen. Das globale Sotto-Datenverzeichnis speichert dagegen den ausgewählten Server und den verschlüsselten lokalen Speicher. Eine Umgebungsoption für einen einzelnen Befehl ändert nicht die Projektvorgabe.",
+    "Prüfe mit `sotto env ls` die Umgebungsnamen des Projekts, bevor du synchronisierst. Halte die maschinenweite Serverkonfiguration getrennt von Projektdateien und Repository-Inhalten.",
+    "Scheint ein Pull die falschen Daten zu betreffen, prüfe zuerst Projektverzeichnis und Umgebung. Bestätige danach, welchen gespeicherten Server die CLI verwendet, bevor du Änderungen veröffentlichst."
+  ],
+  "check-compatibility-before-minor-upgrade": [
+    "Serverkompatibilität vor einem Minor-Upgrade prüfen",
+    "Laut Self-Hosting-Anleitung werden Migrationen nur vorwärts ausgeführt und beim Start angewendet. Prüfe die Versionshinweise auf Kompatibilitätsbrüche, bevor du über eine Minor-Version hinaus aktualisierst, und plane das Upgrade entsprechend.",
+    "Vergleiche die Versionshinweise der aktuellen und der Zielversion, bevor du das bereitgestellte Server-Image änderst. Lies bei einem Kompatibilitätsbruch die Hinweise und prüfe vor dem Upgrade, ob deine Clients die Zielversion unterstützen.",
+    "Bestätige nach der Bereitstellung die Serverversion und prüfe die benötigten Integrationen. Fällt eine davon aus, lies den Kompatibilitätsabschnitt der Versionshinweise zur Zielversion, bevor du erneut etwas änderst."
+  ],
+  "restart-caddy-after-recreating-the-server": [
+    "Caddy kann nach einem Austausch eine alte Serveradresse behalten",
+    "Wird der Servercontainer neu erstellt, leitet Caddy API- und Webhook-Anfragen möglicherweise weiterhin an seine vorherige Adresse weiter. Dadurch kann ein 502 auftreten, obwohl der neue Servercontainer läuft.",
+    "Befolge nach dem Neuerstellen des Servers den Caddy-Neustartschritt in der Bereitstellungsanleitung. Beschränke die Änderung auf die vorgesehene selbst gehostete Instanz und verwechsle die Proxy-Reparatur nicht mit einem Geheimnis-Sync-Konflikt.",
+    "Prüfe nach dem Neustart erneut den API-Pfad. Bleiben 502-Antworten bestehen, untersuche das Proxyziel und die Servercontaineradresse, bevor du einen Push wiederholst."
+  ],
+  "use-readiness-for-database-outages": [
+    "Die Bereitschaftsprüfung kontrolliert Datenbank und Prozess",
+    "`/health` meldet, dass der Prozess läuft, erkennt aber keinen Postgres-Ausfall. `/health/ready` führt eine Datenbankabfrage aus und liefert `503 unavailable`, wenn die Datenbank nicht erreichbar ist.",
+    "Führe `curl -fsS https://sotto.example.test/health/ready` aus, um den gesunden Antworttext `ok` zu prüfen. Verwende zusätzlich `/health`, wenn du auch wissen möchtest, ob der Serverprozess selbst noch läuft.",
+    "Sind echte Anfragen gestört, obwohl die Liveness-Prüfung grün ist, vergleiche das Bereitschaftsergebnis. `503 unavailable` weist eher auf die Erreichbarkeit der Datenbank als auf einen gestoppten Prozess hin."
+  ],
+  "check-readiness-route-version": [
+    "Die Bereitschaftsroute erfordert eine neuere Serverversion",
+    "Laut Bereitstellungsanleitung ist `/health/ready` ab Serverversion 0.7.0 verfügbar. Bei einer älteren Version kann der Pfad auf die Single-Page-App fallen und den Gesundheitsstatus falsch anzeigen.",
+    "Prüfe die bereitgestellte Serverversion, bevor du die Bereitschaftsroute in einen Monitor aufnimmst. Verwende `GET /health/ready` erst, wenn die Bereitstellung diese API-Route anbietet.",
+    "Liefert der Pfad statt einer API-Gesundheitsantwort die Web-App, prüfe Serverversion und Route, bevor du das als Ausfall wertest."
+  ]
+}

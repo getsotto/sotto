@@ -1,0 +1,116 @@
+{
+  "create-an-organisation": [
+    "Eine Organisation erstellen und ihre ID finden",
+    "Führe `sotto org create acme` entsperrt und angemeldet aus. Beim Erstellen wirst du Eigentümer der Organisation, erzeugst ihren Organisationsschlüssel und gibst die neue ID aus. Weitere Team-Befehle verwenden diese ID.",
+    "Nutze `sotto org create acme`, um eine Organisation namens acme zu erstellen, und bewahre die ausgegebene ID für Einladungen, Grants, Mitglieder und Audit-Befehle auf.",
+    "Führe `sotto org ls` aus und prüfe, ob die Organisation mit deiner Rolle erscheint. Kopiere ihre ID exakt für spätere Befehle. Verwende für Probeläufe in einem Wegwerfprojekt einen synthetischen Namen."
+  ],
+  "list-organisations-and-roles": [
+    "Organisationen und deine Rolle auflisten",
+    "`sotto org ls` listet Organisationen auf, denen du angehörst. Jede Zeile enthält die Organisations-ID, ihren entschlüsselten Anzeigenamen und deine Rolle. Fehlt deine Kopie des Organisationsschlüssels, fällt die Auflistung auf die Datensatz-ID zurück.",
+    "Führe `sotto org ls` im entsperrten Zustand aus, um die ID zu finden, die andere Organisationsbefehle benötigen.",
+    "Verwende das erste Feld als `<org-id>`. Kopiere die ID, statt dich auf Anzeigenamen zu verlassen, denn diese können auf eine ID zurückfallen, bis jemand den Organisationsschlüssel erneut vergibt."
+  ],
+  "create-an-organisation-project": [
+    "Ein Projekt erstellen, das einer Organisation gehört",
+    "`sotto init --org <org-id>` erstellt ein Projekt, das einer Organisation statt deinem persönlichen Konto gehört. Die Organisation verwaltet die Mitgliedschaft, während Projekt und Umgebungen weiterhin Schlüssel pro Umgebung verwenden.",
+    "Nutze `sotto init --org <org-id>` im vorgesehenen Projektverzeichnis und prüfe anschließend die erzeugte Konfiguration.",
+    "Das Projekt muss gepusht werden, bevor das Teilen zuverlässig funktioniert. Behalte die in der Projektkonfiguration gespeicherte Organisations-ID bei, damit spätere Team-Pushes dieselbe Eigentümerorganisation verwenden."
+  ],
+  "push-before-sharing-an-organisation-project": [
+    "Ein Organisationsprojekt vor dem Teilen von Zugriff pushen",
+    "Nach dem Initialisieren eines Organisationsprojekts erstellt `sotto push` es auf dem Server. Das Teilen einer Umgebung setzt voraus, dass der Server das Projekt und seine Umgebungsmetadaten bereits kennt.",
+    "Führe `sotto push` im angemeldeten und entsperrten Organisationsprojekt aus, bevor du Mitglieder einlädst oder Zugriff gewährst.",
+    "Liste nach erfolgreichem Push die Mitglieder mit `sotto org members <org-id>` auf und führe `sotto grant <user-id>` aus. Wenn das Teilen fehlschlägt, prüfe, ob das Projekt auf demselben Server angelegt wurde."
+  ],
+  "invite-an-existing-sotto-user": [
+    "Einen bestehenden Sotto-Nutzer einladen und seine Benutzer-ID erfassen",
+    "`sotto org invite` fügt einen bestehenden Sotto-Nutzer per E-Mail hinzu und gibt seine Benutzer-ID aus. Der Einladende muss entsperrt sein, weil der Befehl versucht, den Organisationsschlüssel für den Eingeladenen zu versiegeln. Die Statusmeldung erläutert, ob dessen Kontoschlüssel verfügbar ist.",
+    "Führe `sotto org invite <org-id> dev@example.com` aus und bewahre die ausgegebene Benutzer-ID für einen späteren Umgebungs-Grant auf.",
+    "Eine Einladung macht die Person zum Mitglied, gewährt aber keine Umgebung. Meldet der Befehl `no account keys yet`, bitte sie um eine Synchronisierung und gewähre danach den Grant für ihre Benutzer-ID."
+  ],
+  "invitee-has-no-account-keys": [
+    "Einen Eingeladenen ohne öffentlichen Kontoschlüssel behandeln",
+    "Eine Einladung kann erfolgreich sein, bevor der Eingeladene einen öffentlichen Schlüssel veröffentlicht hat. Hat die Person noch nie synchronisiert, bitte sie, ein persönliches Projekt zu initialisieren, das Emergency Kit privat aufzubewahren und sich am selben Server anzumelden. Der erste Push registriert den Schlüssel.",
+    "Der Eingeladene kann `sotto init` in einem neuen Verzeichnis ausführen, gefolgt von `sotto login` und `sotto push` mit einem leeren persönlichen Projekt.",
+    "Danach wiederholt der Organisationseigentümer `sotto grant <user-id>` oder den ursprünglichen Freigabeablauf. Tausche niemals Emergency Kits aus, denn jedes Konto muss sein eigenes Wiederherstellungsmaterial behalten."
+  ],
+  "grant-one-environment-to-a-member": [
+    "Eine Umgebung an ein Organisationsmitglied freigeben",
+    "Ein Grant gibt einem Mitglied eine Kopie des Umgebungsschlüssels, versiegelt mit seinem öffentlichen Schlüssel. Verwende `sotto grant <user-id>` im Projekt und in der aktiven Umgebung, die du teilen möchtest. Der Befehl gibt den Clone-Befehl für den Empfänger aus.",
+    "Führe `sotto grant <user-id>` aus, nachdem du das Mitglied eingeladen und das Projekt gepusht hast. Die ID stammt aus `sotto org invite` oder `sotto org members`.",
+    "Sende den ausgegebenen `sotto clone`-Befehl über einen vertrauenswürdigen Kanal. Das Mitglied muss sich vor der Verwendung mit seinem eigenen Konto am selben Server anmelden und dieses entsperren."
+  ],
+  "clone-a-granted-environment": [
+    "Eine freigegebene Umgebung nach Erhalt eines Grants klonen",
+    "Der Empfänger verwendet sein eigenes Konto, um die freigegebene Umgebung zu klonen. Er sollte in einem Verzeichnis ohne `sotto.toml` beginnen, `sotto login` und `sotto unlock` ausführen und dann den ausgegebenen Clone-Befehl verwenden.",
+    "Zum Beispiel schreibt `sotto clone <project-id> <env-id> --org <org-id>` die Projektkonfiguration, nachdem der vorhandene Grant des Mitglieds abgerufen wurde.",
+    "Behalte `--org` aus dem ausgegebenen Befehl bei, damit spätere Pushes zur Eigentümerorganisation passen. Meldet das Klonen, dass kein Grant existiert, bitte einen Administrator, `sotto grant` für dieses Konto auszuführen."
+  ],
+  "membership-is-not-environment-access": [
+    "Verstehen, warum eine Mitgliedschaft das Klonen nicht erlaubt",
+    "Organisationsmitgliedschaft und Umgebungszugriff sind getrennt. Eine Einladung macht jemanden zum Mitglied. Ein Grant gibt diesem Mitglied eine Umgebung. `sotto clone` selbst gewährt nichts und ruft nur einen vorhandenen Grant ab.",
+    "Ermittle mit `sotto org members <org-id>` die Benutzer-ID des Mitglieds und lass dann einen Administrator `sotto grant <user-id>` in der vorgesehenen Umgebung ausführen.",
+    "Ohne Grant endet das Klonen mit `you have not been granted this environment (ask an admin to share it)`. Ein erneuter Versuch des Mitglieds behebt das nicht. Der Grant muss von einem aktuellen Schlüsselinhaber kommen."
+  ],
+  "set-local-labels-when-cloning": [
+    "Lokale Bezeichnungen setzen, ohne die geteilte Umgebung zu ändern",
+    "`--as` und `--name` bei `sotto clone` setzen nur lokale Bezeichnungen. Standardmäßig behält die Umgebung ihren echten Namen und das geklonte Projekt heißt `shared`. Diese Optionen ändern weder Serverdatensätze noch Berechtigungen.",
+    "Nutze `sotto clone <project-id> <env-id> --org <org-id> --as staging --name acme-app` für die lokalen Bezeichnungen staging und acme-app.",
+    "Behalte den ursprünglichen `--org`-Wert bei, auch wenn du lokal umbenennst. Prüfe in der entstandenen `sotto.toml` beide Bezeichnungen, bevor du Befehle für die geklonte Umgebung ausführst."
+  ],
+  "remove-a-member-and-rotate-access": [
+    "Ein Mitglied entfernen und verstehen, welcher Zugriff widerrufen wird",
+    "`sotto org remove` entfernt ein Mitglied und widerruft die von ihm in der Organisation erstellten Maschinen-Token. Die CLI rotiert Umgebungen, für die das ausscheidende Mitglied und mindestens ein weiteres aktuelles Mitglied einen Grant halten. Die Ausgabe nennt rotierte Umgebungen und widerrufene Token, damit das Team weiterhin benötigte Token neu erstellen kann.",
+    "Führe `sotto org remove <org-id> <user-id>` aus, nachdem du das Ziel mit `sotto org members <org-id>` bestätigt hast.",
+    "Die Rotation schützt künftige Schreibvorgänge, aber bereits gesehene Werte bleiben offengelegt. Ändere betroffene Zugangsdaten an der Quelle. Ist das ausscheidende Mitglied das einzige aktuelle Mitglied mit einem Grant, bleibt die Umgebung ohne Rotation verwaist und der Befehl meldet sie."
+  ],
+  "member-removal-cannot-rekey-an-environment": [
+    "Wiederherstellen, wenn das Entfernen wegen fehlender Neuverschlüsselung scheitert",
+    "Das Entfernen wird verweigert, wenn dem Aufrufer ein Grant für eine Umgebung fehlt, für die das Ziel und ein weiteres aktuelles Mitglied Grants halten. Die CLI nennt die Umgebung vor jeder Rotation. Auch der Server verweigert das Entfernen, wenn der erforderliche Grant fehlt. Ist das Ziel das einzige aktuelle Mitglied mit einem Grant, bleibt die Umgebung nach dem Entfernen ohne Rotation verwaist.",
+    "Prüfe mit `sotto org members <org-id>` die aktuelle Mitgliedschaft, ohne Zugriffsrechte zu ändern. Ermittle für die in der Fehlermeldung genannte Umgebung, wer einen Grant hält.",
+    "Zur Behebung teilst du die genannte Umgebung mit dem entfernenden Administrator oder übergibst das Entfernen an einen anderen aktuellen Schlüsselinhaber. Eine Rotation allein hilft nicht, weil sie bestehende Inhaber beibehält."
+  ],
+  "rotate-an-organisation-environment": [
+    "Eine Organisationsumgebung über die Befehlszeile rotieren",
+    "`sotto rotate` erzeugt einen neuen Schlüssel für die aktive Organisationsumgebung und zieht den neuen Schlüssel in den lokalen Speicher. Die Rotation funktioniert nur für einen Umgebungs-Grant, den du bereits hältst. Sie schützt künftig geschriebene Daten, nicht bereits gesehene Kopien.",
+    "Führe `sotto rotate` im Projekt und in der aktiven Umgebung aus, die du ändern möchtest.",
+    "Nach dem Pull gibt die CLI Projekt, Umgebung und Revision aus. Meldet sie einen fehlenden Grant, bitte einen aktuellen Schlüsselinhaber um Rotation oder Freigabe. Ersetze offengelegte Zugangsdaten an der Quelle."
+  ],
+  "understand-organisation-role-capabilities": [
+    "Verstehen, was Organisationsrollen verwalten können",
+    "Organisationsrollen sind in der Reihenfolge `member`, `admin` und `owner` abgestuft. Mitglieder können keine anderen Mitglieder verwalten. Administratoren können Mitglieder unterhalb der Eigentümerstufe hinzufügen, ändern oder entfernen. Nur Eigentümer dürfen die Rolle `owner` vergeben oder ändern.",
+    "Führe `sotto org members <org-id> --json` aus, um `role` und Schlüsselverfügbarkeit jedes Mitglieds zu prüfen.",
+    "Nutze diese Liste für Entscheidungen darüber, wer Kollegen einladen oder entfernen darf. Ein einfaches Mitglied braucht weiterhin einen ausdrücklichen Umgebungs-Grant zum Entschlüsseln von Secrets, unabhängig von der Mitgliedschaft."
+  ],
+  "owner-role-protections": [
+    "Eigentümerschutz und Übergaben verstehen",
+    "Nur ein aktueller Eigentümer kann die Rolle owner vergeben. Ein Administrator kann keinen Eigentümer ändern, und der einzige Eigentümer kann sich weder herabstufen noch entfernen. Diese Prüfungen verhindern, dass eine Organisation alle Eigentümer verliert oder ein Administrator seine Befugnisse überschreitet.",
+    "Der erwartete Konflikt beim Rücktritt des einzigen Eigentümers lautet `cannot demote the last owner`.",
+    "Für eine Übergabe muss ein vorhandener Eigentümer zuerst einem anderen Mitglied die Rolle owner geben. Danach kann der ursprüngliche Eigentümer seine Rolle ändern. Ein Administrator muss einen Eigentümer um Änderungen auf Eigentümerebene bitten."
+  ],
+  "promote-a-member-to-admin-in-the-browser": [
+    "Ein Mitglied im Teambereich zum Administrator befördern",
+    "Ein Eigentümer oder Administrator kann ein Mitglied im Teambereich zum Administrator befördern. Die Schaltfläche `Make admin` fragt nach einer Bestätigung und erklärt, dass die Beförderung die Person Mitglieder verwalten und Zugriffsanfragen prüfen lässt.",
+    "Öffne die Mitgliederliste der Organisation, suche eine Zeile mit `member` und wähle `Make admin`, danach `Confirm promotion`.",
+    "Die Zeile sollte danach `admin` anzeigen und eine Statusmeldung die neue Rolle nennen. Schlägt die Beförderung fehl, lies den Hinweis, denn dieses Bedienelement erscheint nur bei Mitgliedszeilen."
+  ],
+  "rejoined-members-start-without-grants": [
+    "Verstehen, warum erneut hinzugefügte Mitglieder alte Umgebungen nicht klonen können",
+    "Das Entfernen eines Mitglieds löscht seine Umgebungs-Grants. Das erneute Hinzufügen des Kontos stellt die Organisationsmitgliedschaft wieder her, nicht aber den Zugriff auf zuvor geteilte Umgebungen. Das Mitglied beginnt ohne Grant und muss einen neuen erhalten.",
+    "Nach dem erneuten Hinzufügen führt ein Administrator `sotto grant <user-id>` für jede Umgebung aus, auf die die Person wieder zugreifen soll.",
+    "Bis dahin liefert die Grant-Abfrage des Mitglieds nicht gefunden und das Klonen schlägt fehl. Eine erneute Einladung oder ein erneuter Beitritt stellt alte versiegelte Schlüssel nicht wieder her, daher darf alter Zugriff nicht vorausgesetzt werden."
+  ],
+  "read-the-organisation-audit-log": [
+    "Aktuelle Aktivitäten im Organisations-Auditprotokoll lesen",
+    "Eigentümer und Administratoren der Organisation können aktuelle Metadatenaktivitäten mit `sotto org audit` prüfen. Ergebnisse stehen neueste zuerst, standardmäßig 100 Ereignisse, und akzeptieren ein positives `--limit`, das der Server auf 500 begrenzt. Die Ansicht hat keine Paginierung und zeigt keine Secret-Werte.",
+    "Nutze `sotto org audit <org-id> --limit 20`, um die zwanzig neuesten Ereignisse zu lesen.",
+    "Jede Zeile zeigt Zeitstempel, Aktion und Akteur, danach falls vorhanden Ziel, Umgebung und Detail. Ein leeres Ergebnis endet erfolgreich. Die Planprüfung wird bei selbst gehostetem Betrieb übersprungen, die Mitgliedschaftsrolle aber weiterhin geprüft."
+  ],
+  "manage-and-replace-machine-tokens": [
+    "CI-Maschinen-Token ausstellen, prüfen und ersetzen",
+    "Ein Maschinen-Token gibt CI Lesezugriff auf eine Umgebung. Token gelten standardmäßig 90 Tage und akzeptieren 1-365 Tage. Die Zugangsdaten werden einmal ausgegeben, Auflistungen lassen widerrufene und abgelaufene Token weg, und die Verwaltung von Organisationstoken erfordert Administrator oder Eigentümer.",
+    "Erstelle es mit `sotto token create --name ci --expires-in-days 30`, finde seine `token_id` in `sotto token ls --json` und widerrufe die alte ID nach dem Ersetzen mit `sotto token revoke <token-id>`.",
+    "Aktualisiere das CI-Secret und prüfe den Ersatzjob vor dem Widerruf. Der Widerruf sperrt die Authentifizierung sofort, rotiert aber nicht den Umgebungsschlüssel. Führe `sotto rotate` separat aus, wenn eine Rotation erforderlich ist."
+  ]
+}

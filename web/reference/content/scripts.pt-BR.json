@@ -1,0 +1,116 @@
+{
+  "preserve-cli-exit-status": [
+    "Como preservo o código de saída do Sotto em um script de shell?",
+    "Coloque a chamada do Sotto em um `if` do shell e capture `$?` imediatamente no ramo de falha. A condição permite que o script trate o erro mesmo com `set -e` ativado.",
+    "Experimente o exemplo em um projeto configurado. Ele descarta a lista de ambientes, mantém os diagnósticos visíveis e guarda o status para as próximas decisões.",
+    "Use o status salvo ao escrever no log ou encerrar o script. Evite inverter o comando com `!`, pois o ramo receberia o resultado da negação."
+  ],
+  "parse-environment-json-after-success": [
+    "Como extraio os nomes dos ambientes sem ocultar falhas da CLI?",
+    "Capture primeiro a saída JSON e execute o analisador só se o Sotto concluir com sucesso. Em um shell POSIX, um pipeline direto normalmente retorna o status do analisador e pode ocultar uma falha do Sotto.",
+    "Execute o exemplo com `jq` instalado para imprimir o campo `name` de cada objeto de ambiente em sua própria linha. Os diagnósticos do Sotto continuam em stderr.",
+    "Um array vazio não gera linhas de nomes. Confira também o status final para distinguir uma listagem vazia bem-sucedida de um erro."
+  ],
+  "decide-whether-to-retry-cli": [
+    "A automação deve tentar de novo se o Sotto sair com 5 ou 7?",
+    "Use o código de saída para identificar a categoria geral da falha. O status 5 inclui erros de transporte, de armazenamento ou de permissão. O 7 pode indicar limitação de taxa ou falta de elegibilidade para a nuvem.",
+    "Trate o exemplo como um padrão de seleção de ramo no shell para inspecionar o diagnóstico antes de decidir como agir. Preserve stderr onde a equipe de operação possa ler.",
+    "Tente novamente só se houver motivo para esperar que a falha seja temporária e se a operação puder ser repetida com segurança. Evite depender do texto exato do diagnóstico em um script."
+  ],
+  "disable-cli-styling-for-logs": [
+    "Como desativo cores e elementos decorativos nos logs da CLI?",
+    "Use `--plain` em uma execução do Sotto. Para vários comandos executados pelo mesmo shell, defina `NO_COLOR` com um valor não vazio. Encaminhar stdout por um pipe também desativa a formatação automaticamente.",
+    "Execute o exemplo se quiser uma lista de ambientes legível em uma captura do terminal. A opção muda a apresentação e mantém a saída de texto normal do comando.",
+    "Confira se a captura não contém códigos de formatação. Se outro programa for consumir a saída, prefira o formato JSON documentado do comando, quando disponível."
+  ],
+  "list-secret-names-as-json": [
+    "Como obtenho um array JSON de nomes de segredos para um script?",
+    "Use `sotto ls --json` para obter um array JSON de strings com os nomes dos segredos ativos. A listagem lê o armazenamento local e deixa valores e números de versão fora de stdout.",
+    "Execute o exemplo em um projeto desbloqueado para consultar a homologação só nessa execução. Leia as strings diretamente, sem tratá-las como objetos de ambiente.",
+    "Espere `[]` quando a lista estiver vazia e o comando for bem-sucedido. Se aparecerem objetos com o campo `active`, confira se o script chamou `sotto env ls`."
+  ],
+  "separate-cli-and-child-options": [
+    "Onde coloco as opções do meu programa ao usar sotto run?",
+    "Coloque as opções do Sotto antes de `--`. Depois, informe o executável seguido dos argumentos dele. Assim você separa a seleção de ambiente do Sotto das opções destinadas ao processo filho.",
+    "Em um projeto descartável de homologação com Python instalado, execute o exemplo para passar `-c` e o código correspondente ao Python. O comando exibe apenas uma constante.",
+    "Espere que o Python imprima `1` após iniciar com sucesso. Se o Sotto informar um erro de uso, confira o separador, o nome do executável e a posição de `--env`."
+  ],
+  "interpret-child-exit-status": [
+    "O sotto run retorna o código de saída do processo filho?",
+    "Após iniciar o programa, o Sotto repassa o comportamento de saída dele. No Unix, o programa substitui o processo do Sotto. Nas outras plataformas, o Sotto espera o filho e usa o status numérico fornecido pela API de processos.",
+    "Execute o exemplo em um sistema com `sh` a partir de um projeto configurado e acessível. O processo filho devolve 42 de propósito, sem imprimir valores.",
+    "Se houver um erro antes de iniciar o programa, confira o diagnóstico do Sotto. O filho pode devolver os mesmos códigos baixos do Sotto, então o número por si só não indica onde ocorreu a falha."
+  ],
+  "diagnose-inherited-variable-override": [
+    "E se o runner já definir uma variável que o Sotto injeta?",
+    "O Sotto aplica as entradas armazenadas sobre o ambiente herdado pelo processo iniciado. Se um nome armazenado já existir no ambiente do runner, o Sotto avisa em stderr e fornece o valor armazenado ao filho.",
+    "Use o exemplo em um projeto descartável cujo ambiente selecionado tenha `DEMO_MODE` com o valor `fixture`. O shell verifica o valor resultante sem registrá-lo.",
+    "Espere sucesso e um aviso de substituição. Se o teste falhar, confira o ambiente selecionado e verifique se os dados de teste incluem o nome exato."
+  ],
+  "generate-names-only-dotenv-template": [
+    "Posso gerar um modelo dotenv sem extrair os valores?",
+    "Use `sotto env template` para imprimir atribuições vazias para os nomes de segredos ativos. Ele ordena os nomes sem ler os valores, ou seja, um valor binário ou de várias linhas também pode ter uma entrada no modelo.",
+    "Execute o exemplo em um projeto desbloqueado para visualizar o modelo de homologação em stdout antes de decidir o que entra na configuração de exemplo.",
+    "Confira se cada atribuição termina no sinal de igual. Se precisar de um arquivo, salve a saída revisada em outro local para não sobrescrever um dotenv com valores reais."
+  ],
+  "generate-service-prefix-template": [
+    "Como gero um modelo dotenv só para o serviço web?",
+    "Filtre a geração do modelo com um prefixo literal que diferencia maiúsculas de minúsculas. Só os nomes que correspondem ao prefixo aparecem, e só eles precisam ser chaves dotenv válidas.",
+    "Execute o exemplo para incluir entradas como `WEB_PORT` e deixar de fora `WORKER_QUEUE`. Confira stdout antes de salvar a saída para o serviço web.",
+    "Confira se os nomes esperados aparecem. Um prefixo vazio falha, mas um prefixo válido sem correspondências termina com sucesso e saída vazia. O status zero sozinho não basta."
+  ],
+  "pipe-template-with-failure-check": [
+    "Posso conferir nomes de desenvolvimento na homologação sem arquivo?",
+    "Passe o modelo de desenvolvimento por um pipe para a verificação de homologação com `--stdin`. A comparação verifica se a homologação tem os nomes exigidos e aceita entradas adicionais ou valores diferentes.",
+    "Execute o exemplo no Bash. O subshell habilita `pipefail` para que uma falha na geração do modelo possa fazer o pipeline inteiro falhar mesmo que a verificação seguinte seja concluída.",
+    "Confira o status geral de saída e o array `missing`. Investigue qualquer erro no começo do pipeline mesmo se o relatório posterior mostrar uma lista vazia."
+  ],
+  "validate-local-required-names": [
+    "Como confiro os nomes obrigatórios no cofre local de homologação?",
+    "Execute `sotto check` com o modelo dotenv e um seletor de ambiente local. A comparação relata os nomes ausentes, consolida duplicatas e permite entradas extras que já estejam no cofre.",
+    "No modelo, use atribuições como `PRESENT=` para declarar os requisitos. O exemplo compara a homologação e emite um objeto JSON sem usar os valores das atribuições.",
+    "Uma comparação bem-sucedida retorna um array `missing` vazio e mantém o padrão salvo. Mesmo com a aprovação dessa verificação, a validação dos valores cabe ao aplicativo."
+  ],
+  "diagnose-malformed-template": [
+    "Por que um modelo malformado não gera um relatório JSON?",
+    "O Sotto valida o modelo antes de uma comparação local. Se não conseguir analisar o arquivo, informa que o modelo está malformado sem exibir seu conteúdo ou criar um armazenamento novo.",
+    "Experimente o exemplo com um arquivo descartável `.env.broken` que contenha uma atribuição com espaço no nome. Leia stderr quando stdout estiver vazia.",
+    "Corrija a sintaxe do modelo e repita a verificação. A ausência de JSON indica que a comparação falhou. Uma lista vazia de nomes ausentes apareceria dentro de um relatório."
+  ],
+  "supply-machine-check-inputs": [
+    "O que um runner novo precisa para verificar com um token de máquina?",
+    "Forneça `SOTTO_TOKEN` e um `SOTTO_SERVER` explícito a uma CLI que ofereça suporte a `check --machine`. Essa verificação ignora uma sessão salva e o servidor hospedado padrão.",
+    "Passe o modelo revisado ao exemplo em um runner confiável. O token determina o ambiente, então deixe de fora o seletor `--env`.",
+    "Se a opção for desconhecida, confira a versão instalada. Até a versão 0.15.0, inclusive, não há verificações de máquina. Se faltar o servidor, confirme que a etapa do runner recebe a variável."
+  ],
+  "choose-local-or-machine-check": [
+    "Definir SOTTO_TOKEN coloca uma verificação comum no modo de CI?",
+    "Um `sotto check` comum usa o ambiente local mesmo com `SOTTO_TOKEN` definido. Para esse comando, o modo de máquina é explícito. `sotto run` e um `sotto export` comum podem usar o token automaticamente.",
+    "Use o exemplo para testar um modelo com o projeto local. Se a comparação precisa ser remota, use `--machine` com um servidor explícito.",
+    "Se o comando sem a opção reclamar da configuração do projeto em um runner novo, confira a chamada antes de trocar o token ou investigar o servidor."
+  ],
+  "classify-machine-check-failure": [
+    "Minha verificação de CI encontrou nomes ausentes ou falhou ao comparar?",
+    "Leia o relatório JSON junto com o status do processo. Status 1 pode indicar nomes ausentes, token rejeitado ou entrada inválida. Falhas operacionais podem deixar stdout vazia.",
+    "O relatório de exemplo com status 1 indica que `API_KEY` está ausente do ambiente do token. Uma verificação bem-sucedida tem status 0 e um array `missing` vazio.",
+    "Se não houver relatório, leia stderr antes de alterar o ambiente. Um aviso de expiração em stderr pode acompanhar um resultado válido."
+  ],
+  "pin-cli-for-github-check": [
+    "Como faço o Check no GitHub Actions usar a CLI instalada pelo Setup?",
+    "Fixe a versão da ação Setup e a da CLI do Sotto separadamente. No fluxo documentado da v1.2.0, use a CLI v0.16.0 e passe para a ação Check o caminho do binário fornecido pelo Setup.",
+    "Dê à etapa Setup o ID `setup` e coloque o exemplo no bloco `with` da etapa Check junto ao caminho do modelo.",
+    "Se o Check não conseguir executar a CLI, confira o ID da etapa e a referência à saída dela antes de investigar o modelo. O caminho recebido precisa apontar para uma versão compatível."
+  ],
+  "gate-deployment-on-github-check": [
+    "Como condiciono um deploy no GitHub Actions ao Sotto Check?",
+    "Execute o Sotto Check antes do deploy em um job protegido associado ao ambiente do GitHub desejado. Nomes ausentes e erros operacionais fazem a etapa falhar e interrompem o deploy seguinte no fluxo documentado.",
+    "Coloque as variáveis do exemplo no bloco `env` da etapa Check. Forneça o servidor como variável de ambiente e a credencial como segredo do ambiente protegido.",
+    "Confirme que a próxima etapa é pulada se a verificação falhar. O sucesso só confirma a presença dos nomes. Valide o funcionamento dos valores no aplicativo separadamente."
+  ],
+  "verify-ci-injection-without-logging-values": [
+    "Como a CI prova que um processo filho confiável recebeu o valor de teste?",
+    "Use um job dedicado de teste básico com dados inofensivos. O fluxo de exemplo verifica se o token está presente antes de iniciar, limpa qualquer valor de teste herdado e remove o token e a variável do servidor do ambiente do Python.",
+    "Execute o fluxo revisado com um `PRESENT` não vazio no ambiente de teste. O processo filho confere se o valor chegou e se o token está ausente.",
+    "Procure a linha de sucesso do exemplo. Nesse fluxo, o código 9 indica que nenhum token chegou ao shell. Confira primeiro o segredo do ambiente protegido."
+  ]
+}

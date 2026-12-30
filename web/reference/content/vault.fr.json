@@ -1,0 +1,116 @@
+{
+  "name-a-local-project": [
+    "Créer un projet local nommé dans le répertoire courant",
+    "Exécutez `sotto init` dans le répertoire à associer au projet. L’option `--name` permet de choisir un nom indépendamment de celui du répertoire. Sotto y crée le fichier `sotto.toml`.",
+    "Essayez l’exemple dans un répertoire de test pour créer un projet nommé demo-workbench. Si une identité locale existe déjà, déverrouillez-la à l’invite.",
+    "Vérifiez le nom du projet dans le message d’initialisation. Si un fichier `sotto.toml` existe déjà à cet emplacement, laissez-le en place et choisissez un autre répertoire."
+  ],
+  "save-the-first-emergency-kit": [
+    "Conserver son kit d’urgence à la première initialisation",
+    "Au premier appel à `sotto init`, Sotto crée l’identité locale et affiche les deux clés de son kit d’urgence. Conservez-les dans un emplacement privé, à part du répertoire du projet.",
+    "Exécutez l’exemple dans le répertoire de votre premier projet. Saisissez votre mot de passe principal à l’abri des regards, puis conservez les clés `Secret Key` et `Recovery Key` affichées dans le terminal.",
+    "Vérifiez que votre copie privée contient les deux clés. L’initialisation d’un autre projet avec la même identité n’affichera pas de nouveau le kit."
+  ],
+  "check-local-vault-status": [
+    "Vérifier si un script peut utiliser le coffre local",
+    "Utilisez `sotto status --json` pour savoir s’il existe une identité locale et si une clé principale est en cache. La commande indique aussi le projet sélectionné pour le répertoire courant par le fichier `sotto.toml` le plus proche.",
+    "Exécutez l’exemple depuis le même répertoire que le script et consultez les champs `initialized`, `unlocked` et `project` de l’objet JSON.",
+    "Lisez les champs même si la commande réussit. Elle peut réussir alors que la session est verrouillée. Hors d’un projet configuré, `project` vaut `null`."
+  ],
+  "lock-the-local-vault": [
+    "Verrouiller le coffre local avant de s’éloigner",
+    "Exécutez `sotto lock` pour effacer la clé principale mise en cache que les prochaines commandes de la CLI utiliseraient. Votre identité locale, le coffre chiffré et la connexion au serveur enregistrée restent en place.",
+    "Utilisez l’exemple après avoir fini de travailler avec les secrets. Si une commande doit ensuite déchiffrer des données en local, Sotto vous demandera de déverrouiller le coffre.",
+    "Utilisez `sotto status` pour vérifier le verrouillage. Fermez les applications qui ont déjà reçu des secrets si vous devez effacer les données en clair qu’elles conservent en mémoire."
+  ],
+  "unlock-and-understand-expiry": [
+    "Déverrouiller Sotto et comprendre la durée de la session",
+    "Exécutez `sotto unlock` avant d’utiliser le coffre local. Sotto vous demande le mot de passe principal si aucune clé valide ne se trouve en cache.",
+    "Utilisez l’exemple dans un terminal où vous pouvez saisir le mot de passe à l’abri des regards, puis vérifiez la session avec `sotto status`.",
+    "Le délai de 12 heures commence à la mise en cache de la clé. Si la session est déjà déverrouillée quand vous exécutez la commande, le délai initial continue de courir. Déverrouillez de nouveau le coffre à l’invite après expiration."
+  ],
+  "clear-the-cli-login": [
+    "Effacer la connexion enregistrée par la CLI sur cet appareil",
+    "Utilisez `sotto logout` pour effacer le jeton de session serveur conservé par la CLI. Les sessions du navigateur et des autres appareils restent ouvertes.",
+    "Exécutez l’exemple sur l’appareil dont vous voulez effacer la connexion à la CLI. Pour verrouiller également le coffre local, lancez `sotto lock` séparément.",
+    "Vérifiez l’état du verrouillage local avec `sotto status`. Le coffre peut rester déverrouillé après la déconnexion, car le jeton de la CLI et la clé principale en cache sont gérés séparément."
+  ],
+  "enter-a-text-secret-privately": [
+    "Enregistrer un secret texte sans afficher sa saisie",
+    "Utilisez `sotto set` avec le seul nom du secret pour saisir sa valeur sans l’afficher. Une valeur réelle passée avec `--value` pourrait apparaître dans l’historique du shell ou les arguments du processus.",
+    "Exécutez l’exemple depuis votre projet initialisé, avec le coffre local déverrouillé. À l’invite, saisissez une valeur de test fictive et validez avec la touche Entrée.",
+    "Lancez `sotto ls` pour vérifier la présence du nom sans récupérer la valeur enregistrée. Utilisez un terminal pour la saisie masquée."
+  ],
+  "pipe-exact-text-without-a-newline": [
+    "Transmettre un texte de test sans saut de ligne final",
+    "Utilisez `--stdin` pour enregistrer exactement les octets produits par une commande. Sotto lit jusqu’à la fin de l’entrée, donc un éventuel saut de ligne final sera aussi enregistré.",
+    "Depuis un projet initialisé dont le coffre est déverrouillé, exécutez l’exemple avec la chaîne fictive fournie. Utilisez `printf` sous cette forme pour éviter l’ajout d’un saut de ligne.",
+    "Vérifiez que `sotto ls` contient le nouveau nom. Gardez les véritables identifiants hors des commandes écrites dans le shell, même lorsque vous transmettez la valeur par un tube."
+  ],
+  "list-local-secret-names": [
+    "Lister les noms des secrets locaux depuis un script",
+    "Exécutez `sotto ls --json` pour obtenir un tableau JSON des noms des secrets de la sélection actuelle du projet. Ce tableau permet de vérifier la présence d’un paramètre sans afficher sa valeur.",
+    "Exécutez l’exemple depuis le répertoire du projet avec le coffre local déverrouillé. Analysez la sortie standard comme du JSON et recherchez un nom fictif comme `DEMO_TOKEN`.",
+    "Un tableau vide signifie que la sélection ne contient aucun nom. Si la commande échoue, vérifiez d’abord le projet et l’état de verrouillage du coffre."
+  ],
+  "copy-one-text-secret": [
+    "Copier un secret texte sans l’afficher dans le terminal",
+    "Utilisez `--copy` avec le nom d’un secret pour placer son texte dans le presse-papiers. Sotto tente d’effacer le presse-papiers au bout de 45 secondes.",
+    "Exécutez l’exemple avec une valeur fictive enregistrée sous ce nom, puis collez-la à l’endroit prévu. Pour de vrais identifiants, choisissez une destination privée.",
+    "Attendez le message de confirmation avant de coller. Si Sotto signale une erreur, corrigez-la d’abord pour éviter de coller un ancien contenu. La copie exige également un texte UTF-8 valide."
+  ],
+  "find-a-secret-in-the-cli-picker": [
+    "Choisir un secret dont on a oublié le nom exact",
+    "Dans un terminal interactif, exécutez `sotto get` sans nom pour ouvrir le sélecteur de secrets. Le choix d’une entrée la copie dans le presse-papiers par défaut.",
+    "Essayez l’exemple dans un projet de test et sélectionnez l’entrée voulue. Utilisez `--no-copy` si vous voulez désactiver la copie automatique. Cette option n’autorise pas l’affichage de la valeur.",
+    "Si Sotto exige un nom, vérifiez que l’entrée, la sortie et la sortie d’erreur standard sont reliées à des terminaux, que `TERM` a une valeur utilisable et que `CI` est inactif."
+  ],
+  "store-a-binary-file": [
+    "Enregistrer un petit fichier binaire dans un seul secret",
+    "Un fichier transmis à `sotto set --stdin` est enregistré comme une valeur unique. Sotto conserve tous les octets, y compris les fins de ligne et les sauts de ligne finaux.",
+    "Dans un projet initialisé et avec le coffre déverrouillé, exécutez l’exemple sur un fichier fictif nommé `demo-input.bin`. Le shell ouvre le fichier en entrée et Sotto le lit jusqu’à la fin.",
+    "Utilisez `sotto ls` pour confirmer la présence du nouveau nom. Si le fichier d’entrée contient des données confidentielles, gardez-le dans un emplacement privé. Le fichier original reste accessible sur le disque après l’enregistrement."
+  ],
+  "retrieve-a-binary-secret": [
+    "Récupérer un secret binaire sans l’afficher",
+    "Redirigez `sotto get` vers un fichier pour récupérer les octets enregistrés à l’identique. Cette redirection n’ajoute aucun saut de ligne. Le presse-papiers exige, lui, de l’UTF-8 valide.",
+    "Exécutez l’exemple avec un secret fictif et un chemin de sortie inutilisé dans un dossier privé. La redirection peut vider un fichier existant avant l’exécution de Sotto.",
+    "Vérifiez le code de sortie, puis comparez le résultat avec l’original à l’aide de `cmp` si vous l’avez. Traitez le résultat comme des données en clair et excluez-le du suivi de versions."
+  ],
+  "remove-one-local-secret": [
+    "Supprimer un secret local obsolète avec le sélecteur",
+    "Dans un terminal interactif, `sotto rm` sans nom ouvre le sélecteur et demande ensuite de confirmer la suppression. Non est la réponse par défaut.",
+    "Exécutez l’exemple dans un projet de test. Sélectionnez une entrée de test devenue inutile et vérifiez son nom dans la confirmation avant d’accepter. Annulez si le nom ne correspond pas.",
+    "Lancez `sotto ls` pour vérifier que le nom choisi a disparu. Utilisez l’exemple en mode interactif. En mode non interactif, la suppression d’un secret dont le nom est fourni s’effectue sans confirmation."
+  ],
+  "open-the-local-dashboard": [
+    "Ouvrir le tableau de bord local et lancer une recherche",
+    "Exécutez `sotto` sans sous-commande depuis un projet initialisé pour parcourir ses secrets locaux. Sotto vous demande le mot de passe principal s’il doit déverrouiller le coffre.",
+    "Exécutez l’exemple dans un terminal local et appuyez sur `/` pour rechercher un nom. Utilisez `Esc` pour quitter la recherche et `q` pour fermer le tableau de bord.",
+    "Si l’aide s’affiche et que le code de sortie est 2, vérifiez que les trois flux standard sont reliés à des terminaux, que `CI` est inactif et que `TERM` ne vaut pas `dumb`."
+  ],
+  "edit-one-dashboard-secret": [
+    "Modifier un secret texte sans le renommer dans le tableau de bord",
+    "Dans la vue de navigation habituelle, choisissez un secret existant et appuyez sur `e` pour modifier sa valeur. L’éditeur conserve le nom et masque la valeur à l’ouverture.",
+    "Utilisez l’exemple sur une entrée fictive pour vous entraîner à ouvrir l’éditeur et à annuler. Appuyez sur `Enter` pour enregistrer uniquement si vous souhaitez modifier la valeur.",
+    "Appuyez sur `Esc` pour abandonner le brouillon si vous avez ouvert la mauvaise entrée ou généré une valeur par erreur. Utilisez un fichier en entrée pour les valeurs qui ne sont pas en UTF-8."
+  ],
+  "inspect-local-version-history": [
+    "Parcourir les anciennes versions locales dans le tableau de bord",
+    "Sélectionnez un secret dans le tableau de bord local, puis appuyez sur `h` pour ouvrir son historique. La liste couvre les versions conservées sur cet appareil. Les valeurs sont masquées à l’ouverture.",
+    "Parcourez les versions avec les flèches ou les touches `j` et `k`. Utilisez `r` ou la barre d’espace pour afficher ou masquer les valeurs.",
+    "Appuyez sur `Esc` ou `q` pour sortir sans restaurer de valeur. S’il manque une version, vérifiez que vous avez choisi le bon secret et que cette version a été enregistrée sur cet appareil."
+  ],
+  "restore-a-local-version": [
+    "Restaurer une valeur depuis l’historique local du tableau de bord",
+    "Appuyez sur `h` pour ouvrir l’historique du secret sélectionné. La restauration enregistre la valeur choisie comme une nouvelle version locale et conserve l’historique.",
+    "Entraînez-vous sur un secret fictif. Sélectionnez la version voulue, puis n’appuyez sur `b` que lorsque vous êtes certain de votre choix. `b` et `Enter` restaurent immédiatement la valeur.",
+    "Vérifiez que la boîte de dialogue se ferme et que le statut indique un nouveau numéro de version. Une version illisible ne peut pas être restaurée. Choisissez une version lisible si vous en avez une."
+  ],
+  "read-an-old-value-without-restoring": [
+    "Lire une ancienne valeur locale sans la restaurer",
+    "Dans cette révision du code source, l’option `--at-version` lit une version conservée localement d’un secret nommé sans modifier sa valeur actuelle. Vérifiez `sotto get --help` avant de compter sur cette option dans une version installée.",
+    "Sur macOS ou Linux, utilisez l’exemple avec une entrée fictive pour vérifier que la version 1 peut être récupérée sans afficher ses octets.",
+    "Vérifiez le code de sortie. Si la version est indisponible ou illisible, ouvrez l’historique du tableau de bord et choisissez une version disponible localement."
+  ]
+}

@@ -1,0 +1,116 @@
+{
+  "create-one-time-secret-link": [
+    "Crear un enlace de un solo uso para un secreto guardado",
+    "Usa `sotto share` desde un proyecto con sesión iniciada después de desbloquear la bóveda. Cifra un secreto guardado y sube el texto cifrado junto con los metadatos de visualizaciones. La clave de descifrado permanece después de `#` en la URL devuelta y nunca se envía al servidor.",
+    "`sotto share DATABASE_URL --views 1 --expire 3600` solicita una visualización y una hora de duración en cuentas compatibles, como las de pago o las de instalaciones autohospedadas. El servicio alojado gratuito exige una visualización y 604800 segundos (siete días). Envía la URL completa de forma privada.",
+    "El destinatario la abre, elige `Reveal secret` y copia el valor antes de que caduque. Si el enlace no sirve, pide al remitente otro, porque un enlace usado o caducado no se puede recuperar."
+  ],
+  "choose-share-limits-interactively": [
+    "Elegir visualizaciones y caducidad de forma interactiva",
+    "En una terminal interactiva, omitir un límite abre su propio menú. El menú de visualizaciones ofrece 1, 2, 3, 5, 10 o valores personalizados. El menú de duración ofrece sin caducidad, 1 hora, 1 día, 7 días, 30 días o segundos personalizados.",
+    "Ejecuta `sotto share DATABASE_URL` para elegir ambos límites de forma interactiva. Indicar un nombre solo omite el selector de secretos.",
+    "La CLI acepta valores personalizados de 1 a 100 visualizaciones y de 1 a 2592000 segundos. El servidor puede aplicar límites más estrictos a la cuenta. Pulsa Esc o Ctrl-C en cualquier menú para cancelar sin crear un enlace."
+  ],
+  "use-maximum-share-limits": [
+    "Usar los límites máximos de visualizaciones y duración",
+    "El cliente acepta entre 1 y 100 visualizaciones y entre 1 y 2592000 segundos de duración. Son los límites más amplios antes de que se apliquen políticas del servidor o restricciones de la cuenta.",
+    "`sotto share DATABASE_URL --views 100 --expire 2592000` solicita el número máximo de visualizaciones y una duración de 30 días.",
+    "Después de crearlo, usa `sotto shares ls` para comprobar el límite de visualizaciones guardado y la caducidad. Si el servidor aplica límites más estrictos a tu cuenta, rechaza la solicitud, indica el motivo y no crea el enlace."
+  ],
+  "share-without-a-terminal": [
+    "Compartir un secreto sin una terminal interactiva",
+    "Cuando stdin o stdout no es interactivo, `sotto share` exige un nombre de secreto explícito y omite los menús de selección. Sin límites explícitos, la CLI solicita una visualización y omite la caducidad en la solicitud. El servicio alojado gratuito fija una caducidad de siete días. Otras políticas del servidor o de la cuenta pueden variar.",
+    "Usa `sotto share DEMO_KEY` de forma no interactiva sin especificar límites o añade `--views` y `--expire` explícitamente si la política de tu cuenta permite esos valores.",
+    "Sin un nombre no se puede abrir el selector de secretos en este modo, así que indica el nombre y vuelve a ejecutar el comando. Confirma los límites generados con `sotto shares ls` antes de enviar el enlace."
+  ],
+  "protect-a-share-with-a-passphrase": [
+    "Proteger un enlace compartido con una frase de contraseña separada",
+    "Añadir `--passphrase` protege una compartición con un segundo secreto. El navegador deriva la clave de descifrado del fragmento de la URL y de la frase de contraseña, de modo que ni el enlace ni el servidor pueden descifrar por separado.",
+    "Crea un enlace protegido con `sotto share DATABASE_URL --passphrase` y envía la frase de contraseña por una vía distinta de la URL.",
+    "El destinatario la introduce en `Passphrase (only if the sender set one)` y elige `Reveal secret`. Entrega ambas partes por separado y no incluyas la frase de contraseña en el mismo mensaje que el enlace."
+  ],
+  "opening-a-share-page-is-safe": [
+    "Comprobar que abrir una página compartida no gasta una visualización",
+    "Abrir la página del destinatario no solicita el texto cifrado ni consume una visualización. El navegador solicita el recurso compartido solo desde el controlador de revelado, después de que el destinatario elija `Reveal secret`.",
+    "El encabezado `You’ve received a secret` es el punto seguro para detenerse. Elige `Reveal secret` solo cuando quieras recibir el valor.",
+    "La solicitud consume una visualización antes de descifrar. Si se interrumpe la conexión, pide al remitente un enlace nuevo en lugar de reintentar uno de un solo uso que ya podría estar gastado."
+  ],
+  "retry-a-wrong-share-passphrase": [
+    "Reintentar una frase de contraseña incorrecta sin perder los datos descargados",
+    "Si la solicitud se completó pero la frase de contraseña era incorrecta, permanece en la misma página. El navegador conserva los datos descargados y reintenta el descifrado localmente cuando el destinatario corrige la frase de contraseña y vuelve a elegir `Reveal secret`.",
+    "Introduce la frase corregida en `Passphrase (only if the sender set one)` y elige `Reveal secret` sin recargar.",
+    "Recargar, cerrar o salir descarta los datos almacenados en caché y puede requerir un enlace nuevo. Un error de red o del servidor, la caducidad, la revocación o el límite agotado no se recuperan de este modo."
+  ],
+  "understand-the-share-link-format": [
+    "Entender las partes de una URL compartida de Sotto",
+    "Una URL compartida tiene la forma `<web>/s/<token>#<fragment-key>`. El token público identifica el registro en el servidor. La clave del fragmento en base64 segura para URL permite el descifrado y permanece en el navegador.",
+    "`https://getsotto.co.uk/s/<token>#<fragment-key>` incluye ambas partes en una URL. Entrega al destinatario el enlace completo.",
+    "Para revocar, copia solo `<token>` entre `/s/` y `#`. Nunca omitas el fragmento al enviar el enlace, o el navegador indicará que falta la clave de descifrado."
+  ],
+  "recover-from-a-malformed-share-link": [
+    "Recuperarse de un enlace compartido mal formado",
+    "Si la aplicación recibe una ruta de destinatario con la forma `/s/<token>` y una codificación porcentual incorrecta en el token, su enrutador puede mostrar la página de enlace no válido. Un servidor o la vista previa de Vite puede devolver HTTP 400 antes de que el enrutador del navegador procese la ruta.",
+    "Una ruta como `https://getsotto.co.uk/s/%E0%A4%A` no se puede decodificar como token. Pide al remitente que vuelva a copiar el enlace generado.",
+    "Comprueba que el chat o el correo no hayan partido ni truncado la URL y abre entonces el reemplazo. Un enlace bien formado que no se puede descifrar muestra otro mensaje y puede simplemente haber caducado o haberse usado."
+  ],
+  "share-link-missing-decryption-key": [
+    "Entender un enlace compartido sin su clave de descifrado",
+    "El descifrado lee la clave del fragmento de la URL después de `#`. Si falta el fragmento, la página puede abrirse igualmente, pero al elegir `Reveal secret` se detiene con un error de clave de descifrado ausente antes de solicitar los datos.",
+    "Una URL que termina en `/s/<token>` reproduce el problema. Pide al remitente el enlace completo con `#<fragment-key>`.",
+    "Abre el reemplazo y comprueba que desaparece el error. Nunca pidas la clave del fragmento al servidor, porque solo el remitente original todavía la tiene en el enlace."
+  ],
+  "diagnose-an-unavailable-share-link": [
+    "Diagnosticar un enlace compartido caducado, revocado o usado",
+    "Los enlaces caducados, revocados, agotados y desconocidos devuelven la misma respuesta de no disponibilidad. El mensaje uniforme evita revelar si existe un token o por qué dejó de funcionar.",
+    "Trata `This link is invalid, expired, revoked, or has already been viewed.` como punto de partida y pide al remitente un enlace nuevo.",
+    "No sigas reintentando un enlace de un solo uso. Si un secreto ya pudo revelarse, pide al remitente que lo cambie en su origen en lugar de generar solo otro enlace."
+  ],
+  "list-share-links-and-metadata": [
+    "Listar enlaces compartidos y revisar sus metadatos",
+    "`sotto shares ls` muestra los metadatos de tus 100 enlaces más recientes, incluidas visualizaciones usadas, caducidad y revocación. Nunca muestra el texto cifrado ni la clave del fragmento, y no puede reconstruir un enlace perdido.",
+    "`sotto shares ls --json` devuelve un objeto con `active_free_count` y `links`, en lugar de un array simple.",
+    "Revisa `token`, `share_class`, `max_views`, `view_count`, `expires_at`, `revoked_at` y `created_at`. Trata el resultado como una ventana reciente, no como un historial completo."
+  ],
+  "revoke-a-share-link": [
+    "Revocar un enlace compartido sin usar y evaluar la exposición",
+    "Revocar detiene futuras recuperaciones mediante el enlace. No borra el texto cifrado ya almacenado ni deshace una recuperación que ya ocurrió. Si el destinatario pudo revelar el secreto, cambia la credencial en su origen.",
+    "Copia primero el token público de la lista y ejecuta `sotto shares revoke 3f9a1c0e7b2d4a6f8e1c3b5d7a9f0e2c`.",
+    "Pasa solo el token entre `/s/` y `#`, nunca la URL completa ni el fragmento. Después ejecuta `sotto shares ls` y comprueba que el enlace seleccionado figura ya como revocado."
+  ],
+  "control-clipboard-copy-when-sharing": [
+    "Controlar la copia automática al portapapeles al compartir",
+    "De forma predeterminada, la creación interactiva de un enlace puede copiar la nueva URL al portapapeles. `--no-copy` desactiva esa copia automática, mientras que `--copy` la solicita explícitamente. Estas opciones solo cambian el comportamiento del portapapeles.",
+    "Usa `sotto share DATABASE_URL --no-copy` cuando quieras que el enlace se imprima sin acceder al portapapeles.",
+    "El comando solo pregunta por los límites de visualizaciones y duración omitidos en modo interactivo. Copia la URL impresa manualmente y envíala de forma privada. El portapapeles no afecta al cifrado, la caducidad ni el límite de visualizaciones guardado."
+  ],
+  "free-hosted-share-link-limits": [
+    "Entender los límites de los enlaces compartidos gratuitos alojados",
+    "Las cuentas alojadas gratuitas pueden mantener tres enlaces activos a la vez. Cada enlace gratuito permite exactamente una visualización y caduca exactamente a los siete días. Otras cifras de visualizaciones, duraciones o la ausencia de caducidad no se ajustan a esa política.",
+    "`sotto share WIFI_PASSWORD --views 1 --expire 604800` se ajusta a la política del servicio alojado gratuito. En modo no interactivo puedes omitir ambas opciones porque la CLI solicita una visualización y el servicio fija una caducidad de siete días.",
+    "Pide al destinatario que revele el secreto antes del séptimo día. Si necesita una entrega más larga o varias recuperaciones, usa otro método de compartición aprobado u obtén enlaces nuevos tras la caducidad."
+  ],
+  "why-server-refuses-share-limits": [
+    "Entender por qué el servidor rechaza límites de compartición personalizados",
+    "El servidor ajusta las visualizaciones y la duración solicitadas a la clase de compartición de la cuenta. La clase gratuita acepta solo una visualización y siete días. Otras cantidades, duraciones más cortas o largas y la ausencia explícita de caducidad se rechazan con un motivo de política.",
+    "`sotto share DATABASE_URL --views 3` solicita tres recuperaciones, que la política gratuita alojada rechaza sin crear un enlace.",
+    "Lee el motivo de política mostrado en lugar de repetir los mismos límites. Usa la configuración permitida de una visualización y siete días o pide al destinatario otra entrega cuando haya usado el primer enlace."
+  ],
+  "download-a-binary-shared-secret": [
+    "Descargar un secreto compartido que contiene datos binarios",
+    "Tras el descifrado, la página del destinatario solo muestra texto UTF-8 válido. Los datos binarios se excluyen deliberadamente del área de texto y de la ruta del portapapeles. En su lugar, la página ofrece `Download original bytes` y guarda los bytes descifrados exactos como `sotto-secret.bin`.",
+    "Elige `Download original bytes` cuando la página indique que el valor son datos binarios y no texto.",
+    "Guarda y transfiere el archivo sin abrirlo como texto. Comprueba que sigue funcionando con la aplicación propietaria del secreto y recuerda que visualizarlo puede haber consumido el enlace."
+  ],
+  "recover-from-share-clipboard-failure": [
+    "Copiar un secreto revelado cuando falla el acceso del navegador al portapapeles",
+    "Tras una revelación correcta, `Copy secret` usa el portapapeles del navegador. Si el portapapeles no está disponible o se deniega el acceso, la página informa de que la copia falló y deja el valor visible para seleccionarlo manualmente.",
+    "Elige `Copy secret`. Si falla, verás `Copy failed. Select the secret above and copy it manually.`",
+    "Selecciona el valor completo en el área de texto de solo lectura y cópialo con el menú del navegador o el teclado. No recargues primero, porque los datos revelados pueden perderse y el enlace puede haberse gastado."
+  ],
+  "configure-web-origin-for-share-links": [
+    "Configurar un origen web separado para los enlaces compartidos generados",
+    "En el primer inicio de sesión, `sotto share` usa la URL del servidor configurada como base web. Una instalación autoalojada puede tener orígenes distintos para la API y el navegador, por lo que `sotto login --web` guarda una base separada para las URL de destinatario generadas.",
+    "`sotto login --server https://api.example.test --web https://app.example.test` separa la API del origen de los enlaces.",
+    "Los inicios de sesión posteriores con solo `--server` conservan el valor guardado de `--web`. Crea un enlace sintético y comprueba su host. Configura ambas opciones con la misma URL para volver a enlaces del mismo origen."
+  ]
+}

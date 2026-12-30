@@ -1,0 +1,116 @@
+{
+  "declare-a-fixed-task-command": [
+    "¿Cómo expones un comando fijo del proyecto como tarea?",
+    "Declara una tarea en `sotto.tasks.toml` con un ejecutable fijo, argumentos ordenados y los entornos permitidos. Sotto valida la declaración antes de ofrecerla a un agente local.",
+    "Usa las tres líneas como núcleo de una entrada sintética `[[task]]`, junto con la versión, la descripción y la lista de entornos obligatorias. Mantén visible el comando para que se revise con el proyecto.",
+    "Ejecuta `sotto task validate` desde la raíz del proyecto. Si el ejecutable o los argumentos no corresponden al comando que quieres exponer, corrige la declaración antes de pedir su aprobación."
+  ],
+  "limit-secrets-with-task-permissions": [
+    "¿Cómo puede una tarea recibir solo algunos secretos?",
+    "La versión 1 pasa todos los secretos y hereda el entorno del proceso padre. La versión 2 permite que cada tarea indique los secretos autorizados y elimina las variables heredadas de forma predeterminada. Sotto también elimina sus propias variables de credenciales.",
+    "Usa el fragmento como tabla de permisos de la versión 2 con un nombre de secreto sintético. Los nombres quedan visibles en el checkout, así que nunca pongas valores secretos en este archivo.",
+    "Valida la declaración, comprueba que el programa funcione sin el `PATH` ni el directorio personal habituales y vuelve a revisar y aprobar la tarea modificada. La bóveda debe seguir desbloqueada."
+  ],
+  "set-a-task-directory-and-timeout": [
+    "¿Cómo eliges el directorio de trabajo y el tiempo límite de una tarea?",
+    "De forma predeterminada, la tarea se ejecuta desde la raíz del proyecto. Puedes indicar un directorio absoluto o relativo a esa raíz. El tiempo límite opcional debe estar entre 1 y 3.600 segundos. Si lo omites, el máximo es 600 segundos.",
+    "Añade estos campos a una tarea sintética solo si el proceso necesita un subdirectorio o un límite distinto. Comprueba el directorio resuelto que aparece durante la aprobación.",
+    "Valida la declaración y revisa la solicitud de aprobación completa. Si luego cambias cualquiera de esos campos, la aprobación anterior deja de ser suficiente y tendrás que revisarla de nuevo."
+  ],
+  "validate-the-task-manifest-in-ci": [
+    "¿Puede CI validar tareas sin desbloquear la bóveda?",
+    "Sí. Después de hacer checkout e instalar la CLI, ejecuta `sotto task validate` desde la raíz del proyecto. Un manifiesto válido termina correctamente y la validación no abre la bóveda ni el almacén local de aprobaciones.",
+    "Añade el ejemplo como paso de validación antes de cualquier flujo de trabajo que dependa de las tareas declaradas. Comprueba el manifiesto, pero no concede permiso para ejecutar una tarea.",
+    "Trata un resultado distinto de cero como un problema de declaración o política y lee el diagnóstico. Una validación correcta no demuestra que el ejecutable pueda arrancar ni que exista una aprobación."
+  ],
+  "find-declared-tasks-as-json": [
+    "¿Cómo descubre un script tareas sin abrir la bóveda?",
+    "`sotto task ls --json` devuelve un arreglo de declaraciones ordenado por nombre de tarea. Cada elemento contiene el nombre, la descripción y los entornos permitidos en el orden declarado. La consulta no abre la bóveda ni el almacén de aprobaciones.",
+    "Ejecuta el ejemplo desde el checkout del proyecto y analiza el arreglo JSON para mostrar las tareas y los entornos disponibles. Trata las descripciones como texto proporcionado por el proyecto.",
+    "Si el arreglo está vacío, comprueba que el comando haya encontrado el proyecto correcto y que su manifiesto incluya tareas. El descubrimiento no informa por sí solo del estado de aprobación ni de desbloqueo."
+  ],
+  "preflight-without-starting-a-task": [
+    "¿Puedes comprobar si una tarea está lista sin ejecutarla?",
+    "`sotto task check` comprueba la declaración, el ejecutable y la aprobación local sin abrir la bóveda ni consumir una aprobación. Un resultado `ready` no inicia ningún proceso hijo, por lo que `exit_code` es null.",
+    "Usa el ejemplo como comprobación previa de solo lectura para la tarea sintética `test` en `dev`. Mantén la misma tarea y el mismo entorno cuando luego solicites la ejecución.",
+    "Considera `ready` una instantánea, no una garantía. La ejecución repite las comprobaciones y aún puede fallar si la bóveda está bloqueada o el proyecto cambió."
+  ],
+  "diagnose-an-undeclared-task": [
+    "¿Por qué la comprobación previa dice que no encuentra una tarea?",
+    "Un resultado bloqueado con `reason: task_not_found` significa que el nombre solicitado no está declarado en el proyecto. Sotto devuelve ese resultado con estado de proceso 3 y no inicia ningún proceso hijo.",
+    "Ejecuta el ejemplo para comprobar el nombre sintético `missing` y compáralo con los nombres que devuelve `sotto task ls --json`.",
+    "Usa el nombre exacto de la tarea declarada en el checkout previsto. Si no aparece allí, pide a la persona responsable del proyecto que revise el manifiesto en vez de volver a probar un nombre supuesto."
+  ],
+  "choose-an-allowed-task-environment": [
+    "¿Qué pasa si el entorno elegido no está permitido?",
+    "La comprobación previa devuelve `status: blocked` y `reason: environment_not_allowed` si la declaración excluye el entorno solicitado. El ejemplo usa `prod` para una tarea que permite otro entorno.",
+    "Consulta `environments` para la tarea con `sotto task ls --json` y elige uno de esos valores exactos para la ejecución prevista.",
+    "Si la tarea realmente necesita otro entorno, pide que revisen y cambien la declaración. Después habrá que aprobar de nuevo ese par de tarea y entorno. No intentes eludir la restricción cambiando solo la solicitud."
+  ],
+  "supply-the-required-environment": [
+    "¿Por qué se bloquea la comprobación previa si omito `--env`?",
+    "Las comprobaciones de tareas requieren que indiques un entorno explícito. Si lo omites, el JSON incluye `reason: environment_required`, un entorno null y `status: blocked`.",
+    "Usa el ejemplo para reconocer el caso del argumento omitido y vuelve a ejecutar la comprobación con un entorno permitido para esa tarea.",
+    "Lee el campo de entorno devuelto antes de continuar. Si no sabes cuál corresponde, revisa la declaración y pregunta a la persona responsable en vez de adivinar."
+  ],
+  "understand-approval-required": [
+    "¿`approval_required` siempre significa que la tarea está configurada para preguntar cada vez?",
+    "No. Un resultado bloqueado con `reason: approval_required` puede indicar el modo `always-ask` o que falta una aprobación local necesaria. La comprobación previa no pregunta. `sotto task show test` muestra el modo configurado.",
+    "Ejecuta el ejemplo para consultar directamente el modo configurado para la tarea sintética. Compáralo con `approval_required`, que también puede indicar que no hay aprobación local.",
+    "Con `always-ask`, una persona debe revisar cada ejecución en un terminal interactivo. Los demás modos requieren una aprobación local vigente antes de poder ejecutar la tarea."
+  ],
+  "hand-always-ask-to-a-person": [
+    "¿Cómo se aprueba una tarea configurada para preguntar siempre?",
+    "Una tarea `always-ask` solo se ejecuta desde un terminal interactivo y sin `--json`. Sotto muestra el comando para que una persona lo revise cada vez, no guarda la aprobación y bloquea las ejecuciones MCP o no interactivas.",
+    "Usa el ejemplo únicamente como traspaso interactivo local para una tarea sintética, después de que una persona haya decidido ejecutarla. La automatización debe detenerse aquí.",
+    "Antes de confirmar, revisa el ejecutable, los argumentos, el directorio, el entorno y el tiempo límite mostrados. Si la revisión no está clara o no confías en el checkout, cancela e investiga primero."
+  ],
+  "keep-the-session-approval-current": [
+    "¿Por qué dejó de funcionar la aprobación de sesión después de desbloquear de nuevo?",
+    "Bloquear la bóveda o dejar que venza la sesión de desbloqueo termina una aprobación `session`. Desbloquearla de nuevo no restaura esa aprobación anterior. Hay que aprobarla en la sesión actual.",
+    "Usa el ejemplo para comprobar la tarea sintética con su ID de sesión existente. Si transfieres a un terminal interactivo una solicitud MCP fijada, conserva ese mismo ID.",
+    "Si la comprobación sigue bloqueada, revisa la tarea y la sesión, desbloquea localmente y renueva la aprobación antes de reintentar. Nunca quites el ID de sesión de una solicitud fijada."
+  ],
+  "read-task-run-json-with-process-status": [
+    "¿Cómo debe interpretar la automatización el resultado JSON de una tarea?",
+    "Comprueba el estado del proceso de Sotto y los campos JSON `status` y `reason`. `exit_code` contiene el código del proceso hijo cuando está disponible. Los diagnósticos van a stderr. Puede haber errores de argumentos antes de que exista JSON.",
+    "Usa el ejemplo para una ejecución sintética aprobada explícitamente y captura el estado de la CLI inmediatamente después de que termine.",
+    "Que no haya un código de salida del proceso hijo no significa que la tarea haya tenido éxito. Con `locked`, una persona debe desbloquear la bóveda por separado antes de un nuevo intento autorizado."
+  ],
+  "recognise-a-task-timeout": [
+    "¿Qué significa `timed_out` en el resultado de una tarea?",
+    "La tarea aprobada superó el tiempo límite configurado. Sotto devuelve `status: timed_out` y `reason: timed_out`, no dispone de código de salida del proceso hijo y termina con estado de proceso 1.",
+    "Usa el fragmento JSON para reconocer el resultado en un informe sintético. Comprueba el tiempo límite declarado y el historial antes de decidir si conviene otro intento.",
+    "Si la tarea necesita más tiempo, pide que revisen y vuelvan a aprobar el cambio del límite. Comprueba los posibles efectos externos antes de repetir un trabajo que quizá ya haya comenzado."
+  ],
+  "separate-launch-failures-from-child-failures": [
+    "¿Cómo distingues un fallo al iniciar la tarea de un fallo posterior al inicio?",
+    "`could_not_start` significa que Sotto no pudo iniciar el proceso hijo, por ejemplo porque falta su intérprete. Si el proceso arranca y termina con el código 17, devuelve `status: failed` y `exit_code: 17`. En ambos casos Sotto termina con estado 1.",
+    "Compara el fragmento del ejemplo con el JSON de ejecución. Si no pudo arrancar, revisa el ejecutable resuelto y la ruta de su intérprete.",
+    "Con `wait_failed`, el proceso hijo sí arrancó, pero no se conoce su final. Antes de reintentar, comprueba los posibles efectos porque el código null no permite deducir el resultado con seguridad."
+  ],
+  "inspect-a-cancelled-task-run": [
+    "¿Dónde puedes revisar una tarea cancelada mediante MCP?",
+    "MCP suprime su respuesta cuando cancela una solicitud en curso. Si el ejecutor registró la cancelación, el historial local muestra `status: cancelled` y un código de salida del proceso hijo null.",
+    "Ejecuta el ejemplo desde el checkout del proyecto para revisar las ejecuciones MCP registradas. Una cancelación indica que el ejecutor recibió una solicitud de cancelación, no que el proceso hijo no haya podido hacer cambios.",
+    "Comprueba los efectos de la tarea antes de volver a intentarlo. El registro solo existe si se guardó la cancelación. Que no aparezca no demuestra que no hubiera una ejecución."
+  ],
+  "review-approvals-for-one-environment": [
+    "¿Cómo veo qué tareas tienen aprobación local en staging?",
+    "`sotto task approvals --json --env staging` enumera los registros de aprobación guardados para ese entorno. Si omites `--env`, muestra todos los entornos guardados del proyecto, no solo el predeterminado configurado.",
+    "Usa el ejemplo para consultar como JSON las aprobaciones sintéticas de staging. La salida contiene campos de tarea y entorno, y los diagnósticos permanecen en stderr.",
+    "Interpreta la lista como registros guardados, no como prueba de que una tarea pueda ejecutarse ahora. Una declaración o un ejecutable modificados, una sesión vencida o una bóveda bloqueada aún pueden impedirlo."
+  ],
+  "revoke-a-task-approval": [
+    "¿Cómo impides que una tarea siga usando su aprobación actual?",
+    "Revocar una aprobación impide nuevas ejecuciones de esa tarea y entorno mediante la CLI o MCP hasta que vuelva a aprobarse. Si cambia la declaración o la ruta resuelta del ejecutable, una aprobación anterior también deja de servir.",
+    "Usa el ejemplo para la tarea sintética `test` en `dev`, después de comprobar que corresponden al proyecto y al par de aprobación previstos.",
+    "Después revisa la lista de aprobaciones. La tarea puede seguir apareciendo durante el descubrimiento, pero su ejecución debe exigir una aprobación vigente."
+  ],
+  "filter-recent-task-history": [
+    "¿Cómo limito el historial de tareas a las ejecuciones MCP recientes?",
+    "Puedes filtrar el historial por tarea, origen o límite. Los filtros se aplican antes del límite, las ejecuciones aparecen de más reciente a más antigua y, si coinciden los tiempos, se ordenan primero por el ID de registro mayor. Sin coincidencias se devuelve un arreglo JSON vacío.",
+    "Usa el ejemplo para solicitar hasta cinco ejecuciones MCP recientes de la tarea sintética `test`. Compara `status` y `exit_code` para entender cada resultado registrado.",
+    "Los registros antiguos con origen null no coinciden con el filtro de CLI ni con el de MCP. Mantén localizados los metadatos del historial, ya que pueden incluir identificadores de tarea, entorno y sesión."
+  ]
+}
