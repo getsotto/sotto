@@ -860,6 +860,10 @@ msgid "If there is no server history, check the selected environment and whether
 msgstr "Se não houver histórico no servidor, confira o ambiente selecionado e se ele já foi enviado. Enviar agora não recupera valores antigos que nunca foram sincronizados. Para uma versão ilegível, siga a sugestão da CLI: execute `sotto pull` e tente novamente; isso não garante que as chaves disponíveis permitam descriptografar essa versão."
 
 #: src/README.md
+msgid "If you never pushed that version, [check local history on the device where you edited the value](https://getsotto.co.uk/restore-sotto-secret-version)."
+msgstr "Se você nunca enviou essa versão, [consulte o histórico local no dispositivo em que alterou o valor](https://getsotto.co.uk/restore-sotto-secret-version)."
+
+#: src/README.md
 msgid "For shell scripts and CI, see the [CLI scripting and exit-status reference](CLI-SCRIPTING.md)."
 msgstr "Para scripts de shell e CI, consulte a [referência de scripts e códigos de saída da CLI](CLI-SCRIPTING.md)."
 
