@@ -390,7 +390,7 @@ export const guidePages: SeoPageData[] = [
   {
     slug: "share-api-keys-securely",
     topic: "Sharing",
-    updated: "2026-12-29",
+    updated: "2026-12-30",
     navLabel: "Share API keys",
     tabTitle: "Share API Keys Securely and Rotate Exposed Keys | Sotto",
     description:
@@ -441,8 +441,8 @@ export const guidePages: SeoPageData[] = [
     example: {
       title: "Check a local staging consumer",
       language: "sh",
-      code: "sotto pull --env staging\nsotto run --env staging -- ./check-service.sh",
-      note: "Use your own reviewed script for the service check. Return a success or failure status without logging headers or credentials. A successful `sotto check` only confirms that a name exists.",
+      code: "(\n  unset SOTTO_TOKEN &&\n    sotto pull --env staging &&\n    sotto run --env staging -- ./check-service.sh\n)",
+      note: "The subshell keeps this check on local staging even if your shell has a machine token. If the pull fails, the script does not run. Use a reviewed script that checks the expected key ID and returns a status without logging credentials.",
     },
     faqs: [
       {
@@ -780,7 +780,7 @@ export const guidePages: SeoPageData[] = [
       },
       {
         head: "Add a disposable value.",
-        body: "Run `sotto set DEMO_KEY` and type `demo-only` at the prompt. Start in a shell where `DEMO_KEY` is unset so an inherited copy cannot make the test pass.",
+        body: "Run `sotto set DEMO_KEY` and type `demo-only` at the prompt. Start with both `DEMO_KEY` and `SOTTO_TOKEN` unset. An inherited value can make the check pass and a machine token selects its own environment.",
       },
       {
         head: "Check the child process.",
@@ -796,8 +796,8 @@ export const guidePages: SeoPageData[] = [
     example: {
       title: "Check a staging environment before launch",
       language: "sh",
-      code: "sotto check --env staging .env.example &&\n  sotto run --env staging -- npm start",
-      note: "This example assumes a reviewed `.env.example` and a Node app with a start script. If a required name is missing, the shell skips the launch. An existing name can still hold a wrong or expired value. If staging lacks one setting, [compare it with dev and copy just that name](/compare-and-copy-environments).",
+      code: "(\n  unset SOTTO_TOKEN &&\n    sotto check --env staging .env.example &&\n    sotto run --env staging -- npm start\n)",
+      note: "Use a reviewed `.env.example` and a Node app with a start script. The subshell clears a machine token for this check and launch only. A missing name stops the launch. A present name can still hold a wrong or expired value. If staging lacks one setting, [compare it with dev and copy just that name](/compare-and-copy-environments).",
     },
     faqs: [
       {
@@ -895,7 +895,7 @@ export const guidePages: SeoPageData[] = [
     faqs: [
       {
         q: "Do I have to change my application code to stop using .env?",
-        a: "If the app reads the process environment, start it with `sotto run --env staging -- npm start` or its usual launch command. A loader that requires a physical file or overrides existing variables may need reconfiguring.",
+        a: "If the app reads the process environment, start it with `sotto run --env staging -- npm start` or its usual launch command. For local staging, use a shell without `SOTTO_TOKEN`. A loader that requires a physical file or overrides existing variables may need reconfiguring.",
       },
       {
         q: "What if the import fails halfway through?",
@@ -973,7 +973,7 @@ export const guidePages: SeoPageData[] = [
       title: "Import three assignments and check four values",
       language: "sh",
       code: `sh -eu <<'CHECK'
-unset API_URL REGION FEATURE_FLAG RETRIES MUST_NOT_EXIST
+unset SOTTO_TOKEN API_URL REGION FEATURE_FLAG RETRIES MUST_NOT_EXIST
 cat > .env.staging <<'ENV'
 API_URL=https://staging.example.test
 FEATURE_FLAG=on

@@ -81,6 +81,26 @@ ${code}`,
     expect(apply).not.toContain("--reveal");
   });
 
+  it.skipIf(process.platform === "win32").each([
+    ["cli-secret-manager", "check"],
+    ["share-api-keys-securely", "pull"],
+  ])("keeps the %s staging check local and stops when setup fails", (slug, setup) => {
+    const code = guidePages.find((item) => item.slug === slug)!.example!.code;
+    const run = (exit: string) => spawnSync("/bin/sh", [], {
+      input: `sotto() {
+  if [ "$1" = "$SETUP" ]; then return "$SETUP_STATUS"; fi
+  [ "$1 $2 $3 $4" = "run --env staging --" ] || return 2
+  [ -z "\${SOTTO_TOKEN+x}" ] || return 3
+  echo started
+}
+${code}`,
+      env: { PATH: "/usr/bin:/bin", SOTTO_TOKEN: "sample-only", SETUP: setup, SETUP_STATUS: exit },
+      encoding: "utf8", timeout: 5_000,
+    });
+    expect(run("7")).toMatchObject({ status: 7, stdout: "", stderr: "" });
+    expect(run("0")).toMatchObject({ status: 0, stdout: "started\n", stderr: "" });
+  });
+
   it.skipIf(process.platform === "win32")("stops the import example on write, import or verification failure", () => {
     const code = guidePages.find((item) => item.slug === "import-dotenv-into-sotto")!.example!.code;
     const cwd = mkdtempSync(join(tmpdir(), "sotto-guide-"));
@@ -90,14 +110,14 @@ ${code}`,
 echo "$1" >> calls
 case "$1" in
   import) exit "$IMPORT_STATUS" ;;
-  run) exit "$RUN_STATUS" ;;
+  run) [ -z "\${SOTTO_TOKEN+x}" ] || exit 3; exit "$RUN_STATUS" ;;
 esac
 `, { mode: 0o700 });
       const run = (importStatus: string, runStatus: string) => {
         writeFileSync(join(cwd, "calls"), "");
         const result = spawnSync("/bin/sh", [], {
           cwd, input: code, encoding: "utf8", timeout: 5_000,
-          env: { PATH: cwd + ":/usr/bin:/bin", IMPORT_STATUS: importStatus, RUN_STATUS: runStatus },
+          env: { PATH: cwd + ":/usr/bin:/bin", SOTTO_TOKEN: "sample-only", IMPORT_STATUS: importStatus, RUN_STATUS: runStatus },
         });
         return { status: result.status, calls: readFileSync(join(cwd, "calls"), "utf8").trim() };
       };
