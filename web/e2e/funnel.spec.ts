@@ -67,6 +67,7 @@ for (const javaScriptEnabled of [true, false]) {
         const footer = page.locator("footer").getByRole("navigation", { name: "Guides", exact: true });
         expect(await readLinks(footer)).toEqual([
           { href: "/#guides", label: "All developer guides" },
+          { href: "/help", label: "Help centre" },
           { href: "/#pricing", label: "Pricing" },
           { href: "https://github.com/getsotto/sotto", label: "GitHub" },
         ]);
@@ -97,6 +98,43 @@ for (const javaScriptEnabled of [true, false]) {
       await page.getByRole("link", { name: "All developer guides", exact: true }).click();
       await expect(page).toHaveURL(/\/#guides$/);
       await expect(directory).toBeVisible();
+    });
+
+    test("help works in five languages with a keyboard and without the application", async ({ page }) => {
+      await page.goto("/");
+      await page.locator('#guides a[href="/help"]').click();
+      await expect(page).toHaveURL(/\/help$/);
+      const search = page.getByRole("searchbox");
+      const group = page.locator("section").filter({ has: page.locator('h2 a[href="/help-environments"]') });
+      const toggle = group.locator("summary");
+      await toggle.focus();
+      await page.keyboard.press("Enter");
+      const answer = group.locator('a[href="/help-environments-inspect-effective-environment"]');
+      await expect(answer).toBeVisible();
+      if (javaScriptEnabled) {
+        await search.fill("a-term-with-no-matches");
+        await expect(page.getByRole("status")).toContainText("No matches");
+        await expect(group).toBeHidden();
+        await search.fill("SOTTO env current");
+        await expect(answer).toBeVisible();
+        await expect(page.locator('section:visible h2 a[href="/help-setup"]')).toHaveCount(0);
+        await expect(page).toHaveURL(/\/help$/);
+        await search.clear();
+        await expect(answer).toBeVisible();
+      } else {
+        await expect(search).toBeHidden();
+      }
+      await answer.click();
+      for (const tag of ["en", "de", "es", "fr", "pt-BR"]) {
+        await page.locator(`header a[hreflang="${tag}"]`).click();
+        await expect(page.locator("html")).toHaveAttribute("lang", tag);
+        await expect(page.locator("main pre code")).toHaveText("sotto env current");
+        await expect(page.locator("h1")).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      }
+      await page.locator('nav.path a[href="/help-pt-br-environments"]').click();
+      await expect(page.locator("main li a")).toHaveCount(19);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     });
 
     test("guide aliases reach the canonical page and an unknown route returns 404", async ({ page }) => {
@@ -460,6 +498,7 @@ test("the status link survives React replacing the snapshot", async ({ page }) =
 test("only published pages and application routes serve HTML", async ({ request }) => {
   const origin = new URL((await request.get("/")).url()).origin;
   for (const path of ["//", "//share-env-files", "//share-env-files.md",
+    "/help-missing", "/help-missing.md", "/help-vault.html/", "/help-es-vault.md/",
     "/missing", "/missing/", "/missing.html", "/missing.md", "/assets/missing.js",
     "/app/missing", "/s/one/two", "/index.html/", "/share-env-files.html/", "/share-env-files.md/"]) {
     const response = await request.get(origin + path, { maxRedirects: 0 });
@@ -491,7 +530,8 @@ test("each HTML alias redirects once and preserves the query string", async ({ r
     expect(response.status(), path).toBe(301);
     expect(response.headers().location).toBe(`/${query}`);
   }
-  for (const { slug } of guidePages) {
+  for (const { slug } of [...guidePages, { slug: "help" }, { slug: "help-es-vault" },
+    { slug: "help-de-environments-inspect-effective-environment" }]) {
     for (const suffix of ["/", ".html"]) {
       const response = await request.get(`/${slug}${suffix}${query}`, { maxRedirects: 0 });
       expect(response.status(), slug).toBe(301);

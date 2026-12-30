@@ -180,6 +180,7 @@ sotto share DATABASE_URL     # choose link limits for one secret`}</code>
 
       <section id="guides">
         <h2>Developer guides</h2>
+        <p>Looking for a specific command or error? <a href="/help">Search the Sotto help centre</a>.</p>
         <nav aria-label="Guides" dangerouslySetInnerHTML={{ __html: guideDirectoryHtml() }} />
       </section>
 
