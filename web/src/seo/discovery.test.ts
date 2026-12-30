@@ -30,6 +30,7 @@ function pageNode(html: string, type: string) {
 
 describe("public URL discovery", () => {
   it.each([
+    ["cli-secret-manager", "compare-and-copy-environments"],
     ["dotenv-alternative", "import-dotenv-into-sotto"],
     ["ci-cd-secret-manager", "sotto-github-actions"],
     ["ai-agent-secrets", "sotto-mcp-setup"],
@@ -45,6 +46,18 @@ describe("public URL discovery", () => {
     const blocks = Array.from(parse(snapshotFor(page)).querySelectorAll("pre code"));
     expect(blocks.map((block) => block.textContent)).toContain(code);
     expect(guideMarkdown(page, origin)).toContain("\n" + code + "\n");
+  });
+
+  it("previews and confirms the same single setting without revealing values", () => {
+    const page = guidePages.find((item) => item.slug === "compare-and-copy-environments")!;
+    const preview = page.terminal.filter((line) => line.kind === "cmd").map((line) => line.text);
+    const copy = "sotto env copy dev staging --only FEATURE_BANNER";
+    expect(preview.filter((line) => line.includes("env copy"))).toEqual([copy]);
+    expect(preview.join("\n")).not.toMatch(/--confirm|--reveal/);
+    const apply = page.example!.code;
+    expect(apply.split("\n")[0]).toBe(copy + " --confirm &&");
+    expect(apply.match(/\benv copy\b/g)).toHaveLength(1);
+    expect(apply).not.toContain("--reveal");
   });
 
   it.skipIf(process.platform === "win32")("stops the import example on write, import or verification failure", () => {

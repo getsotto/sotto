@@ -99,7 +99,8 @@ function jsonLdScript(data: unknown): string {
   return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
 }
 
-const TERMINAL_PROMPT = '<span class="dim">$</span> ';
+// Identify commands separately from output without including the prompt in copied text.
+const TERMINAL_PROMPT = '<span class="dim prompt" role="img" aria-label="Shell command"></span>';
 
 function terminalHtml(lines: SeoTerminalLine[]): string {
   const rendered = lines.map((line) => {
@@ -542,7 +543,7 @@ export function guideMarkdown(page: SeoPageData, origin: string): string {
     parts.push("", comparisonMarkdown(page.comparison, origin));
   }
 
-  parts.push("", "```sh", terminalMarkdown(page.terminal), "```");
+  parts.push("", "```console", terminalMarkdown(page.terminal), "```");
 
   if (page.example) {
     const { title, language, code, note } = page.example;

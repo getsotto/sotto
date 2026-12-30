@@ -194,6 +194,10 @@ main.seo pre.term .dim {
   color: var(--term-dim);
 }
 
+main.seo pre.term .prompt::before {
+  content: "$ ";
+}
+
 main.seo pre.term .value {
   color: var(--term-value);
   font-weight: var(--weight-bold);

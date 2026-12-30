@@ -124,7 +124,7 @@ export const landingFaqs: SeoFaq[] = [
   },
   {
     q: "How does Sotto compare to .env files, SOPS, or hosted secret managers?",
-    a: "Sotto encrypts locally like a client-side tool while still providing versioned team sync, environment diffing, environment grants, CI machine tokens and view-limited links. See the full [secret manager comparison](/compare-secret-managers) for architectural trade-offs and when another tool is a better fit.",
+    a: "Sotto encrypts locally like a client-side tool while still providing versioned team sync, [environment comparisons](/compare-and-copy-environments), environment grants, CI machine tokens and view-limited links. See the full [secret manager comparison](/compare-secret-managers) for architectural trade-offs and when another tool is a better fit.",
   },
 ];
 
@@ -746,7 +746,7 @@ export const guidePages: SeoPageData[] = [
   {
     slug: "cli-secret-manager",
     topic: "Local development",
-    updated: "2026-12-29",
+    updated: "2026-12-30",
     navLabel: "CLI secret manager",
     tabTitle: "CLI Secret Manager for Local Development | Sotto",
     description:
@@ -797,7 +797,7 @@ export const guidePages: SeoPageData[] = [
       title: "Check a staging environment before launch",
       language: "sh",
       code: "sotto check --env staging .env.example &&\n  sotto run --env staging -- npm start",
-      note: "This example assumes a reviewed `.env.example` and a Node app with a start script. If a required name is missing, the shell skips the launch. An existing name can still hold a wrong or expired value.",
+      note: "This example assumes a reviewed `.env.example` and a Node app with a start script. If a required name is missing, the shell skips the launch. An existing name can still hold a wrong or expired value. If staging lacks one setting, [compare it with dev and copy just that name](/compare-and-copy-environments).",
     },
     faqs: [
       {
@@ -1024,6 +1024,96 @@ CHECK`,
     ],
     closingTitle: "Finish the test",
     closingBody: "Run `sotto lock` and discard the disposable session. For a real migration, check how your application loads its configuration and confirm a recovery path before removing redundant plaintext copies.",
+  },
+  {
+    slug: "compare-and-copy-environments",
+    topic: "Local development",
+    updated: "2026-12-30",
+    navLabel: "Compare dev and staging",
+    tabTitle: "Compare Environments and Copy One Variable | Sotto",
+    description:
+      "Compare environment variables without displaying their values. Preview a single change with Sotto and keep the staging database setting intact.",
+    keywords: ["compare environment variables", "dev and staging", "sotto env diff", "sotto env copy"],
+    h1: "Copy one variable from dev to staging",
+    lead: "Staging needs a new banner setting, but it already points to the right database. Use `sotto env diff dev staging` to see which variables differ. Preview the copy with `--only FEATURE_BANNER` and keep that same filter when you confirm.",
+    quickFacts: [
+      { label: "Direction", value: "The first environment is the source. The second receives the change." },
+      { label: "Visibility", value: "The comparison shows names and change markers. Values stay hidden unless you add `--reveal`. Treat the names as private too." },
+      { label: "Scope", value: "The copy changes your local staging vault. Syncing to a team is a separate step." },
+    ],
+    ctaSecondary: { label: "Set up the CLI", href: "/cli-secret-manager" },
+    stepsTitle: "Preview one change in a disposable project",
+    steps: [
+      {
+        head: "Start with empty environments.",
+        body: "Use the [Sotto CLI](/cli-secret-manager) in a new directory under a disposable OS account with an unlocked keyring. Run one command at a time, omitting the `$` prompt. Stop on any error and keep your Emergency Kit private.",
+      },
+      {
+        head: "Give each environment its own database setting.",
+        body: "These commands use invented values. Use only these samples in the shell, since the commands can appear in its history. Put `FEATURE_BANNER` in dev and `REGION` in staging.",
+      },
+      {
+        head: "Read the plan before writing.",
+        body: "A full `sotto env copy dev staging` preview lists both `create FEATURE_BANNER` and `update DATABASE_URL`. The filtered preview below should list only `create FEATURE_BANNER`. Stop if your plan differs.",
+      },
+    ],
+    terminal: [
+      { text: "sotto init --name guide-proof --env dev", kind: "cmd" },
+      { text: "sotto unlock", kind: "cmd" },
+      { text: "printf '%s' 'shared-preview' | sotto set FEATURE_BANNER --env dev --stdin", kind: "cmd" },
+      { text: "printf '%s' 'development-only' | sotto set DATABASE_URL --env dev --stdin", kind: "cmd" },
+      { text: "printf '%s' 'staging-only' | sotto set DATABASE_URL --env staging --stdin", kind: "cmd" },
+      { text: "printf '%s' 'west' | sotto set REGION --env staging --stdin", kind: "cmd" },
+      { text: "sotto env diff dev staging --differences-only", kind: "cmd" },
+      { text: "! DATABASE_URL  (differs)", kind: "dim" },
+      { text: "< FEATURE_BANNER  (only in dev)", kind: "dim" },
+      { text: "> REGION  (only in staging)", kind: "dim" },
+      { text: "sotto env copy dev staging --only FEATURE_BANNER", kind: "cmd" },
+      { text: "create FEATURE_BANNER", kind: "value" },
+    ],
+    comparison: {
+      title: "How to read the differences",
+      intro: "With `--differences-only`, matching entries disappear from the comparison. Here is what changes when you confirm the selected copy.",
+      columns: ["Name", "Before", "After"],
+      rows: [
+        ["`FEATURE_BANNER`", "`<` Only in dev", "Matches in both environments and disappears from the diff"],
+        ["`DATABASE_URL`", "`!` Values differ", "Still different. Staging keeps its own value"],
+        ["`REGION`", "`>` Only in staging", "Still present only in staging"],
+      ],
+    },
+    example: {
+      title: "Apply the reviewed change and compare again",
+      language: "sh",
+      code: "sotto env copy dev staging --only FEATURE_BANNER --confirm &&\nsotto env diff dev staging --differences-only",
+      note: "The second command runs only after the copy succeeds. Expect two differences, `DATABASE_URL` and `REGION`. The preview does not reserve a value. If either environment has changed, preview again before you confirm.",
+    },
+    faqs: [
+      {
+        q: "Does a successful diff mean the environments match?",
+        a: "No. The comparison in this example exits 0 both before and after the copy. Read the markers and the difference count to decide whether the remaining changes are intentional.",
+      },
+      {
+        q: "Can I check for missing names without saving a .env file?",
+        a: "In Bash, run `(set -o pipefail && sotto env template --env dev | sotto check --stdin --env staging --json)`. The template contains blank assignments. Before the copy the check lists `FEATURE_BANNER` as missing and exits 1. Afterwards the missing list is empty and the check exits 0. It accepts extra names and different values. If either command fails, inspect the error before acting.",
+      },
+      {
+        q: "What if staging already has that name?",
+        a: "The preview shows an update when the selected value differs. Confirming replaces it. Repeating the same copy with matching values added no version in this exercise. A missing source name caused the command to fail without writing.",
+      },
+      {
+        q: "How do I share the change?",
+        a: "Leave this exercise local. In a real shared project, check the project and review all pending staging changes before running `sotto push --env staging`. The copy’s `--only` filter applies to the local copy. A push can include other pending changes.",
+      },
+    ],
+    citations: [
+      "https://github.com/getsotto/sotto/blob/v0.16.0/README.md#environments",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/crates/cli/src/commands.rs#L589-L665",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/crates/cli/src/main.rs#L3082-L3182",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/crates/cli/src/main.rs#L3792-L3846",
+      "https://github.com/getsotto/sotto/blob/v0.16.0/crates/cli/src/remote/sync.rs#L79-L124",
+    ],
+    closingTitle: "Check what the application receives",
+    closingBody: "This exercise used Sotto v0.16.0 on Ubuntu 24.04 ARM64. [Test a local process](/cli-secret-manager) to check that your app can use its settings. For a deployment runner, [check a reviewed template in CI](/ci-cd-secret-manager).",
   },
   {
     slug: "ci-cd-secret-manager",

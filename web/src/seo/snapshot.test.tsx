@@ -135,12 +135,15 @@ describe("guide rendering contracts", () => {
     expect(table?.querySelector("safe")).toBeNull();
 
     const terminal = root.querySelector("pre.term");
-    expect(terminal?.textContent).toContain(syntheticGuide.terminal[0].text);
-    expect(terminal?.textContent).toContain(syntheticGuide.terminal[1].text);
+    expect(terminal?.textContent).toBe(syntheticGuide.terminal.map((line) => line.text).join("\n"));
+    const prompts = terminal?.querySelectorAll('[role="img"][aria-label="Shell command"]');
+    expect(prompts).toHaveLength(1);
+    expect(prompts?.[0].getAttribute("aria-hidden")).toBeNull();
     const example = root.querySelectorAll("pre.term code")[1];
     expect(example.textContent).toBe(syntheticGuide.example?.code);
     expect(example.querySelector("example")).toBeNull();
     const markdown = guideMarkdown(syntheticGuide, "https://example.test");
+    expect(markdown).toContain("```console\n$ " + syntheticGuide.terminal[0].text + "\n" + syntheticGuide.terminal[1].text + "\n```");
     expect(markdown).toContain("```sh\n" + syntheticGuide.example?.code + "\n```");
     expect(markdown).toContain("Inspect [the sample](https://example.test/share-env-files).");
     expect(terminal?.querySelector("terminal-node")).toBeNull();
