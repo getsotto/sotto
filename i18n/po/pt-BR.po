@@ -212,6 +212,10 @@ msgid "Check requires CLI v0.16.0. It checks names in the token’s environment 
 msgstr "Check requer a CLI v0.16.0. A ação verifica os nomes no ambiente do token sem validar nem exportar valores. Se faltarem nomes ou a comparação falhar, `./deploy.sh` não será executado. Substitua esse comando pela sua etapa de implantação. Consulte o [guia da ação](https://github.com/getsotto/sotto-action#readme) para ver exemplos de Windows e matrizes."
 
 #: src/README.md
+msgid "To check that a value reaches the application, [pass a test secret to Python without printing it](https://getsotto.co.uk/sotto-github-actions)."
+msgstr "Para verificar se a aplicação recebe o valor, [passe um segredo de teste para o Python sem exibi-lo](https://getsotto.co.uk/sotto-github-actions)."
+
+#: src/README.md
 msgid "Quick start"
 msgstr "Início rápido"
 
@@ -280,6 +284,10 @@ msgid "Local coding agents can discover and run project-declared tasks through S
 msgstr "Agentes de programação locais podem descobrir e executar tarefas declaradas pelo projeto usando o servidor MCP local do Sotto. Consulte o [guia de tarefas para agentes](AGENT-WORKFLOWS.md) para configuração, aprovações e limites de segurança."
 
 #: src/README.md
+msgid "After revoking approval, [use MCP Inspector to check that a listed task can no longer run](https://getsotto.co.uk/sotto-mcp-setup)."
+msgstr "Depois de revogar a aprovação, [use o MCP Inspector para verificar se uma tarefa da lista já não pode ser executada](https://getsotto.co.uk/sotto-mcp-setup)."
+
+#: src/README.md
 msgid "Using Sotto"
 msgstr "Usando o Sotto"
 
@@ -314,6 +322,10 @@ msgstr "Liste os ambientes, altere o padrão, compare dois ou visualize uma cóp
 #: src/README.md
 msgid "`env diff` marks each key `=` (same value), `!` (different values), `<` (only in the first environment) or `>` (only in the second). Without `--confirm`, copying is a dry-run. A confirmed copy adds and updates secrets but leaves keys that exist only in the destination untouched."
 msgstr "`env diff` marca cada chave com `=` (mesmo valor), `!` (valores diferentes), `<` (só no primeiro ambiente) ou `>` (só no segundo). Sem `--confirm`, a cópia é uma simulação. Uma cópia confirmada adiciona e atualiza segredos, mas mantém intactas as chaves que existem apenas no destino."
+
+#: src/README.md
+msgid "Use the same `--only` filter for the preview and the confirmed copy. See how to [copy one variable from dev to staging](https://getsotto.co.uk/compare-and-copy-environments) without replacing the staging database URL."
+msgstr "Use o mesmo filtro `--only` na prévia e na cópia confirmada. Veja como [copiar uma única variável de dev para staging](https://getsotto.co.uk/compare-and-copy-environments) sem substituir a URL do banco de dados de staging."
 
 #: src/README.md
 msgid "For scripts, use JSON instead of reading the listing's active marker:"
@@ -442,6 +454,10 @@ msgstr "A importação grava apenas no seu armazenamento local. Depois de `sotto
 #: src/README.md
 msgid "The dotenv file is only read: import does not change, consume or delete it, so protect or remove it yourself if it holds real values. A file that does not parse changes nothing, but a failure while writing does not undo the assignments already stored, so check `sotto ls --env staging` after an interrupted import."
 msgstr "O arquivo dotenv é apenas lido: a importação não o altera, não o consome nem o apaga, então proteja-o ou apague-o você mesmo se ele tiver valores reais. Um arquivo que não pode ser analisado não altera nada, mas uma falha durante a gravação não desfaz as atribuições já armazenadas; por isso, confira `sotto ls --env staging` após uma importação interrompida."
+
+#: src/README.md
+msgid "See [which versions change when you import the same file twice](https://getsotto.co.uk/import-dotenv-into-sotto)."
+msgstr "Veja [quais versões mudam ao importar o mesmo arquivo duas vezes](https://getsotto.co.uk/import-dotenv-into-sotto)."
 
 #: src/README.md
 msgid "To get an earlier value back, see [Restore an earlier secret version](#restore-an-earlier-secret-version). That history comes from the server, so it only helps for values you had already pushed. Run `sotto import --help` for the quoting and literal-value rules instead of repeating them here."

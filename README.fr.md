@@ -175,6 +175,8 @@ jobs:
 
 Check nécessite la CLI v0.16.0. Cette action vérifie les noms dans l’environnement du jeton sans valider ni exporter les valeurs. Si des noms manquent ou si la comparaison échoue, `./deploy.sh` ne s’exécute pas. Remplacez cette commande par votre étape de déploiement. Le [guide de l’action](https://github.com/getsotto/sotto-action#readme) propose des exemples pour Windows et les matrices.
 
+Pour vérifier que l’application reçoit la valeur, [transmettez un secret de test à Python sans l’afficher](https://getsotto.co.uk/sotto-github-actions).
+
 ## Démarrage rapide
 
 Envie d'une démo fonctionnelle ? [**sotto-example**](https://github.com/getsotto/sotto-example) présente l'injection locale de secrets avec un GIF Python et des étapes copiables, plus de petits exemples en JavaScript, TypeScript, Java, C#, PHP, Go, Rust et C++. Aucun compte requis ; les instructions couvrent macOS, Linux et Windows.
@@ -226,6 +228,8 @@ N'exposez pas publiquement l'écouteur de bouclage. Pour vous connecter à votre
 
 Les agents de programmation locaux peuvent découvrir et exécuter les tâches déclarées par le projet via le serveur MCP local de Sotto. Consultez le [guide des tâches pour agents](AGENT-WORKFLOWS.fr.md) pour la configuration, les approbations et les limites de sécurité.
 
+Après avoir révoqué l’approbation, [vérifiez avec MCP Inspector qu’une tâche de la liste ne peut plus s’exécuter](https://getsotto.co.uk/sotto-mcp-setup).
+
 ## Utiliser Sotto
 
 ### Un autre appareil
@@ -262,6 +266,8 @@ sotto env copy dev staging --confirm  # apply the copy; never delete destination
 ```
 
 `env diff` marque chaque clé avec `=` (même valeur), `!` (valeurs différentes), `<` (seulement dans le premier environnement) ou `>` (seulement dans le second). Sans `--confirm`, la copie est une simulation. Une copie confirmée ajoute et met à jour les secrets, mais laisse intactes les clés présentes uniquement dans la destination.
+
+Utilisez le même filtre `--only` pour l’aperçu et la copie confirmée. Découvrez comment [copier une seule variable de dev vers staging](https://getsotto.co.uk/compare-and-copy-environments) sans remplacer l’URL de la base de données de staging.
 
 Pour les scripts, utilisez JSON plutôt que le marqueur d'environnement actif :
 
@@ -382,6 +388,8 @@ sotto push --env staging
 ```
 
 Le fichier dotenv est seulement lu : l'import ne le modifie pas, ne le consomme pas et ne le supprime pas, donc protégez-le ou supprimez-le vous-même s'il contient de vraies valeurs. Un fichier qui ne s'analyse pas ne change rien, mais un échec pendant l'écriture n'annule pas les affectations déjà enregistrées ; vérifiez donc `sotto ls --env staging` après un import interrompu.
+
+Découvrez [quelles versions changent lorsque vous importez deux fois le même fichier](https://getsotto.co.uk/import-dotenv-into-sotto).
 
 Pour retrouver une valeur antérieure, voir [Restaurer une ancienne version d'un secret](#restaurer-une-ancienne-version-dun-secret). Cet historique provient du serveur : il ne sert donc que pour des valeurs déjà envoyées. Exécutez `sotto import --help` pour les règles de guillemets et de valeurs littérales plutôt que de les répéter ici.
 
