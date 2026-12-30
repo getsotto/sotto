@@ -242,6 +242,29 @@ jobs:
           test "$COMPLETE_COUNT" = 0
           # Names every marker, so an extra deployment fails as well as a missing one.
           test "$(cd "$RUNNER_TEMP" && echo deployed-*)" = deployed-complete
+      - name: Exercise the guide's GitHub Actions example with the disposable service
+        if: runner.os == 'Linux'
+        env:
+          SOTTO_SERVER: ${{ steps.service.outputs.server }}
+          TEST_TOKEN: ${{ steps.service.outputs.token }}
+          REJECTED_TOKEN: ${{ steps.service.outputs.rejected-token }}
+        run: |
+          # Use the published Bash step verbatim. Only the loopback service supplies test data.
+          ruby -ryaml -e '
+            steps = YAML.safe_load_file(ARGV.fetch(0)).fetch("jobs").fetch("smoke").fetch("steps")
+            abort unless steps.last.fetch("shell") == "bash"
+            print steps.last.fetch("run")
+          ' examples/github-actions/sotto-smoke.yml > "$RUNNER_TEMP/smoke.sh"
+          check_smoke() {
+            status=0
+            SOTTO_TOKEN="$1" PRESENT=from-runner bash "$RUNNER_TEMP/smoke.sh" > "$RUNNER_TEMP/result" 2>&1 || status=$?
+            test "$status" = "$2"
+          }
+          check_smoke "" 9
+          check_smoke "$REJECTED_TOKEN" 1
+          check_smoke "$TEST_TOKEN" 0
+          grep -Fxq 'Fixture passed' "$RUNNER_TEMP/result"
+          test "$(paste -sd ' ' "$RUNNER_TEMP/statuses")" = "401 200 200 401 200"
 
   wasm:
     # jetli/wasm-pack-action installs by renaming from /tmp into ~/.cargo/bin;
