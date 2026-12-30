@@ -99,8 +99,8 @@ function jsonLdScript(data: unknown): string {
   return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
 }
 
-// The prompt is decorative. Keep it out of text copied into a shell.
-const TERMINAL_PROMPT = '<span class="dim prompt" aria-hidden="true"></span>';
+// Identify commands separately from output without including the prompt in copied text.
+const TERMINAL_PROMPT = '<span class="dim prompt" role="img" aria-label="Shell command"></span>';
 
 function terminalHtml(lines: SeoTerminalLine[]): string {
   const rendered = lines.map((line) => {

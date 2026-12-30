@@ -136,6 +136,9 @@ describe("guide rendering contracts", () => {
 
     const terminal = root.querySelector("pre.term");
     expect(terminal?.textContent).toBe(syntheticGuide.terminal.map((line) => line.text).join("\n"));
+    const prompts = terminal?.querySelectorAll('[role="img"][aria-label="Shell command"]');
+    expect(prompts).toHaveLength(1);
+    expect(prompts?.[0].getAttribute("aria-hidden")).toBeNull();
     const example = root.querySelectorAll("pre.term code")[1];
     expect(example.textContent).toBe(syntheticGuide.example?.code);
     expect(example.querySelector("example")).toBeNull();
