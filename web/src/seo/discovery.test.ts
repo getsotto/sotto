@@ -31,6 +31,7 @@ function pageNode(html: string, type: string) {
 describe("public URL discovery", () => {
   it.each([
     ["cli-secret-manager", "compare-and-copy-environments"],
+    ["cli-secret-manager", "restore-sotto-secret-version"],
     ["dotenv-alternative", "import-dotenv-into-sotto"],
     ["ci-cd-secret-manager", "sotto-github-actions"],
     ["ai-agent-secrets", "sotto-mcp-setup"],
@@ -46,6 +47,26 @@ describe("public URL discovery", () => {
     const blocks = Array.from(parse(snapshotFor(page)).querySelectorAll("pre code"));
     expect(blocks.map((block) => block.textContent)).toContain(code);
     expect(guideMarkdown(page, origin)).toContain("\n" + code + "\n");
+  });
+
+  it.skipIf(process.platform === "win32")("checks the local restore even when the shell has a token and a matching setting", () => {
+    const page = guidePages.find((item) => item.slug === "restore-sotto-secret-version")!;
+    const code = page.example!.code;
+    const run = (sample: string) => spawnSync("/bin/sh", [], {
+      input: `sotto() {
+  [ "$1 $2 $3 $4" = "run --env dev --" ] || return 2
+  [ -z "\${SOTTO_TOKEN+x}" ] || return 3
+  shift 4
+  if [ -n "$SAMPLE" ]; then export FEATURE_BANNER="$SAMPLE"; fi
+  "$@"
+}
+${code}`,
+      env: { PATH: "/usr/bin:/bin", SOTTO_TOKEN: "sample-only", FEATURE_BANNER: "blue-sample", SAMPLE: sample },
+      encoding: "utf8", timeout: 5_000,
+    });
+    expect(run("")).toMatchObject({ status: 1, stdout: "", stderr: "" });
+    expect(run("amber-sample")).toMatchObject({ status: 1, stdout: "", stderr: "" });
+    expect(run("blue-sample")).toMatchObject({ status: 0, stdout: "restored\n", stderr: "" });
   });
 
   it("previews and confirms the same single setting without revealing values", () => {

@@ -21,6 +21,7 @@ const originalLinks = [
   ["/dotenv-alternative", "Dotenv alternative"],
   ["/import-dotenv-into-sotto", "Import a .env file"],
   ["/compare-and-copy-environments", "Compare dev and staging"],
+  ["/restore-sotto-secret-version", "Restore a secret version"],
   ["/ci-cd-secret-manager", "CI/CD secrets"],
   ["/sotto-github-actions", "GitHub Actions smoke test"],
   ["/ai-agent-secrets", "AI agent secrets"],
