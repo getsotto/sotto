@@ -215,6 +215,9 @@ exporting values. Missing names or a failed comparison stop `./deploy.sh`. Repla
 with your deployment step. See the [Action guide](https://github.com/getsotto/sotto-action#readme)
 for Windows and matrix examples.
 
+To check that a value reaches the application,
+[pass a test secret to Python without printing it](https://getsotto.co.uk/sotto-github-actions).
+
 ## Quick start
 
 Want a runnable demo? [**sotto-example**](https://github.com/getsotto/sotto-example)
@@ -297,6 +300,8 @@ Do not expose the loopback listener publicly. To sign in to your own server, pas
 Local coding agents can discover and run project-declared tasks through Sotto's local MCP server.
 Read the [agent task guide](AGENT-WORKFLOWS.md) for setup, approval, and the security boundary.
 
+After revoking approval, [use MCP Inspector to check that a listed task can no longer run](https://getsotto.co.uk/sotto-mcp-setup).
+
 ## Using Sotto
 
 ### Another device
@@ -339,6 +344,10 @@ sotto env copy dev staging --confirm  # apply the copy; never delete destination
 `env diff` marks each key `=` (same value), `!` (different values), `<` (only in the first
 environment) or `>` (only in the second). Without `--confirm`, copying is a dry-run. A confirmed
 copy adds and updates secrets but leaves keys that exist only in the destination untouched.
+
+Use the same `--only` filter for the preview and the confirmed copy.
+See how to [copy one variable from dev to staging](https://getsotto.co.uk/compare-and-copy-environments)
+without replacing the staging database URL.
 
 For scripts, use JSON instead of reading the listing's active marker:
 
@@ -487,6 +496,8 @@ The dotenv file is only read: import does not change, consume or delete it, so p
 yourself if it holds real values. A file that does not parse changes nothing, but a failure while
 writing does not undo the assignments already stored, so check `sotto ls --env staging` after an
 interrupted import.
+
+See [which versions change when you import the same file twice](https://getsotto.co.uk/import-dotenv-into-sotto).
 
 To get an earlier value back, see [Restore an earlier secret version](#restore-an-earlier-secret-version).
 That history comes from the server, so it only helps for values you had already pushed. Run

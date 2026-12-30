@@ -212,6 +212,10 @@ msgid "Check requires CLI v0.16.0. It checks names in the token’s environment 
 msgstr "Check nécessite la CLI v0.16.0. Cette action vérifie les noms dans l’environnement du jeton sans valider ni exporter les valeurs. Si des noms manquent ou si la comparaison échoue, `./deploy.sh` ne s’exécute pas. Remplacez cette commande par votre étape de déploiement. Le [guide de l’action](https://github.com/getsotto/sotto-action#readme) propose des exemples pour Windows et les matrices."
 
 #: src/README.md
+msgid "To check that a value reaches the application, [pass a test secret to Python without printing it](https://getsotto.co.uk/sotto-github-actions)."
+msgstr "Pour vérifier que l’application reçoit la valeur, [transmettez un secret de test à Python sans l’afficher](https://getsotto.co.uk/sotto-github-actions)."
+
+#: src/README.md
 msgid "Quick start"
 msgstr "Démarrage rapide"
 
@@ -280,6 +284,10 @@ msgid "Local coding agents can discover and run project-declared tasks through S
 msgstr "Les agents de programmation locaux peuvent découvrir et exécuter les tâches déclarées par le projet via le serveur MCP local de Sotto. Consultez le [guide des tâches pour agents](AGENT-WORKFLOWS.md) pour la configuration, les approbations et les limites de sécurité."
 
 #: src/README.md
+msgid "After revoking approval, [use MCP Inspector to check that a listed task can no longer run](https://getsotto.co.uk/sotto-mcp-setup)."
+msgstr "Après avoir révoqué l’approbation, [vérifiez avec MCP Inspector qu’une tâche de la liste ne peut plus s’exécuter](https://getsotto.co.uk/sotto-mcp-setup)."
+
+#: src/README.md
 msgid "Using Sotto"
 msgstr "Utiliser Sotto"
 
@@ -314,6 +322,10 @@ msgstr "Listez les environnements, changez celui par défaut, comparez-en deux o
 #: src/README.md
 msgid "`env diff` marks each key `=` (same value), `!` (different values), `<` (only in the first environment) or `>` (only in the second). Without `--confirm`, copying is a dry-run. A confirmed copy adds and updates secrets but leaves keys that exist only in the destination untouched."
 msgstr "`env diff` marque chaque clé avec `=` (même valeur), `!` (valeurs différentes), `<` (seulement dans le premier environnement) ou `>` (seulement dans le second). Sans `--confirm`, la copie est une simulation. Une copie confirmée ajoute et met à jour les secrets, mais laisse intactes les clés présentes uniquement dans la destination."
+
+#: src/README.md
+msgid "Use the same `--only` filter for the preview and the confirmed copy. See how to [copy one variable from dev to staging](https://getsotto.co.uk/compare-and-copy-environments) without replacing the staging database URL."
+msgstr "Utilisez le même filtre `--only` pour l’aperçu et la copie confirmée. Découvrez comment [copier une seule variable de dev vers staging](https://getsotto.co.uk/compare-and-copy-environments) sans remplacer l’URL de la base de données de staging."
 
 #: src/README.md
 msgid "For scripts, use JSON instead of reading the listing's active marker:"
@@ -442,6 +454,10 @@ msgstr "L'import n'écrit que dans votre magasin local. Après `sotto login`, en
 #: src/README.md
 msgid "The dotenv file is only read: import does not change, consume or delete it, so protect or remove it yourself if it holds real values. A file that does not parse changes nothing, but a failure while writing does not undo the assignments already stored, so check `sotto ls --env staging` after an interrupted import."
 msgstr "Le fichier dotenv est seulement lu : l'import ne le modifie pas, ne le consomme pas et ne le supprime pas, donc protégez-le ou supprimez-le vous-même s'il contient de vraies valeurs. Un fichier qui ne s'analyse pas ne change rien, mais un échec pendant l'écriture n'annule pas les affectations déjà enregistrées ; vérifiez donc `sotto ls --env staging` après un import interrompu."
+
+#: src/README.md
+msgid "See [which versions change when you import the same file twice](https://getsotto.co.uk/import-dotenv-into-sotto)."
+msgstr "Découvrez [quelles versions changent lorsque vous importez deux fois le même fichier](https://getsotto.co.uk/import-dotenv-into-sotto)."
 
 #: src/README.md
 msgid "To get an earlier value back, see [Restore an earlier secret version](#restore-an-earlier-secret-version). That history comes from the server, so it only helps for values you had already pushed. Run `sotto import --help` for the quoting and literal-value rules instead of repeating them here."
