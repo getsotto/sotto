@@ -200,12 +200,12 @@
   {
     "slug": "manage-and-replace-machine-tokens",
     "source": "README.md#L756-L790",
-    "example": "sotto token create --name ci --expires-in-days 30\nsotto token ls --json\nsotto token revoke <token-id>",
+    "example": "sotto token ls --json",
     "en": [
       "Issue, inspect and replace a CI machine token",
       "A machine token gives CI read access to one environment. Tokens default to 90 days and accept 1-365 days. The credential appears once, listings omit revoked and expired tokens, and managing organisation tokens requires admin or owner.",
-      "Create with `sotto token create --name ci --expires-in-days 30`, find its `token_id` in `sotto token ls --json`, then revoke that ID with `sotto token revoke <token-id>` after replacement.",
-      "Update the CI secret and verify the replacement job before revocation. Revocation immediately blocks authentication but does not rotate the environment key. Run `sotto rotate` separately if rotation is required."
+      "Run `sotto token ls --json` and record the old token’s `token_id`. Create a replacement with `sotto token create --name ci --expires-in-days 30` and update the CI secret with the new credential.",
+      "Verify that the CI job succeeds with the replacement. Only then run `sotto token revoke <old-token-id>` with the ID you recorded first. Revocation blocks that token immediately. Use `sotto rotate` separately if the environment key also needs rotating."
     ]
   }
 ]

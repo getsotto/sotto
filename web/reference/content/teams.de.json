@@ -110,7 +110,7 @@
   "manage-and-replace-machine-tokens": [
     "CI-Maschinen-Token ausstellen, prüfen und ersetzen",
     "Ein Maschinen-Token gibt CI Lesezugriff auf eine Umgebung. Token gelten standardmäßig 90 Tage und akzeptieren 1-365 Tage. Die Zugangsdaten werden einmal ausgegeben, Auflistungen lassen widerrufene und abgelaufene Token weg, und die Verwaltung von Organisationstoken erfordert Administrator oder Eigentümer.",
-    "Erstelle es mit `sotto token create --name ci --expires-in-days 30`, finde seine `token_id` in `sotto token ls --json` und widerrufe die alte ID nach dem Ersetzen mit `sotto token revoke <token-id>`.",
-    "Aktualisiere das CI-Secret und prüfe den Ersatzjob vor dem Widerruf. Der Widerruf sperrt die Authentifizierung sofort, rotiert aber nicht den Umgebungsschlüssel. Führe `sotto rotate` separat aus, wenn eine Rotation erforderlich ist."
+    "Führe `sotto token ls --json` aus und notiere die `token_id` des alten Tokens. Erstelle mit `sotto token create --name ci --expires-in-days 30` einen Ersatz und speichere die neuen Zugangsdaten als CI-Secret.",
+    "Prüfe, ob der CI-Job mit dem neuen Token erfolgreich läuft. Rufe erst dann `sotto token revoke <old-token-id>` mit der zuerst notierten ID auf. Das alte Token ist sofort gesperrt. Falls du auch den Umgebungsschlüssel erneuern musst, führe `sotto rotate` separat aus."
   ]
 }

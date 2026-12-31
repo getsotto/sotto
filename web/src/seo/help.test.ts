@@ -17,6 +17,17 @@ const origin = "https://docs.example.test";
 const { pages, sections } = loadHelp();
 
 describe("the multilingual help centre", () => {
+  it("keeps revocation out of the copyable example until CI has switched tokens", () => {
+    const topic = pages.get("help-teams-manage-and-replace-machine-tokens")!.topic!;
+    expect(topic.example).toBe("sotto token ls --json");
+    for (const { tag } of helpLanguages) {
+      const [, , prepare, verify] = topic.copy[tag];
+      expect(prepare, tag).toMatch(/sotto token ls --json.*token_id.*sotto token create/);
+      expect(prepare, tag).not.toContain("sotto token revoke");
+      expect(verify, tag).toContain("sotto token revoke <old-token-id>");
+    }
+  });
+
   it("keeps dev aliases and missing help files out of the app shell", () => {
     const plugin = config.plugins?.find((entry) => entry && typeof entry === "object"
       && "name" in entry && entry.name === "sotto-preview-routes") as Plugin;

@@ -110,7 +110,7 @@
   "manage-and-replace-machine-tokens": [
     "Émettre, inspecter et remplacer un jeton de machine CI",
     "Un jeton de machine donne à la CI un accès en lecture à un environnement. Les jetons durent 90 jours par défaut et acceptent de 1 à 365 jours. Les identifiants sont affichés une fois, les listes omettent les jetons révoqués et expirés, et la gestion des jetons d’organisation exige le rôle administrateur ou propriétaire.",
-    "Créez-en un avec `sotto token create --name ci --expires-in-days 30`, trouvez son `token_id` dans `sotto token ls --json`, puis révoquez l’ancien ID avec `sotto token revoke <token-id>` après l’avoir remplacé.",
-    "Mettez à jour le secret CI et vérifiez la tâche de remplacement avant la révocation. La révocation bloque immédiatement l’authentification mais ne fait pas tourner la clé de l’environnement. Exécutez `sotto rotate` séparément si une rotation est nécessaire."
+    "Exécutez `sotto token ls --json` et notez le `token_id` de l’ancien jeton. Créez son remplaçant avec `sotto token create --name ci --expires-in-days 30` et mettez à jour le secret de CI avec le nouveau jeton.",
+    "Vérifiez que la tâche de CI réussit avec le nouveau jeton. Exécutez ensuite `sotto token revoke <old-token-id>` avec l’identifiant noté au début. L’ancien jeton est aussitôt bloqué. Si la clé de l’environnement doit aussi être renouvelée, exécutez `sotto rotate` séparément."
   ]
 }

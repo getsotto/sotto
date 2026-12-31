@@ -110,7 +110,7 @@
   "manage-and-replace-machine-tokens": [
     "Emitir, inspecionar e substituir um token de máquina da CI",
     "Um token de máquina dá à CI acesso de leitura a um ambiente. Tokens duram 90 dias por padrão e aceitam de 1 a 365 dias. A credencial é exibida uma vez, listagens omitem tokens revogados e expirados, e gerenciar tokens de organização exige administrador ou proprietário.",
-    "Crie um com `sotto token create --name ci --expires-in-days 30`, encontre seu `token_id` em `sotto token ls --json` e revogue o ID antigo com `sotto token revoke <token-id>` depois de substituí-lo.",
-    "Atualize o segredo da CI e verifique o trabalho substituto antes da revogação. A revogação bloqueia a autenticação imediatamente, mas não rotaciona a chave do ambiente. Execute `sotto rotate` separadamente quando a rotação for necessária."
+    "Execute `sotto token ls --json` e anote o `token_id` do token antigo. Crie um substituto com `sotto token create --name ci --expires-in-days 30` e atualize o segredo da CI com a nova credencial.",
+    "Confirme que a tarefa de CI funciona com o novo token. Só então execute `sotto token revoke <old-token-id>` com o ID que você anotou no início. O token antigo é bloqueado imediatamente. Se também precisar trocar a chave do ambiente, execute `sotto rotate` separadamente."
   ]
 }
