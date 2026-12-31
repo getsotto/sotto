@@ -187,6 +187,10 @@ entries and run the refresh and checks above to generate the published README.
 cargo test --workspace
 ```
 
+- CLI tests that need an OS session run serially in CI with a disposable keyring.
+  Keep `SOTTO_TEST_DISPOSABLE_KEYRING` unset on your usual account. A temporary
+  `SOTTO_DATA_DIR` only isolates the database.
+
 - To run the core codec fuzz smoke checks, follow the [fuzzing guide](.ci/core-fuzz.md).
 
 - When working on server or integration behaviour, use the existing crate test harnesses.

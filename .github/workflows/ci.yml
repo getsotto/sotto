@@ -368,15 +368,18 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - name: Server + end-to-end tests (with Postgres)
         run: cargo test -p sotto-server -p sotto-cli
-      - name: Test approved task JSON with a disposable keyring
+      - name: Run CLI session tests serially with a disposable keyring
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends dbus-daemon gnome-keyring
-          export XDG_DATA_HOME="$(mktemp -d)"
-          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          XDG_DATA_HOME="$(mktemp -d)"
+          XDG_RUNTIME_DIR="$(mktemp -d)"
+          export XDG_DATA_HOME XDG_RUNTIME_DIR
           dbus-run-session -- bash -euo pipefail -c '
             printf "%s" "test-only" | gnome-keyring-daemon --unlock --components=secrets
-            SOTTO_TEST_DISPOSABLE_KEYRING=1 cargo test --locked -p sotto-cli --test task_run_json_cli -- --ignored
+            SOTTO_TEST_DISPOSABLE_KEYRING=1 cargo test --locked -p sotto-cli \
+              --test task_run_json_cli --test dashboard_cli --test share_cli \
+              -- --ignored --test-threads=1
           '
       - name: Exercise production page, health and Access routing through Caddy
         timeout-minutes: 15

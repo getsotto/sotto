@@ -57,7 +57,12 @@ fn bare_sotto_with_help_exits_0() {
 }
 
 #[cfg(unix)]
+#[path = "support/disposable_session.rs"]
+mod disposable_session;
+
+#[cfg(unix)]
 mod pty_tests {
+    use super::disposable_session::FixtureSession;
     use super::*;
     use std::fs::File;
     use std::io::{Read, Write};
@@ -349,36 +354,14 @@ mod pty_tests {
     }
 
     #[test]
+    #[ignore = "requires a disposable OS keychain for the real CLI session"]
     fn bare_sotto_on_pty_launches_dashboard_and_restores_terminal_on_quit() {
         let scratch = tempfile::tempdir().expect("scratch directory");
         let data_dir = scratch.path().join("sotto-data");
 
-        // Initialise a valid sotto project and identity non-interactively
-        let init_output = Command::new(env!("CARGO_BIN_EXE_sotto"))
-            .current_dir(scratch.path())
-            .env("SOTTO_DATA_DIR", &data_dir)
-            .env("SOTTO_PASSWORD", "test-master-password")
-            .arg("init")
-            .output()
-            .expect("run sotto init");
-
-        if init_output.status.code() == Some(5) {
-            let stderr = String::from_utf8_lossy(&init_output.stderr);
-            if stderr.contains("Platform secure storage failure")
-                || stderr.contains("org.freedesktop.secrets")
-                || stderr.contains("keychain error")
-            {
-                eprintln!("skipping: OS keychain not available in headless environment");
-                return;
-            }
-        }
-
-        assert_eq!(
-            init_output.status.code(),
-            Some(0),
-            "init must succeed: {}",
-            String::from_utf8_lossy(&init_output.stderr)
-        );
+        let (store, session) = FixtureSession::start(&data_dir);
+        session.project(&store, scratch.path(), "dashboard fixture");
+        drop(store);
 
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_sotto"));
         cmd.current_dir(scratch.path())
