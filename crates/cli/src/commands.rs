@@ -177,30 +177,26 @@ impl<'a> App<'a> {
     /// in the union of both environments, sorted by name, with both (decrypted) values so the
     /// caller decides whether to display them (`--reveal`) or only the markers.
     pub fn env_diff(&self, config: &Config, left: &str, right: &str) -> Result<Vec<DiffEntry>> {
-        let left_entries = self.entries_for(config, left)?;
-        let right_entries: std::collections::BTreeMap<String, Vec<u8>> =
-            self.entries_for(config, right)?.into_iter().collect();
-        let left_entries: std::collections::BTreeMap<String, Vec<u8>> =
-            left_entries.into_iter().collect();
+        let mut entries = std::collections::BTreeMap::new();
+        for (name, value) in self.entries_for(config, left)? {
+            entries.insert(name, (Some(value), None));
+        }
+        for (name, value) in self.entries_for(config, right)? {
+            entries.entry(name).or_default().1 = Some(value);
+        }
 
-        let mut names: Vec<&String> = left_entries.keys().chain(right_entries.keys()).collect();
-        names.sort();
-        names.dedup();
-
-        Ok(names
+        Ok(entries
             .into_iter()
-            .map(|name| {
-                let left = left_entries.get(name).cloned();
-                let right = right_entries.get(name).cloned();
+            .map(|(name, (left, right))| {
                 let status = match (&left, &right) {
                     (Some(l), Some(r)) if l == r => DiffStatus::Equal,
                     (Some(_), Some(_)) => DiffStatus::Differs,
                     (Some(_), None) => DiffStatus::OnlyLeft,
                     (None, Some(_)) => DiffStatus::OnlyRight,
-                    (None, None) => unreachable!("name came from one of the two maps"),
+                    (None, None) => unreachable!("each name came from an environment"),
                 };
                 DiffEntry {
-                    name: name.clone(),
+                    name,
                     status,
                     left,
                     right,
@@ -241,25 +237,20 @@ impl<'a> App<'a> {
             }
             None => src_entries,
         };
-        let dst_map: std::collections::BTreeMap<String, Vec<u8>> =
-            dst_vault.entries()?.into_iter().collect();
-
+        let dst_map: std::collections::BTreeMap<_, _> = dst_vault.entries()?.into_iter().collect();
         for (name, value) in selected {
-            match dst_map.get(&name) {
-                Some(existing) if *existing == value => plan.unchanged.push(name),
-                Some(_) => {
-                    if apply {
-                        dst_vault.set(&name, &value)?;
-                    }
-                    plan.update.push(name);
+            let changed = match dst_map.get(&name) {
+                Some(existing) if *existing == value => {
+                    plan.unchanged.push(name);
+                    continue;
                 }
-                None => {
-                    if apply {
-                        dst_vault.set(&name, &value)?;
-                    }
-                    plan.create.push(name);
-                }
+                Some(_) => &mut plan.update,
+                None => &mut plan.create,
+            };
+            if apply {
+                dst_vault.set(&name, &value)?;
             }
+            changed.push(name);
         }
         Ok(plan)
     }
