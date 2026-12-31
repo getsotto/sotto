@@ -615,6 +615,10 @@ enum TokenCommand {
         /// Emit machine-readable JSON.
         #[arg(long)]
         json: bool,
+        /// Only list tokens with at most this many whole days left, rounded down.
+        /// Omit tokens without expiry metadata. Example: `sotto token ls --max-days-left 7`.
+        #[arg(long, value_name = "DAYS", value_parser = clap::value_parser!(u32))]
+        max_days_left: Option<u32>,
     },
     /// Revoke a machine token (its access dies immediately; also run `sotto rotate` to re-key).
     Revoke { token_id: String },
@@ -2499,27 +2503,19 @@ fn token_command(
             println!("{}", issued.token);
             Ok(())
         }
-        TokenCommand::Ls { json } => {
-            let tokens = remote::SyncApi::list_machine_tokens(&client, &env.id)?;
+        TokenCommand::Ls {
+            json,
+            max_days_left,
+        } => {
+            let mut tokens = remote::SyncApi::list_machine_tokens(&client, &env.id)?;
+            if let Some(max_days) = max_days_left {
+                retain_machine_tokens_with_max_days_left(&mut tokens, max_days);
+            }
             if json {
                 println!("{}", machine_token_list_json(&tokens)?);
                 return Ok(());
             }
-            for t in tokens {
-                let expiry = t
-                    .expiry_label()
-                    .map(|label| format!("  {label}"))
-                    .unwrap_or_default();
-                println!(
-                    "{}  {}  {}  accountable: {}{expiry}",
-                    t.token_id,
-                    t.name,
-                    t.created_by.as_deref().unwrap_or("(unknown creator)"),
-                    t.beneficiary_id
-                        .as_deref()
-                        .unwrap_or("(ambiguous beneficiary)")
-                );
-            }
+            print!("{}", render_machine_token_listing(&tokens));
             Ok(())
         }
         TokenCommand::Revoke { token_id } => {
@@ -3502,6 +3498,39 @@ fn machine_token_list_json(tokens: &[remote::api::MachineTokenInfo]) -> Result<S
     to_json(&value)
 }
 
+/// Keep only tokens whose server-reported whole days left is at most `max_days`.
+///
+/// The server rounds the day count down, so `0` means the token expires today. Tokens
+/// without expiry metadata are omitted when a limit is set.
+fn retain_machine_tokens_with_max_days_left(
+    tokens: &mut Vec<remote::api::MachineTokenInfo>,
+    max_days: u32,
+) {
+    let limit = i64::from(max_days);
+    tokens.retain(|token| token.expires_in_days.is_some_and(|days| days <= limit));
+}
+
+/// Text rows for `sotto token ls`, one per token in the order given.
+fn render_machine_token_listing(tokens: &[remote::api::MachineTokenInfo]) -> String {
+    let mut out = String::new();
+    for t in tokens {
+        let expiry = t
+            .expiry_label()
+            .map(|label| format!("  {label}"))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "{}  {}  {}  accountable: {}{expiry}\n",
+            t.token_id,
+            t.name,
+            t.created_by.as_deref().unwrap_or("(unknown creator)"),
+            t.beneficiary_id
+                .as_deref()
+                .unwrap_or("(ambiguous beneficiary)")
+        ));
+    }
+    out
+}
+
 fn ensure_unlocked(store: &Store, keychain: &dyn Keychain) -> Result<()> {
     if store.get_identity()?.is_none() {
         return Err(Error::NoIdentity);
@@ -3814,8 +3843,9 @@ mod tests {
     use super::{
         display_secret, env_diff_summary, env_list_json, history_json, history_line, import_dotenv,
         local_version, login_config, machine_token_list_json, org_members_json,
-        render_env_diff_rows, set_confirmation, Cli, CloudCommand, Command, EnvCommand, OrgCommand,
-        SharesCommand, ThemeCommand, TokenCommand,
+        render_env_diff_rows, render_machine_token_listing,
+        retain_machine_tokens_with_max_days_left, set_confirmation, Cli, CloudCommand, Command,
+        EnvCommand, OrgCommand, SharesCommand, ThemeCommand, TokenCommand,
     };
     use super::{exec_or_replace, run_with_entries, Error};
 
@@ -5367,12 +5397,119 @@ mod tests {
         let cli = Cli::try_parse_from(["sotto", "token", "ls", "--json"])
             .expect("sotto token ls --json should parse");
         let Some(Command::Token {
-            command: TokenCommand::Ls { json },
+            command:
+                TokenCommand::Ls {
+                    json,
+                    max_days_left,
+                },
         }) = cli.command
         else {
             panic!("expected TokenCommand::Ls");
         };
         assert!(json);
+        assert_eq!(max_days_left, None);
+    }
+
+    #[test]
+    fn token_ls_max_days_left_parses_whole_days_and_rejects_invalid_values() {
+        let cli = Cli::try_parse_from(["sotto", "token", "ls", "--max-days-left", "7"])
+            .expect("--max-days-left 7 should parse");
+        let Some(Command::Token {
+            command: TokenCommand::Ls { max_days_left, .. },
+        }) = cli.command
+        else {
+            panic!("expected TokenCommand::Ls");
+        };
+        assert_eq!(max_days_left, Some(7));
+
+        let cli = Cli::try_parse_from(["sotto", "token", "ls", "--max-days-left", "0"])
+            .expect("--max-days-left 0 should parse");
+        assert!(matches!(
+            cli.command,
+            Some(Command::Token {
+                command: TokenCommand::Ls {
+                    max_days_left: Some(0),
+                    ..
+                }
+            })
+        ));
+
+        for bad in ["-1", "seven", "7.5", ""] {
+            assert!(
+                Cli::try_parse_from(["sotto", "token", "ls", "--max-days-left", bad]).is_err(),
+                "--max-days-left {bad:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn token_ls_max_days_left_filters_whole_days_and_omits_absent_metadata() {
+        let tokens: Vec<MachineTokenInfo> = [
+            ("token-0", Some(0)),
+            ("token-7", Some(7)),
+            ("token-8", Some(8)),
+            ("token-none", None),
+        ]
+        .into_iter()
+        .map(|(id, days)| MachineTokenInfo {
+            token_id: id.into(),
+            name: id.into(),
+            public_key: "unused".into(),
+            created_by: Some("user-1".into()),
+            beneficiary_id: Some("user-1".into()),
+            beneficiary_status: Some("verified".into()),
+            expires_at: days.map(|_| "2026-01-01T00:00:00Z".into()),
+            expires_in_days: days,
+        })
+        .collect();
+
+        // Without a limit every record stays, including the one without expiry metadata.
+        let unfiltered = render_machine_token_listing(&tokens);
+        for id in ["token-0", "token-7", "token-8", "token-none"] {
+            assert!(
+                unfiltered.contains(id),
+                "unfiltered listing should contain {id}"
+            );
+        }
+
+        let mut up_to_7 = tokens.clone();
+        retain_machine_tokens_with_max_days_left(&mut up_to_7, 7);
+        assert_eq!(
+            up_to_7
+                .iter()
+                .map(|t| t.token_id.as_str())
+                .collect::<Vec<_>>(),
+            ["token-0", "token-7"]
+        );
+        let json: serde_json::Value =
+            serde_json::from_str(&machine_token_list_json(&up_to_7).unwrap()).unwrap();
+        let rows = json.as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["token_id"], "token-0");
+        assert_eq!(rows[0]["expires_in_days"], 0);
+        assert_eq!(rows[0]["beneficiary_status"], "verified");
+        assert_eq!(rows[1]["token_id"], "token-7");
+        assert_eq!(rows[1]["expires_in_days"], 7);
+        let text_7 = render_machine_token_listing(&up_to_7);
+        assert!(text_7.contains("token-0") && text_7.contains("token-7"));
+        assert!(!text_7.contains("token-8") && !text_7.contains("token-none"));
+
+        let mut today = tokens.clone();
+        retain_machine_tokens_with_max_days_left(&mut today, 0);
+        assert_eq!(
+            today
+                .iter()
+                .map(|t| t.token_id.as_str())
+                .collect::<Vec<_>>(),
+            ["token-0"]
+        );
+
+        // An empty filtered result renders as [] in JSON and as nothing in text.
+        let mut none_left = tokens[2..].to_vec();
+        retain_machine_tokens_with_max_days_left(&mut none_left, 7);
+        assert!(none_left.is_empty());
+        assert_eq!(machine_token_list_json(&none_left).unwrap(), "[]");
+        assert!(render_machine_token_listing(&none_left).is_empty());
     }
 
     #[test]
