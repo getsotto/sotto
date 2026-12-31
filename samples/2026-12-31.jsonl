@@ -10,3 +10,9 @@
 {"at": "2026-12-31T12:44:33Z", "component": "signin", "detail": null, "state": "ok"}
 {"at": "2026-12-31T12:44:33Z", "component": "sync", "detail": null, "state": "ok"}
 {"at": "2026-12-31T12:44:33Z", "component": "web", "detail": null, "state": "ok"}
+{"at": "2026-12-31T20:14:43Z", "component": "api", "detail": null, "state": "ok"}
+{"at": "2026-12-31T20:14:43Z", "component": "billing", "detail": null, "state": "ok"}
+{"at": "2026-12-31T20:14:43Z", "component": "human-sync", "detail": "SOTTO_HUMAN_CANARY_ENVIRONMENT_ID is not set", "state": "unconfigured"}
+{"at": "2026-12-31T20:14:43Z", "component": "signin", "detail": null, "state": "ok"}
+{"at": "2026-12-31T20:14:43Z", "component": "sync", "detail": null, "state": "ok"}
+{"at": "2026-12-31T20:14:43Z", "component": "web", "detail": null, "state": "ok"}
