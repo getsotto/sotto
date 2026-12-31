@@ -1,0 +1,211 @@
+[
+  {
+    "slug": "inspect-cloud-account-status",
+    "source": "README.md#L903-L911",
+    "example": "sotto cloud status --json",
+    "en": [
+      "Inspect Cloud eligibility without unlocking the vault",
+      "`sotto cloud status` shows the configured server, its capabilities and the account’s eligibility. A billing URL appears only when billing is available. Running the command leaves the account and its purchases unchanged.",
+      "Run `sotto cloud status --json` to inspect the structured state. The command needs an active login, but it does not unlock the local vault or open a browser.",
+      "Check `server_info`, `eligibility`, `actions` and any time fields separately. An older server may lack the endpoint that supplies a field. If it is absent, access remains unconfirmed."
+    ]
+  },
+  {
+    "slug": "interpret-missing-cloud-status-fields",
+    "source": "README.md#L911-L944",
+    "example": "sotto cloud status",
+    "en": [
+      "A missing status field is not an entitlement decision",
+      "Older servers may omit `server_info` or `eligibility`. That absence means the server did not expose the endpoint, so it cannot prove that billing, recovery or export is available or unavailable.",
+      "Run `sotto cloud status` and note which fields are present. Compare the configured server and its reported capabilities before interpreting a null eligibility value.",
+      "If the server is older, update the deployment or inspect its supported release notes. Do not treat a missing field as permission to use a hidden action."
+    ]
+  },
+  {
+    "slug": "separate-cloud-and-local-status",
+    "source": "README.md#L944-L944",
+    "example": "sotto status",
+    "en": [
+      "Cloud account state and local vault state are separate",
+      "`sotto cloud status` reports server and account eligibility. `sotto status` reports local vault and environment diagnostics, so one view cannot substitute for the other.",
+      "Use `sotto status` to inspect the local project, then `sotto cloud status` when you need the server’s account state. Keep both results tied to the same configured server and project.",
+      "If the local vault works but Cloud actions are unavailable, check which actions the eligibility response allows before troubleshooting the vault."
+    ]
+  },
+  {
+    "slug": "distinguish-legacy-entitlements",
+    "source": "README.md#L706-L713",
+    "example": "sotto org plan demo-org",
+    "en": [
+      "Legacy organisation tiers are not personal Cloud eligibility",
+      "`sotto org plan` reads an organisation’s stored tier and effective tier for compatibility with existing organisation records. Those fields do not describe person-based Sotto Cloud eligibility or current Cloud offers.",
+      "Use `sotto org plan demo-org` only when inspecting a synthetic organisation’s legacy entitlement view. For a personal Cloud account, inspect `sotto cloud status` instead.",
+      "Check whether the output is an organisation tier before drawing conclusions about account billing or recovery. The two entitlement models answer different questions."
+    ]
+  },
+  {
+    "slug": "read-cloud-action-flags",
+    "source": "README.md#L923-L944",
+    "example": "\"actions\": {\"export\": false}",
+    "en": [
+      "Eligibility actions describe what the account can do now",
+      "The `actions` object and optional dates come from the returned eligibility state. A false export action means the current response does not offer export. It says nothing about the stored vault contents.",
+      "Inspect `actions`, `paid_through_epoch`, `recovery_until_epoch` and `export_until_epoch` in `sotto cloud status --json`. Those dates reflect the server’s current assessment. Check again before you rely on a future action.",
+      "If a requested action is false or a date is null, refresh the status and inspect the current account state. The status command does not change eligibility."
+    ]
+  },
+  {
+    "slug": "check-export-eligibility",
+    "source": "web/src/CloudAccountPanel.tsx#L241-L243",
+    "example": "Cloud account → Recover your encrypted account",
+    "en": [
+      "Encrypted export appears only when the account allows it",
+      "The export section depends on `eligibility.actions.export`. The download button also requires an initialised account. Check both conditions if the button is missing.",
+      "Open `Cloud account` and inspect `Recover your encrypted account`. Use `Download encrypted export` only when that section and control are present.",
+      "Check the export window and account state shown on screen. If the control is missing, refresh the status and confirm that you’ve finished setting up the account before looking for a download."
+    ]
+  },
+  {
+    "slug": "follow-export-progress",
+    "source": "web/src/CloudAccountPanel.tsx#L189-L206",
+    "example": "Download encrypted export",
+    "en": [
+      "Export progress shows preparation and chunk downloads",
+      "The page reports preparation first, then shows the number of encrypted parts downloaded. A success notice appears only after the manifest and all requested chunks have been assembled.",
+      "Choose `Download encrypted export` in the recovery section and watch its status message. Keep the browser open until the progress text is replaced by the completed notice.",
+      "If the progress message disappears and an alert appears, the export failed. The component clears progress after either outcome, so absence of a progress label alone is not proof of success."
+    ]
+  },
+  {
+    "slug": "recover-from-export-failure",
+    "source": "web/src/__tests__/CloudExportRecovery.test.tsx#L80-L108",
+    "example": "network failure",
+    "en": [
+      "A failed chunk does not produce a partial export",
+      "The recovery test verifies that an export failure leaves no success notice or partial download. The error stays visible and the download control becomes available for a fresh attempt.",
+      "After an alert, read the error and wait for the button to re-enable. Then use `Download encrypted export` to start a new export attempt.",
+      "Confirm that the progress state restarts and a success notice appears only after completion. Do not treat a downloaded partial file as a verified backup."
+    ]
+  },
+  {
+    "slug": "set-an-optional-lifecycle-email",
+    "source": "web/src/CloudContactSettings.tsx#L185-L188",
+    "example": "Lifecycle email → Email address",
+    "en": [
+      "Lifecycle email contact is optional",
+      "The Cloud page describes the email contact as an optional destination for important account notices. It does not affect vault access, so leaving it unset is not a vault error.",
+      "Open the `Lifecycle email` section and enter an address only if you want those notices. The page shows whether a verified contact is already set.",
+      "Check the masked verified destination or the empty-contact message. If no address is set, Cloud vault access remains independent of this preference."
+    ]
+  },
+  {
+    "slug": "request-verification-privately",
+    "source": "web/src/__tests__/CloudContactSettings.test.tsx#L71-L84",
+    "example": "Send verification link",
+    "en": [
+      "The verification response does not reveal address eligibility",
+      "After a request, the page shows a generic acknowledgement. This keeps the response from revealing whether someone has registered the address or whether it can be used.",
+      "Enter a synthetic address in `Email address` and choose `Send verification link`. Wait for the status message instead of resubmitting while the request is pending.",
+      "The acknowledgement says a message will arrive if the address can be used. Check the mailbox and the displayed delivery state before requesting help."
+    ]
+  },
+  {
+    "slug": "retry-a-failed-contact-request",
+    "source": "web/src/__tests__/CloudContactSettings.test.tsx#L119-L134",
+    "example": "verification service unavailable",
+    "en": [
+      "A failed contact request keeps the entered address",
+      "When the verification service request fails, the page shows an alert, preserves the address and re-enables the form. It does not automatically send a duplicate request.",
+      "Read the alert, confirm the synthetic address is still in the field, and retry with `Send verification link` when the service is available.",
+      "Wait for the acknowledgement. If the alert returns, try the same address later. Leave the control alone while the request is pending to avoid sending repeated requests."
+    ]
+  },
+  {
+    "slug": "read-email-delivery-states",
+    "source": "web/src/CloudContactSettings.tsx#L16-L25",
+    "example": "accepted → delivery not confirmed",
+    "en": [
+      "Accepted and delivered mean different things",
+      "`accepted` means the email service has taken the message for delivery. Look for `delivered` to confirm delivery. If Sotto could not determine the outcome, it shows `delivery_unknown`.",
+      "Read the latest lifecycle email status in the Cloud contact section. For `delivery_unknown`, check the inbox before asking for help because the message may have been sent.",
+      "Use the state wording to decide what is known. Do not treat `accepted` or `delivery_unknown` as proof that a message reached the mailbox."
+    ]
+  },
+  {
+    "slug": "understand-bounced-and-suppressed-email",
+    "source": "web/src/CloudContactSettings.tsx#L22-L24",
+    "example": "bounced · suppressed",
+    "en": [
+      "A bounce and a suppression both affect email delivery",
+      "`bounced` means the recipient mail server returned the message. `suppressed` means delivery is paused because the address could not accept an earlier message.",
+      "Check the latest delivery state beside the verified contact. For a bounce, verify another address. For suppression, resolve the address problem before expecting notices to resume.",
+      "After updating contact details, check the status again for a new delivery result. A verified address and a successful delivery are separate states."
+    ]
+  },
+  {
+    "slug": "watch-verification-expiry",
+    "source": "web/src/CloudContactSettings.tsx#L203-L235",
+    "example": "Resend verification link → Send verification link",
+    "en": [
+      "Which button requests a new verification link?",
+      "While a request is pending, the form offers `Resend verification link`. Once the request expires, the button changes to `Send verification link` and the pending notice disappears.",
+      "Check the time and time zone in the notice if an expiry is shown. Confirm the email address in the form. If the link has already expired, you can request a fresh one straight away.",
+      "If the button is disabled, check that the address field contains text and that the previous request has finished. The form is available only when the server allows contact setup."
+    ]
+  },
+  {
+    "slug": "handle-an-expired-verification-link",
+    "source": "web/src/CloudContactSettings.tsx#L128-L142",
+    "example": "Email address verified.",
+    "en": [
+      "An invalid or expired link does not verify the address",
+      "The page reports success only when the confirmation endpoint verifies the link. An invalid or expired token produces an explicit notice after contact status is refreshed.",
+      "Open the verification link once and read the resulting status. If the notice says it is invalid or expired, return to the contact settings page and request a fresh link.",
+      "Confirm the masked address and latest delivery status after the new request. Do not infer verification from simply opening the link."
+    ]
+  },
+  {
+    "slug": "recognise-an-older-contact-api",
+    "source": "web/src/CloudContactSettings.tsx#L193-L195",
+    "example": "Email contact settings require a newer Sotto server version.",
+    "en": [
+      "Contact settings may be unsupported by an older server",
+      "If the server lacks the contact endpoint, the page asks for a newer Sotto server. Check compatibility before investigating whether the form saved your email address.",
+      "Check the configured server release before troubleshooting address delivery. Use the existing Cloud status view to inspect server information when the endpoint is available.",
+      "After updating the server, reload the page and check whether contact settings load. Do not keep submitting a form that the server version does not support."
+    ]
+  },
+  {
+    "slug": "read-payer-transfer-errors",
+    "source": "web/src/PayerTransferStart.tsx#L16-L23",
+    "example": "403 · 404 · 409",
+    "en": [
+      "Transfer quote errors identify different blockers",
+      "A `403` means you lack authority for the payer change. A `404` means transfers are unavailable on that server. A `409` means billing terms changed and the quote must be refreshed.",
+      "Read the transfer alert before retrying. For a `409`, refresh the page and request a new quote. For `403` or `404`, check authority or server capability first.",
+      "If the service is temporarily unavailable, wait before trying again. Confirm a fresh quote is displayed before sending any request for acceptance."
+    ]
+  },
+  {
+    "slug": "choose-an-authorised-transfer-admin",
+    "source": "web/src/PayerTransferStart.tsx#L391-L415",
+    "example": "Other payer administrator → Choose an organisation owner or admin",
+    "en": [
+      "When does a payer transfer need an organisation administrator?",
+      "When an organisation takes over payment, choose a member of that organisation with the `owner` or `admin` role. With `Member pays personally`, the sponsored member becomes the other party and no administrator selection is needed.",
+      "For an organisation transfer, select the destination organisation and choose its representative under `Other payer administrator`. If you administer that organisation yourself, you can select your own entry.",
+      "Check the new payer and the selected person before requesting a quote. If the organisation’s list is empty, confirm that you selected the right organisation and that its members have loaded."
+    ]
+  },
+  {
+    "slug": "understand-transfer-progress",
+    "source": "web/src/PayerTransferInbox.tsx#L58-L74",
+    "example": "Accepted. The billing change is being prepared; it is not complete yet.",
+    "en": [
+      "A pending transfer is not a completed billing change",
+      "Transfer states distinguish waiting for consent, preparation, payment verification, restoration, completion and manual review. `pending` means the change is still being prepared. `unknown` does not continue automatically.",
+      "Read the state text in the transfer inbox and wait for provider verification before treating a handover as complete. An expired request ends without changing the payer.",
+      "If the state says support review, do not look for a resume action. Check the latest status instead of starting another transfer while the result is unresolved."
+    ]
+  }
+]

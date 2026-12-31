@@ -1,0 +1,116 @@
+{
+  "install-latest-release-unix": [
+    "Die neueste Sotto-Version unter macOS oder Linux installieren",
+    "Installiere die neueste veröffentlichte Version mit dem Shell-Installationsskript aus der README. Standardmäßig landet die ausführbare Datei in `~/.local/bin`. Vorgefertigte Versionen gibt es für Macs mit Apple Silicon oder Intel und für Linux auf x86_64 und ARM64.",
+    "Lies den Installationsabschnitt und folge der Anleitung für deine Plattform. Prüfe die Version in dem Terminal, in dem du Sotto nutzen möchtest.",
+    "Falls der Befehl fehlt, prüfe, ob `~/.local/bin` in `PATH` steht und ob die Installation als erfolgreich gemeldet wurde."
+  ],
+  "pin-release-tag": [
+    "Ein bestimmtes Release-Tag installieren",
+    "Setze `SOTTO_VERSION` auf das genaue Release-Tag einschließlich des Präfixes `v`. Ist die Variable leer oder nicht gesetzt, wählt das Skript die neueste veröffentlichte Version.",
+    "Verwende eine lokale Kopie des Shell-Installationsskripts und ersetze das Beispiel-Tag `v0.9.0` vor der Ausführung durch ein Tag von der Release-Seite. Wenn du das Skript per Pipe übergibst, setze die Variable auf der Seite von `sh`.",
+    "Vergleiche `sotto --version` mit dem gewählten Tag. Eine vorhandene ausführbare Datei im selben Ordner wird bei der Installation ersetzt."
+  ],
+  "custom-install-folder-unix": [
+    "Unter macOS oder Linux in einen eigenen Ordner installieren",
+    "Mit `SOTTO_INSTALL_DIR` legst du fest, wo das Installationsskript die ausführbare Datei ablegt. Ist die Variable leer oder nicht gesetzt, gilt `~/.local/bin` als Standard.",
+    "Verwende das Beispiel mit einer lokalen Kopie des Skripts. Lass die Anführungszeichen bei Ordnernamen mit Leerzeichen stehen. Die Zuweisung gilt für den Installationsprozess dieses Aufrufs.",
+    "Prüfe mit `\"$HOME/Sotto CLI/bin/sotto\" --version` genau diese Kopie. Ermittle dann mit `command -v sotto`, was das Terminal anhand des Befehlsnamens findet."
+  ],
+  "windows-installer-temporary-variables": [
+    "Temporäre Installationseinstellungen in PowerShell nutzen",
+    "Die Zuweisung aus dem Beispiel gehört in den `try`-Block der Installationsanleitung. Der vollständige Block sichert zuerst `SOTTO_VERSION` und `SOTTO_INSTALL_DIR` und stellt sie in `finally` wieder her, auch wenn die Installation fehlschlägt.",
+    "Passe den Beispielordner und das Release-Tag aus der Anleitung an. Führe dann den vollständigen Block in PowerShell aus. Behalte die Zeilen zum Sichern und Wiederherstellen beider Einstellungen bei.",
+    "Lies die Versionsausgabe innerhalb von `try`. Nach dem Block sollte `$env:SOTTO_INSTALL_DIR` wieder den früheren Wert haben oder wie zuvor nicht gesetzt sein."
+  ],
+  "check-command-resolution-unix": [
+    "Prüfen, welche Sotto-Datei die Shell findet",
+    "Mit einem vollständigen Pfad prüfst du die Version genau einer Datei. Der Aufruf `sotto` verwendet dagegen die Suche über PATH. Dabei findet die Shell womöglich eine ältere Installation oder gar keinen Treffer.",
+    "Führe den Befehl in deinem Sotto-Terminal aus. Falls das Ergebnis unerwartet ist, rufe die gewünschte Datei über ihren vollständigen Pfad mit `--version` auf.",
+    "Der ausgegebene Pfad zeigt, welche Datei bei `sotto` ausgeführt wird. Bleibt die Ausgabe leer, ist noch kein Befehl `sotto` über PATH verfügbar."
+  ],
+  "session-path-unix": [
+    "Den Sotto-Installationsordner in dieser Shell bevorzugen",
+    "Das Installationsskript ändert PATH nicht. Der Export setzt den Installationsordner für die aktuelle Sitzung an den Anfang der Suche. Damit hat diese Sotto-Datei hier Vorrang vor anderen Installationen.",
+    "Führe die Exportzeile aus, bevor du Sotto verwendest. Trage denselben Ordner für künftige Terminals in die Startkonfiguration deiner Shell ein.",
+    "Führe `command -v sotto` erneut aus. Der Befehl sollte eine ausführbare Datei im gewählten Ordner anzeigen. Prüfe andernfalls, ob der Ordnername stimmt und darin eine ausführbare Datei namens `sotto` liegt."
+  ],
+  "session-path-windows": [
+    "Den Sotto-Installationsordner in PowerShell bevorzugen",
+    "Das Installationsskript ändert den Windows-Benutzerpfad nicht. Wenn du den Ordner in `$env:Path` voranstellst, gilt das nur für die aktuelle PowerShell-Sitzung.",
+    "Führe die Zuweisung in PowerShell aus und prüfe dann die Befehlsauflösung. Für künftige Sitzungen kannst du den Ordner in den Windows-Einstellungen zum Benutzerpfad hinzufügen.",
+    "Führe `Get-Command sotto -ErrorAction SilentlyContinue` aus. Zeigt der ausgegebene Pfad auf den bin-Ordner deiner Sotto-CLI, gilt die gewünschte Reihenfolge in dieser Sitzung."
+  ],
+  "verify-cosign-before-install": [
+    "Prüfen, ob das Shell-Skript Signaturen verifizieren kann",
+    "Für die Sigstore-Prüfung benötigt das Shell-Installationsskript `cosign` in `PATH` sowie das Signaturpaket der Version. Fehlt eines davon, kann es standardmäßig allein mit der Prüfsumme installieren.",
+    "Führe das Beispiel vor der Installation aus, um zu prüfen, ob die Shell `cosign` findet. Mit `SOTTO_REQUIRE_SIGNATURE=1` bricht die Installation ab, wenn die Signaturprüfung nicht möglich ist.",
+    "Achte in der Installationsausgabe auf `signature verified (Sigstore)`. Ein Pfad in der Beispielausgabe bestätigt nur, dass das Werkzeug verfügbar ist. Er belegt keine erfolgreiche Signaturprüfung."
+  ],
+  "check-supported-commands": [
+    "Befehle der installierten Version prüfen",
+    "Die Installationsskripte, die Homebrew-Formel und die GitHub Action installieren veröffentlichte Versionen. Die README folgt dem Hauptbranch und kann Befehle beschreiben, die deine installierte Version noch nicht kennt.",
+    "Führe `sotto --help` aus, um die unterstützten Befehle aufzulisten, bevor du einem README-Abschnitt mit einem unbekannten Befehl folgst.",
+    "Fehlt der README-Befehl in der Hilfe, ist deine installierte Version wahrscheinlich älter als der Befehl. Suche nach einer neueren veröffentlichten Version, bevor du den Abschnitt verwendest."
+  ],
+  "homebrew-install-preview": [
+    "Die Homebrew-Vorschauformel unter macOS installieren",
+    "Die Homebrew-Formel paketiert geprüfte CLI-Versionen und setzt macOS 15 oder neuer voraus. Apple Silicon ist die Hauptplattform. Intel wird nach Möglichkeit unterstützt. Die README rät bei kritischen Produktivgeheimnissen von der Vorschau ab.",
+    "Lies zuerst die Support-Hinweise des Taps. Führe den Installationsbefehl dann auf einem Rechner aus, auf dem geklärt ist, welche Sotto-Datei verwendet wird.",
+    "Führe `sotto --version` aus und prüfe mit `command -v sotto`, welche Datei die Shell verwendet. Vergleiche bei mehreren Kopien den Pfad mit deiner Homebrew-Installation."
+  ],
+  "homebrew-upgrade-formula": [
+    "Die Sotto-Formel mit Homebrew aktualisieren",
+    "`brew update` aktualisiert die Metadaten des Taps. Danach aktualisiert `brew upgrade getsotto/tap/sotto` die Formel auf die neuere geprüfte Version. Führe die Befehle in dieser Reihenfolge aus.",
+    "Notiere die aktuelle Version mit `sotto --version` und führe die beiden Befehle aus. Prüfe bei mehreren Installationen, welchen Pfad deine Shell verwendet, bevor du die Versionen vergleichst.",
+    "Prüfe mit `brew list --versions sotto` die installierte Formelversion. Wenn kein Update verfügbar ist, kann die Version gleich bleiben."
+  ],
+  "list-path-binaries": [
+    "Alle Sotto-Dateien in PATH auflisten",
+    "`which -a` listet alle passenden ausführbaren Dateien in PATH in Suchreihenfolge auf. Ein einfacher Aufruf von `sotto` verwendet den ersten Treffer. Prüfe die Liste, bevor du dich für eine Kopie entscheidest.",
+    "Führe `which -a sotto` aus und vergleiche die Ausgabe mit `brew list --versions sotto`, um die von Homebrew verwaltete Version zu prüfen.",
+    "Vergewissere dich, dass der erste angezeigte Pfad der gewünschte ist. Eine leere Ausgabe bedeutet, dass in PATH keine ausführbare Datei namens `sotto` gefunden wurde."
+  ],
+  "remove-script-copy-listing": [
+    "Eine per Skript installierte Sotto-Datei vor dem Entfernen prüfen",
+    "Die Skripte kopieren eine ausführbare Datei, `sotto` oder `sotto.exe`, in den Installationsordner. Zum Entfernen genügt diese eine Datei. Prüfe zuerst den Ordnerinhalt und ermittle, was ein einfacher Aufruf von `sotto` findet.",
+    "Ersetze den Standardordner durch deinen Wert für `SOTTO_INSTALL_DIR`, falls du einen gesetzt hast. Behalte die doppelten Anführungszeichen bei, damit Pfade mit Leerzeichen ein einziges Argument bleiben.",
+    "Vergewissere dich, dass die Ausgabe die gewünschte Datei zeigt. Beim Entfernen der ausführbaren Datei bleiben Tresordaten, Projektdateien und dein Emergency Kit erhalten."
+  ],
+  "windows-copy-check": [
+    "Die Windows-Datei sotto.exe vor dem Entfernen prüfen",
+    "Der Windows-Standardordner ist `%LOCALAPPDATA%\\sotto\\bin`. Falls du `SOTTO_INSTALL_DIR` gesetzt hast, gilt stattdessen dieser Ordner. Mit `Get-Item` prüfst du vor dem Löschen, ob die Datei existiert.",
+    "Setze `$dir` auf deinen Installationsordner und führe `Get-Item` aus. Kontrolliere, dass die Ausgabe die gewünschte Kopie zeigt, und lösche dann nur `sotto.exe` mit `Remove-Item`.",
+    "Führe danach `Get-Command sotto -ErrorAction SilentlyContinue` aus. Ein angezeigter Pfad verweist auf eine andere Installation. Ohne Ausgabe ist kein `sotto` mehr über PATH verfügbar."
+  ],
+  "zsh-completions": [
+    "Die zsh-Vervollständigung für Sotto installieren",
+    "Das Beispiel gibt das zsh-Vervollständigungsskript auf der Standardausgabe aus. Lege es als `_sotto` in einem Vervollständigungsordner ab, den zsh lädt.",
+    "Lege bei Bedarf `~/.zfunc` an und füge es in `~/.zshrc` vor der Initialisierung der Vervollständigung zu `fpath` hinzu. Prüfe, ob bereits eine Kopie existiert, und speichere das erzeugte Skript als `~/.zfunc/_sotto`.",
+    "Gib in einer neuen zsh-Sitzung `sotto` gefolgt von einem Leerzeichen ein und drücke die Tabulatortaste. Erscheinen keine Vorschläge, prüfe den Dateinamen und die Reihenfolge der Einrichtung von `fpath`."
+  ],
+  "login-custom-server": [
+    "Bei einem eigenen Sotto-Server anmelden",
+    "`sotto login` öffnet einen Browser zur Anmeldung mit GitHub. Die CLI prüft zuerst `--server`, dann `SOTTO_SERVER` und danach den gespeicherten Server. Ohne diese Angaben verwendet sie Sotto Cloud.",
+    "Ersetze die Beispiel-URL durch die URL deines vertrauenswürdigen Servers. Führe den Befehl in einem lokalen Terminal auf demselben Rechner wie den Browser aus. Verwende bei der nächsten Anmeldung an diesem Server denselben Wert für `--server`.",
+    "Prüfe, ob das Terminal den richtigen Server und das richtige Konto meldet. Die CLI speichert den Server für spätere Befehle. Wenn du den gespeicherten Server verwenden möchtest, prüfe vor der Synchronisierung, ob `SOTTO_SERVER` nicht gesetzt ist. Halte den Loopback-Listener privat."
+  ],
+  "login-browser-fallback": [
+    "Die Anmeldung ohne automatisch geöffneten Browser abschließen",
+    "Wenn der Browser beim Start der Anmeldung nicht aufgeht, suche im Terminal nach dem Text aus dem Beispiel. Öffne die URL, die unmittelbar danach steht, von Hand.",
+    "Kopiere die URL aus diesem Anmeldeversuch in einen Browser auf demselben Rechner. Lass den Befehl im Terminal weiterlaufen, bis die Anmeldung im Browser abgeschlossen ist.",
+    "Nach der Anmeldung sollte sich der Befehl beenden. Ein Telefon oder anderer Rechner erreicht den Listener an der Loopback-Adresse des ursprünglichen Rechners normalerweise nicht."
+  ],
+  "login-timeout-retry": [
+    "Sotto nach fünf Minuten Wartezeit erneut anmelden",
+    "Der Listener wartet fünf Minuten auf die Rückmeldung des Browsers. Führe nach einem Timeout `sotto login` erneut aus. Jeder Versuch startet einen neuen Listener, sodass ein alter Rückruflink nicht mehr funktioniert.",
+    "Verwende die URL, die der neue Versuch ausgibt, und lass den Befehl während der Anmeldung weiterlaufen.",
+    "Sobald der Browser die Anmeldung abgeschlossen hat, sollte sich der Befehl beenden. Falls die Anmeldung weiter scheitert, prüfe, ob der Browser auf demselben Rechner läuft wie der Anmeldebefehl."
+  ],
+  "bash-completions": [
+    "Die Bash-Vervollständigung für Sotto installieren",
+    "Das Beispiel gibt das Bash-Vervollständigungsskript auf der Standardausgabe aus. Wenn deine Bash-Konfiguration Benutzervervollständigungen lädt, kannst du das Skript im üblichen Benutzerordner dafür ablegen.",
+    "Lege bei Bedarf `~/.local/share/bash-completion/completions` an. Prüfe, ob dort bereits eine Datei existiert, bevor du die erzeugte Ausgabe unter dem Namen `sotto` speicherst.",
+    "Gib in einer neuen Bash-Sitzung `sotto` gefolgt von einem Leerzeichen ein und drücke die Tabulatortaste. Falls keine Vorschläge erscheinen, prüfe, ob deine Shell bash-completion lädt und den Ordner liest."
+  ]
+}

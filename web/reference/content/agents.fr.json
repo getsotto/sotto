@@ -1,0 +1,116 @@
+{
+  "check-local-mcp-command-support": [
+    "Comment vérifier si votre version installée de Sotto peut se connecter à un hôte agent ?",
+    "Le flux MCP local nécessite une version de la CLI qui fournit `sotto task` et `sotto mcp`. Le guide décrit le comportement actuel et recommande de consulter l’aide installée si une commande manque.",
+    "Lancez l’exemple dans un terminal avant de modifier la configuration de l’hôte. Vérifiez aussi `sotto task --help` pour confirmer que les commandes de tâche sont disponibles dans cette installation.",
+    "Si l’une des commandes manque, utilisez d’abord une version de Sotto qui la fournit. Une vérification réussie confirme la disponibilité de la commande, pas celle de la connexion ou du stockage."
+  ],
+  "run-mcp-beside-the-local-store": [
+    "Où un serveur MCP doit-il s’exécuter pour un projet Sotto local ?",
+    "Utilisez stdio local avec le chemin absolu de l’exécutable Sotto et celui du projet. Le serveur doit s’exécuter sur la machine qui héberge le stockage Sotto afin d’accéder au projet prévu et aux identifiants locaux.",
+    "Utilisez l’extrait pour reconnaître l’exécutable, l’argument `mcp` et le répertoire de travail du projet requis dans l’entrée de l’hôte. Remplacez les chemins par ceux d’un environnement local jetable.",
+    "Pour un exemple avec un stockage distinct, indiquez au serveur le même `SOTTO_DATA_DIR` absolu que dans le terminal de préparation. Avec le stockage par défaut, omettez cette variable."
+  ],
+  "separate-host-trust-from-task-approval": [
+    "Faire confiance à un hôte MCP approuve-t-il aussi les tâches Sotto ?",
+    "Non. La confiance accordée à l’hôte ou à l’espace de travail et les confirmations d’outils de l’hôte sont distinctes des approbations locales de tâches Sotto. La configuration de l’hôte et chaque approbation de tâche nécessitent leur propre examen.",
+    "Utilisez l’exemple comme rappel avant d’activer le serveur local. Examinez l’exécutable, les arguments, le chemin du projet et les paramètres d’environnement. N’y placez aucun mot de passe, jeton ni secret.",
+    "Une connexion établie ne prouve pas qu’une tâche peut s’exécuter. Vérifiez séparément son approbation et l’état de déverrouillage, et conservez les contrôles de permissions habituels de l’hôte."
+  ],
+  "connect-codex-cli-with-stdio": [
+    "Comment ajouter Sotto à Codex CLI ?",
+    "Après avoir examiné le projet et lui avoir accordé votre confiance, ajoutez une entrée de serveur MCP à son `.codex/config.toml`. Utilisez l’exécutable Sotto, l’argument `mcp` et la racine du projet comme répertoire de travail.",
+    "Utilisez l’extrait comme structure de configuration stdio locale et remplacez les chemins absolus. Ajoutez `SOTTO_DATA_DIR` uniquement si le projet utilise un stockage local choisi explicitement.",
+    "Démarrez ou redémarrez Codex depuis la racine du projet, puis vérifiez la connexion avec `/mcp`. Si le serveur apparaît déconnecté, vérifiez d’abord le chemin de l’exécutable et le répertoire du projet."
+  ],
+  "connect-claude-code-locally": [
+    "Comment ajouter un serveur Sotto local au projet dans Claude Code ?",
+    "Depuis la racine du projet, ajoutez un serveur de portée locale via stdio, puis redémarrez la session Claude Code dans ce répertoire. La portée locale utilise le dossier du projet comme répertoire de travail du serveur.",
+    "Utilisez l’exemple avec les chemins absolus de l’exécutable Sotto et du répertoire de données jetable. Pour le stockage par défaut, omettez `--env` et sa valeur au lieu de deviner un chemin.",
+    "Vérifiez la connexion avec `/mcp` dans la session. Si le serveur manque, confirmez que la commande a été lancée depuis la bonne racine de projet, puis redémarrez la session."
+  ],
+  "connect-vscode-to-a-single-folder": [
+    "Comment configurer Sotto dans VS Code ?",
+    "Ouvrez la racine du projet Sotto comme espace de travail local à dossier unique et ajoutez une entrée de serveur dans `.vscode/mcp.json`. Elle utilise stdio, le chemin absolu de l’exécutable Sotto, `mcp` et le dossier de l’espace de travail comme répertoire de travail.",
+    "Utilisez l’extrait dans l’objet du serveur `sotto` et remplacez le chemin de l’exécutable. Ajoutez un objet `env` uniquement si vous choisissez délibérément un autre répertoire de données.",
+    "Choisissez `MCP: List Servers` pour démarrer ou redémarrer le serveur et consulter son état. Si JSON rejette un chemin Windows, échappez les barres obliques inverses ou utilisez des barres obliques normales."
+  ],
+  "discover-tasks-before-requesting-a-run": [
+    "Que doit faire un agent en premier après sa connexion à Sotto ?",
+    "Demandez à l’hôte connecté de lister les tâches déclarées avant de demander une exécution. La découverte fonctionne lorsque le coffre est verrouillé. Elle indique les noms et environnements autorisés, mais pas l’état des approbations ni les secrets.",
+    "Utilisez le nom d’outil de l’exemple pour une demande de découverte uniquement. Confirmez que l’hôte pointe vers le projet prévu et choisissez un environnement déclaré.",
+    "Avant une exécution approuvée, une personne déverrouille le même stockage local dans un terminal distinct. Si la session est verrouillée ou expirée, il faut un déverrouillage local, pas un mot de passe transmis via MCP."
+  ],
+  "understand-list-tasks-results": [
+    "Quelles informations la découverte des tâches Sotto expose-t-elle ?",
+    "L’outil `list_tasks` renvoie les noms et descriptions des tâches déclarées ainsi que leurs environnements autorisés. Il ne révèle ni l’état des approbations, ni les noms ou valeurs des secrets. La découverte ne vérifie donc pas si une tâche est prête.",
+    "Utilisez les champs de l’exemple pour comprendre ce qu’un hôte peut présenter avant toute demande d’exécution.",
+    "Si une tâche manque, vérifiez le manifeste du projet et la portée de la connexion. Si elle apparaît, vérifiez séparément l’approbation et le déverrouillage avant qu’une personne n’autorise son exécution."
+  ],
+  "keep-run-task-within-declared-scope": [
+    "Une requête MCP peut-elle choisir une commande shell ou transmettre des valeurs secrètes ?",
+    "Non. `run_task` accepte uniquement une tâche déclarée et un environnement autorisé. Il n’accepte ni commande, ni argument, ni valeur secrète. Une réponse réussie contient un résumé généré par Sotto, pas la sortie du processus enfant.",
+    "Utilisez l’exemple comme forme de requête pour la tâche synthétique, après l’autorisation explicite de son exécution par une personne.",
+    "Si le client propose d’autres champs, ne les utilisez pas pour élargir la portée de Sotto. Vérifiez l’état et le résumé, puis examinez les effets possibles avant de réessayer."
+  ],
+  "check-revocation-with-mcp-inspector": [
+    "Comment vérifier dans MCP Inspector qu’une approbation révoquée bloque la tâche ?",
+    "Le guide des workflows agent renvoie à MCP Inspector pour vérifier qu’une tâche listée ne peut plus s’exécuter après la révocation de son approbation. Elle peut rester visible pendant la découverte alors que l’exécution est bloquée.",
+    "Après la révocation, ouvrez MCP Inspector pour le serveur Sotto local connecté. Examinez la tâche listée et vérifiez le résultat d’une demande d’exécution.",
+    "Confirmez que la tâche reste visible lors de la découverte, mais ne s’exécute pas sans approbation en cours de validité. Si le résultat diffère, vérifiez qu’Inspector utilise le même projet et le même stockage local."
+  ],
+  "load-the-sotto-agent-skill": [
+    "Où placer le skill agent Sotto pour une nouvelle session d’hôte ?",
+    "Pour Codex, copiez le répertoire du skill sous `.agents/skills/` à la racine du projet. Pour Claude Code, utilisez `.claude/skills/`. Démarrez ensuite une nouvelle session, car le skill suppose que MCP est déjà connecté.",
+    "Utilisez le chemin de l’exemple comme emplacement du projet Codex et conservez le répertoire du skill avec ses instructions. Avec un autre hôte, chargez `SKILL.md` comme instructions de tâche uniquement si l’hôte le prend en charge.",
+    "Dans la nouvelle session, demandez d’abord au skill de lister les tâches, puis demandez séparément une exécution autorisée. S’il ne les découvre pas, vérifiez la connexion MCP au lieu d’utiliser le skill comme substitut."
+  ],
+  "verify-the-requested-session-is-pinned": [
+    "Comment un agent vérifie-t-il qu’une requête utilise une session d’exécution précise ?",
+    "Vérifiez dans la configuration d’hôte de confiance l’ID exact de `--session` utilisé au démarrage du serveur MCP. Les arguments d’outil ne peuvent ni ajouter ni remplacer cet ID. S’il est absent, différent ou invérifiable, arrêtez-vous avant tout appel MCP.",
+    "Utilisez l’exemple pour reconnaître la forme d’un serveur épinglé. Gardez le paramètre fictif dans la commande décrite et indiquez séparément la tâche, l’environnement et l’ID réels.",
+    "Ne basculez jamais vers un appel d’outil non épinglé ou une autre commande shell. Si l’ID configuré n’est pas clair, demandez au développeur d’examiner d’abord l’entrée d’hôte de confiance."
+  ],
+  "read-session-state-before-dispatch": [
+    "Que vous apprend l’état d’une session avant le lancement d’un worker ?",
+    "Il indique l’état du cycle de vie, mais ne réserve pas de lancement et ne confirme ni approbation, ni déverrouillage, ni achèvement. Une interrogation temporisée peut encore renvoyer `active`. Les états `revoked`, `expired` ou `exhausted` signifient qu’aucun nouveau lancement n’est possible.",
+    "Utilisez l’exemple depuis le dépôt d’origine pour attendre jusqu’à 30 secondes une photographie de la session synthétique.",
+    "Lisez `state` même si la commande réussit. Pour un worker, `remaining_runs` comprend le budget restant partagé avec son parent. Vérifiez séparément l’approbation et le déverrouillage."
+  ],
+  "run-a-bounded-task-sequence": [
+    "Comment exécuter une petite séquence approuvée sous une même session ?",
+    "`session run` crée une session pour une nouvelle charge de travail, vérifie toute la liste avant de démarrer puis revérifie chaque lancement. La commande s’arrête au premier échec et tente de révoquer la session, mais les tâches précédentes ont peut-être déjà modifié des fichiers.",
+    "Utilisez l’exemple pour la tâche synthétique d’intégration avec une durée de cinq minutes. Gardez une affectation de worker existante liée à son ID d’origine au lieu de lancer une séquence de remplacement.",
+    "Lisez `status` et `revoked`. Si le nettoyage a échoué, vérifiez l’ID renvoyé et réessayez la révocation. Ne relancez pas la séquence avant d’avoir examiné les effets précédents."
+  ],
+  "delegate-a-worker-with-a-bounded-scope": [
+    "Comment un coordinateur peut-il déléguer une tâche limitée à un worker ?",
+    "Un coordinateur de confiance peut limiter un worker à certaines tâches du parent, un environnement, une durée et un budget de lancement. Chaque lancement du worker consomme une tentative de son budget et une du budget partagé du parent.",
+    "Utilisez l’exemple comme plan limité pour une tâche synthétique `lint`. Transmettez l’ID du worker renvoyé à son serveur épinglé ou à chaque vérification et exécution de tâche. Ne remplacez jamais cet ID par celui du parent.",
+    "Un worker ne peut pas déléguer à son tour et ne peut pas dépasser la durée du parent. Vérifiez l’ID parent et le nombre de tentatives restantes. La création du worker ne réserve aucune tentative."
+  ],
+  "provision-and-pin-a-worker-team": [
+    "Comment préparer plusieurs workers sans partager leurs ID de session ?",
+    "Un lanceur de confiance peut provisionner de 1 à 32 workers nommés de façon unique dans un plan divisé. Chacun reçoit un ID distinct, mais ses tentatives sont toujours imputées au budget partagé du parent.",
+    "Utilisez l’exemple complet comme plan JSON pour un worker dans un dépôt de confiance. Il affecte uniquement `lint` à `reviewer`. Démarrez un `sotto mcp --session WORKER_ID` distinct pour chaque worker et ne lui donnez accès qu’à son propre serveur épinglé.",
+    "Si la sortie du plan est perdue, examinez `sotto session ls --json` avant de réessayer, car une nouvelle soumission crée de nouveaux ID. Ne remplacez jamais silencieusement une session expirée, révoquée ou issue d’un autre dépôt par un serveur sans restriction."
+  ],
+  "collect-session-fleet-snapshots": [
+    "Comment inventorier les sessions worker sur plusieurs runners gérés ?",
+    "Lancez `sotto session fleet` depuis chaque dépôt géré avec le compte système et le répertoire de données Sotto du runner. Enregistrez une photographie à accès restreint par runner. Sotto ne contacte pas les autres hôtes et ne téléverse pas l’inventaire.",
+    "Utilisez l’exemple pour une photographie de développement hors du dépôt et donnez un nom distinct à chaque runner. Vérifiez la réussite de chaque commande et associez les fichiers à votre liste de runners.",
+    "Un hôte hors ligne ne fournit aucun rapport. Protégez les ID de session et les noms d’environnement. N’ajoutez pas le budget d’un worker à celui de son parent, car la valeur du worker tient déjà compte du reste partagé."
+  ],
+  "interpret-the-local-session-audit": [
+    "Que montre la piste d’audit locale des sessions ?",
+    "Elle enregistre la création, la délégation, les tentatives de lancement et les révocations directes, de la plus récente à la plus ancienne. Une tentative de worker apparaît une seule fois même si elle débite les deux budgets. Les résultats des tâches terminées figurent dans l’historique des tâches.",
+    "Utilisez l’exemple pour examiner une session worker synthétique depuis le même dépôt et le même répertoire de données que son lanceur. Consultez le type d’événement et son horodatage avec les ID parent.",
+    "La base locale conserve jusqu’à 1 000 événements sur tous les projets et contient des métadonnées en texte clair modifiables localement. Les anciens clients peuvent ne rien enregistrer. Un événement absent ne prouve pas qu’aucune tâche n’a été exécutée."
+  ],
+  "preview-and-revoke-selected-sessions": [
+    "Comment révoquer certains workers sans arrêter leurs frères ?",
+    "Prévisualisez d’abord un lot de 1 à 100 ID de session distincts du même dépôt et du même environnement. Examinez la sélection exacte avant de l’appliquer. Révoquer un parent bloque également tous ses workers.",
+    "Utilisez l’exemple pour prévisualiser une sélection d’ID synthétiques. Ajoutez `--apply` seulement après avoir vérifié les cibles et l’environnement. La commande revérifie chaque cible et rejette le lot entier si l’une d’elles est invalide.",
+    "Vérifiez ensuite l’état de chaque session. La révocation empêche de nouveaux lancements, mais ne met pas fin aux processus en cours et ne modifie pas les approbations de tâche. Gérez-les séparément si nécessaire."
+  ]
+}

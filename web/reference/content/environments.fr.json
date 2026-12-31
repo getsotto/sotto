@@ -1,0 +1,116 @@
+{
+  "inspect-effective-environment": [
+    "Quel environnement Sotto choisirait-il dans ce répertoire ?",
+    "Utilisez `sotto env current` pour afficher le nom de l’environnement effectif d’après la configuration de projet la plus proche. La commande fonctionne même si le stockage local ne peut pas être ouvert.",
+    "Exécutez l’exemple dans le même répertoire que la commande que vous préparez. Si cette commande doit utiliser `--env`, passez la même valeur lors de la vérification préalable.",
+    "Comparez l’unique ligne affichée avec l’environnement visé. Vous vérifiez ainsi le choix de l’environnement. Contrôlez séparément l’accès au coffre."
+  ],
+  "find-nested-project-scope": [
+    "Quel projet s’applique dans un service d’un monorepo ?",
+    "Sotto remonte depuis le répertoire de travail et utilise le premier fichier `sotto.toml` rencontré. Si un service possède sa propre configuration, elle prévaut sur celle de la racine du dépôt.",
+    "Dans l’arborescence de l’exemple, placez-vous dans le service fictif de facturation et consultez son environnement configuré. Examinez le fichier `sotto.toml` du service pour confirmer l’identité du projet, car plusieurs projets peuvent employer le même nom d’environnement.",
+    "Si Sotto signale un fichier interne illisible ou mal formé, corrigez-le avant de réessayer. Sotto ne se rabat pas sur la configuration de la racine."
+  ],
+  "select-staging-once": [
+    "Comment consulter la préproduction sans changer le choix par défaut ?",
+    "Passez `--env staging` à la commande qui doit utiliser la préproduction. Ce choix ne vaut que pour cet appel. Les commandes suivantes peuvent continuer à utiliser l’environnement enregistré dans le projet.",
+    "Exécutez l’exemple dans votre projet configuré pour lister les noms des secrets de préproduction tout en conservant votre environnement de développement habituel.",
+    "Recherchez un nom que vous vous attendez à trouver en préproduction. Si la commande suivante doit aussi cibler cet environnement, repassez l’option, car chaque appel détermine son propre environnement."
+  ],
+  "change-saved-environment": [
+    "Comment définir un environnement existant par défaut pour le projet ?",
+    "Utilisez `sotto env use` avec le nom d’un environnement local existant. Sotto enregistre le choix dans le fichier `sotto.toml` le plus proche, même si vous lancez la commande depuis un sous-répertoire.",
+    "Consultez l’aide avant de faire le changement, puis choisissez un nom affiché par `sotto env ls`. La commande sélectionne un environnement sans en copier le contenu.",
+    "Vérifiez ensuite le champ `environment` enregistré. Si la commande signale un environnement introuvable, vérifiez la liste locale du projet et l’orthographe avant de réessayer."
+  ],
+  "recognise-project-config-metadata": [
+    "Que doit contenir le fichier sotto.toml d’un projet personnel ?",
+    "La configuration indique un identifiant stable, un nom de projet lisible et un environnement par défaut. Pour un projet personnel, omettez le champ facultatif `org_id`.",
+    "Servez-vous de l’exemple pour repérer les champs du fichier généré pour votre véritable projet. L’identifiant fourni est fictif. Conservez l’identifiant généré lorsque vous préparez le fichier pour un commit.",
+    "Si une configuration écrite à la main ne correspond à aucun projet, initialisez correctement le projet. Coller un identifiant dans un fichier TOML ne crée pas de projet local."
+  ],
+  "find-local-store-directory": [
+    "Où cet appel de Sotto cherche-t-il le stockage local ?",
+    "Utilisez `sotto data-dir` pour afficher le répertoire du stockage local, de la configuration globale et des thèmes. La commande détermine le chemin même avant l’initialisation d’un projet.",
+    "Exécutez l’exemple dans le même shell que la commande concernée, pour que les deux utilisent la même valeur de `SOTTO_DATA_DIR`. Sans valeur personnalisée, Sotto affiche le chemin par défaut du système d’exploitation.",
+    "Comparez le chemin affiché avec l’emplacement attendu. Le répertoire indiqué peut ne pas encore exister, car cette commande ne le crée pas."
+  ],
+  "locate-secret-across-environments": [
+    "Quels environnements locaux contiennent ce nom de secret ?",
+    "Utilisez `sotto env locate` pour rechercher un nom exact dans les environnements du projet en cours. Le résultat indique sa présence dans chaque environnement sans afficher sa valeur.",
+    "Dans un projet déverrouillé, exécutez l’exemple avec le nom recherché. Lisez chaque ligne séparément, car le même nom peut figurer dans plusieurs environnements.",
+    "Repérez `present` ou `missing` à côté de l’environnement attendu. Vérifiez le périmètre du projet et l’orthographe exacte avant de supposer que le secret doit être ajouté."
+  ],
+  "read-dev-staging-differences": [
+    "Quels réglages diffèrent entre développement et préproduction ?",
+    "Comparez les environnements avec `sotto env diff`. Utilisez `--differences-only` pour masquer les entrées identiques et examiner les écarts sans exposer les valeurs.",
+    "Le premier environnement correspond au côté gauche. Dans l’exemple, `<` signale un nom présent uniquement en développement, `>` un nom présent uniquement en préproduction et `!` des valeurs différentes.",
+    "Si la préproduction doit contenir tous les noms utilisés en développement, examinez les lignes marquées par `<`. Omettez `--reveal` si d’autres personnes peuvent voir la sortie."
+  ],
+  "compare-environments-without-listing-names": [
+    "Puis-je comparer les environnements sans afficher les noms ?",
+    "Utilisez `--summary-only` pour afficher quatre totaux correspondant aux valeurs identiques, aux valeurs différentes et aux noms propres à chacun des deux environnements. Le récapitulatif omet les lignes individuelles.",
+    "Exécutez l’exemple si vous souhaitez partager uniquement une vue d’ensemble. Le total à côté de chaque environnement indique combien d’entrées lui sont propres.",
+    "Vérifiez les totaux même lorsque la commande réussit. Un code de sortie nul indique que Sotto a terminé la comparaison. Pour que les environnements soient identiques, les trois totaux d’écarts doivent être nuls."
+  ],
+  "preview-environment-copy": [
+    "Que changerait une copie du développement vers la préproduction ?",
+    "Exécutez `sotto env copy` sans `--confirm` pour prévisualiser les ajouts et les mises à jour. Indiquez d’abord la source, puis la destination, pour obtenir le plan des changements en préproduction.",
+    "Examinez l’aperçu avant d’appliquer quoi que ce soit. Un nom présent uniquement en préproduction est conservé, même si vous confirmez la copie ensuite.",
+    "Si le plan remplace une valeur propre à la préproduction que vous devez préserver, arrêtez-vous à l’aperçu et limitez l’opération à l’entrée voulue."
+  ],
+  "preview-copy-of-one-secret": [
+    "Comment copier un réglage en préservant l’URL de base de préproduction ?",
+    "Utilisez `--only` avec le nom exact dans l’environnement source. Ce filtre permet d’inclure le réglage de la bannière dans le plan et d’écarter le réglage de base de données de la préproduction.",
+    "Exécutez l’exemple avec `FEATURE_BANNER` en développement. Si le nom est nouveau en préproduction, recherchez `create FEATURE_BANNER`. Une valeur existante différente entraîne une mise à jour.",
+    "Arrêtez-vous si le nom manque à la source ou si le plan est inattendu. Conservez le même filtre si vous appliquez le changement. Relancez l’aperçu si un environnement a changé."
+  ],
+  "inspect-staging-after-dotenv-import": [
+    "Que dois-je voir en préproduction après un import dotenv ?",
+    "Un import en préproduction fusionne les affectations avec l’environnement local sélectionné. Les noms existants figurant dans le fichier reçoivent les valeurs importées, les nouveaux noms sont ajoutés et les noms omis sont conservés.",
+    "Utilisez l’exemple comme fichier de test fictif pour la préproduction. Après l’import, le nouveau nom `FEATURE_FLAG` doit figurer à côté d’un nom `REGION` préexistant et absent du fichier.",
+    "Listez les noms avec `sotto ls --env staging` même si votre environnement par défaut est celui de développement. Vérifiez séparément dans l’application que la valeur remplacée donne le résultat attendu."
+  ],
+  "preserve-dotenv-dollar-and-hash": [
+    "L’import dotenv développe-t-il les variables ou retire-t-il les commentaires ?",
+    "Sotto importe littéralement les références avec un dollar et les dièses à l’intérieur des valeurs. Il ignore les lignes de commentaire qui commencent par un dièse. Le résultat peut donc différer de celui obtenu en chargeant le fichier dans un shell.",
+    "Placez l’affectation de l’exemple dans un fichier dotenv de test jetable. La valeur stockée contient la référence littérale et le suffixe avec le dièse, même si le shell définit `BASE_LABEL`.",
+    "Si votre outil précédent développait la référence, préparez la valeur résolue avant l’import. Déplacez sur sa propre ligne tout commentaire qui doit être ignoré."
+  ],
+  "import-dotenv-newline": [
+    "Comment représenter un saut de ligne dans une affectation dotenv ?",
+    "Placez la valeur entre guillemets doubles et écrivez une barre oblique inverse suivie de `n` à l’endroit du saut de ligne. Sotto interprète cette séquence entre guillemets doubles et la conserve telle quelle entre apostrophes.",
+    "Placez l’exemple sur une seule ligne du fichier dotenv de test pour représenter une bannière de deux lignes.",
+    "Si le résultat contient encore la barre oblique inverse et le `n`, vérifiez le délimiteur des guillemets. Les guillemets préservent aussi les espaces en bordure de la valeur qui seraient supprimés sans eux."
+  ],
+  "recover-from-invalid-dotenv-line": [
+    "Les lignes avant une erreur dotenv ont-elles été importées ?",
+    "Sotto analyse tout le fichier dotenv avant d’écrire les affectations. Une ligne mal formée fait échouer l’import avant que les lignes valides précédentes de ce même fichier soient écrites dans le coffre.",
+    "Dans un projet jetable, la deuxième ligne de ce fichier de test provoque l’erreur et la première contient une affectation valide. Lisez le diagnostic pour identifier le fichier et la ligne en cause.",
+    "Vérifiez que le nouveau nom de démonstration est absent de l’environnement visé. Corrigez la ligne mal formée avant de relancer l’import."
+  ],
+  "check-history-after-repeated-import": [
+    "Pourquoi réimporter le même dotenv crée-t-il d’autres versions ?",
+    "Un nouvel import dotenv réapplique chaque affectation. Même si le fichier est inchangé, les noms qu’il contient peuvent recevoir une nouvelle version. Les entrées absentes du fichier conservent leurs versions existantes.",
+    "Ouvrez le tableau de bord local de l’environnement ayant reçu l’import, sélectionnez un nom fictif présent dans le fichier et appuyez sur la touche de l’exemple pour consulter son historique.",
+    "Comparez le nombre de versions à celui d’un nom absent du fichier. Évitez de répéter un import pour simplement vérifier la configuration, car chaque passage peut allonger l’historique."
+  ],
+  "choose-plaintext-export-format": [
+    "Quel format d’export Sotto le programme destinataire doit-il lire ?",
+    "Choisissez dotenv pour des lignes d’affectation, shell pour des instructions d’export POSIX ou JSON pour un objet dont les clés sont les noms des secrets. Les valeurs sont en clair dans tous les cas. Testez le destinataire avec des données fictives.",
+    "Utilisez la commande d’aide de l’exemple pour consulter les formats sans rien exporter. Sélectionnez dotenv si le destinataire attend un fichier d’affectations.",
+    "Vérifiez que le destinataire comprend les séquences d’échappement. Pour préserver les valeurs dotenv, Sotto les entoure de guillemets doubles et échappe les guillemets et sauts de ligne qu’elles contiennent."
+  ],
+  "understand-export-terminal-refusal": [
+    "Pourquoi Sotto refuse-t-il un export en clair dans mon terminal ?",
+    "Sotto bloque l’export en clair lorsque stdout est un terminal, sauf si vous l’autorisez expressément avec `--reveal`. Si stdout est redirigée, il peut écrire le résultat en clair et envoyer l’avertissement de l’exemple séparément sur stderr.",
+    "Repérez cet avertissement lors d’un export de test jetable. Traitez le fichier ou le flux obtenu comme des données secrètes.",
+    "Si seuls les noms des variables vous intéressent, listez les noms des secrets de l’environnement. Rediriger un export n’empêche pas les programmes en aval d’en journaliser le contenu."
+  ],
+  "separate-binary-values-from-dotenv-export": [
+    "Un secret binaire peut-il empêcher un export dotenv ?",
+    "L’export en clair lit toutes les entrées de l’environnement sélectionné en UTF-8. Une seule valeur impossible à décoder interrompt tout l’export, même si les autres entrées sont du texte.",
+    "Essayez l’exemple sur une préproduction de test jetable. Il écarte la sortie standard pour que vous puissiez vérifier le statut sans afficher de texte en clair.",
+    "Si l’erreur vient d’un secret binaire issu d’un fichier, conservez les données binaires dans un environnement distinct et redirigez la sortie de `sotto get` pour récupérer les octets d’origine."
+  ]
+}

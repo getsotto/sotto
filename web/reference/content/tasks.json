@@ -1,0 +1,211 @@
+[
+  {
+    "slug": "declare-a-fixed-task-command",
+    "source": "AGENT-WORKFLOWS.md#L35-L57",
+    "example": "name = \"test\"\nexecutable = \"npm\"\nargs = [\"test\"]",
+    "en": [
+      "How do I expose one project command as a task?",
+      "Declare a task in `sotto.tasks.toml` with a fixed executable, ordered arguments and permitted environments. Sotto checks the declaration before it offers the task to a local agent.",
+      "Use the three lines as the core of a synthetic `[[task]]` entry, alongside the required version, description and environment list. Keep the command visible for project review.",
+      "Run `sotto task validate` from the project root. If the executable or arguments do not match the command you intend to expose, correct the declaration before asking anyone to approve it."
+    ]
+  },
+  {
+    "slug": "limit-secrets-with-task-permissions",
+    "source": "AGENT-WORKFLOWS.md#L35-L67",
+    "example": "version = 2\n\n[[task]]\nname = \"test\"\ndescription = \"Run the project tests\"\nexecutable = \"npm\"\nargs = [\"test\"]\nenvironments = [\"dev\"]\n\n[task.permissions]\nsecrets = [\"TEST_DATABASE_URL\"]\ninherit_environment = false",
+    "en": [
+      "How can a task receive only selected secrets?",
+      "Version 1 passes every secret and inherits the parent environment. Version 2 lets each task name permitted secrets and clears inherited variables by default, while still removing Sotto credential variables.",
+      "Use the snippet as a version 2 permissions table with a synthetic secret name. Secret names are visible in the checkout, so never place secret values in this file.",
+      "Validate the declaration, check that the program works without the usual `PATH` and home variables, then review and approve the changed task again. The vault must still be unlocked."
+    ]
+  },
+  {
+    "slug": "set-a-task-directory-and-timeout",
+    "source": "AGENT-WORKFLOWS.md#L51-L57",
+    "example": "working_directory = \"services/docs\"\ntimeout_seconds = 300",
+    "en": [
+      "How do I choose where a task runs and how long it may run?",
+      "A task defaults to the project root and may instead use an absolute directory or a path relative to that root. Its optional timeout must be from 1 to 3,600 seconds, with a default maximum of 600 seconds.",
+      "Add the two fields to a synthetic task only when the process needs a subdirectory or a different time limit. Check the resolved directory shown during approval.",
+      "Validate the declaration and inspect the full approval prompt. If you change either field later, the prior approval is no longer sufficient and needs review again."
+    ]
+  },
+  {
+    "slug": "validate-the-task-manifest-in-ci",
+    "source": "CLI-SCRIPTING.md#L137-L148",
+    "example": "sotto task validate",
+    "en": [
+      "Can CI validate tasks without unlocking the vault?",
+      "Yes. Run `sotto task validate` from the project root after checkout and CLI installation. A valid manifest exits successfully, and validation does not open the vault or the local approval store.",
+      "Run this validation step before any workflow that relies on project tasks. It checks the manifest and leaves the permissions for running a task unchanged.",
+      "Treat a non-zero result as a declaration or policy problem and read the diagnostic. A successful validation does not prove the executable can start or that an approval exists."
+    ]
+  },
+  {
+    "slug": "find-declared-tasks-as-json",
+    "source": "CLI-SCRIPTING.md#L150-L160",
+    "example": "sotto task ls --json",
+    "en": [
+      "How can a script discover tasks without opening the vault?",
+      "`sotto task ls --json` returns declarations sorted by task name. Each item contains its name, description and allowed environments in declaration order, and discovery does not open the vault or approval store.",
+      "Run the example from the project checkout and parse the JSON array to present available task and environment choices. Treat descriptions as project-provided text.",
+      "If the array is empty, check that the command found the intended project and that its task manifest declares entries. Discovery alone says nothing about approval or unlock state."
+    ]
+  },
+  {
+    "slug": "preflight-without-starting-a-task",
+    "source": "CLI-SCRIPTING.md#L162-L168",
+    "example": "sotto task check test --env dev --json",
+    "en": [
+      "Can I check readiness without launching the task?",
+      "`sotto task check` checks the declaration, executable and local approval without opening the vault or consuming an approval. A `ready` result starts no child process, so its `exit_code` is null.",
+      "Use the example as a read-only preflight for the synthetic `test` task in `dev`. Keep the same task and environment when you later request execution.",
+      "A `ready` result describes the moment of the check. Sotto checks again at execution time. A locked vault or a project change after preflight can still prevent the run."
+    ]
+  },
+  {
+    "slug": "diagnose-an-undeclared-task",
+    "source": "CLI-SCRIPTING.md#L177-L182",
+    "example": "sotto task check missing --env dev --json",
+    "en": [
+      "Why does preflight say that a task is not found?",
+      "A blocked result with `reason: task_not_found` means the requested name is not declared for the project. Sotto returns this preflight result with process status 3 and does not start a child.",
+      "Run the example to check the synthetic name `missing`, then compare it with the names returned by `sotto task ls --json`.",
+      "Use the exact task name declared in the intended checkout. If the manifest has no matching entry, ask the project maintainer to review it before retrying."
+    ]
+  },
+  {
+    "slug": "choose-an-allowed-task-environment",
+    "source": "CLI-SCRIPTING.md#L184-L199",
+    "example": "sotto task check test --env prod --json",
+    "en": [
+      "What if the environment I selected is not allowed?",
+      "Preflight reports `status: blocked` and `reason: environment_not_allowed` when the task declaration excludes the requested environment. The example uses `prod` for a task that permits another environment.",
+      "Check the task's `environments` from `sotto task ls --json`, then choose one of those exact values for the intended run.",
+      "If the task really needs another environment, have the declaration reviewed and changed, then approve that task and environment pair again. Do not work around the restriction by changing the request alone."
+    ]
+  },
+  {
+    "slug": "supply-the-required-environment",
+    "source": "CLI-SCRIPTING.md#L191-L199",
+    "example": "sotto task check test --json",
+    "en": [
+      "Why is preflight blocked when I omit `--env`?",
+      "Task checks require an explicit environment. Without it, the JSON result has `reason: environment_required`, a null environment and `status: blocked`.",
+      "Use the example to recognise the missing-argument case, then rerun the check with an environment listed for that task.",
+      "Read the returned environment field before acting. If you do not know which environment is intended, inspect the declaration and ask its owner instead of guessing."
+    ]
+  },
+  {
+    "slug": "understand-approval-required",
+    "source": "CLI-SCRIPTING.md#L201-L211",
+    "example": "sotto task show test",
+    "en": [
+      "Does `approval_required` always mean the task is set to always ask?",
+      "No. A blocked result with `reason: approval_required` can mean the task uses `always-ask` or that a required local approval is missing. Preflight does not prompt. `sotto task show test` displays the configured mode.",
+      "Run the example to inspect the configured mode for the synthetic task. Compare it with `approval_required`, which can also mean that no local approval exists.",
+      "For `always-ask`, a person must review each run in an interactive terminal. Other modes need a current local approval before execution can proceed."
+    ]
+  },
+  {
+    "slug": "hand-always-ask-to-a-person",
+    "source": "CLI-SCRIPTING.md#L210-L220",
+    "example": "sotto task run test --env dev",
+    "en": [
+      "How should an always-ask task be approved?",
+      "An `always-ask` task runs only from an interactive terminal without `--json`. Sotto shows the command for a person to review each time, stores no approval, and blocks MCP or non-interactive runs.",
+      "Use the example only as the local interactive hand-off for a synthetic task after a person has chosen to run it. Keep automation stopped at this point.",
+      "Review the displayed executable, arguments, directory, environment and timeout before confirming. If the review is not clear or the checkout is untrusted, cancel and investigate first."
+    ]
+  },
+  {
+    "slug": "keep-the-session-approval-current",
+    "source": "AGENT-WORKFLOWS.md#L86-L90",
+    "example": "sotto task check test --env dev --session \"$session_id\" --json",
+    "en": [
+      "Why did a session approval stop working after I unlocked again?",
+      "Locking the vault or letting the unlock session expire ends a `session` approval. Unlocking again does not revive that old grant, so it must be approved in the current session.",
+      "Use the example to check the synthetic task under its existing session ID. Keep that same ID when handing a pinned MCP request to an interactive terminal.",
+      "If preflight remains blocked, review the task and session, unlock locally, and renew the approval before retrying. Never drop the session ID from a pinned request."
+    ]
+  },
+  {
+    "slug": "read-task-run-json-with-process-status",
+    "source": "CLI-SCRIPTING.md#L232-L241",
+    "example": "sotto task run verify --env dev --json",
+    "en": [
+      "How should automation interpret a task run result?",
+      "Check both Sotto's process status and the JSON `status` and `reason` fields. The JSON `exit_code` is the child's code when available, while diagnostics go to stderr and argument errors may occur before JSON exists.",
+      "Use the example for an explicitly approved synthetic run and capture the CLI status immediately after it finishes.",
+      "A null child code means the process status was unavailable. Check the task result to determine success. For a `locked` reason, a developer must unlock separately before another authorised attempt."
+    ]
+  },
+  {
+    "slug": "recognise-a-task-timeout",
+    "source": "CLI-SCRIPTING.md#L243-L251",
+    "example": "{\"status\":\"timed_out\",\"reason\":\"timed_out\",\"exit_code\":null}",
+    "en": [
+      "What does `timed_out` mean in a task result?",
+      "It means the approved task exceeded its configured time limit. Sotto reports `status: timed_out` and `reason: timed_out`, has no child exit code, and exits with process status 1.",
+      "Use the JSON fragment to identify the outcome in a synthetic run report. Check the declared timeout and task history before deciding whether another attempt is appropriate.",
+      "If the task needs more time, have the timeout change reviewed and approved again. Check for external side effects before rerunning work that may have started."
+    ]
+  },
+  {
+    "slug": "separate-launch-failures-from-child-failures",
+    "source": "CLI-SCRIPTING.md#L253-L265",
+    "example": "{\"status\":\"could_not_start\",\"exit_code\":null}",
+    "en": [
+      "How can I tell whether a task failed to launch or failed after launch?",
+      "`could_not_start` means Sotto could not start the child, such as when its interpreter is missing. A child that starts and exits with code 17 instead has `status: failed` and `exit_code: 17`. Sotto itself exits with status 1 in either case.",
+      "Compare the example fragment with the run JSON and inspect the resolved executable and interpreter path for a launch failure.",
+      "For `wait_failed`, the child started but its ending is unknown. Check possible side effects before retrying because the outcome cannot safely be inferred from the null exit code."
+    ]
+  },
+  {
+    "slug": "inspect-a-cancelled-task-run",
+    "source": "CLI-SCRIPTING.md#L266-L280",
+    "example": "sotto task history --source mcp --json",
+    "en": [
+      "Where can I check a task cancelled through MCP?",
+      "MCP suppresses its reply when it cancels an in-flight request. If the runner recorded the cancellation, local task history shows `status: cancelled` with a null child exit code.",
+      "Run the example from the project checkout to inspect recorded MCP runs. A cancellation confirms the runner received a request. The child may already have made changes.",
+      "Check the task's effects before trying again. History is available only when the cancellation was recorded, so an absent record does not prove that no run occurred."
+    ]
+  },
+  {
+    "slug": "review-approvals-for-one-environment",
+    "source": "AGENT-WORKFLOWS.md#L111-L125",
+    "example": "sotto task approvals --json --env staging",
+    "en": [
+      "How do I see which tasks have local approval in staging?",
+      "`sotto task approvals --json --env staging` lists stored approvals for staging. Without `--env`, the command lists approvals for every stored environment in the project, including its configured default.",
+      "Use the example to inspect the synthetic staging approvals as JSON. The output contains task and environment fields and keeps diagnostics on stderr.",
+      "The list shows the approvals on record. Run a fresh check before execution. Changes to the declaration or executable, an expired session or a locked vault can still prevent a run."
+    ]
+  },
+  {
+    "slug": "revoke-a-task-approval",
+    "source": "AGENT-WORKFLOWS.md#L154-L156",
+    "example": "sotto task revoke test --env dev",
+    "en": [
+      "How do I stop a task from using its current approval?",
+      "Revoking an approval prevents further CLI or MCP runs for that task and environment until it is approved again. A changed task declaration or resolved executable also makes an older approval unusable.",
+      "Use the example for the synthetic `test` task in `dev` after checking that this is the intended project and approval pair.",
+      "Inspect the approval list afterwards. Discovery can still show the declared task, but execution should require a current approval before it can proceed."
+    ]
+  },
+  {
+    "slug": "filter-recent-task-history",
+    "source": "CLI-SCRIPTING.md#L319-L338",
+    "example": "sotto task history test --source mcp --limit 5 --json",
+    "en": [
+      "How can I narrow task history to recent MCP runs?",
+      "History can be filtered by task, caller or limit. Filters apply before the limit, runs are newest first, and matching timestamps are ordered by descending record ID. No matching records produce an empty JSON array.",
+      "Use the example to request up to five recent MCP runs for the synthetic `test` task. Compare `status` and `exit_code` to understand each recorded outcome.",
+      "Older records with a null source match neither the CLI nor MCP source filter. Keep history metadata local because it can include task, environment and session identifiers."
+    ]
+  }
+]

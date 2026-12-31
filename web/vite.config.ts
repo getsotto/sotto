@@ -7,6 +7,9 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 import pkg from "./package.json" with { type: "json" };
+import { searchScript, stylesheet } from "./reference/assets";
+import { loadHelp } from "./reference/catalogue";
+import { helpHtml, helpMarkdown } from "./reference/render";
 import { vaultDestination } from "./src/vaultDestination";
 import { guidePages, landingFaqs, landingSpecs, landingUpdated, type SeoPageData } from "./src/seo/pages";
 import {
@@ -21,6 +24,11 @@ import {
   llmsTxt,
   snapshotFor,
 } from "./src/seo/snapshot";
+
+const help = loadHelp();
+const helpAssets = [stylesheet, searchScript];
+// Help runs without the vault, WebAssembly or any network requests from scripts.
+const helpPolicy = "default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; base-uri 'none'";
 
 // Strict Content-Security-Policy for the web client. `wasm-unsafe-eval` is required to instantiate
 // WebAssembly; everything else is locked to same-origin with no inline scripts, no embedding, and
@@ -203,7 +211,11 @@ Sitemap: ${origin}/sitemap.xml
 }
 
 export function sitemapXml(origin: string): string {
-  const entries = [{ slug: "", updated: landingUpdated }, ...guidePages];
+  const entries = [
+    { slug: "", updated: landingUpdated },
+    ...guidePages,
+    ...Array.from(help.pages.keys(), (slug) => ({ slug, updated: undefined })),
+  ];
   const seen = new Set<string>();
   const urls = entries.map(({ slug, updated }, index) => {
     if (seen.has(slug) || (index > 0 && (!/^[a-z0-9-]+$/.test(slug) || slug === "index"))) {
@@ -395,7 +407,7 @@ sotto run -- npm start       # inject secrets into any command
 sotto login &amp;&amp; sotto push    # optional: sync ciphertext via getsotto.co.uk
 sotto share DATABASE_URL     # choose link limits for one secret</code></pre><p>You can work offline with a local vault. Run <code>sotto login</code> when you want to sync. To send one value, <a href="/share-secrets-securely">choose who needs access</a> and check when it should end.</p></section>
 ${landingFaqSnapshot()}
-<section id="guides"><h2>Developer guides</h2><nav aria-label="Guides">${guideDirectoryHtml()}</nav></section>
+<section id="guides"><h2>Developer guides</h2><p>Looking for a specific command or error? <a href="/help">Search the Sotto help centre</a>.</p><nav aria-label="Guides">${guideDirectoryHtml()}</nav></section>
 <footer><nav aria-label="Footer"><a href="https://github.com/getsotto/sotto">GitHub</a><a href="#open-source">Contribute</a><a href="https://github.com/getsotto/sotto/releases">Releases</a><a href="https://github.com/getsotto/sotto/blob/main/THREAT-MODEL.md">Threat model</a><a href="https://github.com/getsotto/sotto/blob/main/SECURITY.md">Security policy</a><a href="https://github.com/getsotto/sotto/blob/main/deploy/README.md">Run your own</a>${statusLink(statusUrl)}<a href="/app">Log in</a></nav><p class="muted">Sotto takes its name from <em>sotto voce</em>: in a low voice, in confidence. Apache-2.0.</p></footer>
 </main>`;
 
@@ -437,6 +449,9 @@ function seoPrerenderPlugin(): Plugin {
     generateBundle() {
       const origin = publicOrigin();
       const cloudPricingVisible = clientEnv.VITE_CLOUD_PRICING_VISIBLE === "true";
+      for (const { fileName, source } of helpAssets) {
+        this.emitFile({ type: "asset", fileName, source });
+      }
       this.emitFile({ type: "asset", fileName: "robots.txt", source: robotsTxt(origin) });
       this.emitFile({ type: "asset", fileName: "sitemap.xml", source: sitemapXml(origin) });
       this.emitFile({ type: "asset", fileName: "llms.txt", source: llmsTxt(origin, pkg.version) });
@@ -477,6 +492,10 @@ function seoPrerenderPlugin(): Plugin {
           guideFile(base, origin, landingMount, page),
         );
       }
+      for (const [slug, page] of help.pages) {
+        writeFileSync(join(dir, `${slug}.html`), helpHtml(page, help.sections, origin, helpPolicy));
+        writeFileSync(join(dir, `${slug}.md`), helpMarkdown(page, help.sections, origin));
+      }
     },
   };
 }
@@ -509,8 +528,8 @@ const apiProxy = {
 // Preview must expose the same HTTP status and canonical paths as Caddy.
 // Vite's development server still needs the SPA fallback for hot reloading.
 function previewRoutesPlugin(): Plugin {
-  const slugs = new Set(guidePages.map((page) => page.slug));
-  function route(req: IncomingMessage, res: ServerResponse, next: () => void): void {
+  const slugs = new Set([...guidePages.map((page) => page.slug), ...help.pages.keys()]);
+  function route(req: IncomingMessage, res: ServerResponse, next: () => void, development = false): void {
     // A request target can start with two slashes. Treat it as a path here,
     // never a protocol-relative URL with a host supplied by the caller.
     const target = req.url ?? "/";
@@ -521,10 +540,14 @@ function previewRoutesPlugin(): Plugin {
     try {
       pathname = decodeURIComponent(rawPath);
     } catch {
+      if (development) return next();
       res.statusCode = 400;
       res.end();
       return;
     }
+    // Only handle the static help namespace in dev. Other routes still use
+    // Vite's normal development middleware and application fallback.
+    if (development && !/^\/+help(?:[-./]|$)/.test(pathname)) return next();
     const alias = /^\/([a-z0-9-]+)(?:\/|\.html)?$/.exec(pathname);
     // The preview file server strips a trailing slash even from file names.
     if (pathname.startsWith("//") || /^\/[a-z0-9-]+\.(?:html|md)\/$/.test(pathname)) {
@@ -540,6 +563,19 @@ function previewRoutesPlugin(): Plugin {
       res.end();
       return;
     }
+    if (development) {
+      const file = /^\/([a-z0-9-]+)(\.md)?$/.exec(pathname);
+      const page = file && help.pages.get(file[1]);
+      if (!file || !page) {
+        res.statusCode = 404;
+        res.end();
+        return;
+      }
+      res.setHeader("Content-Type", file[2] ? "text/markdown; charset=utf-8" : "text/html; charset=utf-8");
+      res.end(file[2] ? helpMarkdown(page, help.sections, publicOrigin())
+        : helpHtml(page, help.sections, publicOrigin(), helpPolicy));
+      return;
+    }
     if (/^\/(?:(?:app|cloud)\/?|auth\/callback|s\/[^/]+\/?)$/.test(pathname)
         || vaultDestination(pathname)) {
       res.setHeader("X-Robots-Tag", "noindex, nofollow");
@@ -551,6 +587,20 @@ function previewRoutesPlugin(): Plugin {
     name: "sotto-preview-routes",
     config(_, { isPreview }) {
       if (isPreview) return { appType: "mpa" };
+    },
+    // Vite's SPA fallback otherwise serves the homepage for help links in dev.
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.method !== "GET" && req.method !== "HEAD") return next();
+        const path = req.url?.split("?", 1)[0] ?? "";
+        const asset = helpAssets.find(({ fileName }) => "/" + fileName === path);
+        if (asset) {
+          res.setHeader("Content-Type", asset === stylesheet ? "text/css" : "text/javascript");
+          res.end(asset.source);
+          return;
+        }
+        route(req, res, next, true);
+      });
     },
     configurePreviewServer(server) {
       server.middlewares.use(route);

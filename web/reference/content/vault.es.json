@@ -1,0 +1,116 @@
+{
+  "name-a-local-project": [
+    "Crea un proyecto local con nombre en este directorio",
+    "Ejecuta `sotto init` en el directorio que quieras asociar al proyecto. Usa `--name` para elegir un nombre independiente del nombre del directorio. Sotto crea allí el archivo `sotto.toml`.",
+    "Prueba el ejemplo en un directorio temporal para crear un proyecto llamado demo-workbench. Si ya tienes una identidad local, desbloquéala cuando se te solicite.",
+    "Comprueba el nombre del proyecto en el mensaje de inicialización. Si allí ya existe `sotto.toml`, déjalo donde está y elige otro directorio."
+  ],
+  "save-the-first-emergency-kit": [
+    "Guarda tu kit de emergencia en la primera inicialización",
+    "La primera vez que ejecutas `sotto init`, Sotto crea la identidad local y muestra las dos claves del kit de emergencia. Guarda ambas en un lugar privado y separado del directorio del proyecto.",
+    "Ejecuta el ejemplo en el directorio de tu primer proyecto. Introduce la contraseña maestra en privado y guarda las claves `Secret Key` y `Recovery Key` que aparecen en el terminal.",
+    "Comprueba que tu copia privada contiene ambas claves. Si inicializas otro proyecto con la misma identidad, el kit no volverá a aparecer."
+  ],
+  "check-local-vault-status": [
+    "Comprueba si un script puede usar la bóveda local",
+    "Usa `sotto status --json` para comprobar si existe una identidad local y si hay una clave maestra en caché. También indica qué proyecto selecciona el directorio actual mediante el archivo `sotto.toml` más cercano.",
+    "Ejecuta el ejemplo desde el mismo directorio que el script y lee los campos `initialized`, `unlocked` y `project` del objeto JSON.",
+    "Comprueba los campos aunque el comando termine correctamente. Puede devolver un estado correcto con la sesión bloqueada, y `project` vale `null` fuera de un proyecto configurado."
+  ],
+  "lock-the-local-vault": [
+    "Bloquea la bóveda local antes de ausentarte",
+    "Ejecuta `sotto lock` para borrar la clave maestra en caché que usan los comandos posteriores de la CLI. Se conservan la identidad local, la bóveda cifrada y el inicio de sesión guardado del servidor.",
+    "Usa el ejemplo cuando termines de trabajar con secretos. Si más adelante un comando necesita descifrar algo localmente, te pedirá que desbloquees la bóveda.",
+    "Ejecuta `sotto status` para comprobar que la sesión está bloqueada. Si necesitas eliminar el texto en claro que conservan las aplicaciones que ya recibieron secretos, ciérralas."
+  ],
+  "unlock-and-understand-expiry": [
+    "Desbloquea Sotto y comprueba cuándo caduca la sesión",
+    "Ejecuta `sotto unlock` antes de trabajar con la bóveda local. Sotto solicita la contraseña maestra si no tiene una clave válida en caché.",
+    "Usa el ejemplo en un terminal donde puedas introducir la contraseña en privado. Luego comprueba el estado de la sesión con `sotto status`.",
+    "Las 12 horas empiezan cuando Sotto guarda la clave en caché. Si ejecutas el comando estando la sesión desbloqueada, el plazo original sigue corriendo. Tras la caducidad, desbloquea la bóveda si te lo pide."
+  ],
+  "clear-the-cli-login": [
+    "Borra el inicio de sesión guardado de la CLI en este dispositivo",
+    "Usa `sotto logout` para eliminar el token de sesión del servidor que tiene guardado la CLI. Las sesiones del navegador y de otros dispositivos permanecen abiertas.",
+    "Ejecuta el ejemplo en el dispositivo donde quieras borrar el inicio de sesión de la CLI. Si también quieres bloquear la bóveda local, ejecuta `sotto lock` por separado.",
+    "Usa `sotto status` para comprobar el estado de bloqueo local. La bóveda puede seguir desbloqueada tras cerrar sesión porque el token de la CLI y la clave maestra en caché se guardan por separado."
+  ],
+  "enter-a-text-secret-privately": [
+    "Guarda un secreto de texto sin mostrar lo que escribes",
+    "Usa `sotto set` únicamente con el nombre para introducir un secreto en una entrada oculta. Si pasas un valor real con `--value`, podría aparecer en el historial de la shell y en los argumentos del proceso.",
+    "Ejecuta el ejemplo desde un proyecto inicializado con la bóveda local desbloqueada. Escribe un valor de prueba ficticio y pulsa Intro para enviarlo.",
+    "Ejecuta `sotto ls` para comprobar que el nombre aparece sin recuperar el valor guardado. Usa un terminal para la entrada oculta."
+  ],
+  "pipe-exact-text-without-a-newline": [
+    "Envía texto de prueba sin salto de línea final",
+    "Usa `--stdin` para guardar exactamente los bytes que genera un comando. Sotto lee hasta el final de la entrada, así que incluso un salto de línea final formaría parte del valor.",
+    "Desde un proyecto inicializado con la bóveda desbloqueada, ejecuta el ejemplo con la cadena ficticia indicada. Usa `printf` de ese modo para evitar que se añada un salto de línea.",
+    "Comprueba que `sotto ls` incluye el nombre nuevo. Evita escribir credenciales reales directamente en los comandos de la shell, incluso al pasarlos por una tubería."
+  ],
+  "list-local-secret-names": [
+    "Lista los nombres de los secretos locales desde un script",
+    "Ejecuta `sotto ls --json` para obtener un array JSON con los nombres de los secretos de la selección actual del proyecto. Úsalo para comprobar si existe un ajuste sin imprimir su valor.",
+    "Ejecuta el ejemplo desde el directorio del proyecto con la bóveda local desbloqueada. Interpreta la salida estándar como JSON y busca un nombre ficticio como `DEMO_TOKEN`.",
+    "Un array vacío significa que no hay nombres en la selección actual. Si el comando falla, comprueba primero el proyecto y el estado de bloqueo."
+  ],
+  "copy-one-text-secret": [
+    "Copia un secreto de texto sin mostrarlo en el terminal",
+    "Usa `--copy` con el nombre de un secreto para enviar su texto al portapapeles. Sotto intenta borrar el contenido del portapapeles después de 45 segundos.",
+    "Ejecuta el ejemplo con un valor de texto ficticio guardado con ese nombre y pégalo donde corresponda. Usa un destino privado para credenciales reales.",
+    "Antes de pegar, comprueba que aparezca el mensaje del portapapeles. Si Sotto indica un error, corrígelo primero para evitar pegar contenido anterior. El portapapeles también requiere texto UTF-8 válido."
+  ],
+  "find-a-secret-in-the-cli-picker": [
+    "Elige un secreto de la lista si no recuerdas su nombre",
+    "En un terminal interactivo, ejecuta `sotto get` sin indicar un nombre para abrir el selector de secretos. Al elegir una entrada, se copia al portapapeles de forma predeterminada.",
+    "Prueba el ejemplo en un proyecto de prueba y elige la entrada que quieras. Usa `--no-copy` para desactivar la copia automática. Esta opción no da permiso para imprimir el valor.",
+    "Si Sotto te pide un nombre, comprueba que la entrada estándar, la salida estándar y la salida de error estén conectadas a un terminal, que `TERM` sea válido y que `CI` esté inactivo."
+  ],
+  "store-a-binary-file": [
+    "Guarda un archivo binario pequeño como un solo secreto",
+    "Un archivo enviado a `sotto set --stdin` se guarda como un único valor. Sotto conserva todos los bytes, incluidos los finales de línea y los saltos de línea finales.",
+    "Con la bóveda desbloqueada en un proyecto inicializado, ejecuta el ejemplo con un archivo ficticio llamado `demo-input.bin`. La shell abre el archivo como entrada y Sotto lo lee hasta el final.",
+    "Comprueba el nombre nuevo con `sotto ls`. Si el archivo de entrada contiene datos confidenciales reales, mantenlo en privado. Guardar el secreto deja el archivo original accesible en el disco."
+  ],
+  "retrieve-a-binary-secret": [
+    "Recupera un secreto binario sin imprimirlo",
+    "Redirige `sotto get` a un archivo para recuperar los bytes guardados sin cambios. La salida redirigida no añade un salto de línea y el portapapeles requiere UTF-8 válido.",
+    "Ejecuta el ejemplo con un secreto ficticio y una ruta de salida sin usar dentro de un directorio privado. La redirección de la shell puede vaciar un archivo existente antes de ejecutar Sotto.",
+    "Comprueba el código de salida y, si tienes el original, compáralo con el archivo de salida mediante `cmp`. Trata el archivo de salida como datos en claro y mantenlo fuera del control de versiones."
+  ],
+  "remove-one-local-secret": [
+    "Usa el selector para quitar un secreto local obsoleto",
+    "En un terminal interactivo, `sotto rm` sin nombre abre el selector y después solicita confirmación para quitar la entrada. La respuesta predeterminada es No.",
+    "Ejecuta el ejemplo en un proyecto de prueba. Elige una entrada de prueba que ya no necesites y comprueba el nombre en la confirmación antes de aceptar. Cancela si el nombre no corresponde.",
+    "Ejecuta `sotto ls` para comprobar que el nombre elegido ha desaparecido. Usa el ejemplo de forma interactiva. Si proporcionas un nombre en un entorno no interactivo, la eliminación se ejecuta sin confirmación."
+  ],
+  "open-the-local-dashboard": [
+    "Abre el panel local del terminal y busca un secreto",
+    "Ejecuta `sotto` sin subcomandos desde un proyecto inicializado para explorar sus secretos locales. Sotto te pedirá la contraseña maestra si necesita desbloquear la bóveda.",
+    "Ejecuta el ejemplo en un terminal local y pulsa `/` para buscar por nombre. Pulsa `Esc` para salir de la búsqueda y `q` para cerrar el panel.",
+    "Si aparece la ayuda con el código de salida 2, comprueba que los tres flujos estándar estén conectados a terminales, que `CI` esté inactivo y que `TERM` no tenga el valor `dumb`."
+  ],
+  "edit-one-dashboard-secret": [
+    "Edita un secreto de texto sin cambiarle el nombre en el panel",
+    "Desde la vista normal del panel, selecciona un secreto existente y pulsa `e` para editar su valor. El editor conserva el nombre y oculta el valor al abrirse.",
+    "Usa el ejemplo para practicar cómo abrir el editor y cancelar los cambios en una entrada ficticia. Pulsa `Enter` para guardar solo cuando quieras cambiar el valor.",
+    "Pulsa `Esc` para descartar el borrador si abriste la entrada equivocada o generaste un valor sin querer. Para valores que no estén en UTF-8, usa un archivo como entrada."
+  ],
+  "inspect-local-version-history": [
+    "Consulta versiones locales anteriores en el panel",
+    "Selecciona un secreto en el panel local y pulsa `h` para abrir su historial. La lista muestra las versiones guardadas en este dispositivo con los valores ocultos al principio.",
+    "Usa las flechas o las teclas `j` y `k` para moverte por las versiones. Pulsa `r` o la barra espaciadora si quieres mostrar u ocultar los valores.",
+    "Pulsa `Esc` o `q` para salir sin restaurar nada. Si falta una versión, verifica que elegiste el secreto correcto y que esa versión se guardó en este dispositivo."
+  ],
+  "restore-a-local-version": [
+    "Restaura un valor anterior desde el historial local del panel",
+    "Abre el historial del secreto seleccionado con `h`. Al restaurar una versión, Sotto guarda su valor como una versión local nueva y conserva el historial anterior.",
+    "Practica el ejemplo con un secreto ficticio. Selecciona la versión que quieras y pulsa `b` solo cuando estés seguro. Tanto `b` como `Enter` restauran el valor de inmediato.",
+    "Comprueba que el cuadro de diálogo se cierre y que el estado muestre un número de versión nuevo. Si una versión no se puede leer, tampoco se puede restaurar. Elige una versión legible, si la hay."
+  ],
+  "read-an-old-value-without-restoring": [
+    "Lee un valor local anterior sin restaurarlo",
+    "En el código fuente de esta revisión, `--at-version` permite leer una versión conservada localmente de un secreto identificado por su nombre sin cambiar el valor actual. Consulta `sotto get --help` antes de usar esta opción en una versión instalada.",
+    "En macOS o Linux, ejecuta el ejemplo con una entrada ficticia para comprobar si puedes recuperar la versión 1 sin mostrar sus bytes.",
+    "Comprueba el código de salida. Si la versión no está disponible o no se puede leer, abre el historial del panel y elige una versión disponible localmente."
+  ]
+}

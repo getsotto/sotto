@@ -1,0 +1,211 @@
+[
+  {
+    "slug": "push-active-environment",
+    "source": "crates/cli/src/main.rs#L1274-L1287",
+    "example": "sotto push --env dev",
+    "en": [
+      "Push the selected environment",
+      "A push publishes the project’s current local snapshot for one environment as ciphertext. The server stores the encrypted values.",
+      "From the configured project, sign in to the intended server with `sotto login` and make sure the vault is unlocked. Run `sotto push --env dev` only when you intend to publish the test environment `dev`. Use the explicit environment name for the snapshot you mean to publish.",
+      "On another device, pull the same environment and check its secret names. If it looks empty, confirm the server and environment before making more edits."
+    ]
+  },
+  {
+    "slug": "prepare-another-device",
+    "source": "crates/cli/src/main.rs#L2619-L2663",
+    "example": "(\n  unset SOTTO_SERVER SOTTO_SECRET_KEY &&\n  sotto login --server https://sotto.example.test &&\n  sotto setup\n)",
+    "en": [
+      "Load a synced environment on another device",
+      "First push the intended environment from the original device. On the new device, use an uninitialised local store and work from the checkout containing the original project’s `sotto.toml`. Use the Emergency Kit printed by `sotto init` on the original device.",
+      "Replace the example URL with the same trusted server and sign in with the same account. The subshell clears `SOTTO_SERVER` and `SOTTO_SECRET_KEY` for this sequence. At the `sotto setup` prompts, enter the kit’s Secret Key and your current master password.",
+      "Setup already pulls the environment selected in `sotto.toml`. Check the expected test secret names with `sotto ls`. For later changes, optionally run `sotto pull` from the same checkout with the same environment and server selected. If the names are missing or values are unreadable, verify the account, project, environment and key before changing or pushing anything."
+    ]
+  },
+  {
+    "slug": "override-the-saved-server",
+    "source": "crates/cli/src/main.rs#L2765-L2772",
+    "example": "if [ -n \"${SOTTO_SERVER:-}\" ]\nthen\n  printf '%s\\n' 'SOTTO_SERVER: set'\nelse\n  printf '%s\\n' 'SOTTO_SERVER: unset or empty'\nfi",
+    "en": [
+      "Check for a server override before pulling",
+      "The CLI checks an explicit option such as `--server` first, then `SOTTO_SERVER` and then the saved server. Sotto Cloud is the fallback. Pull uses the saved CLI login token for the resolved server.",
+      "Run the local shell check to detect a non-empty `SOTTO_SERVER` without printing its value or contacting a server. Before pulling, run `unset SOTTO_SERVER` in that shell and sign in with `sotto login --server https://sotto.example.test`, replacing the example URL with your trusted server URL.",
+      "Confirm the reported server and account. Keep `SOTTO_SERVER` unset, check the project and environment, then run `sotto pull --env dev` for the example environment. If the expected test names are missing, recheck the server and environment before pushing any local changes."
+    ]
+  },
+  {
+    "slug": "publish-an-imported-environment",
+    "source": "README.md#L483-L498",
+    "example": "sotto push --env staging",
+    "en": [
+      "Import and sync are separate steps",
+      "Import updates the local store only. It does not upload the result, and an interrupted write can leave assignments already stored even though the import did not finish.",
+      "After checking the selected `staging` environment, publish it with `sotto push --env staging`. The explicit option keeps this operation away from the project’s default environment.",
+      "Run `sotto ls --env staging` to inspect the names. After an interrupted import, compare those names with the file before pushing, because partial writes are not rolled back."
+    ]
+  },
+  {
+    "slug": "pull-with-no-remote-changes",
+    "source": "crates/cli/src/remote/sync.rs#L31-L47",
+    "example": "sotto pull",
+    "en": [
+      "An unchanged pull is a no-op",
+      "When the server snapshot has not changed, the API can return not-modified and the CLI keeps the saved sync revision. A successful pull does not necessarily mean any local records changed.",
+      "Run `sotto pull` from the configured project when you want to check for remote changes. The command applies a returned snapshot and records its revision when one is available.",
+      "If the revision is unchanged, that is consistent with an already-current environment. If expected data is missing, verify the environment and server instead of treating a no-op as a failed download."
+    ]
+  },
+  {
+    "slug": "reconcile-two-device-edits",
+    "source": "crates/cli/src/remote/sync.rs#L1-L8",
+    "example": "sotto push --env dev && sotto pull --env dev",
+    "en": [
+      "Independent device edits can converge",
+      "Sync reconciles one environment at a time. A push first fetches a fresh snapshot, then compares local and server records, so an edit on another device can be included in the resulting state.",
+      "After another device has published a change, push your local edit in the same environment with `sotto push --env dev`. Keep the environment consistent across the devices.",
+      "Pull once more and inspect the names from both edits. If two devices changed the same secret, check its value and version deliberately because reconciliation does not merge the contents of one value."
+    ]
+  },
+  {
+    "slug": "retry-a-sync-conflict",
+    "source": "crates/cli/src/remote/sync.rs#L28-L29",
+    "example": "sotto push --env qa",
+    "en": [
+      "A concurrent write can cause an automatic retry",
+      "The sync engine retries a bounded number of times when the server rejects a write because its base revision is stale. This lets ordinary concurrent updates converge without manually rebuilding the snapshot.",
+      "If another device is syncing, retry the intended environment with `sotto push --env qa`. The CLI makes its own pull-rebase-push attempts, so avoid issuing rapid pushes while they run.",
+      "A completed command means the batch reached a current revision. If repeated concurrency still exhausts retries, wait for the other writer to settle, pull, inspect the environment, then try once more."
+    ]
+  },
+  {
+    "slug": "understand-server-wins-rules",
+    "source": "crates/cli/src/remote/sync.rs#L226-L284",
+    "example": "sotto pull --env qa",
+    "en": [
+      "A newer server version can replace an older local version",
+      "Snapshot application uses secret versions to choose changes. The server wins when its version is newer, and an equal-version server tombstone can also remove a local record.",
+      "Before reconciling a device that may be stale, pull the intended environment with `sotto pull --env qa`. Avoid editing the same record on both devices until you have compared their states.",
+      "Inspect the expected names afterwards. If a deleted name disappears or a newer remote value replaces an older one, that follows the documented version and tombstone rules."
+    ]
+  },
+  {
+    "slug": "keep-independent-changes-from-both-devices",
+    "source": "crates/cli/src/remote/sync.rs#L1317-L1351",
+    "example": "sotto pull --env dev",
+    "en": [
+      "Separate secret edits can be retained across writers",
+      "The sync tests cover two devices adding different names to the same environment. After rebasing and pulling, both devices’ independent records remain present alongside the original name.",
+      "When two devices have made separate edits, finish the push on each and run `sotto pull --env dev` on the device you are checking. Do not infer the result from only one device’s local view.",
+      "Confirm all three expected synthetic names with `sotto ls --env dev`. If one is absent, recheck the project and environment before repeating any write."
+    ]
+  },
+  {
+    "slug": "check-history-before-recovering",
+    "source": "README.md#L1012-L1018",
+    "example": "sotto history DEMO_ENDPOINT --env dev",
+    "en": [
+      "Server history contains synced versions",
+      "History comes from the server for the selected environment. Only versions that reached the server are available there.",
+      "From the configured project, make sure you are signed in to the intended server and the local vault is unlocked. Run `sotto history DEMO_ENDPOINT --env dev` to inspect the test secret `DEMO_ENDPOINT` before choosing a version. Use the same environment for any later recovery.",
+      "If Sotto reports no server history, check the environment and whether the value was pushed. A new push cannot recreate older versions that never reached the server."
+    ]
+  },
+  {
+    "slug": "inspect-history-without-values",
+    "source": "README.md#L1031-L1039",
+    "example": "sotto history DEMO_ENDPOINT --json",
+    "en": [
+      "JSON history shows metadata only",
+      "The `--json` form reports each version’s number, readability and plaintext byte size without printing values. An unreadable row has a null size, so the output does not reveal its contents.",
+      "Use `sotto history DEMO_ENDPOINT --json` when a script or a careful inventory needs metadata. Do not add `--reveal` if the goal is to keep values out of output.",
+      "Check the `readable` field before selecting a version. An unreadable value can be missing from JSON even when the secret contains data. Follow the recovery guidance for the current vault key."
+    ]
+  },
+  {
+    "slug": "diagnose-empty-server-history",
+    "source": "README.md#L1041-L1047",
+    "example": "sotto history LOCAL_ONLY",
+    "en": [
+      "An empty history is not restored by pushing now",
+      "No server history can mean the wrong environment is selected or the value was never pushed. Uploading the current value cannot reconstruct versions that were absent from the server.",
+      "Check the environment, then inspect `sotto history LOCAL_ONLY` for a synthetic name. If another device has a copy, compare its environment before publishing anything.",
+      "When the version was never synced, use the device where it was edited and its local recovery options. Server history cannot recover that missing version."
+    ]
+  },
+  {
+    "slug": "read-server-history-newest-first",
+    "source": "crates/cli/src/remote/sync.rs#L297-L341",
+    "example": "sotto history SERVICE_ENDPOINT",
+    "en": [
+      "History is ordered newest first",
+      "The CLI fetches server history for the named secret and sorts the available versions from highest to lowest. Local stores contain only versions they happened to sync, so they are not the full history source.",
+      "Run `sotto history SERVICE_ENDPOINT` in the intended environment and read the version numbers from the top down. Choose only a version that the output marks readable.",
+      "If history is empty, check whether this environment was pushed. If a row is unreadable, update the local key state with a pull before trying to restore it."
+    ]
+  },
+  {
+    "slug": "rollback-creates-a-new-version",
+    "source": "README.md#L1020-L1029",
+    "example": "sotto rollback SERVICE_ENDPOINT 2",
+    "en": [
+      "Rollback restores a value without rewriting history",
+      "Rollback sets the selected earlier value as a new local version. Existing history remains intact, and the server does not change until the next push.",
+      "Choose a positive, readable version from `sotto history SERVICE_ENDPOINT`, omitting any displayed `v` prefix, then run `sotto rollback SERVICE_ENDPOINT 2` for the chosen example version.",
+      "Check the local value before syncing. Run `sotto history SERVICE_ENDPOINT` again after pushing to confirm the restored value appears as the newest version."
+    ]
+  },
+  {
+    "slug": "keep-project-and-machine-settings-distinct",
+    "source": "README.md#L420-L427",
+    "example": "sotto env ls",
+    "en": [
+      "Environment selection and server settings have different scopes",
+      "The project directory controls project settings, while the global Sotto data directory stores the saved server and encrypted local store. A per-command environment option does not change the project default.",
+      "Use `sotto env ls` to inspect the project’s environment names before syncing. Keep machine-wide server configuration separate from project files and repository content.",
+      "If a pull appears to target the wrong data, check the project directory and environment first. Then confirm which saved server the CLI is using before publishing changes."
+    ]
+  },
+  {
+    "slug": "check-compatibility-before-minor-upgrade",
+    "source": "deploy/README.md#L284-L285",
+    "example": "compatibility break",
+    "en": [
+      "Check server compatibility before a minor upgrade",
+      "The self-hosting runbook says migrations are forward-only and applied at boot. It advises checking release notes for compatibility breaks before moving past a minor version, so plan the upgrade with that change in mind.",
+      "Compare the current and target release notes before changing the deployed server image. If a compatibility break is listed, read its instructions and confirm your clients can handle the target version before upgrading.",
+      "After deployment, confirm the server version and check the integrations you rely on. If one stops working, review the target release note’s compatibility section before making another change."
+    ]
+  },
+  {
+    "slug": "restart-caddy-after-recreating-the-server",
+    "source": "deploy/README.md#L284-L289",
+    "example": "Caddy → server container address",
+    "en": [
+      "Caddy can retain an old server address after replacement",
+      "When the server container is recreated, Caddy may keep proxying API and webhook requests to its previous address. The symptom can be a 502 even though the new server container is running.",
+      "After recreating the server, follow the deployment runbook’s Caddy restart step. Keep the change within the intended self-hosted instance and do not confuse proxy recovery with a secret sync conflict.",
+      "Check the API path again after the restart. If 502 responses continue, inspect the proxy target and server container address before retrying a push."
+    ]
+  },
+  {
+    "slug": "use-readiness-for-database-outages",
+    "source": "deploy/README.md#L235-L243",
+    "example": "curl -fsS https://sotto.example.test/health/ready",
+    "en": [
+      "Readiness checks the database as well as the process",
+      "`/health` reports that the process is running but does not detect a Postgres outage. `/health/ready` makes a database round trip and returns `503 unavailable` when the database cannot be reached.",
+      "Run `curl -fsS https://sotto.example.test/health/ready` to check the healthy `ok` response body. Keep a separate `/health` probe only when you also want to know whether the server process itself is alive.",
+      "If the process is running but real requests fail, compare the readiness result. A `503 unavailable` response points to a problem reaching the database."
+    ]
+  },
+  {
+    "slug": "check-readiness-route-version",
+    "source": "deploy/README.md#L974-L976",
+    "example": "GET /health/ready",
+    "en": [
+      "The readiness route requires a recent server release",
+      "The deployment runbook says `/health/ready` is available from server version 0.7.0. On an older release the path can fall through to the single-page app, which can misreport health.",
+      "Check the deployed server version before adding the readiness endpoint to a monitor. Use `GET /health/ready` only once the deployment serves that API route.",
+      "If the path returns the web app instead of an API health response, verify the server version and route before treating it as downtime."
+    ]
+  }
+]

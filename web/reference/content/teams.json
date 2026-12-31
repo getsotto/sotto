@@ -1,0 +1,211 @@
+[
+  {
+    "slug": "create-an-organisation",
+    "source": "README.md#L664-L670",
+    "example": "sotto org create acme",
+    "en": [
+      "Create an organisation and find its ID",
+      "Run `sotto org create acme` while unlocked and logged in. Creating an organisation makes the caller its owner, generates its organisation key and prints the new ID. Other team operations use that ID.",
+      "Use `sotto org create acme` to create an organisation named acme, then retain the printed ID for invites, grants, members and audit commands.",
+      "Run `sotto org ls` to confirm the organisation appears with your role. Copy its ID exactly for later commands. Use a synthetic name when rehearsing against a disposable project."
+    ]
+  },
+  {
+    "slug": "list-organisations-and-roles",
+    "source": "crates/cli/src/main.rs#L2361-L2368",
+    "example": "sotto org ls",
+    "en": [
+      "List your organisations and see your role",
+      "`sotto org ls` lists organisations you belong to. Each row contains the organisation ID, its decrypted display name and your role. If your copy of the organisation key is absent, listing falls back to the record ID.",
+      "Run `sotto org ls` while unlocked to find the ID required by other organisation commands.",
+      "Copy the first field into `<org-id>`. Until someone grants the organisation key again, the display name can itself fall back to an ID."
+    ]
+  },
+  {
+    "slug": "create-an-organisation-project",
+    "source": "README.md#L664-L670",
+    "example": "sotto init --org <org-id>",
+    "en": [
+      "Create a project owned by an organisation",
+      "`sotto init --org <org-id>` creates a project owned by an organisation instead of your personal account. The organisation controls membership, while the project and its environments still use per-environment vault keys.",
+      "Use `sotto init --org <org-id>` inside the intended project directory, then review the generated configuration.",
+      "The project must be pushed before sharing works reliably. Keep the organisation ID recorded in the project configuration so later team pushes target the same owning organisation."
+    ]
+  },
+  {
+    "slug": "push-before-sharing-an-organisation-project",
+    "source": "README.md#L664-L670",
+    "example": "sotto push\nsotto org members <org-id>",
+    "en": [
+      "Push an organisation project before sharing access",
+      "After initialising an organisation project, `sotto push` creates it on the server. Sharing an environment depends on the server already holding the project and its environment metadata.",
+      "Run `sotto push` from the organisation project while logged in and unlocked before inviting or granting access.",
+      "After the push succeeds, list members with `sotto org members <org-id>` and run `sotto grant <user-id>`. If sharing fails, confirm the project was created on the same server."
+    ]
+  },
+  {
+    "slug": "invite-an-existing-sotto-user",
+    "source": "crates/cli/src/main.rs#L2370-L2384",
+    "example": "sotto org invite <org-id> dev@example.com",
+    "en": [
+      "Invite an existing Sotto user and capture their user ID",
+      "`sotto org invite` adds an existing Sotto user by email and prints their user ID. The inviter must be unlocked because the command tries to seal the organisation key to the invitee. The status explains whether their account key is available.",
+      "Run `sotto org invite <org-id> dev@example.com` and keep the printed user ID for a later environment grant.",
+      "An invitation makes the person a member but does not grant an environment. If it reports `no account keys yet`, ask them to sync once, then grant their user ID afterward."
+    ]
+  },
+  {
+    "slug": "invitee-has-no-account-keys",
+    "source": "README.md#L658-L662",
+    "example": "sotto init\nsotto login\nsotto push",
+    "en": [
+      "Handle an invitee whose account has no public key",
+      "An invitation can succeed before the invitee has published a public key. If they have never synced, ask them to initialise a personal project, save the Emergency Kit privately and log in to the same server. Their first push registers the key.",
+      "The invitee can run `sotto init` in a new directory, followed by `sotto login` and `sotto push` with an empty personal project.",
+      "The organisation owner then retries `sotto grant <user-id>` or the original share flow. Never exchange Emergency Kits, because each account must retain its own recovery material."
+    ]
+  },
+  {
+    "slug": "grant-one-environment-to-a-member",
+    "source": "README.md#L654-L669",
+    "example": "sotto grant <user-id>",
+    "en": [
+      "Grant one environment to an organisation member",
+      "A grant gives one member a copy of an environment vault key sealed to their public key. Use `sotto grant <user-id>` from the project and active environment you intend to share. The command prints the recipient's clone command.",
+      "Run `sotto grant <user-id>` after inviting the member and pushing the project. Record their ID from `sotto org invite` or `sotto org members`.",
+      "Send the printed `sotto clone` command through a trusted channel. The member must log in and unlock their own account on the same server before using it."
+    ]
+  },
+  {
+    "slug": "clone-a-granted-environment",
+    "source": "README.md#L672-L679",
+    "example": "sotto clone <project-id> <env-id> --org <org-id>",
+    "en": [
+      "Clone an environment after receiving a grant",
+      "The recipient uses their own account to clone the granted environment. They should start in a directory without `sotto.toml`, run `sotto login` and `sotto unlock`, then use the printed clone command.",
+      "For example, `sotto clone <project-id> <env-id> --org <org-id>` writes the project configuration after fetching the member's existing grant.",
+      "Keep `--org` from the printed command so later pushes match the owning organisation. If cloning reports that no grant exists, ask an administrator to run `sotto grant` for that account."
+    ]
+  },
+  {
+    "slug": "membership-is-not-environment-access",
+    "source": "README.md#L681-L690",
+    "example": "you have not been granted this environment (ask an admin to share it)",
+    "en": [
+      "Understand why organisation membership does not allow cloning",
+      "Organisation membership and environment access are separate. An invitation makes someone a member. A grant gives that member one environment. `sotto clone` itself grants nothing and only fetches an existing grant.",
+      "Use `sotto org members <org-id>` to find the member's user ID, then have an administrator run `sotto grant <user-id>` from the intended environment.",
+      "Without a grant, cloning stops with `you have not been granted this environment (ask an admin to share it)`. Retrying as the member cannot fix that. The grant must come from a current key holder."
+    ]
+  },
+  {
+    "slug": "set-local-labels-when-cloning",
+    "source": "README.md#L689-L691",
+    "example": "sotto clone <project-id> <env-id> --org <org-id> --as staging --name acme-app",
+    "en": [
+      "Set local labels without changing the shared environment",
+      "`--as` and `--name` on `sotto clone` set local labels only. By default the environment keeps its real name and the cloned project is labelled `shared`. These options do not change server records or permissions.",
+      "Use `sotto clone <project-id> <env-id> --org <org-id> --as staging --name acme-app` for local labels staging and acme-app.",
+      "Keep the original `--org` value even when renaming locally. Check the resulting `sotto.toml` to confirm both labels before running commands against the cloned environment."
+    ]
+  },
+  {
+    "slug": "remove-a-member-and-rotate-access",
+    "source": "crates/cli/src/remote/team.rs#L364-L452",
+    "example": "sotto org remove <org-id> <user-id>",
+    "en": [
+      "Remove a member and understand which access is revoked",
+      "`sotto org remove` removes a member and revokes the machine tokens they created in the organisation. The CLI rotates environments where the departing member and at least one other current member hold a grant. The output names rotated environments and revoked tokens so the team can recreate any tokens it still needs.",
+      "Run `sotto org remove <org-id> <user-id>` after confirming the target from `sotto org members <org-id>`.",
+      "Rotation protects future writes, but values the member already saw remain exposed. Change affected credentials at their source. If the departing member is the only current member with a grant, the environment is left orphaned without rotation and the command reports it."
+    ]
+  },
+  {
+    "slug": "member-removal-cannot-rekey-an-environment",
+    "source": "crates/server/src/org.rs#L861-L898",
+    "example": "sotto org members <org-id>",
+    "en": [
+      "Recover when member removal fails because re-keying is impossible",
+      "Removal is refused if the caller lacks a grant to an environment where the target and another current member both hold grants. The CLI names the environment before rotating any keys, and the server also refuses removal if the required grant is missing. If the target is the only current member with a grant, removal leaves the environment orphaned without rotation.",
+      "Use `sotto org members <org-id>` to check current membership without changing access. Use the environment named in the error when checking who holds its grant.",
+      "The recovery is to share the named environment with the removing administrator, or hand removal to another current key holder. Rotation alone does not help because it preserves existing holders."
+    ]
+  },
+  {
+    "slug": "rotate-an-organisation-environment",
+    "source": "crates/cli/src/main.rs#L2533-L2558",
+    "example": "sotto rotate",
+    "en": [
+      "Rotate an organisation environment from the command line",
+      "`sotto rotate` changes the key of the active organisation environment and pulls the new key into the local store. You need a grant for that environment. Rotation protects future writes. Anyone who saw earlier values may still have copies.",
+      "Run `sotto rotate` from the project and active environment you intend to change.",
+      "After the pull, the CLI prints the rotated project, environment and revision. If it says you lack a grant, ask a current key holder to rotate or share it. Replace exposed credentials at their source."
+    ]
+  },
+  {
+    "slug": "understand-organisation-role-capabilities",
+    "source": "crates/server/src/org.rs#L54-L104",
+    "example": "sotto org members <org-id> --json",
+    "en": [
+      "Understand what organisation roles can manage",
+      "Organisation roles are ordered `member`, `admin` and `owner`. Members cannot manage other members. Admins can add, update or remove members below owner level. Only owners may grant or modify the `owner` role.",
+      "Run `sotto org members <org-id> --json` to inspect each member's `role` and key availability.",
+      "Use that list when deciding who can invite or remove colleagues. A plain member still needs an explicit environment grant to decrypt secrets, regardless of membership."
+    ]
+  },
+  {
+    "slug": "owner-role-protections",
+    "source": "crates/server/src/org.rs#L726-L770",
+    "example": "cannot demote the last owner",
+    "en": [
+      "Understand owner-role protections and handover",
+      "Only a current owner can grant the owner role. An admin cannot modify an owner, and the sole owner cannot demote or remove themselves. These checks prevent an organisation from losing every owner or letting an admin exceed their authority.",
+      "The expected conflict when the sole owner tries to step down is `cannot demote the last owner`.",
+      "If a handover is required, an existing owner must first grant the owner role to another member. Then the original owner can change role. An admin must ask an owner to perform owner-level changes."
+    ]
+  },
+  {
+    "slug": "promote-a-member-to-admin-in-the-browser",
+    "source": "web/src/TeamPanel.tsx#L75-L104",
+    "example": "Make admin → Confirm promotion",
+    "en": [
+      "Promote a member to admin in the team panel",
+      "An owner or admin can promote a member to admin from the team panel. The `Make admin` button asks for confirmation and explains that promotion lets the person manage organisation members and review access requests.",
+      "Open the organisation's member list, find a `member` row and choose `Make admin`, then `Confirm promotion`.",
+      "The row should refresh to `admin` and a status message should name the new role. If promotion fails, read the alert, because this control only appears for member rows."
+    ]
+  },
+  {
+    "slug": "rejoined-members-start-without-grants",
+    "source": "crates/server/tests/org.rs#L862-L922",
+    "example": "sotto env current\nsotto grant <user-id>",
+    "en": [
+      "Understand why a re-added member cannot clone old environments",
+      "Removing a member deletes their environment grants. Re-adding that account restores organisation membership but does not restore access to previously shared environments. The member starts grantless and must receive a fresh grant.",
+      "After re-adding the account, an administrator runs `sotto grant <user-id>` from each environment the person should access again.",
+      "Until then, the member's grant lookup returns not found and cloning fails. Re-inviting or rejoining does not recover old sealed keys, so old access must not be assumed."
+    ]
+  },
+  {
+    "slug": "read-the-organisation-audit-log",
+    "source": "README.md#L737-L754",
+    "example": "sotto org audit <org-id> --limit 20",
+    "en": [
+      "Read recent organisation activity in the audit log",
+      "Organisation owners and admins can inspect recent metadata activity with `sotto org audit`. Results are newest first, default to 100 events and accept a positive `--limit` that the server clamps to 500. The view has no pagination and shows no secret values.",
+      "Use `sotto org audit <org-id> --limit 20` to read the twenty newest events.",
+      "Each line shows timestamp, action and actor, followed where available by target, environment and detail. An empty result exits successfully. The self-hosted plan gate is skipped, but membership role is still enforced."
+    ]
+  },
+  {
+    "slug": "manage-and-replace-machine-tokens",
+    "source": "README.md#L756-L790",
+    "example": "sotto token ls --json",
+    "en": [
+      "Issue, inspect and replace a CI machine token",
+      "A machine token gives CI read access to one environment. Tokens default to 90 days and accept 1-365 days. The credential appears once, listings omit revoked and expired tokens, and managing organisation tokens requires admin or owner.",
+      "Run `sotto token ls --json` and record the old token’s `token_id`. Create a replacement with `sotto token create --name ci --expires-in-days 30` and update the CI secret with the new credential.",
+      "Verify that the CI job succeeds with the replacement. Only then run `sotto token revoke <old-token-id>` with the ID you recorded first. Revocation blocks that token immediately. Use `sotto rotate` separately if the environment key also needs rotating."
+    ]
+  }
+]

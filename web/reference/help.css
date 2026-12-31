@@ -1,0 +1,102 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0 auto;
+  max-width: 68rem;
+  padding: 0 clamp(1.25rem, 5vw, 4rem);
+  font: var(--text-base)/var(--leading-relaxed) var(--font-system);
+  color: var(--ink);
+  background: var(--paper);
+  overflow-wrap: anywhere;
+}
+
+body.reading { max-width: 56rem; }
+[hidden] { display: none; }
+a { color: var(--link); text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+a:hover { text-decoration: underline; text-decoration-thickness: 2px; }
+:focus-visible { outline: var(--focus-ring); outline-offset: 4px; border-radius: var(--radius-sm); }
+.skip { position: absolute; top: -10rem; padding: 0.5rem; background: var(--paper); }
+.skip:focus { top: 1rem; }
+header, footer, nav, .path, .wordmark {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+header, footer { justify-content: space-between; padding: 1.4rem 0; font-size: var(--text-sm); }
+header { border-bottom: var(--border-hairline); }
+.wordmark {
+  color: var(--ink);
+  font: var(--weight-bold) 1.55rem/1.3 var(--font-display);
+  letter-spacing: -0.04em;
+  text-decoration: none;
+  gap: 0.45rem;
+}
+.wordmark::before {
+  content: "";
+  width: 1em;
+  height: 1em;
+  background: var(--brand-mark) center / contain no-repeat;
+}
+nav a, .path a, footer a { color: var(--text-muted); text-decoration: none; }
+nav a[aria-current] { color: var(--link); text-decoration: underline; text-underline-offset: 0.45em; }
+.path { margin: 1.4rem 0; font-size: var(--text-sm); gap: 0.6rem; }
+.path span { color: var(--text-muted); }
+main { padding: 0 0 2.5rem; }
+body:not(.reading) main { padding-top: 2.5rem; }
+h1, h2 { margin: 0; font-family: var(--font-display); text-wrap: balance; line-height: 1.16; }
+h1 { max-width: 32ch; font-size: clamp(1.85rem, 4.7vw, 2.7rem); letter-spacing: -0.038em; }
+h2 { font-size: 1.25rem; letter-spacing: var(--tracking-tight); }
+h2 a { color: var(--ink); text-decoration: none; }
+h2 a::after { content: " →"; color: var(--link); white-space: nowrap; }
+p { margin: 0.75rem 0 0; max-width: var(--measure); }
+.lead { margin: 1rem 0 1.75rem; font-size: var(--text-md); color: var(--text-muted); }
+code { font-family: var(--font-mono); font-size: 0.93em; }
+p code { color: var(--ink); }
+article h2 { margin-top: 1.75rem; }
+pre {
+  margin: 0.8rem 0 1.25rem;
+  padding: 1.15rem 1.35rem;
+  white-space: pre-wrap;
+  background: var(--term-bg);
+  color: var(--term-fg);
+  border-radius: var(--radius);
+  border: var(--border-hairline);
+  border-left: 3px solid var(--accent);
+  line-height: 1.6;
+}
+.source, footer { border-top: var(--border-hairline); color: var(--text-muted); }
+.source { margin: 2.25rem 0; padding-top: 1rem; font-size: var(--text-sm); }
+.source p { margin-top: 0.25rem; }
+footer { padding-bottom: 3rem; }
+[data-filter] { max-width: 43rem; }
+label { font-size: var(--text-sm); font-weight: var(--weight-semibold); }
+input {
+  display: block;
+  width: 100%;
+  color: var(--ink);
+  background: var(--paper-raised);
+  border: var(--border-input);
+  border-radius: var(--radius);
+  font: inherit;
+  margin: 0.4rem 0;
+  padding: 0.7rem 1rem;
+}
+input::placeholder { color: var(--text-muted); opacity: 1; }
+[role="status"] { min-height: 2rem; margin: 0.7rem 0 0; font-size: var(--text-sm); color: var(--text-muted); }
+.directory { display: grid; gap: 0 3rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.directory section, .results li { border-top: var(--border-hairline); padding: 1.5rem 0; }
+.directory section > p, .results p { color: var(--text-muted); margin-top: 0.45rem; }
+summary { color: var(--link); cursor: pointer; padding: 0.65rem 0 0.2rem; width: fit-content; font-size: var(--text-sm); }
+ul { list-style: none; padding: 0; margin: 0.65rem 0 0; }
+li { padding: 0.35rem 0; }
+.results li a { font-weight: var(--weight-semibold); font-size: var(--text-md); }
+aside h2 { margin-bottom: 0.65rem; }
+
+@media (max-width: 46rem) {
+  .directory { display: block; }
+  header { gap: 1rem; }
+  nav { gap: 0.6rem 0.9rem; }
+  .lead { font-size: var(--text-base); }
+  pre { padding: 0.9rem; }
+}

@@ -1,0 +1,116 @@
+{
+  "create-an-organisation": [
+    "Crear una organización y encontrar su ID",
+    "Ejecuta `sotto org create acme` con la bóveda desbloqueada y la sesión iniciada. Crear una organización convierte al llamador en propietario, genera su clave de organización e imprime el nuevo ID. Las demás operaciones de equipo usan ese ID.",
+    "Usa `sotto org create acme` para crear una organización llamada acme y conserva el ID impreso para invitaciones, concesiones, miembros y auditoría.",
+    "Ejecuta `sotto org ls` para confirmar que aparece la organización con tu rol. Copia su ID exactamente para comandos posteriores. Usa un nombre sintético al ensayar en un proyecto desechable."
+  ],
+  "list-organisations-and-roles": [
+    "Listar tus organizaciones y ver tu rol",
+    "`sotto org ls` lista las organizaciones a las que perteneces. Cada fila contiene el ID de organización, su nombre visible descifrado y tu rol. Si falta tu copia de la clave de organización, la lista recurre al ID del registro.",
+    "Ejecuta `sotto org ls` con la bóveda desbloqueada para encontrar el ID que necesitan otros comandos de organización.",
+    "Usa el primer campo como `<org-id>`. Copia el ID en lugar de confiar en los nombres visibles, que pueden caer al ID hasta que alguien vuelva a conceder la clave de organización."
+  ],
+  "create-an-organisation-project": [
+    "Crear un proyecto propiedad de una organización",
+    "`sotto init --org <org-id>` crea un proyecto propiedad de una organización en lugar de tu cuenta personal. La organización controla la pertenencia, mientras el proyecto y sus entornos siguen usando claves de bóveda por entorno.",
+    "Usa `sotto init --org <org-id>` dentro del directorio previsto y revisa después la configuración generada.",
+    "Hay que subir el proyecto con push antes de que compartir funcione de forma fiable. Conserva el ID de organización registrado en la configuración del proyecto para que los pushes posteriores del equipo apunten a la misma organización propietaria."
+  ],
+  "push-before-sharing-an-organisation-project": [
+    "Subir un proyecto de organización antes de compartir acceso",
+    "Después de inicializar un proyecto de organización, `sotto push` lo crea en el servidor. Compartir un entorno depende de que el servidor ya tenga el proyecto y los metadatos de sus entornos.",
+    "Ejecuta `sotto push` desde el proyecto de organización con la sesión iniciada y la bóveda desbloqueada antes de invitar o conceder acceso.",
+    "Cuando termine el push, lista los miembros con `sotto org members <org-id>` y ejecuta `sotto grant <user-id>`. Si compartir falla, confirma que el proyecto se creó en el mismo servidor."
+  ],
+  "invite-an-existing-sotto-user": [
+    "Invitar a un usuario existente de Sotto y obtener su ID de usuario",
+    "`sotto org invite` añade a un usuario existente de Sotto por correo y muestra su ID de usuario. Quien invita debe tener la bóveda desbloqueada porque el comando intenta sellar la clave de organización para el invitado. El estado indica si la clave de su cuenta está disponible.",
+    "Ejecuta `sotto org invite <org-id> dev@example.com` y guarda el ID de usuario impreso para una concesión de entorno posterior.",
+    "Una invitación convierte a la persona en miembro, pero no concede un entorno. Si indica `no account keys yet`, pide que sincronice una vez y concede después su ID de usuario."
+  ],
+  "invitee-has-no-account-keys": [
+    "Atender a un invitado sin clave pública de cuenta",
+    "Una invitación puede completarse antes de que el invitado haya publicado una clave pública. Si nunca ha sincronizado, pídele que inicialice un proyecto personal, guarde el Emergency Kit en privado e inicie sesión en el mismo servidor. Su primer push registra la clave.",
+    "El invitado puede ejecutar `sotto init` en un directorio nuevo, seguido de `sotto login` y `sotto push` con un proyecto personal vacío.",
+    "Después, el propietario de la organización vuelve a intentar `sotto grant <user-id>` o el flujo de compartición original. Nunca intercambiéis Emergency Kits, porque cada cuenta debe conservar su propio material de recuperación."
+  ],
+  "grant-one-environment-to-a-member": [
+    "Conceder un entorno a un miembro de la organización",
+    "Una concesión entrega a un miembro una copia de la clave del entorno sellada con su clave pública. Usa `sotto grant <user-id>` desde el proyecto y el entorno activo que quieras compartir. El comando imprime el comando de clonación del destinatario.",
+    "Ejecuta `sotto grant <user-id>` después de invitar al miembro y subir el proyecto. Anota su ID desde `sotto org invite` o `sotto org members`.",
+    "Envía el comando `sotto clone` impreso por un canal de confianza. El miembro debe iniciar sesión y desbloquear su propia cuenta en el mismo servidor antes de usarlo."
+  ],
+  "clone-a-granted-environment": [
+    "Clonar un entorno después de recibir una concesión",
+    "El destinatario usa su propia cuenta para clonar el entorno concedido. Debe empezar en un directorio sin `sotto.toml`, ejecutar `sotto login` y `sotto unlock`, y usar después el comando de clonación impreso.",
+    "Por ejemplo, `sotto clone <project-id> <env-id> --org <org-id>` escribe la configuración del proyecto después de obtener la concesión existente del miembro.",
+    "Mantén `--org` del comando impreso para que los pushes posteriores coincidan con la organización propietaria. Si al clonar se indica que no existe ninguna concesión, pide a un administrador que ejecute `sotto grant` para esa cuenta."
+  ],
+  "membership-is-not-environment-access": [
+    "Entender por qué pertenecer a la organización no permite clonar",
+    "La pertenencia a la organización y el acceso al entorno son independientes. Una invitación convierte a alguien en miembro. Una concesión entrega a ese miembro un entorno. `sotto clone` no concede nada por sí mismo y solo obtiene una concesión existente.",
+    "Usa `sotto org members <org-id>` para encontrar el ID del miembro y pide después a un administrador que ejecute `sotto grant <user-id>` desde el entorno previsto.",
+    "Sin una concesión, la clonación se detiene con `you have not been granted this environment (ask an admin to share it)`. Reintentarlo como miembro no lo soluciona. La concesión debe proceder de quien posee la clave actual."
+  ],
+  "set-local-labels-when-cloning": [
+    "Definir etiquetas locales sin cambiar el entorno compartido",
+    "`--as` y `--name` en `sotto clone` solo establecen etiquetas locales. De forma predeterminada, el entorno conserva su nombre real y el proyecto clonado se etiqueta como `shared`. Estas opciones no cambian registros del servidor ni permisos.",
+    "Usa `sotto clone <project-id> <env-id> --org <org-id> --as staging --name acme-app` para las etiquetas locales staging y acme-app.",
+    "Mantén el valor original de `--org` aunque cambies el nombre local. Revisa el `sotto.toml` resultante para confirmar ambas etiquetas antes de ejecutar comandos contra el entorno clonado."
+  ],
+  "remove-a-member-and-rotate-access": [
+    "Eliminar a un miembro y entender qué acceso se revoca",
+    "`sotto org remove` elimina a un miembro y revoca los tokens de máquina que creó en la organización. La CLI rota los entornos en los que el miembro saliente y al menos otro miembro actual tienen una concesión. La salida identifica los entornos rotados y los tokens revocados para que el equipo pueda volver a crear los que necesite.",
+    "Ejecuta `sotto org remove <org-id> <user-id>` después de confirmar el objetivo con `sotto org members <org-id>`.",
+    "La rotación protege escrituras futuras, pero los valores que el miembro ya vio siguen expuestos. Cambia las credenciales afectadas en su origen. Si el miembro saliente es el único miembro actual con una concesión, el entorno queda huérfano sin rotación y el comando lo indica."
+  ],
+  "member-removal-cannot-rekey-an-environment": [
+    "Recuperarse cuando falla la eliminación por no poder volver a cifrar",
+    "La eliminación se rechaza si quien la solicita carece de una concesión a un entorno en el que tanto el miembro que se quiere eliminar como otro miembro actual tienen concesiones. La CLI identifica el entorno antes de rotar ninguna clave y el servidor también rechaza la eliminación si falta la concesión requerida. Si el miembro que se quiere eliminar es el único miembro actual con una concesión, el entorno queda huérfano sin rotación.",
+    "Usa `sotto org members <org-id>` para consultar los miembros actuales sin cambiar el acceso. Comprueba quién tiene una concesión al entorno indicado en el error.",
+    "La solución es compartir el entorno indicado con el administrador que elimina o pasar la eliminación a otro poseedor actual de la clave. Rotar por sí solo no ayuda porque conserva a los poseedores existentes."
+  ],
+  "rotate-an-organisation-environment": [
+    "Rotar un entorno de organización desde la línea de comandos",
+    "`sotto rotate` vuelve a cifrar la clave del entorno activo de la organización y descarga la nueva clave al almacén local. La rotación solo funciona con una concesión de entorno que ya poseas. Protege el material escrito después, no las copias ya vistas.",
+    "Ejecuta `sotto rotate` desde el proyecto y el entorno activo que quieras cambiar.",
+    "Tras la descarga, la CLI imprime el proyecto, el entorno y la revisión rotados. Si indica que falta una concesión, pide a un poseedor actual de la clave que rote o comparta el entorno. Sustituye las credenciales expuestas en su origen."
+  ],
+  "understand-organisation-role-capabilities": [
+    "Entender qué pueden gestionar los roles de organización",
+    "Los roles de organización se ordenan como `member`, `admin` y `owner`. Los miembros no pueden gestionar a otros miembros. Los administradores pueden añadir, actualizar o eliminar miembros por debajo del nivel de propietario. Solo los propietarios pueden conceder o modificar el rol `owner`.",
+    "Ejecuta `sotto org members <org-id> --json` para revisar el `role` y la disponibilidad de claves de cada miembro.",
+    "Usa esa lista para decidir quién puede invitar o eliminar colegas. Un miembro normal sigue necesitando una concesión explícita de entorno para descifrar secretos, independientemente de su pertenencia."
+  ],
+  "owner-role-protections": [
+    "Entender las protecciones del rol de propietario y el traspaso",
+    "Solo un propietario actual puede conceder el rol owner. Un administrador no puede modificar a un propietario, y el único propietario no puede degradarse ni eliminarse a sí mismo. Estas comprobaciones impiden que una organización pierda a todos sus propietarios o que un administrador exceda su autoridad.",
+    "El conflicto esperado cuando el único propietario intenta renunciar es `cannot demote the last owner`.",
+    "Si hace falta un traspaso, un propietario existente debe conceder primero el rol owner a otro miembro. Después el propietario original puede cambiar de rol. Un administrador debe pedir a un propietario que realice los cambios de nivel propietario."
+  ],
+  "promote-a-member-to-admin-in-the-browser": [
+    "Ascender a un miembro a administrador en el panel del equipo",
+    "Un propietario o administrador puede ascender a un miembro a administrador desde el panel del equipo. El botón `Make admin` pide confirmación y explica que el ascenso permite a la persona gestionar miembros de la organización y revisar solicitudes de acceso.",
+    "Abre la lista de miembros de la organización, busca una fila `member` y elige `Make admin`, luego `Confirm promotion`.",
+    "La fila debe actualizarse a `admin` y un mensaje de estado debe nombrar el nuevo rol. Si el ascenso falla, lee la alerta, porque este control solo aparece en filas de miembros."
+  ],
+  "rejoined-members-start-without-grants": [
+    "Entender por qué un miembro readmitido no puede clonar entornos antiguos",
+    "Eliminar a un miembro borra sus concesiones de entorno. Volver a añadir esa cuenta restaura la pertenencia a la organización, pero no el acceso a entornos compartidos anteriormente. El miembro empieza sin concesiones y debe recibir una nueva.",
+    "Después de volver a añadir la cuenta, un administrador ejecuta `sotto grant <user-id>` desde cada entorno al que la persona deba acceder de nuevo.",
+    "Hasta entonces, la búsqueda de concesiones del miembro devuelve no encontrado y la clonación falla. Volver a invitar o unirse no recupera claves selladas antiguas, así que no debe darse por hecho el acceso anterior."
+  ],
+  "read-the-organisation-audit-log": [
+    "Leer la actividad reciente en el registro de auditoría de la organización",
+    "Los propietarios y administradores de la organización pueden revisar la actividad reciente de metadatos con `sotto org audit`. Los resultados van del más reciente al más antiguo, muestran 100 eventos por defecto y aceptan un `--limit` positivo que el servidor limita a 500. La vista no tiene paginación ni muestra valores de secretos.",
+    "Usa `sotto org audit <org-id> --limit 20` para leer los veinte eventos más recientes.",
+    "Cada línea muestra marca temporal, acción y actor, seguidos cuando existen por objetivo, entorno y detalle. Un resultado vacío termina correctamente. La restricción de plan se omite en instalaciones autoalojadas, pero el rol de miembro se sigue aplicando."
+  ],
+  "manage-and-replace-machine-tokens": [
+    "Emitir, revisar y reemplazar un token de máquina de CI",
+    "Un token de máquina da a CI acceso de lectura a un entorno. Los tokens duran 90 días de forma predeterminada y aceptan de 1 a 365 días. La credencial se muestra una vez, las listas omiten tokens revocados y caducados, y gestionar tokens de organización requiere administrador o propietario.",
+    "Ejecuta `sotto token ls --json` y anota el `token_id` del token antiguo. Crea un reemplazo con `sotto token create --name ci --expires-in-days 30` y actualiza el secreto de CI con la nueva credencial.",
+    "Comprueba que la tarea de CI se completa con el nuevo token. Solo entonces ejecuta `sotto token revoke <old-token-id>` con el ID que anotaste al principio. El token antiguo queda bloqueado de inmediato. Si también necesitas rotar la clave del entorno, ejecuta `sotto rotate` por separado."
+  ]
+}

@@ -1,0 +1,116 @@
+{
+  "inspect-effective-environment": [
+    "Welche Umgebung verwendet Sotto in diesem Verzeichnis?",
+    "Mit `sotto env current` gibst du den Namen der effektiven Umgebung aus der nächstgelegenen Projektkonfiguration aus. Das funktioniert auch, wenn sich der lokale Speicher nicht öffnen lässt.",
+    "Führe das Beispiel im selben Verzeichnis aus wie den Befehl, den du vorbereitest. Wenn dieser Befehl `--env` verwendet, gib bei der Vorabprüfung denselben Wert an.",
+    "Vergleiche die einzelne Ausgabezeile mit der gewünschten Umgebung. Damit prüfst du die Auswahl. Den Zugriff auf den Tresor prüfst du separat."
+  ],
+  "find-nested-project-scope": [
+    "Welches Projekt gilt in einem Dienstverzeichnis im Monorepo?",
+    "Sotto sucht vom Arbeitsverzeichnis aus in den übergeordneten Verzeichnissen und verwendet die erste gefundene `sotto.toml`. Hat ein Dienst eine eigene Konfiguration, hat sie Vorrang vor der im Repository-Stamm.",
+    "Wechsle im Beispielaufbau in den fiktiven Abrechnungsdienst und prüfe dessen konfigurierte Umgebung. Bestätige die Projektidentität anhand der `sotto.toml` des Dienstes, denn mehrere Projekte können gleichnamige Umgebungen haben.",
+    "Meldet Sotto eine unlesbare oder fehlerhafte Datei im inneren Verzeichnis, behebe den Fehler dort und versuche es erneut. Sotto weicht nicht auf die Konfiguration im Stammverzeichnis aus."
+  ],
+  "select-staging-once": [
+    "Wie prüfe ich Staging, ohne die Projektvorgabe zu ändern?",
+    "Gib `--env staging` bei dem Befehl an, der Staging verwenden soll. Die abweichende Auswahl gilt nur für diesen Aufruf. Nachfolgende Befehle verwenden weiterhin die gespeicherte Projektvorgabe.",
+    "Führe das Beispiel in deinem konfigurierten Projekt aus, um die Namen der Secrets in Staging aufzulisten und deine übliche Entwicklungsumgebung beizubehalten.",
+    "Suche nach einem Namen, den du in Staging erwartest. Soll der nächste Befehl ebenfalls Staging verwenden, gib die Option erneut an, denn jeder Aufruf ermittelt seine Umgebung separat."
+  ],
+  "change-saved-environment": [
+    "Wie mache ich eine vorhandene Umgebung zur Projektvorgabe?",
+    "Verwende `sotto env use` mit dem Namen einer vorhandenen lokalen Umgebung. Sotto speichert die Auswahl in der nächstgelegenen `sotto.toml`, auch wenn du den Befehl in einem Unterverzeichnis ausführst.",
+    "Lies vor der Änderung die Hilfe und wähle dann einen Namen aus der Ausgabe von `sotto env ls`. Der Befehl wählt die Umgebung aus, ohne ihre Inhalte zu kopieren.",
+    "Prüfe anschließend das gespeicherte Feld `environment`. Falls der Befehl die Umgebung nicht findet, prüfe die lokale Umgebungsliste des Projekts und die Schreibweise."
+  ],
+  "recognise-project-config-metadata": [
+    "Was gehört in die sotto.toml eines persönlichen Projekts?",
+    "Die Projektkonfiguration enthält eine stabile Projekt-ID, einen lesbaren Projektnamen und die Standardumgebung. Lass bei einem persönlichen Projekt das optionale Feld `org_id` weg.",
+    "Nutze das Beispiel, um die Felder in der für dein Projekt erzeugten Datei einzuordnen. Die Beispiel-ID ist fiktiv. Behalte die erzeugte ID bei, wenn du die Datei für einen Commit vorbereitest.",
+    "Verweist eine von Hand geschriebene Konfiguration ins Leere, initialisiere das Projekt ordnungsgemäß. Eine in die TOML-Datei kopierte ID legt kein lokales Projekt an."
+  ],
+  "find-local-store-directory": [
+    "Wo sucht dieser Sotto-Aufruf nach dem lokalen Speicher?",
+    "Mit `sotto data-dir` gibst du das Verzeichnis aus, das den lokalen Speicher, die globale Konfiguration und die Themes enthält. Der Pfad lässt sich schon vor der Initialisierung eines Projekts ermitteln.",
+    "Führe das Beispiel in derselben Shell wie den betroffenen Befehl aus, damit beide dieselbe Einstellung für `SOTTO_DATA_DIR` verwenden. Ohne abweichende Einstellung meldet Sotto den Standardpfad des Betriebssystems.",
+    "Vergleiche den ausgegebenen Pfad mit dem erwarteten Speicherort. Der Pfad kann auf ein noch nicht vorhandenes Verzeichnis zeigen, da der Befehl es nicht anlegt."
+  ],
+  "locate-secret-across-environments": [
+    "In welchen lokalen Umgebungen gibt es dieses Secret?",
+    "Mit `sotto env locate` suchst du in allen Umgebungen des aktuellen Projekts nach einem exakten Namen. Die Ausgabe zeigt für jede Umgebung, ob der Name vorhanden ist, und enthält keinen Secret-Wert.",
+    "Führe das Beispiel in einem entsperrten Projekt mit dem gesuchten Namen aus. Lies jede Zeile einzeln, denn derselbe Name kann in mehreren Umgebungen vorkommen.",
+    "Suche neben der erwarteten Umgebung nach `present` oder `missing`. Prüfe die Projektzuordnung und die genaue Schreibweise, bevor du davon ausgehst, dass der Eintrag ergänzt werden muss."
+  ],
+  "read-dev-staging-differences": [
+    "Welche Einstellungen unterscheiden sich zwischen Dev und Staging?",
+    "Vergleiche die Umgebungen mit `sotto env diff`. Mit `--differences-only` blendest du übereinstimmende Einträge aus und kannst einzelne Unterschiede prüfen, ohne Werte offenzulegen.",
+    "Die zuerst genannte Umgebung steht links. Im Beispiel bedeutet `<`, dass ein Name nur in Dev vorkommt, `>`, dass er nur in Staging vorkommt, und `!`, dass die beiden Werte unterschiedlich sind.",
+    "Wenn Staging alle Namen aus Dev enthalten soll, untersuche die Zeilen mit `<`. Lass `--reveal` weg, wenn andere die Ausgabe sehen können."
+  ],
+  "compare-environments-without-listing-names": [
+    "Kann ich Umgebungen vergleichen, ohne Namen auszugeben?",
+    "Mit `--summary-only` erhältst du vier Anzahlen für gleiche Werte, unterschiedliche Werte und Namen, die jeweils nur auf einer Seite vorkommen. Die Zusammenfassung enthält keine Zeilen mit einzelnen Secret-Namen.",
+    "Führe das Beispiel aus, wenn du nur eine Übersicht teilen möchtest. An der Zahl neben jeder Umgebung erkennst du, wie viele Einträge es nur auf dieser Seite gibt.",
+    "Prüfe die Zahlen auch bei erfolgreichem Aufruf. Exitcode null bedeutet, dass Sotto den Vergleich abgeschlossen hat. Für identische Umgebungen müssen alle drei Anzahlen für Unterschiede null sein."
+  ],
+  "preview-environment-copy": [
+    "Was würde sich beim Kopieren von Dev nach Staging ändern?",
+    "Rufe `sotto env copy` ohne `--confirm` auf, um Ergänzungen und Aktualisierungen vorab zu sehen. Gib zuerst die Quelle und dann das Ziel an, damit die Vorschau die Änderungen für Staging zeigt.",
+    "Prüfe die Vorschau, bevor du Änderungen übernimmst. Ein Eintrag, den es nur in Staging gibt, bleibt auch bei einer späteren Bestätigung erhalten.",
+    "Würde die Vorschau einen Staging-spezifischen Wert überschreiben, den du behalten möchtest, belasse es bei der Vorschau und beschränke den Vorgang auf den gewünschten Eintrag."
+  ],
+  "preview-copy-of-one-secret": [
+    "Wie übernehme ich eine Einstellung und behalte die Staging-Datenbank-URL?",
+    "Gib bei `--only` den exakten Namen aus der Quellumgebung an. Mit diesem Filter kann die Vorschau den Banner-Eintrag enthalten, während die Datenbankeinstellung von Staging vom Vorgang ausgenommen bleibt.",
+    "Führe das Beispiel mit `FEATURE_BANNER` in Dev aus. Existiert der Name in Staging noch nicht, suche nach `create FEATURE_BANNER`. Ein abweichender vorhandener Wert wird als Aktualisierung aufgeführt.",
+    "Halte an, wenn der Quellname fehlt oder die Vorschau unerwartet aussieht. Verwende beim späteren Anwenden denselben Filter. Erstelle eine neue Vorschau, wenn sich eine der Umgebungen geändert hat."
+  ],
+  "inspect-staging-after-dotenv-import": [
+    "Was sollte nach einem Dotenv-Import in Staging zu sehen sein?",
+    "Ein Import nach Staging übernimmt die Zuweisungen in die gewählte lokale Umgebung. Vorhandene Namen aus der Datei erhalten die importierten Werte, neue Namen kommen hinzu und ausgelassene Einträge bleiben erhalten.",
+    "Nutze das Beispiel als synthetische Testdatei für Staging. Nach dem Import sollte der neue Eintrag `FEATURE_FLAG` neben einem vorhandenen `REGION` stehen, das in der Datei fehlt.",
+    "Liste die Namen mit `sotto ls --env staging` auf, auch wenn Dev dein Standard ist. Prüfe separat in der Anwendung, ob der ersetzte Wert wie erwartet funktioniert."
+  ],
+  "preserve-dotenv-dollar-and-hash": [
+    "Ersetzt der Dotenv-Import Variablen oder entfernt er Inline-Kommentare?",
+    "Sotto übernimmt Dollar-Referenzen und Rautenzeichen innerhalb von Werten wörtlich. Ganze Kommentarzeilen, die mit einer Raute beginnen, werden übersprungen. Der Import kann daher anders ausfallen als das Einlesen über die Shell.",
+    "Schreibe die Beispielzuweisung in eine entbehrliche Dotenv-Testdatei. Der gespeicherte Text enthält die wörtliche Referenz und den Teil ab der Raute, auch wenn in der Shell `BASE_LABEL` gesetzt ist.",
+    "Hat dein bisheriger Loader die Referenz aufgelöst, ermittle den endgültigen Wert vor dem Import. Setze beabsichtigte Inline-Kommentare auf eine eigene Zeile."
+  ],
+  "import-dotenv-newline": [
+    "Wie stelle ich einen Zeilenumbruch in einer Dotenv-Zuweisung dar?",
+    "Setze den Wert in doppelte Anführungszeichen und schreibe an der gewünschten Stelle einen Rückstrich gefolgt von `n`. In doppelten Anführungszeichen interpretiert Sotto die Escape-Sequenz. In einfachen bleibt sie wörtlich erhalten.",
+    "Schreibe das Beispiel auf eine einzige physische Zeile in einer entbehrlichen Dotenv-Datei, um einen zweizeiligen Bannertext darzustellen.",
+    "Enthält das Ergebnis weiterhin einen Rückstrich und ein `n`, prüfe die Anführungszeichen. Anführungszeichen erhalten auch innere Randabstände, die ohne sie abgeschnitten würden."
+  ],
+  "recover-from-invalid-dotenv-line": [
+    "Werden Zeilen vor einem Dotenv-Syntaxfehler trotzdem importiert?",
+    "Sotto prüft die gesamte Dotenv-Datei syntaktisch, bevor es Zuweisungen speichert. Bei einer fehlerhaften Zeile bricht der Import ab, bevor frühere gültige Zeilen aus derselben Datei in den Tresor gelangen.",
+    "In einem entbehrlichen Projekt demonstriert die zweite Zeile dieser Testdatei den Fehler, während die erste eine gültige Zuweisung enthält. Lies in der Diagnose nach, welche Datei und Zeile betroffen sind.",
+    "Prüfe, dass der neue Beispielname in der Zielumgebung fehlt. Korrigiere die fehlerhafte Zeile, bevor du erneut importierst."
+  ],
+  "check-history-after-repeated-import": [
+    "Warum entstehen beim erneuten Dotenv-Import weitere Versionen?",
+    "Beim Wiederholen eines Dotenv-Imports führt Sotto jede Zuweisung erneut aus. Auch bei unveränderter Datei können die darin aufgeführten Namen weitere Versionen erhalten. Ausgelassene Einträge behalten ihre bisherigen Versionen.",
+    "Öffne das lokale Dashboard für die Umgebung, in die du importiert hast, markiere einen synthetischen Eintrag aus der Datei und drücke die Beispieltaste, um den Verlauf zu prüfen.",
+    "Vergleiche die Versionsanzahl mit einem Eintrag, der in der Datei fehlt. Verwende wiederholte Importe nicht zur bloßen Konfigurationsprüfung, da jeder Durchlauf den Verlauf erweitern kann."
+  ],
+  "choose-plaintext-export-format": [
+    "Welches Sotto-Exportformat erwartet das empfangende Programm?",
+    "Wähle Dotenv für Zuweisungszeilen, Shell für POSIX-Exportanweisungen oder JSON für ein Objekt mit Secret-Namen als Schlüsseln. Alle Formate geben Klartextwerte aus. Teste ein empfangendes Programm deshalb mit synthetischen Werten.",
+    "Rufe die Hilfe aus dem Beispiel auf, um die Formate ohne Export zu prüfen. Wähle Dotenv, wenn das Ziel eine Datei mit Zuweisungen erwartet.",
+    "Prüfe vor dem Einsatz, ob das Ziel die Escape-Sequenzen versteht. Sotto setzt Dotenv-Werte in doppelte Anführungszeichen und maskiert enthaltene Anführungszeichen und Zeilenumbrüche, um sie zu erhalten."
+  ],
+  "understand-export-terminal-refusal": [
+    "Warum verweigert Sotto den Klartextexport im Terminal?",
+    "Sotto blockiert den Klartextexport bei Ausgabe auf ein Terminal, außer du erlaubst ihn ausdrücklich mit `--reveal`. Bei umgeleitetem stdout kann es den Klartext schreiben und gibt die Beispielwarnung separat auf stderr aus.",
+    "Achte bei der Prüfung eines entbehrlichen Exports auf diese Warnung. Behandle die entstehende Datei oder den Datenstrom als vertrauliches Material.",
+    "Wenn du nur die Variablennamen brauchst, liste die Secret-Namen der Umgebung auf. Eine Umleitung des Exports verhindert nicht, dass nachgelagerte Programme die Inhalte protokollieren."
+  ],
+  "separate-binary-values-from-dotenv-export": [
+    "Kann ein binäres Secret einen Dotenv-Export verhindern?",
+    "Beim Klartextexport liest Sotto alle Einträge der ausgewählten Umgebung als UTF-8. Ein einziger nicht decodierbarer Wert bricht den ganzen Export ab, auch wenn alle anderen Einträge Text enthalten.",
+    "Probiere das Beispiel an einer entbehrlichen Staging-Testumgebung aus. Es verwirft die Standardausgabe, sodass du den Status prüfen kannst, ohne Klartext anzuzeigen.",
+    "Wird der Fehler durch ein binäres Secret aus einer Datei verursacht, halte die Binärdaten in einer separaten Umgebung. Nutze `sotto get` mit umgeleiteter Ausgabe, wenn du die ursprünglichen Bytes brauchst."
+  ]
+}

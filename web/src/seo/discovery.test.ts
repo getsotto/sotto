@@ -5,10 +5,13 @@ import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { publicOrigin, robotsTxt, seoSnapshot, sitemapXml } from "../../vite.config";
+import { loadHelp } from "../../reference/catalogue";
+import { helpHtml } from "../../reference/render";
 import { guidePages, landingUpdated } from "./pages";
 import { guideJsonLd, guideMarkdown, landingJsonLd, snapshotFor } from "./snapshot";
 
 const origin = "https://docs.example.test";
+const help = loadHelp();
 const originalPages = [...guidePages];
 
 afterEach(() => {
@@ -172,6 +175,7 @@ esac
     expect(entries).toEqual([
       [origin + "/", landingUpdated],
       ...guidePages.map((page) => [origin + "/" + page.slug, page.updated]),
+      ...Array.from(help.pages.keys(), (slug) => [origin + "/" + slug, undefined]),
     ]);
     const home = pageNode(landingJsonLd(origin, "1.0.0", false), "WebPage");
     expect(home.dateModified).toBe(landingUpdated);
@@ -212,7 +216,7 @@ esac
       expect(denied).toEqual(expect.arrayContaining([
         "/s/", "/app", "/cloud", "/auth", "/account", "/server/info", "/webhooks", "/integrations",
       ]));
-      for (const slug of ["", "sitemap.xml", "llms.txt", "index.md", ...guidePages.map((p) => p.slug)]) {
+      for (const slug of ["", "sitemap.xml", "llms.txt", "index.md", ...guidePages.map((p) => p.slug), ...help.pages.keys()]) {
         expect(denied.some((path) => ("/" + slug).startsWith(path)), slug).toBe(false);
       }
     }
@@ -226,7 +230,8 @@ esac
       for (const link of root.querySelectorAll("a[href]")) {
         const url = new URL(link.getAttribute("href")!, origin + path);
         if (url.origin !== origin || ["/app", "/cloud"].includes(url.pathname)) continue;
-        const target = pages.get(url.pathname);
+        const helpPage = help.pages.get(url.pathname.slice(1));
+        const target = helpPage ? parse(helpHtml(helpPage, help.sections, origin, "")) : pages.get(url.pathname);
         expect(target, path + " links to " + url.href).toBeDefined();
         if (url.hash) expect(target!.querySelector(url.hash), url.href).not.toBeNull();
         if (url.pathname !== path && !link.closest("nav, footer, .cta-row")) linked.add(url.pathname);

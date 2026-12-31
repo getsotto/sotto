@@ -1,0 +1,211 @@
+[
+  {
+    "slug": "name-a-local-project",
+    "source": "crates/cli/src/main.rs#L2292-L2345",
+    "example": "sotto init --name demo-workbench",
+    "en": [
+      "Create a named local project in this directory",
+      "Run `sotto init` in the directory you want to associate with the project. Use `--name` to choose a label independently of the directory name. Sotto creates `sotto.toml` in that directory.",
+      "Use the example in a scratch directory for a project called demo-workbench. If a local identity already exists, unlock it when asked.",
+      "Check the initialisation message for the project name. If `sotto.toml` already exists there, leave it in place and choose a different directory."
+    ]
+  },
+  {
+    "slug": "save-the-first-emergency-kit",
+    "source": "crates/cli/src/main.rs#L2292-L2321",
+    "example": "sotto init",
+    "en": [
+      "Save your Emergency Kit on first initialisation",
+      "On your first `sotto init`, Sotto creates the local identity and prints its two Emergency Kit keys. Keep both keys somewhere private and separate from the project directory.",
+      "Run the example in the directory of your intended first project. Complete the master password prompt privately, then save the `Secret Key` and `Recovery Key` shown in the terminal.",
+      "Check that your private record contains both keys. Initialising another project with the same identity will not print the kit again."
+    ]
+  },
+  {
+    "slug": "check-local-vault-status",
+    "source": "README.md#L838-L867",
+    "example": "sotto status --json",
+    "en": [
+      "Check whether a script can use the local vault",
+      "Use `sotto status --json` to check for a local identity and a cached master key. It also reports which project the current directory selects through the nearest `sotto.toml`.",
+      "Run the example from the same directory as the script and read `initialized`, `unlocked` and `project` in the JSON object.",
+      "Check the fields even if the command succeeds. A locked session can still return success, and `project` is `null` outside a configured project."
+    ]
+  },
+  {
+    "slug": "lock-the-local-vault",
+    "source": "README.md#L869-L889",
+    "example": "sotto lock",
+    "en": [
+      "Lock the local vault before stepping away",
+      "Run `sotto lock` to clear the cached master key used by subsequent CLI commands. Your local identity, encrypted vault and saved server login stay in place.",
+      "Use the example after you finish working with secrets. A later command that needs local decryption will ask you to unlock the vault again.",
+      "Run `sotto status` to check the session is locked. Close applications that already received secrets if you need to clear plaintext they are holding."
+    ]
+  },
+  {
+    "slug": "unlock-and-understand-expiry",
+    "source": "README.md#L875-L889",
+    "example": "sotto unlock",
+    "en": [
+      "Unlock Sotto and understand when the session expires",
+      "Run `sotto unlock` before working with the local vault. Sotto asks for the master password if it has no valid cached key.",
+      "Use the example from a terminal where you can enter the password privately, then check the session with `sotto status`.",
+      "The 12-hour lifetime starts when Sotto caches the key. If you run the command while already unlocked, the clock keeps running from the original unlock. Unlock again after expiry if prompted."
+    ]
+  },
+  {
+    "slug": "clear-the-cli-login",
+    "source": "README.md#L879-L899",
+    "example": "sotto logout",
+    "en": [
+      "Clear the stored CLI login on this device",
+      "Use `sotto logout` to remove the saved server session token from the CLI. Browser sessions and sessions on other devices stay signed in.",
+      "Run the example on the device whose CLI login you want to clear. If you also need to lock the local vault, run `sotto lock` separately.",
+      "Use `sotto status` to check the local lock state. An unlocked vault after logout is expected because the CLI token and cached local master key are separate."
+    ]
+  },
+  {
+    "slug": "enter-a-text-secret-privately",
+    "source": "crates/cli/src/main.rs#L253-L265",
+    "example": "sotto set DEMO_TOKEN",
+    "en": [
+      "Store a single text secret without echoing it",
+      "Use `sotto set` with just a name to enter a secret at a hidden prompt. Passing a real value with `--value` risks exposing it in shell history and process arguments.",
+      "Run the example from your initialised project with the local vault unlocked. Enter a synthetic test value at the prompt and press Enter to submit it.",
+      "Run `sotto ls` to check that the name appears without retrieving the stored value. Use a terminal for the hidden prompt."
+    ]
+  },
+  {
+    "slug": "pipe-exact-text-without-a-newline",
+    "source": "crates/cli/src/main.rs#L253-L265",
+    "example": "printf '%s' 'demo-only' | sotto set DEMO_LABEL --stdin",
+    "en": [
+      "Pipe a test string into Sotto without a trailing newline",
+      "Use `--stdin` to store exactly the bytes a command produces. Sotto reads until end of input, so even a trailing newline would become part of the value.",
+      "From an initialised project with an unlocked vault, run the example using the synthetic string provided. Use `printf` in this form to avoid adding a newline.",
+      "Check that `sotto ls` includes the new name. Keep real credentials out of inline shell commands, even when piping them."
+    ]
+  },
+  {
+    "slug": "list-local-secret-names",
+    "source": "crates/cli/src/main.rs#L1428-L1439",
+    "example": "sotto ls --json",
+    "en": [
+      "List local secret names without reading values into a script",
+      "Run `sotto ls --json` for a JSON array of secret names in the current project selection. Use the array to check whether a setting exists without printing its value.",
+      "Run the example from the project directory with the local vault unlocked. Parse stdout as JSON and look for a synthetic name such as `DEMO_TOKEN`.",
+      "An empty array means there are no names in that selection. If the command fails, check the project and unlock state first."
+    ]
+  },
+  {
+    "slug": "copy-one-text-secret",
+    "source": "crates/cli/src/main.rs#L1395-L1425",
+    "example": "sotto get DEMO_TOKEN --copy",
+    "en": [
+      "Copy one text secret without displaying it in the terminal",
+      "Use `--copy` with a named secret to put its text on the clipboard. Sotto attempts to clear the clipboard after 45 seconds.",
+      "Run the example with a synthetic text value stored under that name, then paste into the intended destination. Use a private destination for real credentials.",
+      "Check for the clipboard message before pasting. If Sotto reports a clipboard error, resolve it first so you do not paste stale clipboard contents. Clipboard copying also requires valid UTF-8."
+    ]
+  },
+  {
+    "slug": "find-a-secret-in-the-cli-picker",
+    "source": "crates/cli/src/main.rs#L266-L283",
+    "example": "sotto get",
+    "en": [
+      "Choose a secret when you have forgotten its exact name",
+      "In an interactive terminal, run `sotto get` without a name to open the secret picker. Choosing an entry copies it to the clipboard by default.",
+      "Try the example in a test project and choose the entry you want. Use `--no-copy` if you need to disable automatic copying. It does not grant permission to print the value.",
+      "If Sotto requires a name instead, check that stdin, stdout and stderr are terminals, `TERM` is usable and `CI` is inactive."
+    ]
+  },
+  {
+    "slug": "store-a-binary-file",
+    "source": "README.md#L506-L525",
+    "example": "sotto set DEMO_ASSET --stdin < demo-input.bin",
+    "en": [
+      "Store a small binary file as one secret",
+      "A file piped into `sotto set --stdin` is stored as one value. Sotto preserves every byte, including line endings and trailing newlines.",
+      "With the vault unlocked in an initialised project, run the example against a synthetic file called `demo-input.bin`. The shell opens the file as input and Sotto reads it to the end.",
+      "Use `sotto ls` to confirm the new name, then keep the input file private if it contains real material. Storing it leaves the original file accessible on disk."
+    ]
+  },
+  {
+    "slug": "retrieve-a-binary-secret",
+    "source": "README.md#L513-L534",
+    "example": "sotto get DEMO_ASSET > demo-output.bin",
+    "en": [
+      "Retrieve a binary secret without printing it",
+      "Redirect `sotto get` to a file to recover the stored bytes unchanged. Redirected output has no added newline, and the clipboard requires valid UTF-8.",
+      "Run the example with a synthetic secret and an unused output path in a private directory. Shell redirection can truncate an existing file before Sotto runs.",
+      "Check the exit status, then compare the output with the original using `cmp` if you have it. Treat the output as plaintext and keep it out of version control."
+    ]
+  },
+  {
+    "slug": "remove-one-local-secret",
+    "source": "README.md#L550-L562",
+    "example": "sotto rm",
+    "en": [
+      "Use the picker to remove an obsolete local secret",
+      "In an interactive terminal, `sotto rm` without a name opens the picker, then asks you to confirm the removal. No is the default.",
+      "Run the example in a test project. Select an obsolete test entry and check the name in the confirmation before accepting. Cancel if it names the wrong entry.",
+      "Run `sotto ls` to check the selected name has disappeared. Keep this example interactive. A named removal in non-interactive use proceeds without confirmation."
+    ]
+  },
+  {
+    "slug": "open-the-local-dashboard",
+    "source": "README.md#L792-L809",
+    "example": "sotto",
+    "en": [
+      "Open and search the local terminal dashboard",
+      "Run `sotto` with no subcommand from an initialised project to browse its local secrets. Sotto asks for your master password when it needs to unlock the vault.",
+      "Run the example in a local terminal and press `/` to search by name. Press `Esc` to leave search and `q` to quit the dashboard.",
+      "If you get help with exit code 2, check that all three standard streams are terminals, `CI` is inactive and `TERM` is not `dumb`."
+    ]
+  },
+  {
+    "slug": "edit-one-dashboard-secret",
+    "source": "README.md#L813-L828",
+    "example": "Select a secret → e → Esc",
+    "en": [
+      "Edit a text secret without renaming it in the dashboard",
+      "From normal dashboard navigation, choose an existing secret and press `e` to edit its value. The editor keeps the name and starts with the value masked.",
+      "Use the example to practise opening and cancelling the editor on a synthetic entry. Press `Enter` to save only when you intend to change the value.",
+      "Press `Esc` to discard the draft if you opened the wrong entry or generated a value by mistake. Use file-backed input for non-UTF-8 values."
+    ]
+  },
+  {
+    "slug": "inspect-local-version-history",
+    "source": "LOCAL-HISTORY.md#L3-L19",
+    "example": "Select a secret → h",
+    "en": [
+      "Browse earlier local secret versions in the dashboard",
+      "Select a secret in the local dashboard and press `h` to open its history. The list covers versions stored on this device, and their values are hidden initially.",
+      "Use the arrows or `j` and `k` to move between versions. Press `r` or Space if you need to reveal or conceal the values.",
+      "Press `Esc` or `q` to leave without restoring. If an older version is missing, check that you selected the intended secret and that the version was stored on this device."
+    ]
+  },
+  {
+    "slug": "restore-a-local-version",
+    "source": "LOCAL-HISTORY.md#L13-L28",
+    "example": "h → select an earlier version → b",
+    "en": [
+      "Restore an older value from the local dashboard history",
+      "Open the selected secret's history with `h`. Restoring a version saves its value as a new local version and keeps the earlier history.",
+      "Practise the example on a synthetic secret. Highlight the version you want, then press `b` only once you are sure. Both `b` and `Enter` restore immediately.",
+      "Check that the dialogue closes and the status shows a new version number. An unreadable version cannot be restored, so choose a readable one if available."
+    ]
+  },
+  {
+    "slug": "read-an-old-value-without-restoring",
+    "source": "crates/cli/src/main.rs#L1370-L1426",
+    "example": "sotto get DEMO_ASSET --at-version 1 > /dev/null",
+    "en": [
+      "Read an older local value without restoring it",
+      "The checkout's `--at-version` option reads one locally retained version of a named secret without changing the current value. Check `sotto get --help` before relying on it in an installed release.",
+      "On macOS or Linux, run the example on a synthetic entry to test whether version 1 can be retrieved without displaying its bytes.",
+      "Check the exit status. If that version is unavailable or unreadable, open the dashboard history and choose a version available locally."
+    ]
+  }
+]

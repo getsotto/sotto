@@ -1,0 +1,116 @@
+{
+  "preserve-cli-exit-status": [
+    "Comment conserver le code de sortie de Sotto dans un script shell ?",
+    "Placez l’appel à Sotto dans un `if` du shell et récupérez immédiatement `$?` dans la branche d’échec. La condition permet au script de traiter l’erreur même si `set -e` est activé.",
+    "Essayez l’exemple dans un projet configuré. Il écarte la liste des environnements, laisse les diagnostics visibles et conserve le statut pour la suite du script.",
+    "Utilisez le statut enregistré pour la journalisation ou le code de sortie. Évitez d’inverser la commande avec `!`, car la branche recevrait alors le résultat de la négation."
+  ],
+  "parse-environment-json-after-success": [
+    "Comment extraire les noms d’environnement sans masquer un échec ?",
+    "Récupérez d’abord la sortie JSON et ne lancez l’analyse qu’après la réussite de Sotto. Dans un shell POSIX, un pipeline direct renvoie normalement le statut de l’analyseur, ce qui peut masquer un échec de Sotto.",
+    "Exécutez l’exemple avec `jq` installé pour afficher le champ `name` de chaque objet d’environnement sur sa propre ligne. Les diagnostics de Sotto continuent d’aller sur stderr.",
+    "Un tableau vide ne produit aucune ligne de nom. Vérifiez aussi le statut final pour distinguer une liste vide obtenue avec succès d’une erreur."
+  ],
+  "decide-whether-to-retry-cli": [
+    "Faut-il relancer Sotto automatiquement après une sortie 5 ou 7 ?",
+    "Utilisez le code de sortie pour cerner la catégorie d’erreur. Le statut 5 couvre les problèmes de transport, de stockage ou de droits. Le statut 7 peut indiquer une limitation de débit ou une absence d’éligibilité à Sotto Cloud.",
+    "Utilisez l’exemple comme motif de branchement dans le shell pour examiner le diagnostic avant de choisir une action. Conservez stderr à un endroit accessible à la personne chargée de l’exploitation.",
+    "Réessayez seulement si la panne semble temporaire et si l’opération peut être répétée sans risque. Évitez de faire dépendre un script du libellé exact d’un diagnostic."
+  ],
+  "disable-cli-styling-for-logs": [
+    "Comment supprimer les couleurs et ornements des journaux de la CLI ?",
+    "Utilisez `--plain` pour un appel à Sotto. Pour plusieurs commandes lancées depuis le même shell, définissez `NO_COLOR` sur une valeur non vide. Un pipeline sur stdout désactive aussi automatiquement la mise en forme.",
+    "Exécutez l’exemple pour obtenir une liste d’environnements lisible dans une capture de terminal. L’option change la présentation et conserve la sortie textuelle habituelle.",
+    "Vérifiez que la capture ne contient aucun code de mise en forme. Si un autre programme consomme la sortie, privilégiez le JSON documenté de la commande lorsqu’il est disponible."
+  ],
+  "list-secret-names-as-json": [
+    "Comment obtenir un tableau JSON de noms de secrets pour un script ?",
+    "Utilisez `sotto ls --json` pour obtenir un tableau JSON de chaînes contenant les noms des secrets actifs. La commande lit le stockage local et exclut de stdout les valeurs et les numéros de version.",
+    "Exécutez l’exemple dans un projet déverrouillé pour examiner la préproduction lors de cet appel. Lisez directement les chaînes au lieu de chercher des objets d’environnement.",
+    "Attendez-vous à `[]` si la commande réussit avec une liste vide. Si vous voyez des objets comportant un champ `active`, vérifiez si le script a exécuté `sotto env ls`."
+  ],
+  "separate-cli-and-child-options": [
+    "Où placer les options de mon programme avec sotto run ?",
+    "Placez les options de Sotto avant `--`. Indiquez ensuite l’exécutable et ses arguments. Vous séparez ainsi le sélecteur d’environnement de Sotto des options destinées au processus enfant.",
+    "Dans un projet de préproduction jetable avec Python installé, exécutez l’exemple pour transmettre `-c` et son code à Python. Il n’affiche qu’une constante.",
+    "Python doit afficher `1` après un lancement réussi. Si Sotto signale une erreur d’utilisation, vérifiez le séparateur, le nom de l’exécutable et la position de `--env`."
+  ],
+  "interpret-child-exit-status": [
+    "Sotto run renvoie-t-il le code de sortie du processus enfant ?",
+    "Après le lancement, Sotto transmet le comportement de sortie du programme. Sous Unix, le programme remplace le processus Sotto. Sur les autres plateformes, Sotto attend l’enfant et utilise le statut numérique fourni par l’API de processus.",
+    "Sur un système doté de `sh`, exécutez l’exemple depuis un projet configuré et accessible. Le processus enfant renvoie volontairement 42 sans afficher de valeur.",
+    "En cas d’erreur avant le lancement, examinez le diagnostic de Sotto. Un processus enfant peut renvoyer les mêmes petits codes que Sotto. Le nombre seul ne suffit donc pas à situer l’échec."
+  ],
+  "diagnose-inherited-variable-override": [
+    "Que se passe-t-il si le runner définit déjà une variable injectée ?",
+    "Sotto applique les entrées stockées à l’environnement hérité par le processus lancé. Si un nom stocké existe déjà dans l’environnement du runner, Sotto émet un avertissement sur stderr et donne la valeur stockée au processus enfant.",
+    "Utilisez l’exemple dans un projet jetable dont l’environnement sélectionné contient `DEMO_MODE` avec la valeur `fixture`. Le shell vérifie le résultat sans journaliser la valeur.",
+    "Attendez-vous à un test réussi et à un avertissement de remplacement. En cas d’échec, vérifiez l’environnement sélectionné et la présence du nom exact dans les données de test."
+  ],
+  "generate-names-only-dotenv-template": [
+    "Puis-je générer un modèle dotenv sans extraire les valeurs ?",
+    "Utilisez `sotto env template` pour afficher des affectations vides pour les secrets actifs. Sotto trie les noms sans lire les valeurs. Une valeur binaire ou multiligne peut donc figurer dans le modèle.",
+    "Exécutez l’exemple dans un projet déverrouillé pour prévisualiser le modèle de préproduction sur stdout, puis décidez quels noms doivent figurer dans votre configuration d’exemple.",
+    "Vérifiez que chaque affectation se termine au signe égal. S’il vous faut un fichier, enregistrez la sortie vérifiée à part, sans écraser un fichier dotenv contenant de véritables valeurs."
+  ],
+  "generate-service-prefix-template": [
+    "Comment générer un modèle dotenv réservé au service web ?",
+    "Filtrez la génération du modèle avec un préfixe littéral sensible à la casse. Seuls les noms correspondants sont affichés et eux seuls doivent être des clés dotenv valides.",
+    "Exécutez l’exemple pour inclure des entrées comme `WEB_PORT` tout en excluant `WORKER_QUEUE`. Examinez stdout avant d’enregistrer la sortie pour le service web.",
+    "Vérifiez que tous les noms attendus figurent dans la sortie. Un préfixe vide est une erreur, mais un préfixe valide sans correspondance donne une sortie vide et un statut nul. Le statut seul ne suffit donc pas."
+  ],
+  "pipe-template-with-failure-check": [
+    "Puis-je vérifier les noms de développement en préproduction sans fichier ?",
+    "Transmettez le modèle de développement par un pipeline à une vérification de la préproduction utilisant `--stdin`. La comparaison vérifie que la préproduction contient les noms requis et accepte des entrées en plus ou des valeurs différentes.",
+    "Exécutez l’exemple dans Bash. Le sous-shell active `pipefail` pour qu’un échec de génération du modèle puisse mettre en échec le pipeline complet même si la vérification en aval se termine.",
+    "Vérifiez le statut global et le tableau `missing`. Examinez toute erreur en amont, même si le rapport produit en aval contient une liste vide."
+  ],
+  "validate-local-required-names": [
+    "Comment vérifier les noms requis dans un coffre local de préproduction ?",
+    "Exécutez `sotto check` avec le modèle dotenv et le choix explicite de l’environnement local. La comparaison indique les noms manquants, déduplique les exigences et accepte les entrées supplémentaires présentes dans le coffre.",
+    "Dans le modèle, utilisez des affectations comme `PRESENT=` pour déclarer les noms requis. L’exemple compare la préproduction et produit un objet JSON sans utiliser les valeurs des affectations.",
+    "Une comparaison réussie renvoie un tableau `missing` vide et conserve le choix par défaut. Il reste à l’application de vérifier les valeurs elles-mêmes."
+  ],
+  "diagnose-malformed-template": [
+    "Pourquoi un modèle mal formé ne produit-il pas de rapport JSON ?",
+    "Sotto valide le modèle avant toute comparaison locale. S’il ne peut pas analyser le fichier, il signale un modèle mal formé sans en afficher le contenu ni créer de stockage.",
+    "Essayez l’exemple avec un fichier jetable `.env.broken` contenant une affectation dont le nom comporte un espace. Lisez stderr si stdout est vide.",
+    "Corrigez la syntaxe du modèle et relancez la vérification. L’absence de JSON indique que la comparaison a échoué. Une liste vide de noms manquants figurerait à l’intérieur d’un rapport."
+  ],
+  "supply-machine-check-inputs": [
+    "Que faut-il configurer pour vérifier avec un jeton machine sur un runner ?",
+    "Fournissez `SOTTO_TOKEN` et un `SOTTO_SERVER` explicite à une CLI prenant en charge `check --machine`. Cette vérification ignore la session enregistrée ainsi que le serveur hébergé par défaut.",
+    "Passez le modèle vérifié à l’exemple sur un runner de confiance. Le jeton détermine l’environnement, donc omettez le sélecteur `--env`.",
+    "Si l’option est inconnue, vérifiez la version installée. Les versions jusqu’à 0.15.0 incluse ne prennent pas en charge cette vérification. Si le serveur manque, vérifiez que l’étape reçoit la variable."
+  ],
+  "choose-local-or-machine-check": [
+    "Définir SOTTO_TOKEN fait-il passer une vérification en mode CI ?",
+    "Un `sotto check` ordinaire utilise l’environnement local même si `SOTTO_TOKEN` est défini. Le mode machine doit être explicite pour cette commande. `sotto run` et `sotto export` en mode ordinaire peuvent utiliser le jeton automatiquement.",
+    "Utilisez l’exemple pour vérifier un modèle contre le projet local. Si la comparaison doit être distante, utilisez `--machine` avec un serveur explicite.",
+    "Si la vérification sans option réclame une configuration de projet sur un runner neuf, examinez l’appel avant de remplacer le jeton ou d’enquêter sur le serveur."
+  ],
+  "classify-machine-check-failure": [
+    "Des noms manquent-ils ou la comparaison CI a-t-elle échoué ?",
+    "Lisez ensemble le rapport JSON et le statut du processus. Le statut 1 peut correspondre à des noms manquants, à un jeton refusé ou à une entrée invalide. Une erreur opérationnelle peut laisser stdout vide.",
+    "Le rapport d’exemple avec le statut 1 indique que `API_KEY` manque dans l’environnement du jeton. Une vérification réussie renvoie un statut 0 et un tableau `missing` vide.",
+    "Si aucun rapport n’apparaît, consultez stderr avant de modifier l’environnement. Un avertissement d’expiration sur stderr peut accompagner un résultat valide."
+  ],
+  "pin-cli-for-github-check": [
+    "Comment faire utiliser à Check dans GitHub Actions la CLI de Setup ?",
+    "Épinglez séparément la version de l’action Setup et celle de la CLI Sotto. Dans le workflow v1.2.0 documenté, utilisez la CLI v0.16.0 et transmettez à l’action Check le chemin du binaire fourni par Setup.",
+    "Attribuez à l’étape Setup l’identifiant `setup` et placez l’exemple dans le bloc `with` de l’étape Check, à côté du chemin du modèle.",
+    "Si Check ne peut pas lancer la CLI, vérifiez l’identifiant de l’étape et la référence à sa sortie avant d’examiner le modèle. Le chemin transmis doit mener à une version compatible."
+  ],
+  "gate-deployment-on-github-check": [
+    "Comment conditionner un déploiement GitHub Actions à Sotto Check ?",
+    "Exécutez Sotto Check avant le déploiement dans un job protégé associé à l’environnement GitHub voulu. Des noms manquants ou une erreur opérationnelle font échouer l’étape et arrêtent le déploiement suivant dans le workflow documenté.",
+    "Placez les variables de l’exemple dans le bloc `env` de l’étape Check. Fournissez le serveur comme variable d’environnement et le jeton comme secret de l’environnement protégé.",
+    "Vérifiez que l’étape suivante est ignorée si la vérification échoue. Une réussite confirme seulement la présence des noms. L’application doit encore valider les valeurs séparément."
+  ],
+  "verify-ci-injection-without-logging-values": [
+    "Comment prouver en CI qu’un processus de confiance a reçu la valeur ?",
+    "Utilisez un job de test de bon fonctionnement dédié avec des données inoffensives. Le workflow d’exemple vérifie la présence du jeton avant le lancement, efface une éventuelle valeur de test héritée et retire le jeton et la variable du serveur de l’environnement de Python.",
+    "Exécutez le workflow vérifié avec une valeur `PRESENT` non vide dans l’environnement de test. Le processus enfant vérifie qu’il reçoit la valeur et que le jeton est absent.",
+    "Recherchez la ligne de réussite de l’exemple. Dans ce workflow, le code 9 signifie que le shell n’a pas reçu de jeton. Vérifiez d’abord le secret de l’environnement protégé."
+  ]
+}

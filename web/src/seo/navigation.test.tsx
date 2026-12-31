@@ -63,6 +63,7 @@ async function expectNavigation(expected: string[][]) {
     const root = markup(html);
     expect(root.querySelector('header nav[aria-label="Site"] a[href="#guides"]')?.textContent)
       .toBe("Guides");
+    expect(root.querySelector('#guides a[href="/help"]')?.textContent).toBe("Search the Sotto help centre");
     const directory = '#guides nav[aria-label="Guides"]';
     expect(links(root, directory)).toEqual(expected);
     expect(Array.from(root.querySelectorAll(`${directory} h3`), (heading) => heading.textContent))
@@ -76,6 +77,7 @@ async function expectNavigation(expected: string[][]) {
   for (const page of guidePages) {
     expect(links(markup(snapshotFor(page)), 'footer nav[aria-label="Guides"]')).toEqual([
       ["/#guides", "All developer guides"],
+      ["/help", "Help centre"],
       ["/#pricing", "Pricing"],
       ["https://github.com/getsotto/sotto", "GitHub"],
     ]);

@@ -1,0 +1,211 @@
+[
+  {
+    "slug": "install-latest-release-unix",
+    "source": "README.md#L57-L79",
+    "example": "sotto --version",
+    "en": [
+      "Install the latest Sotto release on macOS or Linux",
+      "Use the shell installer in the README to install the latest published release. The default executable directory is `~/.local/bin`. Prebuilt releases cover Apple Silicon and Intel Macs, and Linux on x86_64 and ARM64.",
+      "Read the installation section and follow the shell installer instructions for your platform. Run the version check in the terminal where you plan to use Sotto.",
+      "If the command is missing, check whether `~/.local/bin` is on `PATH` and whether the installer reported success."
+    ]
+  },
+  {
+    "slug": "pin-release-tag",
+    "source": "INSTALLING.md#L3-L28",
+    "example": "SOTTO_VERSION=\"v0.9.0\" sh ./install.sh",
+    "en": [
+      "Install a specific release tag instead of the latest",
+      "Set `SOTTO_VERSION` to the exact release tag, including the `v` prefix. When it is unset or empty, the installer chooses the latest published release.",
+      "With a local copy of the shell installer, replace the illustrative `v0.9.0` with a tag from the releases page before running the example. In the piped installer, assign the variable on the `sh` side.",
+      "Compare `sotto --version` with your chosen tag. The installer replaces an existing executable in the same folder."
+    ]
+  },
+  {
+    "slug": "custom-install-folder-unix",
+    "source": "INSTALLING.md#L9-L28",
+    "example": "SOTTO_INSTALL_DIR=\"$HOME/Sotto CLI/bin\" sh ./install.sh",
+    "en": [
+      "Install into a custom folder on macOS or Linux",
+      "Set `SOTTO_INSTALL_DIR` to choose where the installer puts the executable. The default is `~/.local/bin` when the variable is empty or unset.",
+      "Use the example with a local copy of the installer. Keep quotes around a directory containing spaces. This assignment applies to the installer process for this run.",
+      "Run `\"$HOME/Sotto CLI/bin/sotto\" --version` to check the exact copy, then use `command -v sotto` to see what your terminal finds by name."
+    ]
+  },
+  {
+    "slug": "windows-installer-temporary-variables",
+    "source": "INSTALLING.md#L30-L51",
+    "example": "$env:SOTTO_INSTALL_DIR = \"$env:LOCALAPPDATA\\Sotto CLI\\bin\"",
+    "en": [
+      "Use temporary installer settings in PowerShell",
+      "The example assignment belongs inside the PowerShell `try` block in the installation guide. The full block saves `SOTTO_VERSION` and `SOTTO_INSTALL_DIR` first, then restores them in `finally` even if the installation fails.",
+      "Adapt the example folder and the guide's release tag, then run the full block in PowerShell. Keep the lines that save and restore both settings.",
+      "Read the version output inside `try`. After the block finishes, `$env:SOTTO_INSTALL_DIR` should have its previous value or be unset if it was unset before."
+    ]
+  },
+  {
+    "slug": "check-command-resolution-unix",
+    "source": "INSTALLING.md#L53-L57",
+    "example": "command -v sotto",
+    "en": [
+      "Check which sotto executable the shell resolves",
+      "An explicit-path version command checks one binary, while a plain `sotto` resolves through PATH. That lookup may find an older installation or nothing at all, so check what the shell actually finds.",
+      "Run the command in the terminal you use for Sotto. If the result is unexpected, invoke the executable you intend to use by its full path with `--version`.",
+      "A printed path shows the executable that a plain `sotto` runs. An empty result means no `sotto` command is on PATH yet."
+    ]
+  },
+  {
+    "slug": "session-path-unix",
+    "source": "INSTALLING.md#L59-L64",
+    "example": "export PATH=\"$HOME/Sotto CLI/bin:$PATH\"",
+    "en": [
+      "Prefer the Sotto install folder in the current shell",
+      "The installer does not change PATH. This export prepends the install folder in the current session only, so that Sotto executable takes priority over other installations there.",
+      "Run the export line before using sotto. For future terminals, add the same folder to your shell startup configuration.",
+      "Run `command -v sotto` again. It should show an executable in the chosen folder. If it does not, verify that the folder name is correct and that it contains an executable `sotto`."
+    ]
+  },
+  {
+    "slug": "session-path-windows",
+    "source": "INSTALLING.md#L66-L71",
+    "example": "$env:Path = \"$env:LOCALAPPDATA\\Sotto CLI\\bin;$env:Path\"",
+    "en": [
+      "Prefer the Sotto install folder in PowerShell",
+      "The installer does not change the Windows user PATH. Prepending the folder to `$env:Path` affects only the current PowerShell session.",
+      "Run the assignment in PowerShell, then run the resolution check. For future sessions, add the folder through your Windows user PATH settings.",
+      "Run `Get-Command sotto -ErrorAction SilentlyContinue`. A printed path inside your Sotto CLI bin folder confirms the preference applies to this session."
+    ]
+  },
+  {
+    "slug": "verify-cosign-before-install",
+    "source": "install.sh#L82-L101",
+    "example": "command -v cosign",
+    "en": [
+      "Check whether the shell installer can verify signatures",
+      "The shell installer needs `cosign` on `PATH` and a release signature bundle for Sigstore verification. By default it can fall back to a checksum-only install if either is missing.",
+      "Run the example before installation to check whether the shell can find `cosign`. Use `SOTTO_REQUIRE_SIGNATURE=1` when you need missing signature verification to stop the install.",
+      "Look for `signature verified (Sigstore)` in the installer output. A path from the example confirms tool availability and does not establish that a signature was verified."
+    ]
+  },
+  {
+    "slug": "check-supported-commands",
+    "source": "README.md#L76-L79",
+    "example": "sotto --help",
+    "en": [
+      "Confirm which commands your installed version supports",
+      "The installers, Homebrew formula and GitHub Action install published releases, while the README follows the main branch. A command described there may not exist in your installed version yet.",
+      "Run `sotto --help` to list the commands your installed version supports, before following a README section that uses a command you cannot find.",
+      "If a README command is missing from the help output, your installed version probably predates it. Check for a newer release before following that section."
+    ]
+  },
+  {
+    "slug": "homebrew-install-preview",
+    "source": "README.md#L86-L101",
+    "example": "brew install getsotto/tap/sotto",
+    "en": [
+      "Install the Homebrew preview formula on macOS",
+      "The Homebrew formula packages reviewed CLI releases and requires macOS 15 or later. Apple Silicon is the primary platform, Intel is best-effort, and the README advises against this preview for critical production secrets.",
+      "Read the tap's support guidance first. Then run the install command on a machine where you have confirmed which Sotto executable will be used.",
+      "Run `sotto --version`, then check `command -v sotto` to see which binary your shell uses. If you have several copies, compare that path with your Homebrew installation."
+    ]
+  },
+  {
+    "slug": "homebrew-upgrade-formula",
+    "source": "README.md#L103-L106",
+    "example": "brew update\nbrew upgrade getsotto/tap/sotto",
+    "en": [
+      "Upgrade the Homebrew-installed Sotto formula",
+      "`brew update` refreshes tap metadata, then `brew upgrade getsotto/tap/sotto` moves the formula to its newer reviewed release. Run both commands in this order.",
+      "Note the current version with `sotto --version`, then run the two commands. If you have multiple installations, check which path your shell is using before comparing versions.",
+      "Check `brew list --versions sotto` for the installed formula version. The version can stay the same if there is no upgrade available."
+    ]
+  },
+  {
+    "slug": "list-path-binaries",
+    "source": "README.md#L108-L115",
+    "example": "which -a sotto",
+    "en": [
+      "List every sotto executable on PATH",
+      "`which -a` lists every matching executable on PATH in lookup order. The first match is the one a plain `sotto` command runs, so inspect the list before choosing one.",
+      "Run `which -a sotto`, then compare it with `brew list --versions sotto` for the Homebrew-managed version.",
+      "Confirm the first listed path is the one you intend. An empty result means no `sotto` executable is on PATH."
+    ]
+  },
+  {
+    "slug": "remove-script-copy-listing",
+    "source": "INSTALLING.md#L81-L122",
+    "example": "dir=\"$HOME/.local/bin\"\nls -l \"$dir/sotto\"",
+    "en": [
+      "List a script-installed sotto before removing it",
+      "The installers copy one executable, `sotto` or `sotto.exe`, into the install folder. Removal means deleting only that file, so list the folder and check what plain `sotto` resolves first.",
+      "Replace the default folder with your `SOTTO_INSTALL_DIR` value if you used one. Keep the double quotes so a path with spaces stays one argument.",
+      "Confirm the listing shows the file you meant. Removing the executable leaves vault data, project files and your Emergency Kit in place."
+    ]
+  },
+  {
+    "slug": "windows-copy-check",
+    "source": "INSTALLING.md#L104-L137",
+    "example": "$dir = \"$env:LOCALAPPDATA\\sotto\\bin\"\nGet-Item -LiteralPath \"$dir\\sotto.exe\"",
+    "en": [
+      "Check the Windows sotto.exe copy before removal",
+      "The default Windows install folder is `%LOCALAPPDATA%\\sotto\\bin`, or your `SOTTO_INSTALL_DIR` folder if you set one. `Get-Item` confirms the file exists before you delete it.",
+      "Set `$dir` to your install folder and run `Get-Item`. Delete only `sotto.exe` with `Remove-Item` after the listing matches the copy you intend to remove.",
+      "Run `Get-Command sotto -ErrorAction SilentlyContinue` afterwards. A printed path means another installation is now found, while no output means no `sotto` remains on PATH."
+    ]
+  },
+  {
+    "slug": "zsh-completions",
+    "source": "README.md#L128-L147",
+    "example": "sotto completions zsh",
+    "en": [
+      "Install zsh completions for Sotto",
+      "The example prints the zsh completion script to standard output. Install it as `_sotto` in a completion directory that zsh loads.",
+      "Create `~/.zfunc` if needed and add it to `fpath` in `~/.zshrc` before completion initialisation. Save the generated script as `~/.zfunc/_sotto` after checking for an existing copy.",
+      "In a fresh zsh session, type `sotto` followed by a space and press Tab. If nothing appears, check the file name and the order of the `fpath` setup."
+    ]
+  },
+  {
+    "slug": "login-custom-server",
+    "source": "crates/cli/src/main.rs#L2898-L2929",
+    "example": "sotto login --server https://sotto.example.test",
+    "en": [
+      "Log in to your own Sotto server",
+      "`sotto login` opens a browser to sign in with GitHub. The CLI tries `--server` first, then `SOTTO_SERVER`, then the saved server. Sotto Cloud is the fallback.",
+      "Replace the example URL with your trusted server URL. Run the command in a local terminal on the same machine as the browser. Use the same `--server` value when signing in to that server again.",
+      "Check that the terminal reports the intended server and account. The CLI saves the server for later commands. Before syncing, check that `SOTTO_SERVER` is unset if you intend to use the saved server. Keep the loopback listener private."
+    ]
+  },
+  {
+    "slug": "login-browser-fallback",
+    "source": "README.md#L279-L290",
+    "example": "If it doesn't open, visit:",
+    "en": [
+      "Finish sign-in when the browser does not open",
+      "If sign-in starts without opening the browser, look for the example text in the terminal. The URL immediately after it is the one you need to open manually.",
+      "Copy the URL printed by this login attempt and paste it into a browser on the same machine. Keep the terminal command open while the browser completes sign-in.",
+      "The command should finish after sign-in. A phone or other computer normally cannot reach the login listener on the original machine's loopback address."
+    ]
+  },
+  {
+    "slug": "login-timeout-retry",
+    "source": "README.md#L291-L293",
+    "example": "sotto login",
+    "en": [
+      "Retry sotto login after a five-minute timeout",
+      "The login listener waits five minutes for the browser to return. After a timeout, run `sotto login` again, because each attempt starts a fresh listener and an old callback link will not work.",
+      "Use the newly printed URL from the new attempt, and keep the command running while you sign in.",
+      "Once the browser completes sign-in, the command should finish. If you still cannot sign in, check that the browser runs on the same machine as the login command."
+    ]
+  },
+  {
+    "slug": "bash-completions",
+    "source": "README.md#L128-L147",
+    "example": "sotto completions bash",
+    "en": [
+      "Install Bash completions for Sotto",
+      "The example prints the Bash completion script to standard output. With a Bash setup that loads user completions, you can install that script in the standard user completion directory.",
+      "Create `~/.local/share/bash-completion/completions` if needed. Check for an existing file before saving the generated output there under the name `sotto`.",
+      "Start a new Bash session, type `sotto` followed by a space and press Tab. If no suggestions appear, check whether your shell loads bash-completion and reads that directory."
+    ]
+  }
+]

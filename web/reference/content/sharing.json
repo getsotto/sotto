@@ -1,0 +1,211 @@
+[
+  {
+    "slug": "create-one-time-secret-link",
+    "source": "README.md#L568-L581",
+    "example": "sotto share DATABASE_URL --views 1 --expire 3600",
+    "en": [
+      "Create a one-time link for one stored secret",
+      "Use `sotto share` from a logged-in project after unlocking the vault. It encrypts one saved secret and uploads ciphertext plus view metadata. The decryption key remains after `#` in the returned URL and is never sent to the server.",
+      "For example, `sotto share DATABASE_URL --views 1 --expire 3600` requests one view and a one-hour lifetime on compatible accounts, such as paid or self-hosted accounts. The Free hosted service requires one view and 604800 seconds (seven days). Send the complete URL privately.",
+      "The recipient opens it, chooses `Reveal secret` and copies the value before expiry. If the link is unusable, ask the sender for another because a spent or expired link cannot be recovered."
+    ]
+  },
+  {
+    "slug": "choose-share-limits-interactively",
+    "source": "README.md#L583-L588",
+    "example": "sotto share DATABASE_URL",
+    "en": [
+      "Choose share views and expiry in interactive menus",
+      "In an interactive terminal, omitting a limit opens its own menu. The view menu offers 1, 2, 3, 5, 10 or custom counts. The lifetime menu offers no expiry, 1 hour, 1 day, 7 days, 30 days or custom seconds.",
+      "Run `sotto share DATABASE_URL` to choose both limits interactively. Supplying a name only skips the secret picker.",
+      "The CLI accepts 1 to 100 views and lifetimes of 1 to 2,592,000 seconds. The server can apply stricter account limits. Press Esc or Ctrl-C in any menu to cancel without creating a link."
+    ]
+  },
+  {
+    "slug": "use-maximum-share-limits",
+    "source": "crates/cli/src/remote/share.rs#L16-L46",
+    "example": "sotto share DATABASE_URL --views 100 --expire 2592000",
+    "en": [
+      "Use the maximum views and lifetime for a share",
+      "The client accepts between 1 and 100 views and between 1 and 2592000 seconds of lifetime. These are the widest limits before server policy or account restrictions apply.",
+      "`sotto share DATABASE_URL --views 100 --expire 2592000` requests the maximum view count and 30-day lifetime.",
+      "After creation, use `sotto shares ls` to check the stored view limit and expiry. If the server enforces stricter limits for your account, it rejects the request with a reason and creates no link."
+    ]
+  },
+  {
+    "slug": "share-without-a-terminal",
+    "source": "crates/cli/src/main.rs#L1220-L1255",
+    "example": "sotto share DEMO_KEY",
+    "en": [
+      "Share a secret when no interactive terminal is available",
+      "When stdin or stdout is non-interactive, `sotto share` requires an explicit secret name and skips the selection menus. Without explicit limits, the CLI requests one view and omits expiry from the request. The Free hosted service assigns a seven-day expiry. Other server or account policies may differ.",
+      "Use `sotto share DEMO_KEY` non-interactively without specifying limits, or add `--views` and `--expire` explicitly if your account policy allows those values.",
+      "A missing name cannot open the secret picker in this mode, so supply the name and rerun. Confirm the generated limits with `sotto shares ls` before sending the link."
+    ]
+  },
+  {
+    "slug": "protect-a-share-with-a-passphrase",
+    "source": "README.md#L634-L645",
+    "example": "sotto share DATABASE_URL --passphrase",
+    "en": [
+      "Protect a share link with a separate passphrase",
+      "Adding `--passphrase` protects a share with a second secret. The browser derives the decryption key from the URL fragment and passphrase, so neither the link nor the server can decrypt alone.",
+      "Create a protected link with `sotto share DATABASE_URL --passphrase`, then send the passphrase by a different route from the URL.",
+      "The recipient enters it under `Passphrase (only if the sender set one)` and chooses `Reveal secret`. Deliver both pieces separately and keep the passphrase out of the same message as the link."
+    ]
+  },
+  {
+    "slug": "opening-a-share-page-is-safe",
+    "source": "web/src/RecipientPage.tsx#L65-L100",
+    "example": "You’ve received a secret → Reveal secret",
+    "en": [
+      "Check that opening a share page has not spent a view",
+      "Opening the recipient page does not fetch the encrypted payload or consume a view. The browser requests the share only from the reveal handler, after the recipient chooses `Reveal secret`.",
+      "The page heading `You’ve received a secret` is the safe stopping point. Choose `Reveal secret` only when ready to receive the value.",
+      "Fetching the encrypted data uses a view before decryption. If the connection drops, the last view may already be spent. Ask the sender for a fresh link."
+    ]
+  },
+  {
+    "slug": "retry-a-wrong-share-passphrase",
+    "source": "README.md#L640-L645",
+    "example": "Reveal secret",
+    "en": [
+      "Retry a wrong passphrase without losing the fetched payload",
+      "If the fetch succeeded but the passphrase was wrong, stay on the same page. The browser keeps the fetched payload and retries decryption locally when the recipient corrects the passphrase and chooses `Reveal secret` again.",
+      "Enter the corrected passphrase under `Passphrase (only if the sender set one)` and choose `Reveal secret` without reloading.",
+      "Reloading, closing or leaving discards the cached payload and may require a fresh link. A network or server failure, expiry, revocation or exhausted view budget is not recoverable this way."
+    ]
+  },
+  {
+    "slug": "understand-the-share-link-format",
+    "source": "crates/cli/src/remote/share.rs#L29-L78",
+    "example": "https://getsotto.co.uk/s/<token>#<fragment-key>",
+    "en": [
+      "Understand the parts of a Sotto share URL",
+      "A share URL has the form `<web>/s/<token>#<fragment-key>`. The public token identifies the record on the server. The URL-safe base64 fragment key enables decryption and stays in the browser.",
+      "For example, `https://getsotto.co.uk/s/<token>#<fragment-key>` shares both parts in one URL. Give the recipient the complete link.",
+      "For revocation, copy only `<token>` between `/s/` and `#`. Never omit the fragment when sending the link, or the browser reports that the decryption key is missing."
+    ]
+  },
+  {
+    "slug": "recover-from-a-malformed-share-link",
+    "source": "web/src/App.tsx#L37-L47",
+    "example": "https://getsotto.co.uk/s/%E0%A4%A",
+    "en": [
+      "Recover from a malformed share link",
+      "If the app receives a recipient path of the form `/s/<token>` with malformed percent-encoding in the token, its router can show the invalid-link page. A server or the Vite preview may return HTTP 400 before the browser router handles the path.",
+      "A path such as `https://getsotto.co.uk/s/%E0%A4%A` cannot be decoded as a token. Ask the sender to copy the generated link again.",
+      "Check that chat or email did not wrap or truncate the URL, then open the replacement. A well-formed link that cannot decrypt reports a different message and may simply be expired or spent."
+    ]
+  },
+  {
+    "slug": "share-link-missing-decryption-key",
+    "source": "web/src/RecipientPage.tsx#L65-L80",
+    "example": "https://getsotto.co.uk/s/<token>",
+    "en": [
+      "Understand a share link missing its decryption key",
+      "Decryption reads the key from the URL fragment after `#`. If the fragment is absent, the page can still open, but choosing `Reveal secret` stops with a missing-decryption-key error before requesting the payload.",
+      "A URL ending at `/s/<token>` reproduces the problem. Ask the sender for the full link including `#<fragment-key>`.",
+      "Open the replacement and confirm the error disappears. Never ask the server for the fragment key, because only the original sender still has it in the link."
+    ]
+  },
+  {
+    "slug": "diagnose-an-unavailable-share-link",
+    "source": "web/src/api.ts#L1540-L1553",
+    "example": "This link is invalid, expired, revoked, or has already been viewed.",
+    "en": [
+      "Diagnose a share link that is expired, revoked or spent",
+      "Expired, revoked, exhausted and unknown links all return the same unavailable response. The uniform message avoids revealing whether a token exists or why it stopped working.",
+      "Treat `This link is invalid, expired, revoked, or has already been viewed.` as the recovery point and request a fresh link from the sender.",
+      "Avoid repeated attempts on a one-view link. If the secret may have been revealed, ask the sender to replace it at its source before sharing a fresh link."
+    ]
+  },
+  {
+    "slug": "list-share-links-and-metadata",
+    "source": "README.md#L604-L628",
+    "example": "sotto shares ls --json",
+    "en": [
+      "List share links and inspect their metadata",
+      "`sotto shares ls` shows metadata for your 100 most recent links, including used views, expiry and revocation. It never shows ciphertext or the fragment key, and it cannot rebuild a lost link.",
+      "`sotto shares ls --json` returns an object containing `active_free_count` and `links`. Read the list from the second field.",
+      "Inspect `token`, `share_class`, `max_views`, `view_count`, `expires_at`, `revoked_at` and `created_at`. The command lists recent links only, so older entries can fall outside the result."
+    ]
+  },
+  {
+    "slug": "revoke-a-share-link",
+    "source": "README.md#L601-L632",
+    "example": "sotto shares revoke 3f9a1c0e7b2d4a6f8e1c3b5d7a9f0e2c",
+    "en": [
+      "Revoke an unused share link and assess exposure",
+      "Revoking stops future retrievals through the link. It cannot erase ciphertext already stored or undo a retrieval that happened. If the recipient may have revealed the secret, change the credential at its source.",
+      "First copy the public token from the listing, then run `sotto shares revoke 3f9a1c0e7b2d4a6f8e1c3b5d7a9f0e2c`.",
+      "Pass only the token between `/s/` and `#`, never the complete URL or fragment. Then run `sotto shares ls` and confirm the chosen link now shows as revoked."
+    ]
+  },
+  {
+    "slug": "control-clipboard-copy-when-sharing",
+    "source": "README.md#L598-L599",
+    "example": "sotto share DATABASE_URL --no-copy",
+    "en": [
+      "Disable automatic clipboard copying when creating a share",
+      "By default, interactive share creation can copy the new URL to the clipboard. `--no-copy` disables that automatic copy, while `--copy` requests it explicitly. These flags change clipboard behaviour only.",
+      "Use `sotto share DATABASE_URL --no-copy` when you want the link printed without clipboard access.",
+      "The command prompts for omitted view and lifetime choices only in interactive mode. Copy the printed URL manually and send it privately. Clipboard behaviour does not affect encryption, expiry or the stored view limit."
+    ]
+  },
+  {
+    "slug": "free-hosted-share-link-limits",
+    "source": "crates/server/src/share.rs#L28-L35",
+    "example": "sotto share WIFI_PASSWORD --views 1 --expire 604800",
+    "en": [
+      "Understand the limits on free hosted share links",
+      "Free hosted accounts may hold three active share links at once. Each free link allows exactly one view and expires after exactly seven days. Different view counts, lifetimes or no expiry do not match that policy.",
+      "`sotto share WIFI_PASSWORD --views 1 --expire 604800` matches the Free hosted policy. In non-interactive mode, you can omit both options because the CLI requests one view and the service assigns the seven-day expiry.",
+      "Ask the recipient to reveal the secret before the seventh day. If they need a longer handover or multiple retrievals, use another approved sharing method or obtain fresh links after expiry."
+    ]
+  },
+  {
+    "slug": "why-server-refuses-share-limits",
+    "source": "crates/server/src/share.rs#L227-L257",
+    "example": "sotto share DATABASE_URL --views 3",
+    "en": [
+      "Understand why a server refuses custom share limits",
+      "The server normalises requested views and lifetime against the account's share class. A free class accepts only one view and a seven-day lifetime. Other requested counts, shorter or longer lifetimes, and explicit no-expiry requests are rejected with a policy reason.",
+      "`sotto share DATABASE_URL --views 3` requests three retrievals, which the free hosted policy refuses without creating a link.",
+      "Read the printed policy reason instead of retrying the same limits. Use the permitted one-view, seven-day setting, or ask the recipient for a fresh handover when the first link has been used."
+    ]
+  },
+  {
+    "slug": "download-a-binary-shared-secret",
+    "source": "web/src/RecipientPage.tsx#L184-L199",
+    "example": "Download original bytes",
+    "en": [
+      "Download a shared secret that is binary data",
+      "After decryption, the recipient page displays only valid UTF-8 text. Binary bytes are deliberately withheld from the text area and clipboard path. Instead, the page offers `Download original bytes` and saves the exact decrypted bytes as `sotto-secret.bin`.",
+      "Choose `Download original bytes` when the page identifies the shared value as binary data.",
+      "Save and transfer the file without opening it as text. Confirm it still works with the application that owns the secret, and remember that viewing may have consumed the link."
+    ]
+  },
+  {
+    "slug": "recover-from-share-clipboard-failure",
+    "source": "web/src/RecipientPage.tsx#L131-L180",
+    "example": "Copy secret",
+    "en": [
+      "Copy a revealed share when browser clipboard access fails",
+      "After a successful reveal, `Copy secret` uses the browser clipboard. If clipboard access is unavailable or refused, the page reports that copying failed and leaves the value visible for manual selection.",
+      "Choose `Copy secret`. On failure, read `Copy failed. Select the secret above and copy it manually.`",
+      "Select the full value in the read-only text area and copy it with the browser menu or keyboard. Do not reload first, because the revealed payload may be lost and the link may be spent."
+    ]
+  },
+  {
+    "slug": "configure-web-origin-for-share-links",
+    "source": "README.md#L1085-L1100",
+    "example": "sotto login --server https://api.example.test --web https://app.example.test",
+    "en": [
+      "Configure a separate web origin for generated share links",
+      "On first login, `sotto share` uses the configured server URL as the web base. A self-hosted deployment can have different API and browser origins, so `sotto login --web` saves a separate base for generated recipient URLs.",
+      "`sotto login --server https://api.example.test --web https://app.example.test` separates the API from the link origin.",
+      "Later logins with `--server` alone preserve the saved `--web` value. Create a synthetic link and inspect its host. Set both options to the same URL to restore same-origin links."
+    ]
+  }
+]

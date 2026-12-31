@@ -1,0 +1,211 @@
+[
+  {
+    "slug": "inspect-effective-environment",
+    "source": "crates/cli/tests/env_current_cli.rs#L32-L67",
+    "example": "sotto env current",
+    "en": [
+      "Which environment would Sotto select in this directory?",
+      "Use `sotto env current` to print the effective environment name from the nearest project configuration. It works even when the local store cannot be opened.",
+      "Run the example from the same directory as the command you are preparing. If that command will use `--env`, pass the same override to your preflight.",
+      "Compare the single output line with the environment you intended to use. Treat it as a selection check and verify vault access separately."
+    ]
+  },
+  {
+    "slug": "find-nested-project-scope",
+    "source": "README.md#L403-L417",
+    "example": "cd services/billing/src && sotto env current",
+    "en": [
+      "Which project applies inside a monorepo service?",
+      "Sotto walks upwards from the working directory and uses the first `sotto.toml` it finds. A service with its own configuration takes precedence over the repository root.",
+      "In the example layout, start in the synthetic billing service and inspect its configured environment. Inspect the service's `sotto.toml` to confirm the project identity, since several projects might use the same environment name.",
+      "If Sotto names an unreadable or malformed inner file, fix that file before retrying. It will not fall back to the root configuration."
+    ]
+  },
+  {
+    "slug": "select-staging-once",
+    "source": "README.md#L322-L337",
+    "example": "sotto ls --env staging",
+    "en": [
+      "How do I inspect staging without switching my project default?",
+      "Pass `--env staging` to the particular command that needs staging. The override applies to that invocation and leaves the saved project default available for later commands.",
+      "From your configured project, run the example to list staging's secret names while keeping your usual development selection.",
+      "Check for a name you expect in staging. If the next command must also target staging, pass the override again because each invocation resolves its own environment."
+    ]
+  },
+  {
+    "slug": "change-saved-environment",
+    "source": "crates/cli/src/main.rs#L427-L445",
+    "example": "sotto env use --help",
+    "en": [
+      "How do I make an existing environment the project default?",
+      "Use `sotto env use` with the name of an existing local environment. Sotto saves the selection in the nearest `sotto.toml`, even if you run it from a subdirectory.",
+      "Read the help before making the change, then choose a name shown by `sotto env ls`. The command selects an environment without copying its contents.",
+      "Check the saved `environment` field afterwards. If the command reports a missing environment, verify the project's local list and the spelling before retrying."
+    ]
+  },
+  {
+    "slug": "recognise-project-config-metadata",
+    "source": "README.md#L380-L401",
+    "example": "project_id = \"11111111-1111-1111-1111-111111111111\"\nproject = \"sample-api\"\nenvironment = \"dev\"",
+    "en": [
+      "What belongs in a personal project's sotto.toml?",
+      "The project configuration records a stable project identifier, a readable project name and a default environment. For a personal project, leave the optional `org_id` field out.",
+      "Use the sample to recognise the fields in the file generated for your actual project. The identifier shown is synthetic, so keep the generated identifier when preparing the file to commit.",
+      "If a hand-written configuration points nowhere, initialise the project properly. Pasting an identifier into TOML does not create a local project."
+    ]
+  },
+  {
+    "slug": "find-local-store-directory",
+    "source": "crates/cli/src/main.rs#L394-L399",
+    "example": "sotto data-dir",
+    "en": [
+      "Where is this Sotto invocation looking for its local store?",
+      "Use `sotto data-dir` to print the directory that holds the local store, global configuration and themes. It resolves the path before a project has been initialised.",
+      "Run the example in the same shell as the affected command so both use the same `SOTTO_DATA_DIR` setting. With no override, Sotto reports the operating system default.",
+      "Compare the printed path with the location you expected. The command can report a path that does not yet exist because it does not create the directory."
+    ]
+  },
+  {
+    "slug": "locate-secret-across-environments",
+    "source": "crates/cli/src/main.rs#L5337-L5363",
+    "example": "sotto env locate PAYMENTS_URL",
+    "en": [
+      "Which local environments contain a particular secret name?",
+      "Use `sotto env locate` to check one exact name across the current project's environments. The result pairs each environment with a presence marker and keeps the value out of the output.",
+      "In an unlocked project, run the example with the name you are investigating. Read each row separately, since the same name may be available in more than one environment.",
+      "Look for `present` or `missing` beside the expected environment. Check the project's scope and the exact spelling before assuming the setting needs to be added."
+    ]
+  },
+  {
+    "slug": "read-dev-staging-differences",
+    "source": "crates/cli/src/main.rs#L446-L461",
+    "example": "sotto env diff dev staging --differences-only",
+    "en": [
+      "Which settings differ between dev and staging?",
+      "Compare the environments with `sotto env diff`. Use `--differences-only` to hide matching keys when you need to review the individual differences without exposing values.",
+      "Read the first environment as the left side. In the example, `<` means a name exists only in dev, `>` means staging only and `!` means both have different values.",
+      "If you expected staging to contain every development name, investigate the `<` rows. Leave `--reveal` off when reviewing output around other people."
+    ]
+  },
+  {
+    "slug": "compare-environments-without-listing-names",
+    "source": "crates/cli/src/main.rs#L3205-L3255",
+    "example": "sotto env diff dev staging --summary-only",
+    "en": [
+      "Can I compare environments without putting names in the output?",
+      "Use `--summary-only` to print four counts covering matching values, different values and names found exclusively on either side. The summary omits individual name rows.",
+      "Run the example when you want to share an aggregate comparison. Read the count beside each environment name to see which side has exclusive entries.",
+      "Check the counts even when the command succeeds. An exit status of zero indicates that Sotto completed the comparison, so expected parity requires all three difference counts to be zero."
+    ]
+  },
+  {
+    "slug": "preview-environment-copy",
+    "source": "README.md#L334-L346",
+    "example": "sotto env copy dev staging",
+    "en": [
+      "What would a dev-to-staging copy change?",
+      "Run `sotto env copy` without `--confirm` to preview additions and updates. Put the source first and destination second so the plan describes what would happen to staging.",
+      "Review the preview before applying anything. A key that exists only in staging stays there even if you later confirm the copy.",
+      "If the plan would update a staging-specific value that you need to preserve, stop at the preview and narrow the operation to the intended key."
+    ]
+  },
+  {
+    "slug": "preview-copy-of-one-secret",
+    "source": "web/src/seo/pages.ts#L1063-L1101",
+    "example": "sotto env copy dev staging --only FEATURE_BANNER",
+    "en": [
+      "How do I promote one setting and keep staging's database URL?",
+      "Use `--only` with the exact source name. A filtered copy plan can include the banner setting while leaving the staging database setting outside the operation.",
+      "Run the example with `FEATURE_BANNER` in dev. If it is new to staging, look for `create FEATURE_BANNER`. A differing value already in staging produces an update instead.",
+      "Stop if the source name is missing or the plan is unexpected. Keep the same filter if you decide to apply it, and preview again if either environment has changed."
+    ]
+  },
+  {
+    "slug": "inspect-staging-after-dotenv-import",
+    "source": "README.md#L465-L498",
+    "example": "API_URL=https://staging.example.test\nFEATURE_FLAG=on",
+    "en": [
+      "What should I see in staging after importing a dotenv file?",
+      "A staging import merges assignments into the selected local environment. Existing names in the file receive the imported values, new names are added and omitted names are retained.",
+      "Use the example as a synthetic staging fixture. After import, a new `FEATURE_FLAG` should appear alongside a pre-existing `REGION` that the file omitted.",
+      "List names with `sotto ls --env staging` even if dev is your default. Use a separate application check to confirm that the replaced value behaves as intended."
+    ]
+  },
+  {
+    "slug": "preserve-dotenv-dollar-and-hash",
+    "source": "crates/cli/src/main.rs#L353-L366",
+    "example": "DEMO_LABEL=${BASE_LABEL}#preview",
+    "en": [
+      "Does dotenv import expand variables or strip inline comments?",
+      "Sotto imports dollar references and inline hash characters literally. It skips whole comment lines beginning with a hash, so importing a file can produce different results from sourcing it in a shell.",
+      "Place the sample assignment in a disposable dotenv fixture. The stored label will include the literal reference and the hash suffix, even if the shell defines `BASE_LABEL`.",
+      "If your existing loader expanded the reference, prepare the resolved value before import. Move any intended inline comment to its own line."
+    ]
+  },
+  {
+    "slug": "import-dotenv-newline",
+    "source": "crates/cli/src/dotenv.rs#L131-L158",
+    "example": "DEMO_BANNER=\"first line\\nsecond line\"",
+    "en": [
+      "How do I represent a newline in one dotenv assignment?",
+      "Put the value in double quotes and use a backslash followed by `n` where you want a newline. Sotto decodes that escape in double quotes and keeps it literal in single quotes.",
+      "Put the example on one physical line in a disposable dotenv file to represent a two-line banner.",
+      "If the result still contains a backslash and an `n`, check the quote style. Quoting also preserves interior padding that an unquoted assignment would trim."
+    ]
+  },
+  {
+    "slug": "recover-from-invalid-dotenv-line",
+    "source": "crates/cli/src/main.rs#L4244-L4260",
+    "example": "DEMO_MODE=preview\nBROKEN LINE WITHOUT ASSIGNMENT",
+    "en": [
+      "Did a malformed dotenv file import the lines before the error?",
+      "Sotto parses the entire dotenv file before it writes assignments. A malformed line causes the import to fail before earlier valid lines from that file reach the vault.",
+      "In a disposable project, the second line of this fixture demonstrates the error while the first is a valid assignment. Read the diagnostic for the file and the offending line.",
+      "Check that the new demonstration name is absent from the intended environment. Correct the malformed line before trying the import again."
+    ]
+  },
+  {
+    "slug": "check-history-after-repeated-import",
+    "source": "web/src/seo/pages.ts#L961-L1005",
+    "example": "h",
+    "en": [
+      "Why did importing the same dotenv file create more versions?",
+      "A repeated dotenv import sets each assignment again. Even with the same input, listed names can acquire another version. Entries omitted from the file keep their existing versions.",
+      "Open the local dashboard for the environment that received the import, select a listed synthetic key and press the example key to inspect its history.",
+      "Compare the version count with a key that the file omitted. Avoid using repeated imports merely to check configuration because each replay can add history."
+    ]
+  },
+  {
+    "slug": "choose-plaintext-export-format",
+    "source": "crates/cli/src/export.rs#L8-L54",
+    "example": "sotto export --help",
+    "en": [
+      "Which Sotto export format should a consumer expect?",
+      "Choose dotenv for assignment lines, shell for POSIX export statements or JSON for an object keyed by secret name. Each renders plaintext values, so start with synthetic data when testing a consumer.",
+      "Use the help example to inspect the format choices without exporting anything. Select dotenv if the destination expects a file of assignments.",
+      "Check whether the destination understands the escaping before using the format. Sotto's dotenv renderer double-quotes values and escapes embedded quotes and newlines to preserve them."
+    ]
+  },
+  {
+    "slug": "understand-export-terminal-refusal",
+    "source": "crates/cli/src/main.rs#L3731-L3754",
+    "example": "warning: export writes secrets in plaintext",
+    "en": [
+      "Why does Sotto refuse a plaintext export in my terminal?",
+      "Sotto blocks plaintext export when stdout is a terminal unless explicitly authorised with `--reveal`. With redirected stdout, it can write the rendered plaintext and sends the example warning separately to stderr.",
+      "Use the warning to recognise what happened when reviewing a disposable export. Treat the resulting file or stream as secret material.",
+      "If you wanted only the set of variable names, list the environment's secret names instead. Do not redirect an export as a way to hide its contents from downstream logs."
+    ]
+  },
+  {
+    "slug": "separate-binary-values-from-dotenv-export",
+    "source": "README.md#L521-L535",
+    "example": "sotto export --env staging --format dotenv >/dev/null",
+    "en": [
+      "Can one binary secret prevent a dotenv export?",
+      "Plaintext export reads every entry in the selected environment as UTF-8. One value that cannot be decoded stops the whole export, even if the rest of the entries are text.",
+      "Try the example on a disposable staging fixture. It discards standard output and lets you check the export status without displaying any plaintext.",
+      "If the failure comes from a file-backed binary value, keep binary data in a separate environment and use redirected `sotto get` when you need its original bytes."
+    ]
+  }
+]

@@ -1,0 +1,116 @@
+{
+  "inspect-effective-environment": [
+    "Qual ambiente o Sotto selecionaria neste diretório?",
+    "Use `sotto env current` para exibir o nome do ambiente efetivo de acordo com a configuração de projeto mais próxima. O comando funciona mesmo quando não é possível abrir o armazenamento local.",
+    "Execute o exemplo no mesmo diretório do comando que você está preparando. Se esse comando usar `--env`, passe o mesmo valor na verificação prévia.",
+    "Compare a única linha de saída com o ambiente que você pretende usar. Isso confirma a seleção. Verifique separadamente se você tem acesso ao cofre."
+  ],
+  "find-nested-project-scope": [
+    "Qual projeto vale dentro de um serviço em um monorepo?",
+    "O Sotto sobe na árvore a partir do diretório de trabalho e usa o primeiro `sotto.toml` que encontra. Se um serviço tiver a própria configuração, ela tem prioridade sobre a da raiz do repositório.",
+    "Na estrutura do exemplo, entre no serviço fictício de faturamento e consulte o ambiente configurado. Confira a identidade do projeto no `sotto.toml` do serviço, pois vários projetos podem ter ambientes com o mesmo nome.",
+    "Se o Sotto indicar que o arquivo interno está ilegível ou malformado, corrija o arquivo antes de tentar novamente. O Sotto não recorre à configuração da raiz."
+  ],
+  "select-staging-once": [
+    "Como consultar a homologação sem mudar o ambiente padrão?",
+    "Passe `--env staging` ao comando que precisa usar a homologação. Essa seleção vale só para aquela execução. Os comandos seguintes podem continuar usando o padrão salvo no projeto.",
+    "Execute o exemplo no seu projeto configurado para listar os nomes dos segredos de homologação sem abrir mão do ambiente de desenvolvimento habitual.",
+    "Procure um nome que você espera encontrar na homologação. Se o próximo comando também precisar desse ambiente, passe a opção novamente, pois cada execução resolve o próprio ambiente."
+  ],
+  "change-saved-environment": [
+    "Como defino um ambiente existente como padrão do projeto?",
+    "Use `sotto env use` com o nome de um ambiente local existente. O Sotto salva a seleção no `sotto.toml` mais próximo, mesmo que você execute o comando em um subdiretório.",
+    "Leia a ajuda antes de fazer a mudança e escolha um nome exibido por `sotto env ls`. O comando seleciona o ambiente sem copiar seu conteúdo.",
+    "Confira depois o campo `environment` que foi salvo. Se o comando informar que o ambiente não existe, confira a lista local do projeto e a grafia antes de tentar novamente."
+  ],
+  "recognise-project-config-metadata": [
+    "O que entra no sotto.toml de um projeto pessoal?",
+    "A configuração do projeto registra um identificador estável, um nome legível e um ambiente padrão. Em um projeto pessoal, deixe de fora o campo opcional `org_id`.",
+    "Use o exemplo para reconhecer os campos no arquivo gerado para o seu projeto. O identificador do exemplo é fictício. Mantenha o identificador gerado ao preparar o arquivo para um commit.",
+    "Se uma configuração escrita à mão apontar para um projeto inexistente, inicialize o projeto corretamente. Colar um identificador no TOML não cria um projeto local."
+  ],
+  "find-local-store-directory": [
+    "Onde esta execução do Sotto procura o armazenamento local?",
+    "Use `sotto data-dir` para exibir o diretório que contém o armazenamento local, a configuração global e os temas. Você pode consultar esse caminho antes de inicializar um projeto.",
+    "Execute o exemplo no mesmo shell do comando afetado, para que ambos usem o mesmo valor de `SOTTO_DATA_DIR`. Sem essa configuração, o Sotto informa o caminho padrão do sistema operacional.",
+    "Compare o caminho exibido com o local esperado. O comando pode mostrar um caminho que ainda não existe, pois não cria o diretório."
+  ],
+  "locate-secret-across-environments": [
+    "Quais ambientes locais contêm um segredo com esse nome?",
+    "Use `sotto env locate` para procurar um nome exato nos ambientes do projeto atual. O resultado indica se o nome está presente em cada ambiente e não exibe o valor.",
+    "Em um projeto desbloqueado, execute o exemplo com o nome que você está procurando. Leia cada linha separadamente, pois o mesmo nome pode existir em vários ambientes.",
+    "Procure `present` ou `missing` ao lado do ambiente esperado. Confira o escopo do projeto e a grafia exata antes de concluir que você precisa adicionar o segredo."
+  ],
+  "read-dev-staging-differences": [
+    "Quais configurações diferem entre desenvolvimento e homologação?",
+    "Compare os ambientes com `sotto env diff`. Use `--differences-only` para ocultar as entradas iguais e analisar as diferenças individuais sem expor valores.",
+    "O primeiro ambiente fica à esquerda. No exemplo, `<` indica um nome exclusivo de desenvolvimento, `>` indica um nome exclusivo de homologação e `!` indica valores diferentes.",
+    "Se você esperava encontrar todos os nomes de desenvolvimento na homologação, investigue as linhas com `<`. Deixe `--reveal` de fora quando outras pessoas puderem ver a saída."
+  ],
+  "compare-environments-without-listing-names": [
+    "Posso comparar ambientes sem exibir os nomes?",
+    "Use `--summary-only` para exibir quatro totais relativos a valores iguais, valores diferentes e nomes exclusivos de cada lado. O resumo omite as linhas com nomes individuais.",
+    "Execute o exemplo se quiser compartilhar apenas os totais. O número ao lado de cada ambiente mostra quantas entradas existem somente naquele lado.",
+    "Confira os totais mesmo que o comando seja bem-sucedido. O código de saída zero indica que o Sotto concluiu a comparação. Para os ambientes serem iguais, os três totais de diferenças precisam ser zero."
+  ],
+  "preview-environment-copy": [
+    "O que mudaria ao copiar de desenvolvimento para homologação?",
+    "Execute `sotto env copy` sem `--confirm` para visualizar inclusões e atualizações. Informe a origem primeiro e o destino depois para ver o plano de mudanças na homologação.",
+    "Revise a prévia antes de aplicar qualquer mudança. Uma chave que existe só na homologação permanece lá mesmo que você confirme a cópia depois.",
+    "Se o plano atualizar um valor específico da homologação que você precisa preservar, pare na prévia e limite a operação à chave desejada."
+  ],
+  "preview-copy-of-one-secret": [
+    "Como copio uma configuração e preservo a URL do banco de homologação?",
+    "Use `--only` com o nome exato na origem. Assim, o plano pode incluir a configuração do banner e deixar a configuração do banco de homologação fora da operação.",
+    "Execute o exemplo com `FEATURE_BANNER` no ambiente de desenvolvimento. Se ele for novo na homologação, procure `create FEATURE_BANNER`. Se já houver um valor diferente, o plano mostra uma atualização.",
+    "Pare se o nome não existir na origem ou o plano for inesperado. Se decidir aplicar a mudança, mantenha o mesmo filtro. Gere outra prévia se algum dos ambientes tiver mudado."
+  ],
+  "inspect-staging-after-dotenv-import": [
+    "O que devo ver na homologação depois de importar um dotenv?",
+    "A importação para homologação mescla as atribuições com o ambiente local selecionado. Nomes existentes no arquivo recebem os valores importados, nomes novos são adicionados e nomes omitidos são preservados.",
+    "Use o exemplo como arquivo de teste fictício para a homologação. Após importar, o novo `FEATURE_FLAG` deve aparecer junto com o `REGION` já existente que ficou fora do arquivo.",
+    "Liste os nomes com `sotto ls --env staging` mesmo que o desenvolvimento seja o padrão. Faça uma verificação separada no aplicativo para confirmar se o valor substituído funciona como esperado."
+  ],
+  "preserve-dotenv-dollar-and-hash": [
+    "A importação dotenv expande variáveis ou remove comentários na linha?",
+    "O Sotto importa literalmente referências com cifrão e cerquilhas que fazem parte do valor. Ele ignora linhas inteiras de comentário iniciadas por cerquilha, portanto importar pode dar um resultado diferente de carregar o arquivo no shell.",
+    "Coloque a atribuição do exemplo em um arquivo dotenv de teste descartável. O valor armazenado inclui a referência literal e o sufixo com cerquilha, mesmo se o shell definir `BASE_LABEL`.",
+    "Se o carregador anterior expandia a referência, prepare o valor resolvido antes de importar. Mova os comentários que você deseja ignorar para linhas próprias."
+  ],
+  "import-dotenv-newline": [
+    "Como represento uma quebra de linha em uma atribuição dotenv?",
+    "Coloque o valor entre aspas duplas e use uma barra invertida seguida de `n` onde você quer uma quebra de linha. O Sotto interpreta esse escape entre aspas duplas e o preserva literalmente entre aspas simples.",
+    "Coloque o exemplo em uma única linha física de um arquivo dotenv descartável para representar um banner com duas linhas.",
+    "Se o resultado ainda contiver a barra invertida e o `n`, confira o tipo de aspas. As aspas também preservam espaços nas bordas do valor que seriam removidos em uma atribuição sem aspas."
+  ],
+  "recover-from-invalid-dotenv-line": [
+    "As linhas antes de um erro de dotenv chegaram a ser importadas?",
+    "O Sotto analisa o arquivo dotenv inteiro antes de gravar as atribuições. Uma linha malformada faz a importação falhar antes que as linhas válidas anteriores daquele arquivo cheguem ao cofre.",
+    "Em um projeto descartável, a segunda linha deste arquivo de teste demonstra o erro, enquanto a primeira traz uma atribuição válida. Leia o diagnóstico para identificar o arquivo e a linha problemática.",
+    "Confira se o nome novo do exemplo está ausente do ambiente de destino. Corrija a linha malformada antes de tentar importar novamente."
+  ],
+  "check-history-after-repeated-import": [
+    "Por que reimportar o mesmo dotenv criou mais versões?",
+    "O Sotto reaplica cada atribuição quando você repete a importação de um dotenv. Mesmo sem mudanças no arquivo, os nomes listados podem ganhar outra versão. As entradas omitidas mantêm as versões existentes.",
+    "Abra o painel local do ambiente que recebeu a importação, selecione uma chave fictícia listada no arquivo e pressione a tecla do exemplo para consultar o histórico.",
+    "Compare o número de versões com o de uma chave omitida no arquivo. Evite repetir importações só para conferir a configuração, pois cada execução pode acrescentar versões ao histórico."
+  ],
+  "choose-plaintext-export-format": [
+    "Qual formato de exportação do Sotto o consumidor deve esperar?",
+    "Escolha dotenv para linhas de atribuição, shell para instruções de exportação POSIX ou JSON para um objeto com os nomes dos segredos como chaves. Todos apresentam valores em texto simples. Teste o consumidor com dados fictícios.",
+    "Use o exemplo de ajuda para consultar os formatos sem exportar nada. Selecione dotenv se o destino espera um arquivo com atribuições.",
+    "Confirme que o destino entende os escapes. O Sotto coloca os valores dotenv entre aspas duplas e escapa aspas e quebras de linha internas para preservá-las."
+  ],
+  "understand-export-terminal-refusal": [
+    "Por que o Sotto recusa uma exportação em texto simples no terminal?",
+    "O Sotto bloqueia a exportação em texto simples quando stdout é um terminal, a menos que você a autorize com `--reveal`. Com stdout redirecionada, ele pode gravar o texto simples e enviar o aviso do exemplo separadamente para stderr.",
+    "Use o aviso para reconhecer o que ocorreu ao revisar uma exportação de teste descartável. Trate o arquivo ou fluxo resultante como material sigiloso.",
+    "Se só precisar dos nomes das variáveis, liste os nomes dos segredos do ambiente. Redirecionar a exportação não impede que ferramentas posteriores registrem o conteúdo."
+  ],
+  "separate-binary-values-from-dotenv-export": [
+    "Um segredo binário pode impedir uma exportação dotenv?",
+    "A exportação em texto simples lê todas as entradas do ambiente selecionado em UTF-8. Um único valor que não pode ser decodificado interrompe toda a exportação, mesmo que o restante das entradas seja texto.",
+    "Experimente o exemplo em um ambiente descartável de homologação. Ele descarta a saída padrão, permitindo conferir o status da exportação sem exibir texto simples.",
+    "Se a falha vier de um segredo binário armazenado a partir de um arquivo, mantenha os dados binários em um ambiente separado. Use `sotto get` com a saída redirecionada quando precisar dos bytes originais."
+  ]
+}

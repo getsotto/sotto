@@ -1,0 +1,116 @@
+{
+  "create-one-time-secret-link": [
+    "Einmaligen Link für ein gespeichertes Secret erstellen",
+    "Verwende `sotto share` in einem angemeldeten Projekt, nachdem du den Vault entsperrt hast. Der Befehl verschlüsselt ein gespeichertes Secret und lädt Chiffrat sowie Metadaten zu den Aufrufen hoch. Der Entschlüsselungsschlüssel bleibt nach `#` in der zurückgegebenen URL und wird nie an den Server gesendet.",
+    "`sotto share DATABASE_URL --views 1 --expire 3600` fordert bei kompatiblen Konten, etwa kostenpflichtigen oder selbst gehosteten Konten, einen Aufruf und eine Stunde Gültigkeit an. Der kostenlose gehostete Dienst verlangt einen Aufruf und 604800 Sekunden (sieben Tage). Sende die vollständige URL vertraulich.",
+    "Empfänger öffnen den Link, wählen `Reveal secret` und kopieren den Wert vor Ablauf. Ist der Link unbrauchbar, bitte den Absender um einen neuen, denn ein verbrauchter oder abgelaufener Link lässt sich nicht wiederherstellen."
+  ],
+  "choose-share-limits-interactively": [
+    "Aufrufe und Gültigkeit interaktiv festlegen",
+    "In einem interaktiven Terminal öffnet jede ausgelassene Grenze ein eigenes Menü. Das Aufrufmenü bietet 1, 2, 3, 5, 10 oder benutzerdefinierte Werte. Das Gültigkeitsmenü bietet kein Ablaufdatum, 1 Stunde, 1 Tag, 7 Tage, 30 Tage oder benutzerdefinierte Sekunden.",
+    "Führe `sotto share DATABASE_URL` aus, um beide Grenzen interaktiv zu wählen. Die Angabe eines Namens überspringt nur die Secret-Auswahl.",
+    "Die CLI akzeptiert benutzerdefinierte Werte von 1 bis 100 Aufrufen und 1 bis 2592000 Sekunden. Der Server kann strengere Kontogrenzen anwenden. Drücke Esc oder Ctrl-C in einem Menü, um abzubrechen, ohne einen Link zu erstellen."
+  ],
+  "use-maximum-share-limits": [
+    "Maximale Aufrufe und Gültigkeit für eine Freigabe nutzen",
+    "Der Client akzeptiert 1 bis 100 Aufrufe und 1 bis 2592000 Sekunden Gültigkeit. Das sind die weitesten Grenzen, bevor Richtlinien des Servers oder Kontoeinschränkungen greifen.",
+    "`sotto share DATABASE_URL --views 100 --expire 2592000` fordert die maximale Aufrufzahl und eine Gültigkeit von 30 Tagen an.",
+    "Prüfe nach dem Erstellen mit `sotto shares ls` die gespeicherte Aufrufgrenze und den Ablauf. Erzwingt der Server strengere Grenzen für dein Konto, lehnt er die Anfrage mit einer Begründung ab und erstellt keinen Link."
+  ],
+  "share-without-a-terminal": [
+    "Ein Secret ohne interaktives Terminal teilen",
+    "Wenn stdin oder stdout nicht interaktiv ist, verlangt `sotto share` einen ausdrücklichen Secret-Namen und überspringt die Auswahlmenüs. Ohne explizite Grenzen fordert die CLI einen Aufruf an und lässt die Gültigkeit in der Anfrage weg. Der kostenlose gehostete Dienst setzt eine Gültigkeit von sieben Tagen. Andere Server- oder Kontorichtlinien können abweichen.",
+    "Verwende `sotto share DEMO_KEY` nicht interaktiv ohne Grenzwerte oder gib `--views` und `--expire` ausdrücklich an, wenn deine Kontorichtlinie diese Werte zulässt.",
+    "Ohne Namen kann die Secret-Auswahl in diesem Modus nicht geöffnet werden. Gib daher den Namen an und starte den Befehl erneut. Bestätige die erzeugten Grenzen mit `sotto shares ls`, bevor du den Link sendest."
+  ],
+  "protect-a-share-with-a-passphrase": [
+    "Freigabe mit einer separaten Passphrase schützen",
+    "Mit `--passphrase` schützt du eine Freigabe durch ein zweites Geheimnis. Der Browser leitet den Entschlüsselungsschlüssel aus dem URL-Fragment und der Passphrase ab, sodass weder Link noch Server allein entschlüsseln können.",
+    "Erstelle einen geschützten Link mit `sotto share DATABASE_URL --passphrase` und sende die Passphrase über einen anderen Weg als die URL.",
+    "Der Empfänger gibt sie unter `Passphrase (only if the sender set one)` ein und wählt `Reveal secret`. Übermittle beide Teile getrennt und halte die Passphrase aus derselben Nachricht wie den Link heraus."
+  ],
+  "opening-a-share-page-is-safe": [
+    "Prüfen, ob das Öffnen einer Freigabeseite einen Aufruf verbraucht",
+    "Das Öffnen der Empfängerseite ruft weder das verschlüsselte Chiffrat ab noch verbraucht es einen Aufruf. Der Browser fordert die Freigabe erst im Handler zum Aufdecken an, nachdem der Empfänger `Reveal secret` gewählt hat.",
+    "Die Seitenüberschrift `You’ve received a secret` ist der sichere Haltepunkt. Wähle `Reveal secret` erst, wenn du den Wert empfangen möchtest.",
+    "Der Abruf verbraucht einen Aufruf vor der Entschlüsselung. Bricht die Verbindung dabei ab, bitte den Absender um einen neuen Link, statt einen Einmal-Link zu wiederholen, der bereits verbraucht sein kann."
+  ],
+  "retry-a-wrong-share-passphrase": [
+    "Falsche Passphrase wiederholen, ohne die abgerufenen Daten zu verlieren",
+    "Wenn der Abruf geklappt hat, aber die Passphrase falsch war, bleib auf derselben Seite. Der Browser behält die abgerufenen Daten und wiederholt die Entschlüsselung lokal, wenn der Empfänger die Passphrase korrigiert und erneut `Reveal secret` wählt.",
+    "Gib die korrigierte Passphrase unter `Passphrase (only if the sender set one)` ein und wähle `Reveal secret`, ohne die Seite neu zu laden.",
+    "Neuladen, Schließen oder Verlassen verwirft die zwischengespeicherten Daten und kann einen neuen Link erfordern. Netzwerk- oder Serverfehler, Ablauf, Widerruf oder erschöpfte Aufrufe lassen sich so nicht beheben."
+  ],
+  "understand-the-share-link-format": [
+    "Die Bestandteile einer Sotto-Freigabe-URL verstehen",
+    "Eine Freigabe-URL hat die Form `<web>/s/<token>#<fragment-key>`. Das öffentliche Token kennzeichnet den Datensatz auf dem Server. Der URL-sichere Base64-Fragmentschlüssel ermöglicht die Entschlüsselung und bleibt im Browser.",
+    "`https://getsotto.co.uk/s/<token>#<fragment-key>` zeigt beide Teile in einer URL. Gib dem Empfänger den vollständigen Link.",
+    "Für einen Widerruf kopierst du nur `<token>` zwischen `/s/` und `#`. Lass das Fragment beim Senden des Links niemals weg, sonst meldet der Browser, dass der Entschlüsselungsschlüssel fehlt."
+  ],
+  "recover-from-a-malformed-share-link": [
+    "Einen fehlerhaft aufgebauten Freigabelink reparieren",
+    "Erhält die App einen Empfängerpfad der Form `/s/<token>` mit fehlerhafter Prozentkodierung im Token, kann ihr Router die Seite für ungültige Links anzeigen. Ein Server oder die Vite-Vorschau kann bereits HTTP 400 zurückgeben, bevor der Router im Browser den Pfad verarbeitet.",
+    "Ein Pfad wie `https://getsotto.co.uk/s/%E0%A4%A` lässt sich nicht als Token dekodieren. Bitte den Absender, den erzeugten Link erneut zu kopieren.",
+    "Achte darauf, dass Chat oder E-Mail die URL nicht umbrochen oder abgeschnitten haben, und öffne dann die Ersatz-URL. Ein korrekt aufgebauter Link, der nicht entschlüsselt werden kann, meldet einen anderen Fehler und ist möglicherweise abgelaufen oder verbraucht."
+  ],
+  "share-link-missing-decryption-key": [
+    "Freigabelink ohne Entschlüsselungsschlüssel verstehen",
+    "Die Entschlüsselung liest den Schlüssel aus dem URL-Fragment nach `#`. Fehlt das Fragment, kann die Seite trotzdem geöffnet werden, aber `Reveal secret` bricht mit einem Fehler zum fehlenden Entschlüsselungsschlüssel ab, bevor die Daten abgerufen werden.",
+    "Eine URL, die bei `/s/<token>` endet, reproduziert das Problem. Bitte den Absender um den vollständigen Link einschließlich `#<fragment-key>`.",
+    "Öffne den Ersatzlink und prüfe, ob der Fehler verschwindet. Fordere den Fragmentschlüssel niemals vom Server an, denn nur der ursprüngliche Absender hat ihn noch im Link."
+  ],
+  "diagnose-an-unavailable-share-link": [
+    "Einen abgelaufenen, widerrufenen oder verbrauchten Freigabelink erkennen",
+    "Abgelaufene, widerrufene, erschöpfte und unbekannte Links liefern dieselbe Antwort, dass der Link nicht verfügbar ist. Die einheitliche Meldung verrät nicht, ob ein Token existiert oder warum er nicht mehr funktioniert.",
+    "Behandle `This link is invalid, expired, revoked, or has already been viewed.` als Ausgangspunkt und bitte den Absender um einen neuen Link.",
+    "Wiederhole keinen Einmal-Link immer wieder. Wurde ein Secret möglicherweise bereits aufgedeckt, bitte den Absender, es an der Quelle zu ändern, statt nur einen weiteren Link zu erzeugen."
+  ],
+  "list-share-links-and-metadata": [
+    "Freigabelinks auflisten und ihre Metadaten prüfen",
+    "`sotto shares ls` zeigt Metadaten deiner 100 neuesten Links, darunter verbrauchte Aufrufe und Ablauf oder Widerruf. Chiffrat und Fragmentschlüssel werden nie angezeigt, und die Liste kann keinen verloren gegangenen Link rekonstruieren.",
+    "`sotto shares ls --json` liefert ein Objekt mit `active_free_count` und `links` statt eines einfachen Arrays.",
+    "Prüfe `token`, `share_class`, `max_views`, `view_count`, `expires_at`, `revoked_at` und `created_at`. Behandle das Ergebnis als aktuelles Fenster und nicht als vollständige Historie."
+  ],
+  "revoke-a-share-link": [
+    "Einen unbenutzten Freigabelink widerrufen und die Exposition bewerten",
+    "Ein Widerruf beendet künftige Abrufe über den Link. Gespeichertes Chiffrat wird dadurch nicht gelöscht, und ein bereits erfolgter Abruf lässt sich nicht rückgängig machen. Hat der Empfänger das Secret möglicherweise gesehen, ändere die Zugangsdaten an der Quelle.",
+    "Kopiere zuerst das öffentliche Token aus der Liste und führe dann `sotto shares revoke 3f9a1c0e7b2d4a6f8e1c3b5d7a9f0e2c` aus.",
+    "Gib nur das Token zwischen `/s/` und `#` an, niemals die vollständige URL oder das Fragment. Führe danach `sotto shares ls` aus und prüfe, dass der gewählte Link als widerrufen erscheint."
+  ],
+  "control-clipboard-copy-when-sharing": [
+    "Automatisches Kopieren in die Zwischenablage beim Freigeben steuern",
+    "Beim interaktiven Erstellen kann der neue Link standardmäßig in die Zwischenablage kopiert werden. `--no-copy` deaktiviert dieses automatische Kopieren, `--copy` fordert es ausdrücklich an. Diese Optionen ändern nur das Verhalten der Zwischenablage.",
+    "Verwende `sotto share DATABASE_URL --no-copy`, wenn der Link ohne Zugriff auf die Zwischenablage ausgegeben werden soll.",
+    "Nur im interaktiven Modus fragt der Befehl nach ausgelassenen Aufruf- und Gültigkeitsgrenzen. Kopiere die ausgegebene URL manuell und sende sie vertraulich. Die Zwischenablage beeinflusst weder Verschlüsselung noch Ablauf oder gespeicherte Aufrufgrenze."
+  ],
+  "free-hosted-share-link-limits": [
+    "Grenzen kostenloser gehosteter Freigabelinks verstehen",
+    "Kostenlose gehostete Konten dürfen höchstens drei aktive Freigabelinks gleichzeitig halten. Jeder kostenlose Link erlaubt genau einen Aufruf und läuft nach genau sieben Tagen ab. Andere Aufrufzahlen, Gültigkeiten oder kein Ablaufdatum passen nicht zu dieser Richtlinie.",
+    "`sotto share WIFI_PASSWORD --views 1 --expire 604800` entspricht der Richtlinie des kostenlosen gehosteten Dienstes. Ohne interaktives Terminal kannst du beide Optionen weglassen, da die CLI einen Aufruf anfordert und der Dienst die Gültigkeit auf sieben Tage setzt.",
+    "Bitte den Empfänger, das Secret vor dem siebten Tag aufzudecken. Braucht er eine längere Übergabe oder mehrere Abrufe, nutze eine andere zulässige Freigabemethode oder erstelle nach Ablauf neue Links."
+  ],
+  "why-server-refuses-share-limits": [
+    "Verstehen, warum der Server eigene Freigabegrenzen ablehnt",
+    "Der Server passt angeforderte Aufrufe und Gültigkeit an die Freigabeklasse des Kontos an. Eine kostenlose Klasse akzeptiert nur einen Aufruf und sieben Tage. Andere Aufrufzahlen, kürzere oder längere Laufzeiten sowie ausdrücklich kein Ablaufdatum werden mit einem Richtlinienhinweis abgelehnt.",
+    "`sotto share DATABASE_URL --views 3` fordert drei Abrufe an, was die kostenlose gehostete Richtlinie ohne Erstellung eines Links ablehnt.",
+    "Lies die ausgegebene Richtlinienbegründung, statt dieselben Grenzen zu wiederholen. Verwende die zulässige Einstellung mit einem Aufruf und sieben Tagen oder bitte den Empfänger nach der ersten Nutzung um eine neue Übergabe."
+  ],
+  "download-a-binary-shared-secret": [
+    "Ein geteiltes Secret mit Binärdaten herunterladen",
+    "Nach der Entschlüsselung zeigt die Empfängerseite nur gültigen UTF-8-Text an. Binärdaten werden bewusst aus Textfeld und Zwischenablagepfad herausgehalten. Stattdessen bietet die Seite `Download original bytes` an und speichert die exakten entschlüsselten Bytes als `sotto-secret.bin`.",
+    "Wähle `Download original bytes`, wenn die Seite meldet, dass der Wert Binärdaten und keinen Text enthält.",
+    "Speichere und übertrage die Datei, ohne sie als Text zu öffnen. Prüfe, ob sie mit der Anwendung funktioniert, der das Secret gehört, und beachte, dass das Aufdecken den Link verbraucht haben kann."
+  ],
+  "recover-from-share-clipboard-failure": [
+    "Ein aufgedecktes Secret kopieren, wenn der Browserzugriff auf die Zwischenablage fehlschlägt",
+    "Nach erfolgreichem Aufdecken verwendet `Copy secret` die Browser-Zwischenablage. Ist sie nicht verfügbar oder wird der Zugriff verweigert, meldet die Seite den Kopierfehler und lässt den Wert für manuelle Auswahl sichtbar.",
+    "Wähle `Copy secret`. Bei einem Fehler erscheint `Copy failed. Select the secret above and copy it manually.`",
+    "Markiere den vollständigen Wert im schreibgeschützten Textfeld und kopiere ihn über Browsermenü oder Tastatur. Lade nicht zuerst neu, denn die aufgedeckten Daten können verloren gehen und der Link kann verbraucht sein."
+  ],
+  "configure-web-origin-for-share-links": [
+    "Einen separaten Web-Ursprung für erzeugte Freigabelinks konfigurieren",
+    "Beim ersten Login verwendet `sotto share` die konfigurierte Server-URL als Web-Basis. Eine selbst gehostete Bereitstellung kann unterschiedliche API- und Browser-Ursprünge haben, daher speichert `sotto login --web` eine separate Basis für erzeugte Empfänger-URLs.",
+    "`sotto login --server https://api.example.test --web https://app.example.test` trennt die API vom Ursprung der Links.",
+    "Spätere Logins nur mit `--server` behalten den gespeicherten `--web`-Wert bei. Erstelle einen synthetischen Link und prüfe seinen Host. Setze beide Optionen auf dieselbe URL, um wieder Links mit demselben Ursprung zu erhalten."
+  ]
+}

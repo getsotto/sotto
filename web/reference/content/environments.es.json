@@ -1,0 +1,116 @@
+{
+  "inspect-effective-environment": [
+    "¿Qué entorno seleccionaría Sotto en este directorio?",
+    "Usa `sotto env current` para ver el nombre del entorno efectivo según la configuración de proyecto más cercana. Funciona aunque no se pueda abrir el almacén local.",
+    "Ejecuta el ejemplo desde el mismo directorio que el comando que estás preparando. Si ese comando va a usar `--env`, pasa el mismo valor a la comprobación previa.",
+    "Compara la única línea de salida con el entorno que quieres usar. Esto confirma la selección. Comprueba por separado el acceso a la bóveda."
+  ],
+  "find-nested-project-scope": [
+    "¿Qué proyecto se usa dentro de un servicio de un monorepo?",
+    "Sotto sube desde el directorio de trabajo por sus directorios padre y usa el primer `sotto.toml` que encuentra. Si un servicio tiene su propia configuración, esta prevalece sobre la de la raíz del repositorio.",
+    "En la estructura del ejemplo, entra en el servicio ficticio de facturación y consulta su entorno configurado. Revisa el `sotto.toml` del servicio para confirmar el proyecto, ya que varios proyectos pueden tener entornos con el mismo nombre.",
+    "Si Sotto señala un archivo interno ilegible o mal formado, corrígelo y vuelve a intentarlo. Sotto no vuelve a la configuración de la raíz."
+  ],
+  "select-staging-once": [
+    "¿Cómo consulto preproducción sin cambiar el entorno predeterminado?",
+    "Pasa `--env staging` al comando que necesita usar preproducción. La selección solo se aplica a esa ejecución. Los comandos posteriores pueden seguir usando el entorno guardado en el proyecto.",
+    "Ejecuta el ejemplo en tu proyecto configurado para listar los nombres de los secretos de preproducción y conservar tu entorno habitual de desarrollo.",
+    "Busca un nombre que esperas encontrar en preproducción. Si el siguiente comando también debe apuntar a ese entorno, vuelve a pasar la opción porque cada ejecución resuelve su propio entorno."
+  ],
+  "change-saved-environment": [
+    "¿Cómo establezco un entorno existente como predeterminado?",
+    "Usa `sotto env use` con el nombre de un entorno local existente. Sotto guarda la selección en el `sotto.toml` más cercano, incluso si ejecutas el comando desde un subdirectorio.",
+    "Lee la ayuda antes de hacer el cambio y elige un nombre que aparezca en `sotto env ls`. El comando selecciona el entorno sin copiar su contenido.",
+    "Revisa después el campo guardado `environment`. Si el comando indica que el entorno no existe, comprueba la lista local del proyecto y la ortografía antes de volver a intentarlo."
+  ],
+  "recognise-project-config-metadata": [
+    "¿Qué debe contener el sotto.toml de un proyecto personal?",
+    "La configuración del proyecto registra un identificador estable, un nombre legible y un entorno predeterminado. En un proyecto personal, omite el campo opcional `org_id`.",
+    "Usa el ejemplo para reconocer los campos del archivo generado para tu proyecto. El identificador del ejemplo es ficticio. Conserva el identificador generado cuando prepares el archivo para incluirlo en un commit.",
+    "Si una configuración escrita a mano apunta a un proyecto inexistente, inicialízalo correctamente. Pegar un identificador en TOML no crea un proyecto local."
+  ],
+  "find-local-store-directory": [
+    "¿Dónde busca Sotto el almacén local en esta ejecución?",
+    "Usa `sotto data-dir` para ver el directorio que contiene el almacén local, la configuración global y los temas. Puedes obtener la ruta antes de inicializar un proyecto.",
+    "Ejecuta el ejemplo en la misma shell que el comando afectado para que ambos usen el mismo valor de `SOTTO_DATA_DIR`. Sin esa opción, Sotto muestra la ruta predeterminada del sistema operativo.",
+    "Compara la ruta mostrada con la ubicación que esperabas. El comando puede mostrar una ruta que aún no existe porque no crea el directorio."
+  ],
+  "locate-secret-across-environments": [
+    "¿Qué entornos locales contienen un secreto con ese nombre?",
+    "Usa `sotto env locate` para buscar un nombre exacto en todos los entornos del proyecto actual. El resultado indica si el nombre está presente en cada entorno y omite el valor.",
+    "Ejecuta el ejemplo en un proyecto desbloqueado con el nombre que quieras buscar. Lee cada fila por separado porque un nombre puede existir en varios entornos.",
+    "Busca `present` o `missing` junto al entorno esperado. Comprueba que estás en el proyecto correcto y que has escrito el nombre exacto antes de dar por hecho que falta añadirlo."
+  ],
+  "read-dev-staging-differences": [
+    "¿Qué ajustes difieren entre desarrollo y preproducción?",
+    "Compara los entornos con `sotto env diff`. Usa `--differences-only` para ocultar las coincidencias y revisar las diferencias individuales sin exponer valores.",
+    "El primer entorno corresponde al lado izquierdo. En el ejemplo, `<` señala un nombre exclusivo de desarrollo, `>` uno exclusivo de preproducción y `!` indica que los valores difieren.",
+    "Si esperabas que preproducción contuviera todos los nombres de desarrollo, revisa las filas marcadas con `<`. Omite `--reveal` cuando otras personas puedan ver la salida."
+  ],
+  "compare-environments-without-listing-names": [
+    "¿Puedo comparar entornos sin mostrar los nombres?",
+    "Usa `--summary-only` para obtener cuatro recuentos de valores iguales, valores distintos y nombres exclusivos de cada lado. El resumen omite las filas con nombres de secretos.",
+    "Ejecuta el ejemplo si quieres compartir una comparación agregada. El recuento junto a cada entorno indica cuántas entradas existen solo de ese lado.",
+    "Revisa los recuentos aunque el comando termine correctamente. Un código de salida cero indica que Sotto completó la comparación. Para que los entornos coincidan, los tres recuentos de diferencias deben ser cero."
+  ],
+  "preview-environment-copy": [
+    "¿Qué cambiaría al copiar de desarrollo a preproducción?",
+    "Ejecuta `sotto env copy` sin `--confirm` para previsualizar las altas y actualizaciones. Indica primero el origen y después el destino para que el plan describa los cambios en preproducción.",
+    "Revisa la vista previa antes de aplicar nada. Un nombre que solo exista en preproducción se conservará aunque después confirmes la copia.",
+    "Si el plan actualizaría un valor propio de preproducción que necesitas conservar, quédate en la vista previa y limita la operación al nombre que quieres copiar."
+  ],
+  "preview-copy-of-one-secret": [
+    "¿Cómo copio un ajuste y conservo la URL de la base de preproducción?",
+    "Usa `--only` con el nombre exacto en el entorno de origen. Con el filtro, el plan puede incluir el ajuste del banner y dejar fuera la configuración de la base de datos de preproducción.",
+    "Ejecuta el ejemplo con `FEATURE_BANNER` en desarrollo. Si todavía no existe en preproducción, busca `create FEATURE_BANNER`. Si ya hay un valor distinto, se mostrará una actualización.",
+    "Detente si falta el nombre en el origen o el plan contiene algo inesperado. Si decides aplicarlo, conserva el mismo filtro. Genera otra vista previa si ha cambiado algún entorno."
+  ],
+  "inspect-staging-after-dotenv-import": [
+    "¿Qué debería ver en preproducción después de importar un dotenv?",
+    "Una importación a preproducción combina las asignaciones con el entorno local seleccionado. Los nombres existentes incluidos en el archivo reciben los valores importados, los nuevos se añaden y los que se omiten se conservan.",
+    "Usa el ejemplo como archivo de prueba ficticio para preproducción. Después de importar, debería aparecer el nuevo `FEATURE_FLAG` junto a un `REGION` existente que el archivo omitía.",
+    "Lista los nombres con `sotto ls --env staging` aunque desarrollo sea tu entorno predeterminado. Comprueba por separado en la aplicación que el valor sustituido se comporta como esperabas."
+  ],
+  "preserve-dotenv-dollar-and-hash": [
+    "¿La importación dotenv expande variables o elimina comentarios en línea?",
+    "Sotto importa literalmente las referencias con dólar y los signos de almohadilla dentro de un valor. Omite las líneas de comentario completas que empiezan por una almohadilla, así que importar puede dar un resultado distinto de cargar el archivo en una shell.",
+    "Coloca la asignación de ejemplo en un archivo dotenv desechable. El valor guardado incluirá la referencia literal y el sufijo con almohadilla aunque la shell defina `BASE_LABEL`.",
+    "Si tu cargador anterior expandía la referencia, prepara el valor resuelto antes de importar. Mueve a su propia línea cualquier comentario que quieras dejar como tal."
+  ],
+  "import-dotenv-newline": [
+    "¿Cómo represento un salto de línea en una asignación dotenv?",
+    "Pon el valor entre comillas dobles y escribe una barra inversa seguida de `n` donde quieras el salto de línea. Sotto interpreta ese escape entre comillas dobles y lo conserva literalmente entre comillas simples.",
+    "Pon el ejemplo en una única línea física de un archivo dotenv desechable para representar un banner de dos líneas.",
+    "Si el resultado sigue incluyendo una barra inversa y una `n`, revisa el tipo de comillas. Las comillas también conservan los espacios en los extremos del valor que se recortarían en una asignación sin comillas."
+  ],
+  "recover-from-invalid-dotenv-line": [
+    "¿Se importan las líneas anteriores a un error en dotenv?",
+    "Sotto analiza el archivo dotenv entero antes de escribir asignaciones. Una línea mal formada hace que la importación falle antes de que se guarden en la bóveda las líneas válidas anteriores.",
+    "En un proyecto desechable, la segunda línea de este archivo de prueba provoca el error y la primera contiene una asignación válida. Consulta el diagnóstico para identificar el archivo y la línea problemática.",
+    "Comprueba que el nombre nuevo del ejemplo no está en el entorno de destino. Corrige la línea mal formada antes de intentar otra importación."
+  ],
+  "check-history-after-repeated-import": [
+    "¿Por qué se crean más versiones al repetir una importación dotenv?",
+    "Una importación dotenv repetida vuelve a aplicar cada asignación. Aunque el archivo no cambie, los nombres que contiene pueden adquirir otra versión. Las entradas omitidas mantienen sus versiones actuales.",
+    "Abre el panel local del entorno que recibió la importación, selecciona una clave ficticia que aparezca en el archivo y pulsa la tecla del ejemplo para consultar su historial.",
+    "Compara el número de versiones con el de una clave omitida en el archivo. Evita repetir la importación solo para comprobar la configuración, ya que cada ejecución puede ampliar el historial."
+  ],
+  "choose-plaintext-export-format": [
+    "¿Qué formato de exportación de Sotto debe esperar el consumidor?",
+    "Elige dotenv para líneas de asignación, shell para instrucciones de exportación POSIX o JSON para un objeto cuyas claves sean los nombres de los secretos. Todos muestran valores en texto plano. Prueba el consumidor con datos ficticios.",
+    "Usa el ejemplo de ayuda para consultar los formatos sin exportar nada. Elige dotenv si el destino espera un archivo de asignaciones.",
+    "Comprueba que el destino entiende los escapes. Sotto pone los valores dotenv entre comillas dobles y escapa las comillas y saltos de línea internos para conservarlos."
+  ],
+  "understand-export-terminal-refusal": [
+    "¿Por qué Sotto rechaza una exportación en texto plano en la terminal?",
+    "Sotto bloquea la exportación en texto plano si stdout es una terminal, salvo que la autorices expresamente con `--reveal`. Con stdout redirigida, puede escribir el texto plano y emitir por separado el aviso del ejemplo en stderr.",
+    "Fíjate en el aviso al revisar una exportación de prueba desechable. Trata el archivo o flujo resultante como material secreto.",
+    "Si solo necesitabas los nombres de las variables, lista los nombres de secretos del entorno. Redirigir la exportación no impide que las herramientas posteriores registren su contenido."
+  ],
+  "separate-binary-values-from-dotenv-export": [
+    "¿Puede un secreto binario impedir una exportación dotenv?",
+    "La exportación en texto plano lee como UTF-8 todas las entradas del entorno seleccionado. Un solo valor que no se pueda decodificar detiene toda la exportación aunque los demás sean texto.",
+    "Prueba el ejemplo en un entorno desechable de preproducción. Descarta la salida estándar y te permite comprobar el estado de la exportación sin mostrar texto plano.",
+    "Si el fallo viene de un secreto binario almacenado desde un archivo, separa los datos binarios en otro entorno y usa `sotto get` con la salida redirigida cuando necesites los bytes originales."
+  ]
+}

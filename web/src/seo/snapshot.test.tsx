@@ -275,7 +275,7 @@ describe("landing structured data, GEO markdown outputs, and robots.txt", () => 
     expect(software?.["@type"]).toEqual(["SoftwareApplication", "SoftwareSourceCode"]);
     expect(software?.codeRepository).toBe("https://github.com/getsotto/sotto");
     expect(software?.programmingLanguage).toEqual(["Rust", "TypeScript", "WebAssembly"]);
-    expect(software?.softwareHelp).toBe("https://getsotto.co.uk/#guides");
+    expect(software?.softwareHelp).toBe("https://getsotto.co.uk/help");
     expect(software).not.toHaveProperty("screenshot");
     expect(software?.applicationSubCategory).toBe("Secret Manager");
     expect(software?.operatingSystem).toEqual(["macOS", "Linux", "Windows", "Web"]);

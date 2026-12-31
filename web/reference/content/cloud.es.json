@@ -1,0 +1,116 @@
+{
+  "inspect-cloud-account-status": [
+    "Consulta la elegibilidad de Cloud sin desbloquear la bóveda",
+    "`sotto cloud status` muestra el servidor configurado, la información del servidor, la elegibilidad de la cuenta y una URL de facturación solo cuando la facturación está disponible. Consulta el estado, pero no inicia una compra ni cambia la cuenta.",
+    "Ejecuta `sotto cloud status --json` para revisar el estado estructurado. Necesitas una sesión activa, pero el comando no desbloquea la bóveda local ni abre el navegador.",
+    "Revisa por separado `server_info`, `eligibility`, `actions` y los campos de tiempo opcionales. Si falta un campo, quizá un servidor antiguo no ofrezca ese endpoint. Eso no significa que el acceso esté permitido ni denegado."
+  ],
+  "interpret-missing-cloud-status-fields": [
+    "La ausencia de un campo de estado no determina la elegibilidad",
+    "Los servidores antiguos pueden omitir `server_info` o `eligibility`. Eso significa que el servidor no expone el endpoint, por lo que no demuestra que la facturación, la recuperación o la exportación estén disponibles o no.",
+    "Ejecuta `sotto cloud status` y anota qué campos aparecen. Compara el servidor configurado con las capacidades que informa antes de interpretar un valor nulo de elegibilidad.",
+    "Si el servidor es antiguo, actualiza el despliegue o consulta las notas de las versiones compatibles. No interpretes un campo ausente como permiso para usar una acción oculta."
+  ],
+  "separate-cloud-and-local-status": [
+    "El estado de la cuenta de Cloud y el de la bóveda local son distintos",
+    "`sotto cloud status` muestra el servidor y la elegibilidad de la cuenta. `sotto status` muestra diagnósticos de la bóveda local y del entorno, así que una vista no sustituye a la otra.",
+    "Usa `sotto status` para revisar el proyecto local y `sotto cloud status` cuando necesites consultar el estado de la cuenta en el servidor. Relaciona ambos resultados con el mismo servidor configurado y el mismo proyecto.",
+    "Si el acceso local parece correcto, pero las acciones de Cloud no están disponibles, compara la respuesta de elegibilidad en vez de asumir que la bóveda local está dañada."
+  ],
+  "distinguish-legacy-entitlements": [
+    "Los niveles antiguos de una organización no son la elegibilidad personal de Cloud",
+    "`sotto org plan` lee el nivel guardado y el nivel efectivo de una organización para mantener la compatibilidad con registros existentes. Esos campos no describen la elegibilidad personal de Sotto Cloud ni las ofertas actuales de Cloud.",
+    "Usa `sotto org plan demo-org` solo para consultar la vista antigua de elegibilidad de una organización sintética. Para una cuenta personal de Cloud, consulta `sotto cloud status`.",
+    "Comprueba si la salida muestra el nivel de una organización antes de sacar conclusiones sobre la facturación o la recuperación de una cuenta. Los dos modelos de elegibilidad responden a preguntas distintas."
+  ],
+  "read-cloud-action-flags": [
+    "Las acciones de elegibilidad indican lo que la cuenta puede hacer ahora",
+    "El objeto `actions` y las fechas opcionales provienen del estado de elegibilidad devuelto. Si la acción de exportación es falsa, la respuesta actual no ofrece exportar. Eso no describe el contenido guardado en la bóveda.",
+    "Revisa `actions`, `paid_through_epoch`, `recovery_until_epoch` y `export_until_epoch` en `sotto cloud status --json`. Trata las fechas como información comunicada por el servidor, no como garantía de disponibilidad futura.",
+    "Si una acción solicitada es falsa o una fecha es nula, actualiza el estado y revisa la cuenta actual. El comando de estado no cambia la elegibilidad."
+  ],
+  "check-export-eligibility": [
+    "La exportación cifrada solo aparece si la cuenta la permite",
+    "La sección de exportación depende de `eligibility.actions.export`. El botón de descarga también requiere que la cuenta esté inicializada, así que su ausencia puede reflejar la elegibilidad o el estado de configuración.",
+    "Abre `Cloud account` y revisa `Recover your encrypted account`. Usa `Download encrypted export` solo si aparecen la sección y el control.",
+    "Comprueba primero el periodo de exportación mostrado y el estado de la cuenta. Si no aparece el control, actualiza el estado y confirma la inicialización en vez de suponer que la exportación se está ejecutando en segundo plano."
+  ],
+  "follow-export-progress": [
+    "El progreso de exportación muestra la preparación y la descarga de partes",
+    "La página informa primero de la preparación y luego muestra cuántas partes cifradas se han descargado. El aviso de éxito aparece solo cuando se han reunido el manifiesto y todas las partes solicitadas.",
+    "Selecciona `Download encrypted export` en la sección de recuperación y observa el mensaje de estado. Mantén abierto el navegador hasta que el texto de progreso se sustituya por el aviso de finalización.",
+    "Si desaparece el mensaje de progreso y aparece una alerta, la exportación falló. El componente borra el progreso tanto al terminar como al fallar, así que no ver una etiqueta de progreso no demuestra que haya salido bien."
+  ],
+  "recover-from-export-failure": [
+    "El fallo de una parte no genera una exportación parcial",
+    "La prueba de recuperación confirma que un fallo de exportación no deja un aviso de éxito ni una descarga parcial. El error permanece visible y el control de descarga vuelve a estar disponible para otro intento.",
+    "Después de una alerta, lee el error y espera a que el botón vuelva a activarse. Luego selecciona `Download encrypted export` para iniciar otro intento.",
+    "Confirma que el progreso comienza de nuevo y que el aviso de éxito aparece solo al terminar. No trates un archivo parcial descargado como una copia de seguridad verificada."
+  ],
+  "set-an-optional-lifecycle-email": [
+    "El correo de contacto para avisos de la cuenta es opcional",
+    "La página de Cloud describe el correo de contacto como un destino opcional para avisos importantes de la cuenta. No afecta al acceso a la bóveda, así que dejarlo vacío no es un error de la bóveda.",
+    "Abre la sección `Lifecycle email` e introduce una dirección solo si quieres recibir esos avisos. La página muestra si ya hay un contacto verificado.",
+    "Comprueba el destino verificado y enmascarado o el mensaje que indica que no hay contacto. Si no hay ninguna dirección, el acceso a la bóveda de Cloud sigue siendo independiente de esta preferencia."
+  ],
+  "request-verification-privately": [
+    "La respuesta de verificación no revela si se puede usar la dirección",
+    "Después de una solicitud, la página muestra una confirmación genérica en vez de indicar si la dirección enviada se puede usar. Así evita revelar el estado del registro de contacto en la respuesta.",
+    "Introduce una dirección sintética en `Email address` y selecciona `Send verification link`. Espera el mensaje de estado en vez de volver a enviar mientras la solicitud está pendiente.",
+    "La confirmación indica que llegará un mensaje si se puede usar la dirección. Revisa el buzón y el estado de entrega mostrado antes de solicitar ayuda."
+  ],
+  "retry-a-failed-contact-request": [
+    "Una solicitud de contacto fallida conserva la dirección introducida",
+    "Si falla la solicitud al servicio de verificación, la página muestra una alerta, conserva la dirección y vuelve a habilitar el formulario. No envía automáticamente una solicitud duplicada.",
+    "Lee la alerta, confirma que la dirección sintética siga en el campo y vuelve a intentarlo con `Send verification link` cuando el servicio esté disponible.",
+    "Espera la confirmación genérica antes de volver a intentarlo. Si reaparece la alerta, conserva la dirección para más tarde en vez de hacer clic repetidamente mientras el control está ocupado."
+  ],
+  "read-email-delivery-states": [
+    "Aceptado y entregado significan cosas distintas",
+    "`accepted` significa que el servicio de correo aceptó el mensaje, no que se haya confirmado su entrega. `delivered` confirma la entrega de forma explícita. `delivery_unknown` indica que no se pudo determinar el resultado del envío.",
+    "Lee el estado más reciente del correo de contacto en la sección de Cloud. Si aparece `delivery_unknown`, revisa el buzón antes de pedir ayuda, porque el mensaje quizá sí se haya enviado.",
+    "Usa el texto del estado para saber qué está confirmado. No interpretes `accepted` ni `delivery_unknown` como prueba de que el mensaje llegó al buzón."
+  ],
+  "understand-bounced-and-suppressed-email": [
+    "Un rebote y una supresión afectan la entrega del correo",
+    "`bounced` significa que el servidor de correo del destinatario devolvió el mensaje. `suppressed` significa que la entrega está en pausa porque la dirección no pudo aceptar un mensaje anterior.",
+    "Revisa el estado de entrega más reciente junto al contacto verificado. Si hubo un rebote, comprueba otra dirección. Si hay una supresión, resuelve el problema de la dirección antes de esperar que vuelvan los avisos.",
+    "Después de actualizar los datos de contacto, vuelve a revisar si hay un nuevo resultado de entrega. Una dirección verificada y una entrega correcta son estados distintos."
+  ],
+  "watch-verification-expiry": [
+    "¿Qué botón pide un nuevo enlace de verificación?",
+    "Mientras la solicitud esté pendiente, el formulario muestra `Resend verification link`. Al caducar, el botón cambia a `Send verification link` y desaparece el aviso de solicitud pendiente.",
+    "Si el aviso indica cuándo caduca el enlace, comprueba la hora y la zona horaria. Revisa la dirección de correo del formulario. Si el enlace ya ha caducado, puedes pedir otro de inmediato.",
+    "Si el botón está desactivado, comprueba que has escrito una dirección y que ha terminado la solicitud anterior. El formulario solo aparece si el servidor permite configurar el contacto."
+  ],
+  "handle-an-expired-verification-link": [
+    "Un enlace inválido o vencido no verifica la dirección",
+    "La página solo informa del éxito cuando el endpoint de confirmación verifica el enlace. Un token inválido o vencido genera un aviso explícito después de actualizar el estado del contacto.",
+    "Abre el enlace de verificación una vez y lee el estado resultante. Si el aviso dice que es inválido o venció, vuelve a la configuración de contacto y solicita un enlace nuevo.",
+    "Después de la nueva solicitud, confirma la dirección enmascarada y el estado de entrega más reciente. Abrir el enlace por sí solo no demuestra que se verificó la dirección."
+  ],
+  "recognise-an-older-contact-api": [
+    "Un servidor antiguo puede no admitir la configuración de contacto",
+    "Si el endpoint de contacto no es compatible, la página indica que se necesita una versión más reciente del servidor Sotto. Es un resultado de compatibilidad, no una prueba de que el formulario de correo no se haya guardado.",
+    "Comprueba la versión del servidor configurado antes de investigar la entrega de la dirección. Si el endpoint está disponible, consulta la información del servidor en la vista de estado de Cloud existente.",
+    "Después de actualizar el servidor, vuelve a cargar la página y comprueba si se abre la configuración de contacto. No envíes varias veces un formulario que la versión del servidor no admite."
+  ],
+  "read-payer-transfer-errors": [
+    "Los errores al transferir quién paga señalan bloqueos distintos",
+    "`403` significa que no tienes autorización para cambiar quién paga. `404` significa que las transferencias no están disponibles en ese servidor. `409` significa que cambiaron las condiciones de facturación y hay que actualizar la cotización.",
+    "Lee la alerta de transferencia antes de volver a intentarlo. Si aparece `409`, actualiza la página y solicita una nueva cotización. Si aparece `403` o `404`, comprueba primero la autorización o la capacidad del servidor.",
+    "Si el servicio no está disponible temporalmente, espera antes de volver a intentarlo. Confirma que aparece una cotización nueva antes de enviar una solicitud de aceptación."
+  ],
+  "choose-an-authorised-transfer-admin": [
+    "¿Cuándo hay que elegir a un administrador para cambiar de pagador?",
+    "Si una organización asume el pago, elige a un miembro de esa organización con el rol `owner` o `admin`. Con `Member pays personally`, el miembro patrocinado pasa a pagar personalmente y no hace falta elegir a un administrador.",
+    "Si paga una organización, selecciona la organización de destino y elige a su representante en `Other payer administrator`. Si administras esa organización, puedes elegir tu propia cuenta.",
+    "Antes de solicitar un presupuesto, comprueba quién va a pagar y a quién has seleccionado. Si la lista está vacía, comprueba que has elegido la organización correcta y que se han cargado sus miembros."
+  ],
+  "understand-transfer-progress": [
+    "Una transferencia pendiente todavía no completa el cambio de facturación",
+    "Los estados de transferencia distinguen la espera de consentimiento, la preparación, la verificación del pago, la restauración, la finalización y la revisión manual. `pending` significa que el cambio aún se está preparando. `unknown` no continúa automáticamente.",
+    "Lee el texto del estado en la bandeja de transferencias y espera la verificación del proveedor antes de dar el traspaso por terminado. Una solicitud vencida no cambia quién paga.",
+    "Si el estado indica que el equipo de soporte debe revisarlo, no busques una acción para reanudarlo. Comprueba el estado más reciente en vez de iniciar otra transferencia mientras el resultado siga pendiente."
+  ]
+}

@@ -1,0 +1,116 @@
+{
+  "check-local-mcp-command-support": [
+    "¿Cómo compruebas si tu Sotto instalado puede conectarse a un host de agentes?",
+    "El flujo MCP local necesita una versión de la CLI que incluya `sotto task` y `sotto mcp`. La guía describe el comportamiento actual y recomienda consultar la ayuda instalada si falta algún comando.",
+    "Ejecuta el ejemplo en un terminal antes de modificar la configuración del host. Consulta también `sotto task --help` para confirmar que esa instalación ofrece los comandos de tareas.",
+    "Si falta alguno, usa primero una versión de Sotto que lo incluya. Una consulta correcta de la ayuda solo confirma que el comando está disponible, no que el host o el almacén estén listos."
+  ],
+  "run-mcp-beside-the-local-store": [
+    "¿Dónde debería ejecutarse un servidor MCP para un proyecto Sotto local?",
+    "Usa stdio local con rutas absolutas al ejecutable Sotto y al proyecto. El servidor debe ejecutarse en la máquina que contiene el almacén Sotto para acceder al proyecto previsto y a sus credenciales locales.",
+    "Usa el fragmento para reconocer el ejecutable, el argumento `mcp` y el directorio de trabajo del proyecto que requiere una entrada de host. Sustituye las rutas por las de una configuración local desechable.",
+    "Si el ejemplo usa un almacén de demostración con una ruta distinta, configura el mismo `SOTTO_DATA_DIR` absoluto que en el terminal de preparación. Para el almacén predeterminado, omite esa variable."
+  ],
+  "separate-host-trust-from-task-approval": [
+    "¿Confiar en un host MCP también aprueba las tareas de Sotto?",
+    "No. La confianza en el host o el espacio de trabajo y las confirmaciones de herramientas del host son distintas de las aprobaciones locales de tareas en Sotto. Hay que revisar por separado la configuración del host y la aprobación de cada tarea.",
+    "Usa el ejemplo como recordatorio antes de habilitar el servidor local. Revisa el ejecutable, los argumentos, la ruta del proyecto y los valores del entorno. No pongas contraseñas, tokens ni secretos ahí.",
+    "Que el host esté conectado no demuestra que una tarea pueda ejecutarse. Comprueba por separado su aprobación y el estado de desbloqueo, y conserva los controles de permisos habituales del host."
+  ],
+  "connect-codex-cli-with-stdio": [
+    "¿Cómo añades Sotto a Codex CLI?",
+    "Después de revisar el proyecto y confiar en él, añade una entrada MCP a su `.codex/config.toml`. Usa el ejecutable Sotto, el argumento `mcp` y la raíz del proyecto como directorio de trabajo.",
+    "Usa el fragmento como estructura de configuración local por stdio y sustituye las rutas absolutas. Añade `SOTTO_DATA_DIR` solo si el proyecto utiliza un almacén local elegido explícitamente.",
+    "Inicia o reinicia Codex desde la raíz del proyecto y comprueba la conexión con `/mcp`. Si el servidor aparece desconectado, verifica primero la ruta del ejecutable y el directorio del proyecto."
+  ],
+  "connect-claude-code-locally": [
+    "¿Cómo añades un servidor Sotto local al proyecto en Claude Code?",
+    "Desde la raíz del proyecto, añade un servidor de ámbito local mediante stdio y reinicia allí la sesión de Claude Code. El ámbito local utiliza ese directorio como directorio de trabajo del servidor.",
+    "Usa el ejemplo con las rutas absolutas al ejecutable Sotto y al directorio de datos desechable. Para el almacén predeterminado, omite `--env` y su valor en vez de inventar una ruta.",
+    "Comprueba la conexión con `/mcp` en la sesión. Si falta el servidor, confirma que ejecutaste el comando desde la raíz correcta y reinicia la sesión."
+  ],
+  "connect-vscode-to-a-single-folder": [
+    "¿Cómo configuras Sotto en VS Code?",
+    "Abre la raíz del proyecto Sotto como espacio de trabajo local de una sola carpeta y añade una entrada de servidor a `.vscode/mcp.json`. Debe usar stdio, la ruta absoluta al ejecutable Sotto, `mcp` y la carpeta del espacio de trabajo como directorio de trabajo.",
+    "Usa el fragmento dentro del objeto del servidor `sotto` y sustituye la ruta del ejecutable. Añade un objeto `env` solo si vas a seleccionar deliberadamente otro directorio de datos.",
+    "Elige `MCP: List Servers` para iniciar o reiniciar el servidor y consultar su estado. Si JSON rechaza una ruta de Windows, escapa las barras invertidas o usa barras normales."
+  ],
+  "discover-tasks-before-requesting-a-run": [
+    "¿Qué debería hacer primero un agente tras conectarse a Sotto?",
+    "Pide al host conectado que enumere las tareas declaradas antes de solicitar una ejecución. El descubrimiento funciona con la bóveda bloqueada y muestra nombres y entornos permitidos, pero no el estado de aprobación ni información secreta.",
+    "Usa el nombre de herramienta del ejemplo para una solicitud de descubrimiento únicamente. Confirma que el host apunta al proyecto previsto y elige un entorno permitido por la declaración.",
+    "Antes de una ejecución aprobada, una persona debe desbloquear el mismo almacén local desde otro terminal. Si la sesión está bloqueada o venció, la ejecución necesita que se desbloquee localmente, no que se envíe una contraseña por MCP."
+  ],
+  "understand-list-tasks-results": [
+    "¿Qué información revela el descubrimiento de tareas de Sotto?",
+    "La herramienta `list_tasks` devuelve los nombres, las descripciones y los entornos permitidos de las tareas declaradas. No revela el estado de aprobación, los nombres de secretos ni sus valores. Por tanto, descubrir una tarea no equivale a comprobar si está lista.",
+    "Usa los campos del ejemplo para entender qué puede presentar un host antes de solicitar una ejecución.",
+    "Si una tarea no aparece, revisa el manifiesto y el ámbito de la conexión. Si aparece, comprueba aparte la aprobación y el desbloqueo antes de que una persona autorice su ejecución."
+  ],
+  "keep-run-task-within-declared-scope": [
+    "¿Puede una solicitud MCP elegir un comando de shell o pasar valores secretos?",
+    "No. `run_task` solo acepta una tarea declarada y un entorno permitido. No admite comandos, argumentos ni valores secretos. La respuesta correcta incluye un resumen generado por Sotto en lugar de la salida del proceso hijo.",
+    "Usa el ejemplo como estructura para solicitar la tarea sintética después de que una persona haya autorizado explícitamente su ejecución.",
+    "Si el cliente ofrece campos adicionales, no los uses para ampliar el alcance de Sotto. Revisa el estado y el resumen, y comprueba los posibles efectos antes de volver a intentarlo."
+  ],
+  "check-revocation-with-mcp-inspector": [
+    "¿Cómo compruebas en MCP Inspector que una aprobación revocada bloquea la tarea?",
+    "La guía de flujos de agentes señala MCP Inspector para comprobar que una tarea enumerada ya no se puede ejecutar después de revocar su aprobación. Puede seguir apareciendo durante el descubrimiento aunque la ejecución esté bloqueada.",
+    "Después de revocar la aprobación, abre MCP Inspector para el servidor Sotto local conectado. Inspecciona la tarea enumerada y comprueba el resultado de una solicitud de ejecución.",
+    "Confirma que la tarea siga apareciendo al descubrirla, pero que no se ejecute sin una aprobación vigente. Si el resultado es distinto, verifica que Inspector use el mismo proyecto y almacén local."
+  ],
+  "load-the-sotto-agent-skill": [
+    "¿Dónde colocas la habilidad de agente de Sotto para una nueva sesión del host?",
+    "En Codex, copia el directorio de la habilidad dentro de `.agents/skills/` en la raíz del proyecto. En Claude Code, usa `.claude/skills/`. Después inicia una sesión nueva porque la habilidad presupone que MCP ya está conectado.",
+    "Usa la ruta del ejemplo como ubicación del proyecto en Codex y conserva el directorio de la habilidad con sus instrucciones. Para otro host, carga `SKILL.md` como instrucciones de tareas solo si es compatible.",
+    "En la sesión nueva, pide primero a la habilidad que enumere las tareas y después solicita por separado una ejecución autorizada. Si no las descubre, revisa la conexión MCP en vez de usar la habilidad como sustituto."
+  ],
+  "verify-the-requested-session-is-pinned": [
+    "¿Cómo verifica un agente que una solicitud use una sesión de ejecución concreta?",
+    "Comprueba en la configuración de host confiable el ID exacto de `--session` con el que se inició el servidor MCP. Los argumentos de la herramienta no pueden añadirlo ni cambiarlo. Si falta, difiere o no se puede verificar, detén la solicitud antes de llamar a MCP.",
+    "Usa el ejemplo para reconocer la forma de un servidor fijado. Conserva el marcador de posición al describir el comando e informa por separado de la tarea, el entorno y el ID reales.",
+    "Nunca recurras a una llamada de herramienta sin fijar ni a otro comando de shell. Si el ID configurado no está claro, pide a la persona desarrolladora que revise primero la entrada de host confiable."
+  ],
+  "read-session-state-before-dispatch": [
+    "¿Qué indica el estado de una sesión antes de iniciar un trabajador?",
+    "Muestra el estado del ciclo de vida, pero no reserva un inicio ni confirma aprobación, desbloqueo o finalización. Una consulta con espera puede devolver `active`. Los estados `revoked`, `expired` o `exhausted` indican que ya no se permiten nuevos inicios.",
+    "Usa el ejemplo desde el checkout original para esperar hasta 30 segundos por una instantánea de la sesión sintética.",
+    "Lee `state` aunque el comando termine correctamente. Para un trabajador, `remaining_runs` incluye el límite restante de su padre. Comprueba la aprobación y el desbloqueo por separado."
+  ],
+  "run-a-bounded-task-sequence": [
+    "¿Cómo ejecutas una secuencia pequeña de tareas aprobadas bajo una sola sesión?",
+    "`session run` crea una sesión nueva para un trabajo nuevo, comprueba toda la lista de tareas antes de empezar y vuelve a comprobar cada inicio. Se detiene ante el primer fallo e intenta revocar la sesión, pero las tareas anteriores quizá ya hayan modificado archivos.",
+    "Usa el ejemplo para la tarea sintética de incorporación con un límite de cinco minutos. Mantén una asignación de trabajador existente vinculada a su ID original en vez de iniciar una secuencia de reemplazo.",
+    "Lee tanto `status` como `revoked`. Si falla la limpieza, comprueba el ID devuelto y vuelve a intentar la revocación. No repitas la secuencia sin revisar los efectos anteriores."
+  ],
+  "delegate-a-worker-with-a-bounded-scope": [
+    "¿Cómo puede una persona coordinadora asignar una tarea limitada a un trabajador?",
+    "Una persona coordinadora de confianza puede limitar al trabajador a algunas tareas del padre, a un entorno, una duración y un presupuesto de ejecuciones. Cada inicio del trabajador consume un intento de su presupuesto y otro del presupuesto compartido del padre.",
+    "Usa el ejemplo como plan limitado para una tarea sintética `lint`. Pasa el ID devuelto al servidor fijado del trabajador o a cada comprobación y ejecución de tarea. Nunca uses el ID del padre en su lugar.",
+    "El trabajador no puede delegar a su vez y no puede durar más que el padre. Comprueba el ID del padre y los intentos restantes. Crear el trabajador no reserva intentos."
+  ],
+  "provision-and-pin-a-worker-team": [
+    "¿Cómo preparas varios trabajadores sin compartir sus IDs de sesión?",
+    "Un lanzador de confianza puede crear de 1 a 32 trabajadores con nombres únicos en un solo plan dividido. Cada uno recibe un ID distinto, pero sus intentos siguen consumiendo el presupuesto compartido del padre.",
+    "Usa el ejemplo completo como plan JSON para un trabajador en un checkout de confianza. Asigna solo `lint` a `reviewer`. Inicia un `sotto mcp --session WORKER_ID` separado para cada trabajador y dale acceso únicamente a su propio servidor fijado.",
+    "Si se pierde la salida del plan, consulta `sotto session ls --json` antes de reintentarlo porque repetirlo crea IDs nuevos. Nunca sustituyas en silencio una sesión vencida, revocada o de otro checkout por un servidor sin restricciones."
+  ],
+  "collect-session-fleet-snapshots": [
+    "¿Cómo haces un inventario de las sesiones de trabajadores en varios runners administrados?",
+    "Ejecuta `sotto session fleet` desde cada checkout administrado con la cuenta del sistema y el directorio de datos Sotto de ese ejecutor. Guarda una instantánea restringida por ejecutor. Sotto no contacta a otros hosts ni sube el inventario.",
+    "Usa el ejemplo para guardar una instantánea de desarrollo fuera del checkout y con un nombre distinto para cada runner. Comprueba que cada comando haya terminado correctamente y relaciona los archivos con tu lista de runners.",
+    "Un host desconectado no aporta ningún informe. Protege los IDs de sesión y nombres de entornos. No sumes de nuevo el presupuesto del trabajador al del padre, ya que el valor del trabajador refleja el saldo compartido."
+  ],
+  "interpret-the-local-session-audit": [
+    "¿Qué muestra el registro de auditoría local de sesiones?",
+    "Registra la creación, la delegación, los intentos de inicio y las revocaciones directas, con los eventos más recientes primero. Un inicio de trabajador aparece una sola vez aunque consume ambos presupuestos. Los resultados de tareas completadas están en el historial de tareas.",
+    "Usa el ejemplo para inspeccionar una sesión sintética de trabajador desde el mismo checkout y directorio de datos que su lanzador. Revisa el tipo de evento y la marca de tiempo junto con los IDs de los padres.",
+    "La base de datos local conserva hasta 1.000 eventos e incluye metadatos en texto plano que puede modificar el usuario local. Los clientes antiguos quizá no registren eventos. La ausencia de uno no demuestra que una tarea nunca se ejecutó."
+  ],
+  "preview-and-revoke-selected-sessions": [
+    "¿Cómo revocas trabajadores concretos sin detener a sus hermanos?",
+    "Primero previsualiza un lote de entre uno y 100 IDs de sesión distintos del mismo checkout y entorno. Revisa la selección exacta antes de aplicarla. Revocar un padre también bloquea a todos sus trabajadores.",
+    "Usa el ejemplo para previsualizar una selección de IDs sintéticos. Añade `--apply` solo después de comprobar los objetivos y el entorno. El comando vuelve a verificar cada objetivo y rechaza el lote completo si alguno no es válido.",
+    "Después comprueba el estado de cada sesión. La revocación impide nuevos inicios, pero no detiene procesos activos ni modifica las aprobaciones de tareas. Si hace falta, gestiona esas cosas por separado."
+  ]
+}

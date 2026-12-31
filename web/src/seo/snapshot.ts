@@ -10,6 +10,7 @@
 // so building HTML by string concatenation is safe. Everything is escaped on
 // the way out regardless.
 //
+import { helpLanguages } from "./help";
 import {
   guidePages,
   landingFaqs,
@@ -25,7 +26,7 @@ export const SITE_TITLE = "Sotto - Open-Source Encrypted Secret Manager for Deve
 export const SITE_DESCRIPTION =
   "Sotto (getsotto) is an open-source, zero-knowledge secret manager for developer teams. Sync .env files, inject CLI secrets, self-host, or send one-time links.";
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -65,7 +66,7 @@ export function inlineHtml(text: string): string {
   return result;
 }
 
-function renderCodeOnly(text: string): string {
+export function renderCodeOnly(text: string): string {
   return escapeHtml(text).replace(/`([^`]+)`/g, "<code>$1</code>");
 }
 
@@ -178,7 +179,7 @@ export function guideDirectoryHtml(): string {
 }
 
 function footerHtml(): string {
-  return `<footer><nav aria-label="Guides"><a href="/#guides">All developer guides</a><a href="/#pricing">Pricing</a><a href="https://github.com/getsotto/sotto">GitHub</a></nav><p class="muted">Sotto is an open-source secret manager for developers. Apache-2.0.</p></footer>`;
+  return `<footer><nav aria-label="Guides"><a href="/#guides">All developer guides</a><a href="/help">Help centre</a><a href="/#pricing">Pricing</a><a href="https://github.com/getsotto/sotto">GitHub</a></nav><p class="muted">Sotto is an open-source secret manager for developers. Apache-2.0.</p></footer>`;
 }
 
 // The readable name of a cited source is the name of the document the URL
@@ -371,7 +372,7 @@ function softwareNode(origin: string, version: string, cloudPricingVisible: bool
     downloadUrl: "https://github.com/getsotto/sotto/releases",
     installUrl: `${origin}/#install`,
     releaseNotes: "https://github.com/getsotto/sotto/releases",
-    softwareHelp: `${origin}/#guides`,
+    softwareHelp: `${origin}/help`,
     sameAs: ["https://github.com/getsotto/sotto"],
     image: `${origin}/og-image.png`,
     keywords:
@@ -650,7 +651,20 @@ ${faqs}
 ## Guides
 
 ${guides}
+
+${helpDirectory(origin)}
 `;
+}
+
+function helpDirectory(origin: string): string {
+  const links = helpLanguages.map(({ slug, name }) =>
+    `- [${name}](${origin}/${slug}) ([Markdown](${origin}/${slug}.md))`,
+  );
+  return `## Sotto help centre
+
+Find worked examples, troubleshooting steps and links to the source for each answer.
+
+${links.join("\n")}`;
 }
 
 export function llmsTxt(origin: string, version?: string): string {
@@ -667,7 +681,7 @@ export function llmsTxt(origin: string, version?: string): string {
 
 ## Full documentation for AI assistants
 
-- [Complete single-file corpus (llms-full.txt)](${origin}/llms-full.txt): Full product architecture, cryptography, threat model, CLI reference, MCP agent workflows, comparison table, and all guides in one Markdown file.
+- [Developer guides (llms-full.txt)](${origin}/llms-full.txt) covers product architecture, cryptography, the threat model, CLI commands, MCP workflows and the guide collection. The help centre links to individual answers.
 - [Homepage in Markdown](${origin}/index.md): Clean Markdown rendering of the homepage, technical specifications, and FAQs.
 
 ## Summary
@@ -703,6 +717,8 @@ ${versionLine}- GitHub organisation: https://github.com/getsotto
 ## Guides
 
 ${guides}
+
+${helpDirectory(origin)}
 
 ## Documentation
 
