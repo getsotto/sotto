@@ -102,10 +102,10 @@
     "Ist der Dienst vorübergehend nicht verfügbar, warte mit dem nächsten Versuch. Bestätige, dass ein neues Angebot angezeigt wird, bevor du eine Annahmeanfrage sendest."
   ],
   "choose-an-authorised-transfer-admin": [
-    "Die andere Partei einer Übertragung muss Organisationsinhaber oder Admin sein",
-    "Die Auswahl für die zahlende Partei beschränkt die andere Seite auf Mitglieder mit der Rolle `owner` oder `admin`. Wenn du auch die aktuelle Organisation verwaltest, kann die Oberfläche dich ausdrücklich als Admin anbieten.",
-    "Wähle im Übertragungsformular `Other payer administrator` und anschliessend einen aufgeführten Inhaber oder Admin. Orientiere dich an der angezeigten Rolle und rate nicht anhand des Namens.",
-    "Wird kein passender Admin angezeigt, prüfe, ob die Zielorganisation und ihre Mitgliederliste geladen wurden. Sende keine Anfrage an eine nicht aufgeführte oder nicht autorisierte Person."
+    "Wann muss ich beim Zahlerwechsel einen Organisationsadmin auswählen?",
+    "Übernimmt eine Organisation die Zahlung, wähle ein Mitglied dieser Organisation mit der Rolle `owner` oder `admin`. Bei `Member pays personally` zahlt das bisher unterstützte Mitglied selbst. Du brauchst dann keinen Admin auszuwählen.",
+    "Wähle für die Übertragung an eine Organisation zuerst die Zielorganisation und unter `Other payer administrator` ihre Vertretung aus. Wenn du die Zielorganisation selbst verwaltest, kannst du deinen eigenen Eintrag wählen.",
+    "Prüfe vor der Angebotsanfrage, wer künftig zahlt und wen du ausgewählt hast. Ist die Liste leer, prüfe die Zielorganisation und ob ihre Mitglieder geladen wurden."
   ],
   "understand-transfer-progress": [
     "Eine ausstehende Übertragung ist noch kein abgeschlossener Abrechnungswechsel",

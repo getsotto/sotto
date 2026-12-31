@@ -28,6 +28,15 @@ describe("the multilingual help centre", () => {
     }
   });
 
+  it("distinguishes the personal payer option from the organisation selector in each edition", () => {
+    const topic = pages.get("help-cloud-choose-an-authorised-transfer-admin")!.topic!;
+    for (const { tag } of helpLanguages) {
+      const [, answer, action] = topic.copy[tag];
+      expect(answer, tag).toContain("Member pays personally");
+      expect(action, tag).toContain("Other payer administrator");
+    }
+  });
+
   it("keeps dev aliases and missing help files out of the app shell", () => {
     const plugin = config.plugins?.find((entry) => entry && typeof entry === "object"
       && "name" in entry && entry.name === "sotto-preview-routes") as Plugin;

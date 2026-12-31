@@ -102,10 +102,10 @@
     "Se o serviço estiver temporariamente indisponível, aguarde antes de tentar outra vez. Confirme que uma nova cotação foi exibida antes de enviar uma solicitação de aceitação."
   ],
   "choose-an-authorised-transfer-admin": [
-    "A outra parte da transferência deve ser proprietária ou administradora da organização",
-    "O seletor de quem paga limita a outra parte a membros com a função `owner` ou `admin`. Se você também administra a organização atual, a interface pode oferecer explicitamente essa mesma pessoa administradora.",
-    "No formulário de transferência, escolha `Other payer administrator` e selecione uma pessoa proprietária ou administradora da lista. Use a função exibida em vez de deduzir pelo nome do membro.",
-    "Se não aparecer uma pessoa administradora adequada, confira se a organização de destino e a lista de membros carregaram. Não envie uma solicitação a alguém que não esteja listado ou autorizado."
+    "Quando é preciso escolher um administrador para mudar o pagador?",
+    "Se uma organização assumir o pagamento, escolha um membro dessa organização com a função `owner` ou `admin`. Com `Member pays personally`, o próprio membro patrocinado passa a pagar e não é preciso escolher um administrador.",
+    "Se uma organização for pagar, selecione a organização de destino e escolha quem vai representá-la em `Other payer administrator`. Se você administra essa organização, pode selecionar a própria conta.",
+    "Antes de solicitar uma cotação, confira quem vai pagar e qual pessoa foi selecionada. Se a lista estiver vazia, confira se a organização está correta e se a lista de membros foi carregada."
   ],
   "understand-transfer-progress": [
     "Uma transferência pendente ainda não concluiu a mudança de cobrança",

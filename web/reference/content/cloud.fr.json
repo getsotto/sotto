@@ -102,10 +102,10 @@
     "Si le service est temporairement indisponible, attendez avant de réessayer. Vérifiez qu’un nouveau devis s’affiche avant d’envoyer une demande d’acceptation."
   ],
   "choose-an-authorised-transfer-admin": [
-    "L’autre partie du transfert doit être propriétaire ou administratrice d’une organisation",
-    "Le sélecteur du payeur limite l’autre partie aux membres dont le rôle est `owner` ou `admin`. Si vous administrez aussi l’organisation actuelle, l’interface peut proposer explicitement cette même personne administratrice.",
-    "Dans le formulaire de transfert, choisissez `Other payer administrator`, puis sélectionnez une personne propriétaire ou administratrice dans la liste. Fiez-vous au rôle affiché plutôt qu’au nom du membre.",
-    "Si aucune personne administratrice adéquate n’apparaît, vérifiez que l’organisation de destination et sa liste de membres sont chargées. N’envoyez pas de demande à une personne absente de la liste ou non autorisée."
+    "Quand faut-il choisir un administrateur pour changer de payeur ?",
+    "Quand une organisation prend en charge le paiement, choisissez un de ses membres ayant le rôle `owner` ou `admin`. Avec `Member pays personally`, le membre parrainé paie lui-même et vous n’avez pas à sélectionner d’administrateur.",
+    "Si une organisation paie, sélectionnez l’organisation de destination puis son représentant dans `Other payer administrator`. Si vous administrez cette organisation, vous pouvez choisir votre propre compte.",
+    "Avant de demander un devis, vérifiez le nouveau payeur et la personne choisie. Si la liste est vide, vérifiez que vous avez sélectionné la bonne organisation et que ses membres ont bien été chargés."
   ],
   "understand-transfer-progress": [
     "Un transfert en attente ne signifie pas que le changement de facturation est terminé",

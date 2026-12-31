@@ -102,10 +102,10 @@
     "Si el servicio no está disponible temporalmente, espera antes de volver a intentarlo. Confirma que aparece una cotización nueva antes de enviar una solicitud de aceptación."
   ],
   "choose-an-authorised-transfer-admin": [
-    "La contraparte de una transferencia debe ser propietaria o administradora de una organización",
-    "El selector de quién paga limita la otra parte a miembros con el rol `owner` o `admin`. Si también administras la organización actual, la interfaz puede ofrecer explícitamente a esa misma persona administradora.",
-    "En el formulario de transferencia, elige `Other payer administrator` y selecciona una persona propietaria o administradora de la lista. Guíate por el rol mostrado, no por el nombre del miembro.",
-    "Si no aparece una persona administradora adecuada, comprueba que se cargaron la organización de destino y su lista de miembros. No envíes una solicitud a alguien que no aparezca o no tenga autorización."
+    "¿Cuándo hay que elegir a un administrador para cambiar de pagador?",
+    "Si una organización asume el pago, elige a un miembro de esa organización con el rol `owner` o `admin`. Con `Member pays personally`, el miembro patrocinado pasa a pagar personalmente y no hace falta elegir a un administrador.",
+    "Si paga una organización, selecciona la organización de destino y elige a su representante en `Other payer administrator`. Si administras esa organización, puedes elegir tu propia cuenta.",
+    "Antes de solicitar un presupuesto, comprueba quién va a pagar y a quién has seleccionado. Si la lista está vacía, comprueba que has elegido la organización correcta y que se han cargado sus miembros."
   ],
   "understand-transfer-progress": [
     "Una transferencia pendiente todavía no completa el cambio de facturación",

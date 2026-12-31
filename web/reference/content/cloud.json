@@ -188,13 +188,13 @@
   },
   {
     "slug": "choose-an-authorised-transfer-admin",
-    "source": "web/src/PayerTransferStart.tsx#L83-L90",
+    "source": "web/src/PayerTransferStart.tsx#L391-L415",
     "example": "Other payer administrator → Choose an organisation owner or admin",
     "en": [
-      "A transfer counterparty must be an organisation owner or admin",
-      "The payer selector filters the other side to members whose role is `owner` or `admin`. If you also administer the current organisation, the UI can offer that same administrator explicitly.",
-      "In the transfer form, choose `Other payer administrator` and pick an owner or administrator from the list. Confirm their role using the label beside their name.",
-      "If no suitable administrator appears, check that the destination organisation and member list loaded. Do not send a request to an unlisted or unauthorised person."
+      "When does a payer transfer need an organisation administrator?",
+      "When an organisation takes over payment, choose a member of that organisation with the `owner` or `admin` role. With `Member pays personally`, the sponsored member becomes the other party and no administrator selection is needed.",
+      "For an organisation transfer, select the destination organisation and choose its representative under `Other payer administrator`. If you administer that organisation yourself, you can select your own entry.",
+      "Check the new payer and the selected person before requesting a quote. If the organisation’s list is empty, confirm that you selected the right organisation and that its members have loaded."
     ]
   },
   {
