@@ -232,10 +232,12 @@ impl<'a> TuiApp<'a> {
 
     /// Filter the secret list using the current search query.
     pub fn apply_filter(&mut self) {
-        if self.search_query.trim().is_empty() {
+        // Match on the trimmed query, as the web vault does, but keep `search_query`
+        // as typed so editing it stays predictable. Inner spaces are kept.
+        let query = self.search_query.trim().to_lowercase();
+        if query.is_empty() {
             self.filtered_indices = (0..self.secrets.len()).collect();
         } else {
-            let query = self.search_query.to_lowercase();
             self.filtered_indices = self
                 .secrets
                 .iter()
@@ -1119,6 +1121,42 @@ mod tests {
         tui_app.apply_filter();
         assert!(tui_app.filtered_indices.is_empty());
         assert!(tui_app.selected_secret().is_none());
+    }
+
+    #[test]
+    fn app_filtering_ignores_surrounding_whitespace() {
+        let (store, keychain, config) = unlocked();
+        let theme = Theme::default();
+        let app = App::new(&store, &keychain);
+        app.set(&config, "DATABASE_URL", b"postgres://localhost")
+            .unwrap();
+        app.set(&config, "API_KEY", b"secret-key").unwrap();
+        app.set(&config, "DATA_DIR", b"/var/data").unwrap();
+
+        let mut tui_app = TuiApp::new(&app, &store, config, &theme).unwrap();
+        let mut matching = |query: &str| -> Vec<String> {
+            tui_app.search_query = query.into();
+            tui_app.apply_filter();
+            tui_app
+                .filtered_indices
+                .iter()
+                .map(|&idx| tui_app.secrets[idx].name.clone())
+                .collect()
+        };
+
+        for query in ["data", " data", "data ", " DATA "] {
+            assert_eq!(
+                matching(query),
+                ["DATABASE_URL", "DATA_DIR"],
+                "query {query:?}"
+            );
+        }
+        // Spaces inside the query are kept, so "DA TA" does not become "DATA".
+        assert!(matching("DA TA").is_empty());
+        // A whitespace-only search shows the full list, in the usual name order.
+        assert_eq!(matching("   "), ["API_KEY", "DATABASE_URL", "DATA_DIR"]);
+        // The typed text is kept as it was.
+        assert_eq!(tui_app.search_query, "   ");
     }
 
     #[test]
