@@ -28,6 +28,30 @@ your email and OAuth identity, the sharing/grant graph, approximate secret **siz
 and per-environment revisions. Names and values are never exposed. A full database theft is not
 brute-forceable, because the secret key is never stored server-side.
 
+### Cloud client labels
+
+The CLI leaves requests unlabelled by default. Set `SOTTO_CLIENT_CONTEXT=1` in the process
+environment to opt in. Only the hosted origin `https://getsotto.co.uk` qualifies. Local commands,
+self-hosted servers, login, discovery, grants, history and share links receive no label.
+
+For an existing vault snapshot read, machine read or batch write, the CLI can add a single
+`Sotto-Client-Context` header. An enabled `CI` flag gives `ci`. Otherwise, an enabled
+`CODEX_THREAD_ID`, `CLAUDECODE`, `CURSOR_AGENT` or `GEMINI_CLI` flag gives `agent`.
+Missing flags, empty strings, `0` and `false` are inactive after trimming and ignoring case.
+When no flag qualifies the header is absent. An inherited flag can describe a parent process.
+Labels never authorise an operation or identify who chose a command.
+
+The header adds no identifiers, tool names, variable values, terminal events or behavioural scores.
+There is no additional network call or local record. A labelled vault request stops on a redirect
+to a different URL to prevent forwarding the header. Ordinary Cloud requests still use their
+existing authentication. The Cloud access log can associate the label with the request path,
+network address and time. Our usage reporting keeps only daily totals for each label.
+
+Unset `SOTTO_CLIENT_CONTEXT` to stop sending labels. Either `SOTTO_TELEMETRY=off` (also
+`0`, `false` or `no`) or `DO_NOT_TRACK=1` takes precedence over opt-in. Any other non-empty
+`DO_NOT_TRACK` value except `0` also disables labels. See the
+[CLI implementation and tests](crates/cli/src/remote/client_context.rs).
+
 ## Telemetry
 
 A self-hosted **server** sends one anonymous version ping per day by default: a random instance

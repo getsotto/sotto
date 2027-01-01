@@ -8,6 +8,7 @@
 
 pub mod api;
 pub mod auth;
+mod client_context;
 pub mod config;
 pub mod export;
 pub mod http;

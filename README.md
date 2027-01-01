@@ -1249,12 +1249,21 @@ payload to exactly these four fields:
 `instance_id` is a random UUID generated once and stored in your database - derived from nothing,
 so it identifies no hardware, host, or account; deleting it makes the instance a fresh anonymous
 counter. The ingest side stores no IP addresses and no derived location. There are no org, member,
-or secret counts, and no usage events. The **CLI, web client, and WASM never send anything**.
+or secret counts, and no usage events. The server is the only component that sends this telemetry
+ping. The CLI, web client and WASM do not send it.
 
 Opt out with `SOTTO_TELEMETRY=off` (or the cross-tool
 [`DO_NOT_TRACK=1`](https://consoledonottrack.com)) - when disabled the task is never started and
 no request is ever made. `SOTTO_TELEMETRY_URL` redirects the ping (e.g. to aggregate a private
 fleet), and records idle for 12 months are purged from the hosted census.
+
+Separately, the CLI can optionally label requests to Sotto Cloud vaults. This is off by default.
+Set `SOTTO_CLIENT_CONTEXT=1` to opt in. `SOTTO_TELEMETRY=off` or `DO_NOT_TRACK=1` always disables
+the label. The `Sotto-Client-Context` header contains only `ci` or `agent` (CI takes precedence).
+It contains no environment variable names, values or identifiers. It adds no requests and is sent
+only with Sotto Cloud vault reads and writes. Self-hosted and local vaults are unaffected. It may
+appear beside existing request metadata in Cloud access logs. See
+[SECURITY.md](SECURITY.md#cloud-client-labels) for details.
 
 ## Security
 

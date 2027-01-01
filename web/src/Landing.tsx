@@ -133,8 +133,8 @@ export function Landing({
             <a href={`${REPO}/blob/main/SECURITY.md`}>verification procedure</a>.
           </li>
           <li>
-            Telemetry is four anonymous fields, opt-out, and pinned by a unit test so it cannot
-            quietly grow.
+            The server ping is four anonymous fields, opt-out, and pinned by a unit test. CLI
+            labels for Cloud vault requests are off unless you opt in.
           </li>
           <li>Apache-2.0, and self-hostable from one docker-compose.</li>
         </ul>

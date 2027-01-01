@@ -931,9 +931,11 @@ O **servidor** envia um ping anônimo por dia (nos primeiros 10-20 minutos após
 { "instance_id": "0d0972a6-…", "version": "0.2.0", "os": "linux", "arch": "x86_64" }
 ```
 
-`instance_id` é um UUID aleatório gerado uma vez e guardado no seu banco de dados, derivado de nada, então não identifica hardware, host ou conta; apagá-lo transforma a instância em um contador anônimo novo. O lado da ingestão não guarda endereços IP nem localização derivada. Sem contagens de orgs, membros ou segredos, e sem eventos de uso. A **CLI, o cliente web e o WASM nunca enviam nada**.
+`instance_id` é um UUID aleatório gerado uma vez e guardado no seu banco de dados, derivado de nada, então não identifica hardware, host ou conta; apagá-lo transforma a instância em um contador anônimo novo. O lado da ingestão não guarda endereços IP nem localização derivada. Sem contagens de orgs, membros ou segredos, e sem eventos de uso. Somente o servidor envia esse ping de telemetria. A CLI, o cliente web e o WASM não o enviam.
 
 Desative com `SOTTO_TELEMETRY=off` (ou o [`DO_NOT_TRACK=1`](https://consoledonottrack.com) válido para todas as ferramentas): quando a telemetria está desativada, a tarefa nunca é iniciada e nenhuma requisição é feita. `SOTTO_TELEMETRY_URL` redireciona o ping (por exemplo, para agregar uma frota privada), e registros que estão inativos há 12 meses são expurgados do censo hospedado.
+
+Separadamente, a CLI pode rotular opcionalmente solicitações para cofres do Sotto Cloud. O recurso fica desativado por padrão. Defina `SOTTO_CLIENT_CONTEXT=1` para ativá-lo. `SOTTO_TELEMETRY=off` ou `DO_NOT_TRACK=1` sempre desativa a etiqueta. O cabeçalho `Sotto-Client-Context` contém apenas `ci` ou `agent` (CI tem prioridade). Não contém nomes de variáveis de ambiente, valores nem identificadores. Ele não adiciona solicitações e só é enviado em leituras e gravações de cofres do Sotto Cloud. Cofres auto-hospedados e locais não são afetados. A etiqueta pode aparecer ao lado dos metadados de solicitação existentes nos logs de acesso do Cloud. Consulte [SECURITY.md](SECURITY.md#cloud-client-labels) para obter detalhes.
 
 ## Segurança
 
