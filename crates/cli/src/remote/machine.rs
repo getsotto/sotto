@@ -17,6 +17,7 @@ use sotto_core::{format, vault, wrap};
 use crate::error::{Error, Result};
 
 use super::api::b64decode;
+use super::client_context::ClientContext;
 
 /// Prefix + version of the machine-key half of the token string.
 const KEY_PREFIX: &str = "MT";
@@ -157,13 +158,23 @@ fn open_snapshot(
     token: &MachineToken,
     diagnostics: Diagnostics,
 ) -> Result<OpenedSnapshot> {
-    let http = super::http::client_builder()
+    open_snapshot_with_context(server, token, diagnostics, ClientContext::detect(server))
+}
+
+fn open_snapshot_with_context(
+    server: &str,
+    token: &MachineToken,
+    diagnostics: Diagnostics,
+    context: ClientContext,
+) -> Result<OpenedSnapshot> {
+    let http = context
+        .configure(super::http::client_builder())
         .timeout(std::time::Duration::from_secs(30))
         .build()
         .map_err(|e| Error::Network(e.to_string()))?;
     let get = |path: &str| -> Result<reqwest::blocking::Response> {
-        let resp = http
-            .get(format!("{server}{path}"))
+        let resp = context
+            .apply(path, http.get(format!("{server}{path}")))
             .bearer_auth(&token.api_token)
             .send()
             .map_err(|e| Error::Network(e.to_string()))?;
@@ -368,6 +379,7 @@ mod tests {
         assert_eq!(requests.len(), 1, "{requests:?}");
         assert!(requests[0].starts_with("get /machine/secrets "));
         assert!(requests[0].contains("authorization: bearer smt_abc"));
+        assert!(!requests[0].contains("sotto-client-context"));
         // Compression is asked for, so a proxy that offers it can shrink a large snapshot.
         assert!(
             requests[0].contains("accept-encoding: gzip"),
@@ -391,6 +403,20 @@ mod tests {
         assert_eq!(requests.len(), 2, "{requests:?}");
         assert!(requests[0].starts_with("get /machine/secrets "));
         assert!(requests[1].starts_with("get /machine/grant "));
+    }
+
+    #[test]
+    fn ci_label_only_reaches_the_machine_snapshot_even_with_grant_fallback() {
+        let f = fixture();
+        let (base, heads) = serve(vec![r#"{"revision":1,"secrets":[]}"#.into(), f.grant_json]);
+        open_snapshot_with_context(&base, &f.token, Diagnostics::Check, ClientContext::Ci).unwrap();
+        let requests: Vec<_> = heads.iter().collect();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].contains("sotto-client-context: ci\r\n"));
+        assert!(!requests[1].contains("sotto-client-context"));
+        assert!(requests
+            .iter()
+            .all(|r| r.contains("authorization: bearer smt_abc")));
     }
 
     #[test]

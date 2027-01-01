@@ -931,9 +931,11 @@ Der **Server** sendet einen anonymen Ping pro Tag (in den ersten 10-20 Minuten n
 { "instance_id": "0d0972a6-…", "version": "0.2.0", "os": "linux", "arch": "x86_64" }
 ```
 
-`instance_id` ist eine zufällige UUID, die einmal erzeugt und in deiner Datenbank gespeichert wird, aus nichts abgeleitet, sodass sie keine Hardware, keinen Host und kein Konto identifiziert; lösche sie, und die Instanz wird ein frischer anonymer Zähler. Die Empfangsseite speichert keine IP-Adressen und keinen abgeleiteten Standort. Keine Org-, Mitglieder- oder Secret-Zähler, keine Nutzungsereignisse. **CLI, Web-Client und WASM senden niemals etwas.**
+`instance_id` ist eine zufällige UUID, die einmal erzeugt und in deiner Datenbank gespeichert wird, aus nichts abgeleitet, sodass sie keine Hardware, keinen Host und kein Konto identifiziert; lösche sie, und die Instanz wird ein frischer anonymer Zähler. Die Empfangsseite speichert keine IP-Adressen und keinen abgeleiteten Standort. Keine Org-, Mitglieder- oder Secret-Zähler, keine Nutzungsereignisse. Nur der Server sendet diesen Telemetrie-Ping. CLI, Web-Client und WASM senden ihn nicht.
 
 Opt-out mit `SOTTO_TELEMETRY=off` (oder dem werkzeugübergreifenden [`DO_NOT_TRACK=1`](https://consoledonottrack.com)): Ist die Telemetrie deaktiviert, wird der Task nie gestartet und nie eine Anfrage gesendet. `SOTTO_TELEMETRY_URL` leitet den Ping um (zum Beispiel, um eine private Flotte zu aggregieren), und Datensätze, die 12 Monate inaktiv waren, werden aus der gehosteten Erhebung gelöscht.
+
+Separat kann die CLI Anfragen an Sotto-Cloud-Vaults optional kennzeichnen. Dies ist standardmäßig deaktiviert. Setze `SOTTO_CLIENT_CONTEXT=1`, um es zu aktivieren. `SOTTO_TELEMETRY=off` oder `DO_NOT_TRACK=1` deaktiviert die Kennzeichnung immer. Der Header `Sotto-Client-Context` enthält nur `ci` oder `agent` (CI hat Vorrang). Er enthält keine Namen von Umgebungsvariablen, keine Variablenwerte und keine Kennungen. Er verursacht keine zusätzlichen Anfragen und wird nur bei Lese- und Schreibzugriffen auf Sotto-Cloud-Vaults gesendet. Selbst gehostete und lokale Vaults sind davon nicht betroffen. Die Kennzeichnung kann in Cloud-Zugriffsprotokollen neben den vorhandenen Anfragemetadaten erscheinen. Details stehen in [SECURITY.md](SECURITY.md#cloud-client-labels).
 
 ## Sicherheit
 

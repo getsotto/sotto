@@ -19,6 +19,7 @@ use super::api::{
     NewEnvironment, NewOrg, NewProject, NewShare, OrgInfo, RemovalReceipt, RotateRequest,
     RotateResponse, Snapshot, SyncApi,
 };
+use super::client_context::ClientContext;
 
 /// Row shapes for the two "list of ids" endpoints (each returns `[{ "user_id"|"env_id": ... }]`).
 #[derive(serde::Deserialize)]
@@ -34,6 +35,7 @@ pub struct HttpClient {
     base_url: String,
     token: String,
     http: Client,
+    context: ClientContext,
 }
 
 /// A client builder with this platform's TLS backend chosen, for every client the CLI makes.
@@ -56,7 +58,9 @@ pub(crate) fn client_builder() -> reqwest::blocking::ClientBuilder {
 
 impl HttpClient {
     pub fn new(base_url: String, token: String) -> Self {
-        let http = client_builder()
+        let context = ClientContext::detect(&base_url);
+        let http = context
+            .configure(client_builder())
             .timeout(Duration::from_secs(30))
             .connect_timeout(Duration::from_secs(10))
             .build()
@@ -65,6 +69,7 @@ impl HttpClient {
             base_url,
             token,
             http,
+            context,
         }
     }
 
@@ -283,9 +288,10 @@ impl SyncApi for HttpClient {
     }
 
     fn snapshot(&self, env_id: &str, if_none_match: Option<i64>) -> Result<Option<Snapshot>> {
+        let path = format!("/environments/{env_id}/secrets");
         let mut req = self
-            .http
-            .get(self.url(&format!("/environments/{env_id}/secrets")))
+            .context
+            .apply(&path, self.http.get(self.url(&path)))
             .bearer_auth(&self.token);
         if let Some(rev) = if_none_match {
             req = req.header(IF_NONE_MATCH, format!("\"{rev}\""));
@@ -298,9 +304,10 @@ impl SyncApi for HttpClient {
     }
 
     fn write_secrets(&self, env_id: &str, batch: &BatchRequest) -> Result<BatchResponse> {
+        let path = format!("/environments/{env_id}/secrets");
         let resp = self
-            .http
-            .post(self.url(&format!("/environments/{env_id}/secrets")))
+            .context
+            .apply(&path, self.http.post(self.url(&path)))
             .bearer_auth(&self.token)
             .json(batch)
             .send()
@@ -562,6 +569,10 @@ mod tests {
 
     /// Answer exactly one request with `response`, verbatim, and return the base URL to reach it.
     fn serve_once(response: &'static str) -> String {
+        serve_with_label(response, None)
+    }
+
+    fn serve_with_label(response: &'static str, label: Option<&'static str>) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let addr = listener.local_addr().expect("local addr");
         std::thread::spawn(move || {
@@ -569,6 +580,7 @@ mod tests {
             // Drain the request head first, or closing early can reset the client mid-send.
             let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
             let mut versions = Vec::new();
+            let mut labels = Vec::new();
             loop {
                 let mut line = String::new();
                 if reader.read_line(&mut line).expect("read request") <= 2 {
@@ -577,13 +589,60 @@ mod tests {
                 if let Some((name, value)) = line.split_once(':') {
                     if name.eq_ignore_ascii_case("sotto-api-version") {
                         versions.push(value.trim().to_owned());
+                    } else if name.eq_ignore_ascii_case("sotto-client-context") {
+                        labels.push(value.trim().to_owned());
                     }
                 }
             }
             assert_eq!(versions, ["1"]);
+            assert_eq!(labels, label.as_slice());
             stream.write_all(response.as_bytes()).expect("write");
         });
         format!("http://{addr}")
+    }
+
+    #[test]
+    fn labelled_session_preserves_snapshot_write_and_discovery_results() {
+        // Inject the context on loopback without adding a production origin override.
+        let mut api = HttpClient::new(
+            serve_with_label(
+                "HTTP/1.1 304 Not Modified\r\nConnection: close\r\n\r\n",
+                Some("agent"),
+            ),
+            "session".into(),
+        );
+        api.context = ClientContext::Agent;
+        assert!(api.snapshot("env-1", Some(2)).unwrap().is_none());
+        api.base_url = serve_with_label(
+            "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"revision\":3}",
+            Some("agent"),
+        );
+        let batch = BatchRequest {
+            base_revision: 2,
+            changes: vec![],
+        };
+        assert_eq!(api.write_secrets("env-1", &batch).unwrap().revision, 3);
+        api.base_url = serve_once("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+        assert!(api.server_info().unwrap().is_none());
+    }
+
+    #[test]
+    fn a_marked_request_cannot_forward_its_label_to_a_redirect_target() {
+        let base = serve_with_label(
+            "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:1/other\r\nConnection: close\r\n\r\n",
+            Some("ci"),
+        );
+        let path = "/machine/secrets";
+        let context = ClientContext::Ci;
+        let http = context
+            .configure(client_builder().no_proxy())
+            .build()
+            .unwrap();
+        let response = context
+            .apply(path, http.get(format!("{base}{path}")))
+            .send()
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
     }
 
     /// The test build is the one that matters here: the server crate is a dev-dependency, so

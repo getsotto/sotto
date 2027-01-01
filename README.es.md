@@ -931,9 +931,11 @@ El **servidor** envía un ping anónimo al día (en los primeros 10-20 minutos t
 { "instance_id": "0d0972a6-…", "version": "0.2.0", "os": "linux", "arch": "x86_64" }
 ```
 
-`instance_id` es un UUID aleatorio generado una vez y guardado en tu base de datos, sin derivarse de nada, así que no identifica hardware, equipo ni cuenta; eliminarlo convierte la instancia en un contador anónimo nuevo. El lado de ingesta no guarda direcciones IP ni ubicación derivada. No hay conteos de organizaciones, miembros ni secretos, ni eventos de uso. La **CLI, el cliente web y WASM nunca envían nada**.
+`instance_id` es un UUID aleatorio generado una vez y guardado en tu base de datos, sin derivarse de nada, así que no identifica hardware, equipo ni cuenta; eliminarlo convierte la instancia en un contador anónimo nuevo. El lado de ingesta no guarda direcciones IP ni ubicación derivada. No hay conteos de organizaciones, miembros ni secretos, ni eventos de uso. Solo el servidor envía este ping de telemetría. La CLI, el cliente web y WASM no lo envían.
 
 Desactívalo con `SOTTO_TELEMETRY=off` (o la variable común a varias herramientas [`DO_NOT_TRACK=1`](https://consoledonottrack.com)): cuando está desactivado la tarea nunca se inicia y nunca se hace ninguna petición. `SOTTO_TELEMETRY_URL` redirige el ping (por ejemplo, para agregar una flota privada), y los registros que llevan 12 meses inactivos se purgan del censo alojado.
+
+Por separado, la CLI puede etiquetar opcionalmente las solicitudes a bóvedas de Sotto Cloud. Esta opción está desactivada de forma predeterminada. Establece `SOTTO_CLIENT_CONTEXT=1` para activarla. `SOTTO_TELEMETRY=off` o `DO_NOT_TRACK=1` siempre desactiva la etiqueta. El encabezado `Sotto-Client-Context` solo contiene `ci` o `agent` (CI tiene prioridad). No contiene nombres de variables de entorno, valores ni identificadores. No añade solicitudes y solo se envía en lecturas y escrituras de bóvedas de Sotto Cloud. Las bóvedas autoalojadas y locales no se ven afectadas. Puede aparecer junto a los metadatos de solicitud existentes en los registros de acceso a Cloud. Consulta [SECURITY.md](SECURITY.md#cloud-client-labels) para obtener más detalles.
 
 ## Seguridad
 

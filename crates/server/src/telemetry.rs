@@ -3,8 +3,8 @@
 //!
 //! **The entire payload is [`Ping`]** - a random instance UUID (generated once, stored in
 //! Postgres, derived from nothing), the server version, and compile-time OS/arch. The ingest
-//! side stores no IPs, no hostnames, no org/member/secret counts, and no usage events; the CLI,
-//! web client, and WASM never send anything. The README's Telemetry section documents the
+//! side stores no IPs, no hostnames, no org/member/secret counts, and no usage events. The CLI,
+//! web client and WASM never send this ping. The README's Telemetry section documents the
 //! payload and links here, so the claim is checkable against this file.
 //!
 //! Opt out with `SOTTO_TELEMETRY=off` or the cross-tool `DO_NOT_TRACK=1`

@@ -931,9 +931,11 @@ Le **serveur** envoie un ping anonyme par jour (dans les 10 à 20 premières min
 { "instance_id": "0d0972a6-…", "version": "0.2.0", "os": "linux", "arch": "x86_64" }
 ```
 
-`instance_id` est un UUID aléatoire généré une fois et stocké dans votre base de données, dérivé de rien, donc il n'identifie ni matériel, ni hôte, ni compte ; le supprimer fait de l'instance un compteur anonyme tout neuf. Côté ingestion, aucune adresse IP ni localisation dérivée n'est stockée. Il n'y a pas non plus de décomptes d'organisations, de membres ou de secrets, ni d'événements d'usage. La **CLI, le client web et WASM n'envoient jamais rien**.
+`instance_id` est un UUID aléatoire généré une fois et stocké dans votre base de données, dérivé de rien, donc il n'identifie ni matériel, ni hôte, ni compte ; le supprimer fait de l'instance un compteur anonyme tout neuf. Côté ingestion, aucune adresse IP ni localisation dérivée n'est stockée. Il n'y a pas non plus de décomptes d'organisations, de membres ou de secrets, ni d'événements d'usage. Seul le serveur envoie ce ping de télémétrie. La CLI, le client web et WASM ne l'envoient pas.
 
 Désactivez avec `SOTTO_TELEMETRY=off` (ou la variable inter-outils [`DO_NOT_TRACK=1`](https://consoledonottrack.com)) : désactivée, la tâche n'est jamais démarrée et aucune requête n'est effectuée. `SOTTO_TELEMETRY_URL` redirige le ping (par exemple pour agréger une flotte privée), et les enregistrements inactifs depuis 12 mois sont purgés du recensement hébergé.
+
+Par ailleurs, la CLI peut étiqueter les requêtes vers les coffres Sotto Cloud. Cette option est désactivée par défaut. Définissez `SOTTO_CLIENT_CONTEXT=1` pour l'activer. `SOTTO_TELEMETRY=off` ou `DO_NOT_TRACK=1` désactive toujours l'étiquette. L'en-tête `Sotto-Client-Context` contient uniquement `ci` ou `agent` (CI est prioritaire). Il ne contient aucun nom de variable d’environnement, aucune valeur de variable ni aucun identifiant. Il n'ajoute aucune requête et n'est envoyé qu'avec les lectures et écritures de coffres Sotto Cloud. Les coffres auto-hébergés et locaux ne sont pas concernés. Il peut apparaître à côté des métadonnées de requête existantes dans les journaux d'accès Cloud. Voir [SECURITY.md](SECURITY.md#cloud-client-labels) pour plus de détails.
 
 ## Sécurité
 

@@ -205,7 +205,13 @@ fn reports_sorted_unique_missing_names_without_opening_values_or_local_state() {
     let output = sotto_check(
         dir.path(),
         &["--machine", ".env.example", "--json"],
-        &[("SOTTO_TOKEN", &fixture.token), ("SOTTO_SERVER", &server)],
+        &[
+            ("SOTTO_TOKEN", &fixture.token),
+            ("SOTTO_SERVER", &server),
+            ("SOTTO_CLIENT_CONTEXT", "1"),
+            ("CI", "true"),
+            ("CODEX_THREAD_ID", "thread-canary"),
+        ],
         "",
     );
 
@@ -224,6 +230,8 @@ fn reports_sorted_unique_missing_names_without_opening_values_or_local_state() {
     assert_eq!(requests.len(), 1, "{requests:?}");
     assert!(requests[0].starts_with("get /machine/secrets "));
     assert!(requests[0].contains("authorization: bearer smt_api-canary"));
+    assert!(!requests[0].contains("sotto-client-context"));
+    assert!(!requests[0].contains("thread-canary"));
 }
 
 #[test]
