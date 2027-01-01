@@ -24,6 +24,7 @@ import {
   type Project,
 } from "./api";
 import { bytesToUrlSafeB64 } from "./base64";
+import { GrantInventoryConfirmation } from "./GrantInventoryConfirmation";
 import type { VaultDestination } from "./vaultDestination";
 import { GrantDeadlineRow } from "./GrantDeadlineRow";
 import { Shell } from "./Shell";
@@ -278,7 +279,7 @@ export function VaultView({
       setEnvs(choices);
       if (destination) {
         if (choices.length !== 1) throw new Error("Environment unavailable for this account.");
-        await selectEnv(choices[0], np.project.orgId);
+        if (!destination.campaignId) await selectEnv(choices[0], np.project.orgId);
       }
     } catch (e) {
       if (load !== projectLoad.current) {
@@ -651,12 +652,14 @@ export function VaultView({
 
   return (
     <Shell onLogout={onLogout}>
-      <h1>Your vault</h1>
-      <p className="muted">
-        Everything you can decrypt on this device. Names are metadata; values stay sealed until you
-        reveal them.
-      </p>
-      <p><a href="/cloud">Manage Cloud billing and recovery</a></p>
+      <h1>{destination?.campaignId ? "Authorise grant inventory" : "Your vault"}</h1>
+      {!destination?.campaignId && <>
+        <p className="muted">
+          Everything you can decrypt on this device. Names are metadata; values stay sealed until you
+          reveal them.
+        </p>
+        <p><a href="/cloud">Manage Cloud billing and recovery</a></p>
+      </>}
       {error !== null && <p role="alert">{error}</p>}
       <div role="status" aria-live="polite" aria-atomic="true">
         {notice !== null && <p className="notice">{notice}</p>}
@@ -673,6 +676,14 @@ export function VaultView({
           )}
           {projectsLoading && <p className="muted">Loading…</p>}
           {activeProject && envs?.[0] && <p>{activeProject.name} / {envs[0].name}</p>}
+          {destination.campaignId && activeProject && envs?.[0] &&
+            (orgRoles.get(destination.orgId) === "owner" ? (
+              <GrantInventoryConfirmation
+                orgId={destination.orgId}
+                envId={destination.envId}
+                campaignId={destination.campaignId}
+              />
+            ) : <p>An organisation owner must authorise this campaign.</p>)}
           <a href="/app">Back to vault</a>
         </section>
       ) : <section>

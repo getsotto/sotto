@@ -91,7 +91,7 @@ async fn snapshot(pool: &PgPool) -> Result<Transaction<'static, Postgres>> {
     Ok(tx)
 }
 
-async fn authorised_snapshot(
+pub(crate) async fn authorised_snapshot(
     pool: &PgPool,
     issuer: &AccessIssuer,
     org_id: &str,
