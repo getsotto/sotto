@@ -97,6 +97,141 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("payer transfer journeys", () => {
+  describe.each(["personal", "sponsored"] as const)("%s quote server timing", (payer) => {
+    const serverNow = Date.UTC(2030, 0, 1);
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "performance"] });
+      vi.mocked(api.quotePayerTransfer).mockImplementation(async () => ({
+        ...quote,
+        quoteExpiresAtEpoch: serverNow / 1000 + 900,
+        quoteExpiresAtMonotonic: performance.now() + 1000,
+        quoteExpiresAtWallClock: Date.now() + 1000,
+      }));
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    async function reviewQuote() {
+      if (payer === "personal") {
+        await act(async () => { render(<PersonalTransferStart />); });
+        await act(async () => {
+          fireEvent.change(screen.getByLabelText("Organisation"), { target: { value: "org-b" } });
+        });
+        fireEvent.change(screen.getByLabelText("Other payer administrator"), { target: { value: "admin-2" } });
+      } else {
+        await act(async () => {
+          render(<SponsoredTransferStart sourceOrganizationId="org-a" seats={[{
+            seatId: "seat-1", beneficiaryId: "beneficiary-1", offer: "standard_monthly",
+            effectiveFrom: 1, effectiveUntil: null, state: "active", foundingPriceEndEpoch: null,
+            standardRenewalAmountPence: null, foundingTransitionStatus: null, foundingTransitionReason: null,
+          }]} organisations={[org("org-a", "admin"), org("org-b", "admin")]} />);
+        });
+        fireEvent.change(screen.getByLabelText("Sponsored member"), { target: { value: "beneficiary-1" } });
+      }
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Review payer transfer" })); });
+    }
+
+    it.each([-2, 2])("allows a fresh quote with the device clock %i hours out", async (hours) => {
+      vi.setSystemTime(serverNow + hours * 60 * 60 * 1000);
+      await reviewQuote();
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request for acceptance" })); });
+      expect(api.beginPayerTransfer).toHaveBeenCalledOnce();
+    });
+
+    it("expires after elapsed time even when the device clock is behind", async () => {
+      vi.setSystemTime(serverNow - 2 * 60 * 60 * 1000);
+      await reviewQuote();
+      expect(screen.getByRole("button", { name: "Send request for acceptance" })).toBeEnabled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(screen.getByText(/This quote has expired/)).toBeInTheDocument();
+      expect(api.beginPayerTransfer).not.toHaveBeenCalled();
+    });
+
+    it("checks elapsed time again before submitting, even if the timer has not fired", async () => {
+      vi.setSystemTime(serverNow - 2 * 60 * 60 * 1000);
+      await reviewQuote();
+      const send = screen.getByRole("button", { name: "Send request for acceptance" });
+      const clock = vi.spyOn(performance, "now").mockReturnValue(1000);
+      try {
+        fireEvent.click(send);
+        expect(api.beginPayerTransfer).not.toHaveBeenCalled();
+        expect(screen.getByText(/This quote has expired/)).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Send request for acceptance" })).not.toBeInTheDocument();
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it("gives a replacement quote its own remaining lifetime", async () => {
+      vi.setSystemTime(serverNow);
+      await reviewQuote();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      vi.mocked(api.quotePayerTransfer).mockResolvedValueOnce({
+        ...quote, quoteId: "replacement", quoteExpiresAtMonotonic: performance.now() + 2000,
+        quoteExpiresAtWallClock: Date.now() + 2000,
+      });
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Review payer transfer" })); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(screen.getByRole("button", { name: "Send request for acceptance" })).toBeEnabled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(screen.getByText(/This quote has expired/)).toBeInTheDocument();
+    });
+
+    it("keeps a submitted quote and key for retry after its elapsed lifetime", async () => {
+      vi.setSystemTime(serverNow);
+      vi.mocked(api.beginPayerTransfer).mockRejectedValueOnce(new Error("server error (504)"));
+      await reviewQuote();
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request for acceptance" })); });
+      const firstRequest = vi.mocked(api.beginPayerTransfer).mock.calls[0][0];
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry sending request" })); });
+      expect(api.beginPayerTransfer).toHaveBeenNthCalledWith(2, firstRequest);
+      expect(api.quotePayerTransfer).toHaveBeenCalledOnce();
+    });
+
+    it("keeps a quote usable when the wall clock jumps backwards", async () => {
+      vi.setSystemTime(serverNow);
+      await reviewQuote();
+      vi.setSystemTime(serverNow - 24 * 60 * 60 * 1000);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request for acceptance" })); });
+      expect(api.beginPayerTransfer).toHaveBeenCalledOnce();
+    });
+
+    it("expires after sleep when the monotonic clock stops advancing", async () => {
+      vi.setSystemTime(serverNow);
+      const lifetime = 15 * 60 * 1000;
+      vi.mocked(api.quotePayerTransfer).mockResolvedValueOnce({
+        ...quote,
+        quoteExpiresAtMonotonic: performance.now() + lifetime,
+        quoteExpiresAtWallClock: Date.now() + lifetime,
+      });
+      await reviewQuote();
+      const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+      try {
+        await act(async () => { await vi.advanceTimersByTimeAsync(20 * 60 * 1000); });
+        expect(screen.getByText(/This quote has expired/)).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Send request for acceptance" })).not.toBeInTheDocument();
+        expect(api.beginPayerTransfer).not.toHaveBeenCalled();
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it("blocks an old quote after a forward clock jump but allows a fresh quote", async () => {
+      vi.setSystemTime(serverNow);
+      await reviewQuote();
+      vi.setSystemTime(serverNow + 24 * 60 * 60 * 1000);
+      fireEvent.click(screen.getByRole("button", { name: "Send request for acceptance" }));
+      expect(api.beginPayerTransfer).not.toHaveBeenCalled();
+      expect(screen.getByText(/This quote has expired/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Send request for acceptance" })).not.toBeInTheDocument();
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Review payer transfer" })); });
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request for acceptance" })); });
+      expect(api.beginPayerTransfer).toHaveBeenCalledOnce();
+    });
+  });
+
   it("hides the inbox and initiation when the server does not advertise the capability", async () => {
     vi.mocked(api.fetchPayerTransferCapabilities).mockResolvedValue({ available: false, setupAvailable: false });
     const view = render(<><PayerTransferInbox /><PersonalTransferStart /></>);
