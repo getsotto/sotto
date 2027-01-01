@@ -42,6 +42,24 @@ jobs:
         # every target of every crate.
         run: cargo test --workspace --exclude sotto-server --exclude sotto-cli
 
+  minimum-rust:
+    name: Minimum Rust (1.89)
+    runs-on: ubuntu-latest
+    env:
+      # The repository's rust-toolchain.toml selects stable. Pin the job's
+      # override too so the compiler, Cargo and Rust cache all use the minimum.
+      RUSTUP_TOOLCHAIN: "1.89.0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: 1.89.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: Check the workspace with the minimum supported compiler
+        run: |
+          rustc +1.89.0 --version --verbose
+          cargo +1.89.0 check --workspace --locked
+
   core-platform:
     name: Core codec (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -622,7 +640,7 @@ jobs:
   assurance-complete:
     name: ci assurance complete
     if: always()
-    needs: [test, core-platform, readme-i18n, action-consumer, action-companions, wasm, web, server, cloud-scenarios, funnel-e2e, supply-chain]
+    needs: [test, minimum-rust, core-platform, readme-i18n, action-consumer, action-companions, wasm, web, server, cloud-scenarios, funnel-e2e, supply-chain]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
