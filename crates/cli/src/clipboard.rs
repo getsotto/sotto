@@ -4,7 +4,7 @@
 //! It owns the platform clipboard until the 45-second lifetime expires.
 
 use std::io::{self, BufRead, Read, Write};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -18,6 +18,12 @@ pub const CLEAR_AFTER: Duration = Duration::from_secs(45);
 /// Copy text and wait only for the helper's readiness acknowledgement. The timer runs in the
 /// helper, so this function returns promptly and never holds a pipeline open.
 pub fn copy(text: &str) -> Result<()> {
+    copy_with_child(text).map(drop)
+}
+
+// The smoke test retains the acknowledged child so it can wait for expiry and reap it.
+// Production always detaches it after READY, with the same trusted executable.
+pub(crate) fn copy_with_child(text: &str) -> Result<Child> {
     if text.as_bytes().contains(&0) {
         return Err(Error::Input(
             "cannot copy text containing a NUL byte".into(),
@@ -37,14 +43,14 @@ pub fn copy(text: &str) -> Result<()> {
 
     if let Some(mut input) = child.stdin.take() {
         if let Err(error) = input.write_all(text.as_bytes()) {
-            let _ = child.kill();
+            stop_child(&mut child);
             return Err(Error::Io(error.to_string()));
         }
     }
     let output = match child.stdout.take() {
         Some(output) => output,
         None => {
-            let _ = child.kill();
+            stop_child(&mut child);
             return Err(Error::Io(
                 "clipboard helper has no acknowledgement pipe".into(),
             ));
@@ -59,27 +65,38 @@ pub fn copy(text: &str) -> Result<()> {
         let _ = tx.send(result);
     });
     match rx.recv_timeout(Duration::from_secs(5)) {
-        Ok(Ok(line)) if line.trim() == "READY" => Ok(()),
+        Ok(Ok(line)) if line.trim() == "READY" => Ok(child),
         Ok(Ok(_)) => {
-            let _ = child.kill();
+            stop_child(&mut child);
             Err(Error::Io(
                 "clipboard helper did not acknowledge the copy".into(),
             ))
         }
         Ok(Err(e)) => {
-            let _ = child.kill();
+            stop_child(&mut child);
             Err(Error::Io(format!("clipboard helper acknowledgement: {e}")))
         }
         Err(_) => {
-            let _ = child.kill();
+            stop_child(&mut child);
             Err(Error::Io("clipboard helper timed out".into()))
         }
     }
 }
 
+fn stop_child(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// Entry point for the hidden helper command. It intentionally has no access to the vault or
 /// server and emits only a secret-free readiness token.
 pub fn run_helper() -> Result<()> {
+    run_helper_with_expiry(CLEAR_AFTER)
+}
+
+// Only the test executable uses a shorter expiry. The shipped CLI never reads an
+// environment variable or a command-line option to override this lifetime.
+pub(crate) fn run_helper_with_expiry(expiry: Duration) -> Result<()> {
     let mut bytes = zeroize::Zeroizing::new(Vec::new());
     io::stdin()
         .read_to_end(&mut bytes)
@@ -103,7 +120,7 @@ pub fn run_helper() -> Result<()> {
         .write_all(b"READY\n")
         .map_err(|e| Error::Io(e.to_string()))?;
     io::stdout().flush().ok();
-    clear_after(&text, || std::thread::sleep(CLEAR_AFTER), &mut clipboard);
+    clear_after(&text, || std::thread::sleep(expiry), &mut clipboard);
     text.zeroize();
     Ok(())
 }
