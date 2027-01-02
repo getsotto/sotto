@@ -81,3 +81,13 @@ finding = "RUSTSEC-2026-0741"
 reason = """Only the unused asynchronous Secret Service backend pulls in zvariant through zbus. \
 Sotto uses the synchronous dbus-secret-service backend. Both all-target dependency graphs \
 exclude zvariant. Remove this entry if the finding disappears or the backend changes."""
+
+[[allowed_dormant]]
+package = "zbus"
+version = "4.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+kind = "vulnerability"
+finding = "RUSTSEC-2026-0752"
+reason = """Only keyring's unused async-secret-service feature pulls in zbus. Sotto uses \
+the synchronous dbus-secret-service backend with vendored libdbus. Both all-target graphs \
+exclude zbus. Remove this entry if the finding disappears or the backend changes."""
