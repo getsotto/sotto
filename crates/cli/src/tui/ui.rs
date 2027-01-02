@@ -536,6 +536,16 @@ fn draw_theme_modal(f: &mut Frame, app: &TuiApp, area: Rect) {
         0
     };
     let end_idx = (start_idx + max_visible).min(total_themes);
+    // Theme rows start below the top border and one blank line, inside the side borders.
+    app.theme_list_view.set(SecretListView {
+        area: Rect::new(
+            popup_area.x.saturating_add(1),
+            popup_area.y.saturating_add(2),
+            popup_area.width.saturating_sub(2),
+            (end_idx - start_idx) as u16,
+        ),
+        offset: start_idx,
+    });
 
     let title_text = if start_idx > 0 && end_idx < total_themes {
         " Theme Switcher (↑/↓ more) "

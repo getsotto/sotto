@@ -278,6 +278,9 @@ pub fn handle_mouse_event(app: &mut TuiApp, mouse: MouseEvent) -> Result<()> {
             MouseEventKind::ScrollUp => {
                 app.previous_theme();
             }
+            MouseEventKind::Down(MouseButton::Left) => {
+                app.select_theme_at(mouse.column, mouse.row);
+            }
             _ => {}
         }
         return Ok(());
@@ -1950,6 +1953,95 @@ mod tests {
                 .unwrap()
                 .unwrap();
             assert_eq!(loaded.theme.as_deref(), Some("custom-05"));
+        });
+    }
+
+    fn click(column: u16, row: u16) -> MouseEvent {
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }
+    }
+
+    #[test]
+    fn theme_picker_click_previews_the_row_under_the_pointer() {
+        with_unlocked_dashboard(&[], |_, tui_app| {
+            let temp_dir = tempfile::tempdir().unwrap();
+            let isolated_config = temp_dir.path().join("config.toml");
+            tui_app.config_path = Some(isolated_config.clone());
+
+            open_paged_theme_picker(tui_app);
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 12)).unwrap();
+            draw_theme_picker(&mut terminal, tui_app);
+            // An 80x12 terminal centres a 54x10 picker at x=13, y=1: border, a blank line, then
+            // five theme rows on rows 3 to 7, a blank line and the footer.
+            let view = tui_app.theme_list_view.get();
+            assert_eq!((view.area.y, view.area.height, view.offset), (3, 5, 0));
+
+            // The third row on the first screen, on its name and on its colours.
+            handle_mouse_event(tui_app, click(20, 5)).unwrap();
+            assert_eq!(tui_app.selected_theme_index, 2);
+            assert_eq!(tui_app.current_theme.name, "custom-02");
+            assert!(tui_app.show_theme_modal);
+            handle_mouse_event(tui_app, click(32, 4)).unwrap();
+            assert_eq!(tui_app.current_theme.name, "custom-01");
+            assert!(!isolated_config.exists(), "a click only previews");
+
+            // Border, blank lines, footer and outside the picker change nothing.
+            for (column, row) in [(20, 1), (20, 2), (13, 5), (66, 5), (20, 8), (20, 9), (5, 5)] {
+                handle_mouse_event(tui_app, click(column, row)).unwrap();
+                assert_eq!(tui_app.selected_theme_index, 1, "click at {column},{row}");
+            }
+
+            // After paging, a click picks the theme shown under the pointer.
+            handle_key_event(tui_app, key(KeyCode::PageDown)).unwrap();
+            handle_key_event(tui_app, key(KeyCode::PageDown)).unwrap();
+            draw_theme_picker(&mut terminal, tui_app);
+            let offset = tui_app.theme_list_view.get().offset;
+            assert!(offset > 0);
+            handle_mouse_event(tui_app, click(20, 3)).unwrap();
+            let name = format!("custom-{offset:02}");
+            assert_eq!(tui_app.current_theme.name, name);
+            assert!(draw_theme_picker(&mut terminal, tui_app).contains(&name));
+
+            // The wheel and the keys still work from there; Enter applies the highlighted theme.
+            handle_mouse_event(
+                tui_app,
+                MouseEvent {
+                    kind: MouseEventKind::ScrollDown,
+                    column: 20,
+                    row: 3,
+                    modifiers: KeyModifiers::NONE,
+                },
+            )
+            .unwrap();
+            handle_key_event(tui_app, key(KeyCode::Down)).unwrap();
+            let expected = format!("custom-{:02}", offset + 2);
+            assert_eq!(tui_app.current_theme.name, expected);
+            handle_key_event(tui_app, key(KeyCode::Enter)).unwrap();
+            assert!(!tui_app.show_theme_modal);
+            let loaded = crate::remote::config::GlobalConfig::load_from(&isolated_config)
+                .unwrap()
+                .unwrap();
+            assert_eq!(loaded.theme.as_deref(), Some(expected.as_str()));
+        });
+    }
+
+    #[test]
+    fn theme_picker_escape_after_a_click_restores_the_original_theme() {
+        with_unlocked_dashboard(&[], |_, tui_app| {
+            open_paged_theme_picker(tui_app);
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 12)).unwrap();
+            draw_theme_picker(&mut terminal, tui_app);
+            handle_mouse_event(tui_app, click(20, 6)).unwrap();
+            assert_eq!(tui_app.current_theme.name, "custom-03");
+            handle_key_event(tui_app, key(KeyCode::Esc)).unwrap();
+            assert!(!tui_app.show_theme_modal);
+            assert_eq!(tui_app.current_theme.name, "nord");
         });
     }
 }

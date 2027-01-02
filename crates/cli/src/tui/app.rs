@@ -111,6 +111,9 @@ pub struct TuiApp<'a> {
     pub selected_filtered_index: usize,
     /// Written by the renderer on every frame; read by the mouse handler.
     pub secret_list_view: Cell<SecretListView>,
+    /// The theme picker's visible rows and the index of the first one, recorded by the renderer
+    /// so a click can pick the theme under the pointer.
+    pub theme_list_view: Cell<SecretListView>,
     pub search_query: String,
     pub search_mode: bool,
     pub revealed: bool,
@@ -176,6 +179,7 @@ impl<'a> TuiApp<'a> {
             filtered_indices: Vec::new(),
             selected_filtered_index: 0,
             secret_list_view: Cell::new(SecretListView::default()),
+            theme_list_view: Cell::new(SecretListView::default()),
             search_query: String::new(),
             search_mode: false,
             revealed: false,
@@ -499,6 +503,25 @@ impl<'a> TuiApp<'a> {
         self.show_delete_modal = false;
         self.show_history_modal = false;
         self.preview_selected_theme();
+    }
+
+    /// Highlight and preview the theme row under a click in the picker. Clicks on the border, the
+    /// blank lines, the footer or outside the picker change nothing; the choice is saved only
+    /// when Enter applies it.
+    pub fn select_theme_at(&mut self, column: u16, row: u16) {
+        let view = self.theme_list_view.get();
+        let inside = column >= view.area.x
+            && column < view.area.x.saturating_add(view.area.width)
+            && row >= view.area.y
+            && row < view.area.y.saturating_add(view.area.height);
+        if !inside {
+            return;
+        }
+        let index = view.offset + usize::from(row - view.area.y);
+        if index < self.available_themes.len() && index != self.selected_theme_index {
+            self.selected_theme_index = index;
+            self.preview_selected_theme();
+        }
     }
 
     /// Update the active styles and current theme to preview the currently selected theme item.
