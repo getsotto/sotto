@@ -28,6 +28,21 @@ your email and OAuth identity, the sharing/grant graph, approximate secret **siz
 and per-environment revisions. Names and values are never exposed. A full database theft is not
 brute-forceable, because the secret key is never stored server-side.
 
+### Cloud activity records
+
+Sotto Cloud uses server-side activity records to measure vault adoption. This recording is
+unavailable on self-hosted servers. Cloud records the UTC date, the internal account reference
+and, for team vaults, the organisation reference. Three daily flags indicate whether a
+session received a snapshot containing a live entry, committed a new secret version or created a
+share link. Links count at account level. A served snapshot cannot establish whether a person
+decrypted a secret. Machine-token requests are excluded.
+
+These records identify accounts within Cloud. They contain no vault names, secret names, values,
+ciphertext, URLs, headers, network addresses or per-request timestamps. Cloud retains up to 120 UTC
+dates, purges associated rows on permanent account or organisation deletion and excludes the
+records from the standard nightly dump. Restricted reporting can expose only aggregates. The
+anonymous server ping and its opt-out settings are independent of this Cloud processing.
+
 ## Telemetry
 
 A self-hosted **server** sends one anonymous version ping per day by default: a random instance
