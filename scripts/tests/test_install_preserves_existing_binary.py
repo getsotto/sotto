@@ -32,6 +32,8 @@ TARGET = "x86_64-unknown-linux-gnu"          # pinned by the uname stub, so the 
 ASSET = f"sotto-{VERSION}-{TARGET}.tar.gz"
 INNER_DIR = f"sotto-{VERSION}-{TARGET}"      # the directory install.sh extracts and reads from
 FIXTURE_BINARY = b"sotto test fixture - not a real executable\n" * 4
+NEW_PATH_PROBE = b'#!/bin/sh\n: > "$HOME/new-sotto-ran"\n'
+OTHER_PATH_PROBE = b'#!/bin/sh\n: > "$HOME/other-sotto-ran"\n'
 FIXTURE_FISH_COMPLETION = b"# fish completion fixture\ncomplete -c sotto\n"
 
 # install.sh is POSIX sh. Run it with the first shell we can find; SOTTO_TEST_SHELL lets a developer
@@ -90,14 +92,14 @@ COSIGN_STUB = f"""#!/bin/sh
 """
 
 
-def _archive_bytes(fish_completion=None):
+def _archive_bytes(fish_completion=None, binary=FIXTURE_BINARY):
     """A synthetic release archive holding the layout install.sh expects: INNER_DIR/sotto."""
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w", format=tarfile.GNU_FORMAT) as tar:
         info = tarfile.TarInfo(f"{INNER_DIR}/sotto")
-        info.size = len(FIXTURE_BINARY)
+        info.size = len(binary)
         info.mode = 0o755
-        tar.addfile(info, io.BytesIO(FIXTURE_BINARY))
+        tar.addfile(info, io.BytesIO(binary))
         if fish_completion is not None:
             comp_info = tarfile.TarInfo(f"{INNER_DIR}/completions/sotto.fish")
             comp_info.size = len(fish_completion)
@@ -125,6 +127,7 @@ class InstallerPreservesExisting(unittest.TestCase):
         seed_existing=True,
         fish_completion=None,
         prepare=None,
+        path_order=(),
     ):
         work = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (work / "bin").mkdir()
@@ -133,7 +136,10 @@ class InstallerPreservesExisting(unittest.TestCase):
         install_dir = work / "install dir with spaces"      # acceptance: a destination with spaces
 
         archive = work / "fixtures" / ASSET
-        archive_bytes = _archive_bytes(fish_completion=fish_completion)
+        archive_bytes = _archive_bytes(
+            fish_completion=fish_completion,
+            binary=NEW_PATH_PROBE if path_order else FIXTURE_BINARY,
+        )
         archive.write_bytes(archive_bytes)
         digest = hashlib.sha256(archive_bytes).hexdigest()
         if wrong_digest:
@@ -162,8 +168,18 @@ class InstallerPreservesExisting(unittest.TestCase):
             if executable := shutil.which(name):
                 (work / "bin" / name).symlink_to(executable)
 
+        path_parts = [str(work / "bin")]
+        if path_order:
+            other_dir = work / "other install with spaces"
+            other_dir.mkdir()
+            other = other_dir / "sotto"
+            other.write_bytes(OTHER_PATH_PROBE)
+            other.chmod(0o755)
+            directories = {"new": install_dir, "other": other_dir}
+            path_parts.extend(str(directories[entry]) for entry in path_order)
+
         env = dict(os.environ)
-        env["PATH"] = str(work / "bin")
+        env["PATH"] = os.pathsep.join(path_parts)
         env.pop("SOTTO_REQUIRE_SIGNATURE", None)
         env.pop("SOTTO_ARCHIVE_SHA256", None)
         env["HOME"] = str(work / "home")
@@ -272,6 +288,25 @@ class InstallerPreservesExisting(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(diagnostic, result.stderr)
                 self.assertEqual(self._installed(install_dir), previous)
+
+    def test_warns_when_another_copy_is_first_on_path(self):
+        result, work, install_dir, _ = self.run_installer(path_order=("other", "new"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self._installed(install_dir), NEW_PATH_PROBE)
+        self.assertFalse((work / "home" / "new-sotto-ran").exists())
+        self.assertFalse((work / "home" / "other-sotto-ran").exists())
+        self.assertIn(f"sotto currently resolves to {work / 'other install with spaces' / 'sotto'}", result.stderr)
+        self.assertIn(f"move {install_dir} earlier on your PATH", result.stderr)
+        self.assertNotIn("get started: sotto init", result.stderr)
+
+    def test_keeps_normal_guidance_when_the_new_copy_is_first_on_path(self):
+        result, work, install_dir, _ = self.run_installer(path_order=("new", "other"))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self._installed(install_dir), NEW_PATH_PROBE)
+        self.assertFalse((work / "home" / "new-sotto-ran").exists())
+        self.assertFalse((work / "home" / "other-sotto-ran").exists())
+        self.assertIn("get started: sotto init", result.stderr)
+        self.assertNotIn("sotto currently resolves to", result.stderr)
 
     def test_manifest_that_omits_the_archive_fails_without_installing(self):
         result, _, install_dir, pre_existing = self.run_installer(omit_asset=True)
