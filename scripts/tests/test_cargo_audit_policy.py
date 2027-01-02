@@ -26,6 +26,7 @@ ZVARIANT = {"name": "zvariant", "version": "4.2.0", "source": SOURCE}
 KEYRING_FINDINGS = (
     (ZBUS, "RUSTSEC-2026-0724"),
     (ZBUS, "RUSTSEC-2026-0740"),
+    (ZBUS, "RUSTSEC-2026-0752"),
     (ZVARIANT, "RUSTSEC-2026-0741"),
 )
 SPIN = {"name": "spin", "version": "0.9.8", "source": SOURCE}
@@ -47,7 +48,7 @@ def report():
             "informational_warnings": ["unmaintained", "unsound", "notice"],
         },
         "vulnerabilities": {
-            "found": True, "count": 4,
+            "found": True, "count": 1 + len(KEYRING_FINDINGS),
             "list": [
                 {"package": RSA, "advisory": {"id": "RUSTSEC-2023-0071"}},
             ] + [{"package": package, "advisory": {"id": advisory}}
@@ -91,6 +92,7 @@ class PolicyTest(unittest.TestCase):
             "Crate:     rsa\nVersion:   0.9.10\nID:        RUSTSEC-2023-0071\n\n"
             "Crate:     zbus\nVersion:   4.4.0\nID:        RUSTSEC-2026-0724\n\n"
             "Crate:     zbus\nVersion:   4.4.0\nID:        RUSTSEC-2026-0740\n\n"
+            "Crate:     zbus\nVersion:   4.4.0\nID:        RUSTSEC-2026-0752\n\n"
             "Crate:     zvariant\nVersion:   4.2.0\nID:        RUSTSEC-2026-0741\n\n"
             "Crate:     spin\nVersion:   0.9.8\nWarning:   yanked\n\n"
             "Crate:     zbus_names\nVersion:   3.0.0\nWarning:   unmaintained\n"
@@ -115,7 +117,7 @@ class PolicyTest(unittest.TestCase):
                     "    Scanning Cargo.lock for vulnerabilities (6 crate dependencies)\n"
                 )
                 if self.audit_status == 1:
-                    output += "error: 4 vulnerabilities found!\nerror: 4 denied warnings found!\n"
+                    output += "error: 5 vulnerabilities found!\nerror: 4 denied warnings found!\n"
                     output += self.terminal_findings
                 if self.mutate_lock:
                     self.lockfile.write_text(self.lockfile.read_text() + "\n")
