@@ -297,9 +297,12 @@ pub fn handle_mouse_event(app: &mut TuiApp, mouse: MouseEvent) -> Result<()> {
     }
 
     if app.show_help || app.show_secret_modal || app.show_delete_modal || app.show_history_modal {
-        if let MouseEventKind::Down(MouseButton::Left) = mouse.kind {
-            if app.show_help {
-                app.close_help();
+        if app.show_help {
+            match mouse.kind {
+                MouseEventKind::ScrollDown => app.help_scroll_down(),
+                MouseEventKind::ScrollUp => app.help_scroll_up(),
+                MouseEventKind::Down(MouseButton::Left) => app.close_help(),
+                _ => {}
             }
         }
         return Ok(());
