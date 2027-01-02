@@ -1585,6 +1585,57 @@ describe("VaultView secret hiding", () => {
     expect(screen.getByDisplayValue("secret-value")).toBeInTheDocument();
   });
 
+  function pressEscapeOnCopySecret() {
+    fireEvent.keyDown(screen.getByRole("button", { name: "Copy secret" }), { key: "Escape" });
+  }
+
+  function clickHideSecret() {
+    fireEvent.click(screen.getByRole("button", { name: "Hide secret" }));
+  }
+
+  it.each([
+    ["Escape from Copy secret", pressEscapeOnCopySecret],
+    ["Hide secret", clickHideSecret],
+  ])("returns focus to the search field after %s when the row is filtered out", async (_name, dismiss) => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([secret("secret-a")]);
+    vi.mocked(vault.decryptSecretName).mockReturnValue("secret-a");
+    vi.mocked(vault.decryptSecretValue).mockReturnValue("secret-value");
+
+    await revealSecretA();
+    const search = screen.getByRole("searchbox", { name: "Search secret names" });
+    fireEvent.change(search, { target: { value: "missing" } });
+    expect(screen.queryByRole("button", { name: "secret-a" })).not.toBeInTheDocument();
+    expect(screen.getByDisplayValue("secret-value")).toBeInTheDocument();
+
+    dismiss();
+
+    expect(screen.queryByDisplayValue("secret-value")).not.toBeInTheDocument();
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue("missing");
+    expect(screen.queryByRole("button", { name: "secret-a" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["Escape from Copy secret", pressEscapeOnCopySecret],
+    ["Hide secret", clickHideSecret],
+  ])("still returns focus to a visible row after %s", async (_name, dismiss) => {
+    vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
+    vi.mocked(api.fetchSecrets).mockResolvedValue([secret("secret-a")]);
+    vi.mocked(vault.decryptSecretName).mockReturnValue("secret-a");
+    vi.mocked(vault.decryptSecretValue).mockReturnValue("secret-value");
+
+    const secretButton = await revealSecretA();
+    const search = screen.getByRole("searchbox", { name: "Search secret names" });
+    fireEvent.change(search, { target: { value: "secret" } });
+
+    dismiss();
+
+    expect(screen.queryByDisplayValue("secret-value")).not.toBeInTheDocument();
+    expect(secretButton).toHaveFocus();
+    expect(search).toHaveValue("secret");
+  });
+
   it("hides a generated share link with Escape from the link field", async () => {
     vi.mocked(api.fetchEnvironments).mockResolvedValue([environment("env-a")]);
     vi.mocked(api.fetchSecrets).mockResolvedValue([secret("secret-a")]);
